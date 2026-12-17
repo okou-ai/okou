@@ -15,9 +15,12 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ProjectMovePicker
+import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateSheet
@@ -217,7 +220,7 @@ class AdaptivePanelAndIconBaselineTest {
                         modifier = Modifier.testTag("choice-selectable"),
                         leading = {
                             Icon(
-                                painterResource(R.drawable.ic_folder),
+                                painterResource(UiR.drawable.okou_ic_folder),
                                 contentDescription = null,
                             )
                         },
@@ -447,7 +450,6 @@ class AdaptivePanelAndIconBaselineTest {
                         retry = {},
                         chooseWorkspace = {},
                         signOut = {},
-                        openWorkspaceSetup = {},
                     )
                 } else {
                     WorkspaceChooser(
@@ -616,7 +618,7 @@ class AdaptivePanelAndIconBaselineTest {
                     Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
                     SettingsRow(
                         title = "Appearance",
-                        leading = { SettingsIcon(R.drawable.ic_palette) },
+                        leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
                         modifier = Modifier.testTag("settings-row"),
                         value = "System",
                         onClick = {},
@@ -646,7 +648,6 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     ConnectorAccountPolicyRow(
                         title = policyTitle,
-                        identity = "primary@example.com",
                         policy = policy,
                         enabled = true,
                         update = {},
@@ -654,8 +655,7 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
                         MessageArtifactCard(
-                            title = artifactTitle.value,
-                            link = "/artifacts/report.md",
+                            artifact = ReplyArtifact("/artifacts/report.md", artifactTitle.value),
                             turnKey = "turn-1",
                             actions =
                                 ChatArtifactActions(
@@ -702,7 +702,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
 
         val policyRow = compose.onNodeWithTag("connector-policy-row")
-        policyRow.assert(hasText(policyTitle) and hasText("primary@example.com"))
+        policyRow.assert(hasText(policyTitle))
         policyRow.assert(hasText("Allow always"))
         val policyBounds = policyRow.getUnclippedBoundsInRoot()
         val policyLabel =
@@ -728,7 +728,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertEquals(FontWeight.SemiBold, titleStyle.fontWeight)
         val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
         chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
-        val tint = resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurfaceVariant
+        val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
         assertTrue(
             "Artifact chevron should render in OnSurfaceVariant",
             tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,

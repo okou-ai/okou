@@ -38,9 +38,9 @@ internal class ConversationRunUsageStore(
 
     private val cache = linkedMapOf<RunKey, RunUsageResult>()
     private val failures = mutableMapOf<String, Long>()
-    // A resync must supersede both targeted updates and chats with no explicit revision.
     private var latestRevision = 0L
     private var globalRevision = 0L
+    // Only a read can register a chat. Workspace notifications may include unopened chats.
     private val threadRevisions = mutableMapOf<String, Long>()
     private val mutable = MutableStateFlow(ConversationUsageSnapshot())
     val state = mutable.asStateFlow()
@@ -59,6 +59,7 @@ internal class ConversationRunUsageStore(
         if (terminatedRuns != null) {
             cache.keys.removeAll { it.threadId == threadId && it.runId !in terminatedRuns }
             failures.keys.retainAll { it in terminatedRuns }
+            releaseUnusedRevision()
         }
         publish()
         readNext()
@@ -68,13 +69,14 @@ internal class ConversationRunUsageStore(
         latestRevision++
         if (threadId == null) {
             globalRevision = latestRevision
-            threadRevisions.clear()
+            threadRevisions.replaceAll { _, _ -> globalRevision }
         } else {
-            threadRevisions[threadId] = latestRevision
+            threadRevisions.replace(threadId, latestRevision)
         }
         if (threadId == null || this.threadId == threadId) {
             failures.clear()
             readNext()
+            releaseUnusedRevision()
         }
     }
 
@@ -116,15 +118,20 @@ internal class ConversationRunUsageStore(
         viewport = null
         visible = emptyList()
         failures.clear()
+        releaseUnusedRevision()
     }
 
-    private fun revisionFor(thread: String): Long = threadRevisions[thread] ?: globalRevision
+    private fun releaseUnusedRevision() {
+        val thread = threadId ?: return
+        if (request != null || failures.isNotEmpty() || thread !in threadRevisions) return
+        if (cache.keys.none { it.threadId == thread }) threadRevisions.remove(thread)
+    }
 
     private fun readNext() {
         val thread = threadId ?: return
         val currentRuns = terminatedRuns ?: return
         if (request != null || visible.isEmpty() || !authorized()) return
-        val revision = revisionFor(thread)
+        val revision = threadRevisions[thread] ?: globalRevision
         val batch =
             visible
                 .asSequence()
@@ -138,6 +145,7 @@ internal class ConversationRunUsageStore(
                 .toList()
         if (batch.isEmpty()) return
 
+        threadRevisions[thread] = revision
         request =
             scope.launch(start = CoroutineStart.LAZY) {
                 val job = coroutineContext.job
@@ -147,7 +155,7 @@ internal class ConversationRunUsageStore(
                     val result = readWithBoundedRetry(::current) { service.read(thread, batch) }
                     ensureActive()
                     if (current()) {
-                        val currentRevision = revisionFor(thread)
+                        val currentRevision = threadRevisions[thread]
                         for (run in batch) {
                             if (
                                 terminatedRuns?.contains(run) != true || currentRevision != revision
@@ -173,7 +181,7 @@ internal class ConversationRunUsageStore(
                         } else {
                             onFailure(error)
                             if (current()) {
-                                val currentRevision = revisionFor(thread)
+                                val currentRevision = threadRevisions[thread]
                                 batch.forEach { run ->
                                     if (
                                         terminatedRuns?.contains(run) == true &&
@@ -189,6 +197,7 @@ internal class ConversationRunUsageStore(
                     if (request === job) {
                         request = null
                         if (isActive) readNext()
+                        releaseUnusedRevision()
                     }
                 }
             }
@@ -202,6 +211,7 @@ internal class ConversationRunUsageStore(
         while (cache.size > RecentRunUsageLimit && iterator.hasNext()) {
             if (iterator.next() !in visibleKeys) iterator.remove()
         }
+        threadRevisions.keys.retainAll(cache.keys.mapTo(hashSetOf(thread)) { it.threadId })
     }
 
     private fun publish() {

@@ -418,17 +418,16 @@ export function catalogRoutesFor(
   });
 }
 
-/** Whether a model has any enabled route for a selected provider type. */
+/** Whether a model has any enabled built-in route. */
 export function catalogHasProviderRoute(
   catalog: ModelCatalog,
   model: string,
-  providerType: string,
 ): boolean {
   return catalog.routes.some((route) => {
     return (
       route.enabled &&
       route.model === model &&
-      route.providerType === providerType
+      route.providerType === "built-in"
     );
   });
 }
@@ -535,46 +534,59 @@ const catalogCacheByDb = singleton(() => {
   return new WeakMap<ReadonlyDb, CachedModelCatalogEntry>();
 });
 
+export const catalogModelProjection = Object.freeze({
+  model: runModelCatalog.model,
+  displayName: runModelCatalog.displayName,
+  shortName: runModelCatalog.shortName,
+  replacedBy: runModelCatalog.replacedBy,
+  builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
+});
+
+export const catalogRouteProjection = Object.freeze({
+  model: modelRoutes.model,
+  providerType: modelRoutes.providerType,
+  concreteProviderType: modelRoutes.concreteProviderType,
+  subscriptionType: modelRoutes.subscriptionType,
+  upstreamModel: modelRoutes.upstreamModel,
+  enabled: modelRoutes.enabled,
+  priority: modelRoutes.priority,
+  serviceTiers: modelRoutes.serviceTiers,
+  defaultServiceTier: modelRoutes.defaultServiceTier,
+  efforts: modelRoutes.efforts,
+  defaultEffort: modelRoutes.defaultEffort,
+  pricingKind: modelRoutes.pricingKind,
+  pricingProvider: modelRoutes.pricingProvider,
+  longContextMinTotalInputTokens: modelRoutes.longContextMinTotalInputTokens,
+});
+
+export function catalogModelOrderBy() {
+  return [asc(runModelCatalog.sortOrder), asc(runModelCatalog.model)] as const;
+}
+
+export function catalogRouteOrderBy() {
+  return [
+    asc(modelRoutes.model),
+    asc(modelRoutes.providerType),
+    sql`${modelRoutes.subscriptionType} asc nulls first`,
+    asc(modelRoutes.priority),
+  ] as const;
+}
+
 async function queryOrderedModelCatalog(
   db: ReadonlyDb,
 ): Promise<OrderedModelCatalog> {
   const [models, routes] = await Promise.all([
     db
       .select({
-        model: runModelCatalog.model,
-        displayName: runModelCatalog.displayName,
-        shortName: runModelCatalog.shortName,
+        ...catalogModelProjection,
         sortOrder: runModelCatalog.sortOrder,
-        replacedBy: runModelCatalog.replacedBy,
-        builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
       })
       .from(runModelCatalog)
-      .orderBy(asc(runModelCatalog.sortOrder), asc(runModelCatalog.model)),
+      .orderBy(...catalogModelOrderBy()),
     db
-      .select({
-        model: modelRoutes.model,
-        providerType: modelRoutes.providerType,
-        concreteProviderType: modelRoutes.concreteProviderType,
-        subscriptionType: modelRoutes.subscriptionType,
-        upstreamModel: modelRoutes.upstreamModel,
-        enabled: modelRoutes.enabled,
-        priority: modelRoutes.priority,
-        serviceTiers: modelRoutes.serviceTiers,
-        defaultServiceTier: modelRoutes.defaultServiceTier,
-        efforts: modelRoutes.efforts,
-        defaultEffort: modelRoutes.defaultEffort,
-        pricingKind: modelRoutes.pricingKind,
-        pricingProvider: modelRoutes.pricingProvider,
-        longContextMinTotalInputTokens:
-          modelRoutes.longContextMinTotalInputTokens,
-      })
+      .select(catalogRouteProjection)
       .from(modelRoutes)
-      .orderBy(
-        asc(modelRoutes.model),
-        asc(modelRoutes.providerType),
-        sql`${modelRoutes.subscriptionType} asc nulls first`,
-        asc(modelRoutes.priority),
-      ),
+      .orderBy(...catalogRouteOrderBy()),
   ]);
   return validateModelCatalog(models, routes);
 }

@@ -2,6 +2,9 @@ import { computed, type Computed } from "ccstate";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 
+export const COMPUTER_USE_INSTRUCTION =
+  "Mac GUI: okou remote guide and computer-use. Respect requested device.";
+
 export function createComputerUsePrompt(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<Promise<RunPrompt>> {
@@ -10,13 +13,7 @@ export function createComputerUsePrompt(
     const automation =
       event?.contextType === "automation" || event?.contextType === "proactive";
     const computerUseContext =
-      event && !automation
-        ? [
-            "# Computer Use",
-            "Find the Desktop connection with `okou remote list --json` and check its services when present (otherwise confirm `accessAllowed` is `true`). Use exec for commands and rsync transfers, forward for pipe. Respect deny. For ask, run `okou remote request-access` once without --service on unifiedAccess Macs. Add `--service <service>` for per-service devices. `okou remote exec` also accepts `--cwd`, `--wait` and `--out`.",
-            "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH) via `okou remote exec` and follow the `computer-use` skill. When a screenshot is needed in the sandbox, capture it to `/tmp` on the Mac and pull it with `okou remote download`.",
-          ].join("\n")
-        : "";
+      event && !automation ? COMPUTER_USE_INSTRUCTION : "";
     return {
       systemPromptVariables: { computerUseContext },
       userPromptVariables: {},

@@ -24,7 +24,6 @@ enum Level {
   Info = "info",
   Warn = "warn",
   Error = "error",
-  Fatal = "fatal",
 }
 
 const LOG_LEVEL_PRIORITY: Readonly<Record<Level, number>> = {
@@ -32,7 +31,6 @@ const LOG_LEVEL_PRIORITY: Readonly<Record<Level, number>> = {
   [Level.Info]: 1,
   [Level.Warn]: 2,
   [Level.Error]: 3,
-  [Level.Fatal]: 4,
 };
 
 interface Logger {
@@ -40,7 +38,6 @@ interface Logger {
   readonly info: LogMethod;
   readonly warn: LogMethod;
   readonly error: LogMethod;
-  readonly fatal: LogMethod;
   readonly shouldLog: (level: Level) => boolean;
   level: Level;
 }
@@ -134,9 +131,9 @@ export function writeNativeTelemetry(
   dataset: string,
   event: Readonly<Record<string, unknown>>,
   level: TelemetryLevel = "info",
-): boolean {
+): void {
   if (!currentRequestRuntime()?.nativeTelemetry) {
-    return false;
+    return;
   }
 
   const record = {
@@ -165,7 +162,6 @@ export function writeNativeTelemetry(
       break;
     }
   }
-  return true;
 }
 
 // ── Axiom integration ────────────────────────────────────────────────────
@@ -483,8 +479,7 @@ function logToAxiom(level: Level, name: string, args: unknown[]): void {
       alog.warn(message, data);
       break;
     }
-    case Level.Error:
-    case Level.Fatal: {
+    case Level.Error: {
       alog.error(message, data);
       break;
     }
@@ -514,26 +509,24 @@ function createLogger(name: string): Logger {
       // console output. Emit only once: the runtime owns export and delivery.
       if (level !== Level.Debug || shouldLog) {
         const fields = extractFields(args);
-        const severity = level === Level.Fatal ? Level.Error : level;
         writeNativeTelemetry(
           `vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`,
           {
             _time: nowDate().toISOString(),
-            level: severity,
+            level,
             message: formatMessage(args),
             source: "api",
             ...rootEventFields(fields),
             fields: { ...fields, context: name },
           },
-          severity,
+          level,
         );
       }
       return;
     }
 
     if (shouldLog) {
-      const write =
-        level === Level.Error || level === Level.Fatal ? writeError : writeLog;
+      const write = level === Level.Error ? writeError : writeLog;
       write(...formatArgs(level, name, args));
     }
     logToAxiom(level, name, args);
@@ -557,9 +550,6 @@ function createLogger(name: string): Logger {
     },
     error: (...args: unknown[]) => {
       log(Level.Error, args);
-    },
-    fatal: (...args: unknown[]) => {
-      log(Level.Fatal, args);
     },
   };
 

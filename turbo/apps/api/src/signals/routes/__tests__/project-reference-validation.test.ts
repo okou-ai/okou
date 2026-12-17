@@ -35,6 +35,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
@@ -245,19 +246,6 @@ describe("project reference admission through chat send", () => {
     chatCallbacks.disableVapid();
   }
 
-  function completionCliAgentType(
-    cliAgentType: string,
-  ): "claude-code" | "codex" | "pi" {
-    if (
-      cliAgentType === "claude-code" ||
-      cliAgentType === "codex" ||
-      cliAgentType === "pi"
-    ) {
-      return cliAgentType;
-    }
-    throw new Error(`Unexpected cliAgentType: ${cliAgentType}`);
-  }
-
   it("project-reference-validation-009 rejects a batch containing a foreign organization project without leaking its existence", async () => {
     const member = bdd.user();
     const sameUserOtherOrg = bdd.user({
@@ -404,11 +392,7 @@ describe("project reference admission through chat send", () => {
           body: {
             runId: busyExecution.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: completionCliAgentType(busyExecution.cliAgentType),
-              cliAgentSessionId: thread.id,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -417,12 +401,12 @@ describe("project reference admission through chat send", () => {
       const promotedExecution = await runs.nextReceivedExecution(runnerGroup);
       cleanup.track(promotedExecution.runId, promotedExecution.sandboxToken);
 
-      expect(promotedExecution.appendSystemPrompt).toContain(
+      expect(promotedExecution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Current Project: "Bound at pick" (PROJECT_ID=${projects.bound.id})`,
       );
-      expect(promotedExecution.appendSystemPrompt ?? "").not.toContain(
-        "# Mentioned Projects",
-      );
+      expect(
+        promotedExecution.platformEnvironment.OKOU_RUN_CONTEXT ?? "",
+      ).not.toContain("# Mentioned Projects");
       expect(promotedExecution.prompt).toContain(
         `current name="Linked at pick"`,
       );
@@ -431,6 +415,62 @@ describe("project reference admission through chat send", () => {
       );
     },
   );
+
+  it("resolves computer references at dispatch without substituting an inaccessible computer or binding a folder", async () => {
+    const actor = bdd.user();
+    prepareRunEnvironment();
+    const cleanup = registerRunCleanup(actor);
+    const desktops = createComputerUseBddApi(context);
+    const [runnerGroup] = await Promise.all([
+      runs.configureRunnerGroup(),
+      provisionWorkspace(actor),
+    ]);
+    cleanup.setRunnerGroup(runnerGroup);
+    const host = await desktops.startComputerUseHost(actor, {
+      hostName: "Build Mac",
+    });
+    const other = await desktops.startComputerUseHost(bdd.user(), {
+      hostName: "Private workstation",
+    });
+    await accept(
+      chatEventsClient.send({
+        headers: sessionHeaders(actor),
+        body: {
+          clientEventId: randomUUID(),
+          model: null,
+          prompt: "Check disk space",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [
+              {
+                type: "remote_device",
+                deviceId: host.hostId,
+                nameSnapshot: "Previous name",
+              },
+              {
+                type: "remote_device",
+                deviceId: other.hostId,
+                nameSnapshot: "Missing Mac",
+              },
+              { type: "text", text: " Check disk space" },
+            ],
+          },
+        },
+      }),
+      [201],
+    );
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    cleanup.track(execution.runId, execution.sandboxToken);
+    expect(execution.prompt).toContain(
+      `Computer: "Build Mac" (Desktop connection ${host.hostId}, device ${host.hostId})`,
+    );
+    expect(execution.prompt).toContain('"Missing Mac" is unavailable');
+    expect(execution.prompt).not.toContain("Private workstation");
+    expect(execution.appendSystemPrompt ?? "").not.toContain(
+      "# Thread workspace",
+    );
+  });
 
   it(
     "project-reference-validation-001 admits ordinary chat messages without Project references",
@@ -470,7 +510,7 @@ describe("project reference admission through chat send", () => {
       cleanup.track(execution.runId, execution.sandboxToken);
 
       expect(execution.prompt).toBe("No project references");
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Current Project: "The conversation's Project" (PROJECT_ID=${project.id})`,
       );
     },

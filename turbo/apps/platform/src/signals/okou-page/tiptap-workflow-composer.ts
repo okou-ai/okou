@@ -1,4 +1,9 @@
 import {
+  createDeviceMentionNode,
+  isComputerOnly,
+  type DeviceChip,
+} from "./composer-device-mention-node.ts";
+import {
   createArtifactMentionNode,
   artifactMentionText,
 } from "./composer-artifact-mention-node.ts";
@@ -96,6 +101,7 @@ import {
 } from "./workflow-composer-domain.ts";
 import {
   ARTIFACT_MENTION_NODE_NAME,
+  DEVICE_MENTION_NODE_NAME,
   PROJECT_MENTION_NODE_NAME,
   WORKSPACE_FILE_MENTION_NODE_NAME,
   WORKSPACE_SKILL_MENTION_NODE_NAME,
@@ -243,6 +249,7 @@ export interface WorkflowComposerSignals {
   readonly focus$: Command<void, []>;
   readonly hasInput$: Computed<boolean>;
   readonly hasTemplateAttachment$: Computed<boolean>;
+  readonly deviceChips$: Computed<readonly DeviceChip[]>;
   readonly templateRequests$: Computed<readonly GenerationTemplateRequest[]>;
   readonly activeSlashRange$: Computed<SlashWorkflowRange | null>;
   readonly activeChatThreadSuggestionRange$: Computed<ChatThreadSuggestionRange | null>;
@@ -274,6 +281,7 @@ export interface WorkflowComposerSignals {
     (() => void) | undefined,
     [HTMLElement | null]
   >;
+  readonly setComputerMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   readonly setMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
@@ -1410,6 +1418,9 @@ function composerLeafText(node: ProseMirrorNode): string {
   if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
     return artifactMentionText(node);
   }
+  if (node.type.name === DEVICE_MENTION_NODE_NAME) {
+    return `@${String(node.attrs.nameSnapshot)}`;
+  }
   if (node.type.name === PROJECT_MENTION_NODE_NAME) {
     return projectMentionText(node);
   }
@@ -1429,11 +1440,8 @@ function composerLeafText(node: ProseMirrorNode): string {
   return node.type.name === "hardBreak" ? "\n" : "";
 }
 
-function nodeText(
-  node: ProseMirrorNode,
-  to: number = node.content.size,
-): string {
-  return node.textBetween(0, to, "\n", composerLeafText);
+function nodeText(node: ProseMirrorNode): string {
+  return node.textBetween(0, node.content.size, "\n", composerLeafText);
 }
 
 function workflowComposerClipboardText(slice: Slice): string {
@@ -1714,6 +1722,7 @@ function workflowHighlightStorage(editor: Editor): WorkflowHighlightStorage {
 }
 
 interface WorkflowComposerRuntime {
+  trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
   mentionQueryChange(): void;
@@ -1864,6 +1873,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createFeedbackItemNode(runtime),
       createComposerArtifactMentionNode(),
       createComposerProjectMentionNode(),
+      createDeviceMentionNode(runtime),
       createWorkspaceFileMentionNode(),
       createWorkspaceSkillMentionNode(),
       ChatThreadMentionNode,
@@ -2158,47 +2168,6 @@ function mountLocalizationListener(
   });
 }
 
-function createMountCompositionCommand(
-  editor: Editor,
-  compositionGate: CompositionGate,
-  compositionQuery$: State<ComposerCompositionQuery | null>,
-  selectedIndex$: State<number | null>,
-  previewIndex$: State<number | null>,
-) {
-  return command(({ set }, signal: AbortSignal) => {
-    mountCompositionListeners(
-      editor,
-      compositionGate,
-      (query) => {
-        set(compositionQuery$, query);
-        set(selectedIndex$, null);
-        set(previewIndex$, null);
-      },
-      signal,
-    );
-  });
-}
-
-function createCloseSuggestionMenuCommand(
-  editor: Editor,
-  interactionActive$: State<boolean>,
-  previewIndex$: State<number | null>,
-  caretIndex$: State<number>,
-  runtime: WorkflowComposerRuntime,
-) {
-  return command(({ set }, restoreEditorFocus = false) => {
-    if (restoreEditorFocus) {
-      // Focus synchronously before dismissing the token, so the focus event
-      // cannot reopen it on a later animation frame.
-      editor.view.focus();
-    }
-    set(interactionActive$, editor.isFocused);
-    set(previewIndex$, null);
-    set(caretIndex$, -1);
-    runtime.mentionQueryChange();
-  });
-}
-
 function createSuggestionMenuBoundary() {
   const elements = new Set<HTMLElement>();
   const ref$ = onRef(
@@ -2236,7 +2205,7 @@ function createSuggestionMenuBoundary() {
 
 function createSuggestionHintPlugin(
   key: PluginKey<boolean>,
-  kind: "slash" | "mention" | "artifactMention",
+  kind: "slash" | "mention" | "artifactMention" | "computerMention",
 ): Plugin<boolean> {
   return new Plugin<boolean>({
     key,
@@ -2281,7 +2250,9 @@ function createSuggestionHintPlugin(
                   return $.chat.composer.mentionArtifactHint;
                 })
               : i18n.t(($) => {
-                  return $.chat.composer.mentionHint;
+                  return kind === "computerMention"
+                    ? $.chat.composer.mentionComputersHint
+                    : $.chat.composer.mentionHint;
                 });
         const attributes = {
           class:
@@ -2315,7 +2286,7 @@ function createSuggestionHintPlugin(
 function createSuggestionHintMenuRef(
   editor: Editor,
   menuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"],
-  kind: "slash" | "mention" | "artifactMention",
+  kind: "slash" | "mention" | "artifactMention" | "computerMention",
 ) {
   return onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -2343,6 +2314,11 @@ function createSuggestionMenuRefs(
       menuRef$,
       "slash",
     ),
+    setComputerMentionHintMenuRef$: createSuggestionHintMenuRef(
+      editor,
+      menuRef$,
+      "computerMention",
+    ),
     setMentionHintMenuRef$: createSuggestionHintMenuRef(
       editor,
       menuRef$,
@@ -2357,6 +2333,7 @@ function createSuggestionMenuRefs(
 }
 
 interface MountEditorOptions {
+  deviceChips$: State<readonly DeviceChip[]>;
   editor: Editor;
   draft: DraftSignals;
   runtime: WorkflowComposerRuntime;
@@ -2471,14 +2448,24 @@ function createRemoveFeedbackCommand(
   });
 }
 
-function createMountFeedback(
-  editor: Editor,
-  draft: DraftSignals,
-  feedback: ComposerFeedbackModel,
-  runtime: WorkflowComposerRuntime,
-) {
+function createMountNodeViews({
+  editor,
+  draft,
+  feedback,
+  runtime,
+  deviceChips$,
+}: MountEditorOptions) {
   const removeFeedback$ = createRemoveFeedbackCommand(editor, draft, feedback);
   return command(({ set }) => {
+    runtime.trackDevice = (chip, mounted) => {
+      set(deviceChips$, (list) => {
+        return mounted
+          ? [...list, chip]
+          : list.filter((item) => {
+              return item !== chip;
+            });
+      });
+    };
     runtime.replaceFeedbackItems = (items) => {
       set(feedback.replaceFromEditor$, items);
     };
@@ -2539,12 +2526,12 @@ function createMountEditorCommand(options: MountEditorOptions) {
     workflowNames,
     autoFocus,
   } = options;
-  const mountFeedback$ = createMountFeedback(editor, draft, feedback, runtime);
+  const mountNodeViews$ = createMountNodeViews(options);
   const mountMention$ = createMentionQueryMountCommand(options);
   return onRef(
     command(async ({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(mountMention$, signal);
-      set(mountFeedback$);
+      set(mountNodeViews$);
       runtime.update = (updatedEditor) => {
         set(legacyTemplateAttachment.sync$);
         set(templateSelection.sync$);
@@ -2743,29 +2730,34 @@ function createInsertChatThreadCommand(
     const head = editor.state.selection.head;
     const from = head - (range.end - range.start);
     const content: JSONContent[] = [
-      chatThread.kind === "workspace_file"
+      chatThread.kind === "remote_device"
         ? {
-            type: WORKSPACE_FILE_MENTION_NODE_NAME,
-            attrs: {
-              workspaceId: chatThread.workspaceId,
-              path: chatThread.path,
-              entryKind: chatThread.entryKind,
-            },
+            type: DEVICE_MENTION_NODE_NAME,
+            attrs: { deviceId: chatThread.id, nameSnapshot: chatThread.title },
           }
-        : {
-            type:
-              chatThread.kind === "artifact"
-                ? ARTIFACT_MENTION_NODE_NAME
-                : chatThread.project
-                  ? PROJECT_MENTION_NODE_NAME
-                  : CHAT_THREAD_MENTION_NODE_NAME,
-            attrs:
-              chatThread.kind === "artifact"
-                ? { artifactId: chatThread.id, title: chatThread.title }
-                : chatThread.project
-                  ? { projectId: chatThread.id, name: chatThread.title }
-                  : { threadId: chatThread.id, title: chatThread.title },
-          },
+        : chatThread.kind === "workspace_file"
+          ? {
+              type: WORKSPACE_FILE_MENTION_NODE_NAME,
+              attrs: {
+                workspaceId: chatThread.workspaceId,
+                path: chatThread.path,
+                entryKind: chatThread.entryKind,
+              },
+            }
+          : {
+              type:
+                chatThread.kind === "artifact"
+                  ? ARTIFACT_MENTION_NODE_NAME
+                  : chatThread.project
+                    ? PROJECT_MENTION_NODE_NAME
+                    : CHAT_THREAD_MENTION_NODE_NAME,
+              attrs:
+                chatThread.kind === "artifact"
+                  ? { artifactId: chatThread.id, title: chatThread.title }
+                  : chatThread.project
+                    ? { projectId: chatThread.id, name: chatThread.title }
+                    : { threadId: chatThread.id, title: chatThread.title },
+            },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
       content.push({ type: "text", text: " " });
@@ -2984,23 +2976,6 @@ function createPromptTextCommands(editor: Editor) {
   };
 }
 
-function inlineTemplateNode(
-  editor: Editor,
-  request: GenerationTemplateRequest,
-  attachment: ComposerTemplateAttachment,
-): ProseMirrorNode {
-  return editor.schema.nodeFromJSON({
-    type: INLINE_TEMPLATE_NODE_NAME,
-    attrs: {
-      templateType: attachment.type,
-      template: request,
-      title: attachment.title,
-      category: attachment.category,
-      previewImageUrl: attachment.previewImageUrl ?? null,
-    },
-  });
-}
-
 function createInsertTemplateCommand(editor: Editor) {
   return command(
     (
@@ -3008,7 +2983,16 @@ function createInsertTemplateCommand(editor: Editor) {
       request: GenerationTemplateRequest,
       attachment: ComposerTemplateAttachment,
     ) => {
-      const node = inlineTemplateNode(editor, request, attachment);
+      const node = editor.schema.nodeFromJSON({
+        type: INLINE_TEMPLATE_NODE_NAME,
+        attrs: {
+          templateType: attachment.type,
+          template: request,
+          title: attachment.title,
+          category: attachment.category,
+          previewImageUrl: attachment.previewImageUrl ?? null,
+        },
+      });
       const { selection } = editor.state;
       if (
         selection instanceof NodeSelection &&
@@ -3099,6 +3083,7 @@ function createWorkflowComposerRuntime(
   ) => string,
 ): WorkflowComposerRuntime {
   return {
+    trackDevice() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
     mentionQueryChange(): void {},
@@ -3114,10 +3099,7 @@ function createWorkflowComposerRuntime(
 }
 
 /** Keeps attachment blocks from drafts created before inline templates interactive. */
-function createLegacyTemplateAttachmentControls(
-  editor: Editor,
-  draft: DraftSignals,
-) {
+function createLegacyTemplateAttachmentControls(editor: Editor) {
   const activeState$ = state(false);
   const sync$ = command(({ set }) => {
     set(activeState$, locateTemplateAttachment(editor.state.doc) !== null);
@@ -3126,7 +3108,6 @@ function createLegacyTemplateAttachmentControls(
     if (locateTemplateAttachment(editor.state.doc) === null) {
       return;
     }
-    set(draft.setGenerationTemplate$, undefined);
     removeTemplateAttachmentNode(editor);
     set(activeState$, false);
   });
@@ -3140,11 +3121,7 @@ function createLegacyTemplateAttachmentControls(
 }
 
 /** Track template nodes without publishing a new document on each keystroke. */
-function createTemplateSelectionSignals(
-  editor: Editor,
-  draft: DraftSignals,
-  legacyActive$: Computed<boolean>,
-) {
+function createTemplateSelectionSignals(editor: Editor) {
   const nodes$ = state<readonly ProseMirrorNode[]>([]);
   const sync$ = command(({ get, set }) => {
     const nodes: ProseMirrorNode[] = [];
@@ -3164,16 +3141,12 @@ function createTemplateSelectionSignals(
     }
   });
   const requests$ = computed((get) => {
-    const requests = get(nodes$).flatMap((node) => {
+    return get(nodes$).flatMap((node) => {
       const parsed = generationTemplateRequestSchema.safeParse(
         node.attrs.template,
       );
       return parsed.success ? [parsed.data] : [];
     });
-    const legacy = get(legacyActive$)
-      ? get(draft.generationTemplate$)
-      : undefined;
-    return legacy ? [...requests, legacy] : requests;
   });
   return { requests$, sync$ };
 }
@@ -3244,14 +3217,10 @@ function createActiveSlashRange(
   });
 }
 
-function createTemplateSignals(editor: Editor, draft: DraftSignals) {
+function createTemplateSignals(editor: Editor) {
   const commands = { insertTemplate$: createInsertTemplateCommand(editor) };
-  const legacy = createLegacyTemplateAttachmentControls(editor, draft);
-  const selection = createTemplateSelectionSignals(
-    editor,
-    draft,
-    legacy.active$,
-  );
+  const legacy = createLegacyTemplateAttachmentControls(editor);
+  const selection = createTemplateSelectionSignals(editor);
   return { commands, legacy, selection };
 }
 
@@ -3388,6 +3357,28 @@ function createSlashExpansionSignals(
   };
 }
 
+function createHasInput(
+  editor: Editor,
+  draft: DraftSignals,
+  feedback: ComposerFeedbackModel,
+  deviceChips$: State<readonly DeviceChip[]>,
+) {
+  const onlyComputer$ = computed((get) => {
+    if (!get(deviceChips$).length) {
+      return false;
+    }
+    get(draft.input$);
+    return Boolean(isComputerOnly(editor.state.doc));
+  });
+  return computed((get) => {
+    return (
+      (get(draft.hasInput$) && !get(onlyComputer$)) ||
+      get(draft.voiceClipIds$).length > 0 ||
+      get(feedback.active$)
+    );
+  });
+}
+
 export function createWorkflowComposerSignals(
   draft: DraftSignals,
   options: WorkflowComposerOptions = {},
@@ -3406,19 +3397,24 @@ export function createWorkflowComposerSignals(
   );
   const compositionGate = createCompositionGate();
   const editor = createWorkflowEditor(runtime);
-  const mountComposition$ = createMountCompositionCommand(
-    editor,
-    compositionGate,
-    compositionQuery$,
-    selectedSuggestionIndexState$,
-    previewSuggestionIndexState$,
-  );
+  const mountComposition$ = command(({ set }, signal: AbortSignal) => {
+    mountCompositionListeners(
+      editor,
+      compositionGate,
+      (query) => {
+        set(compositionQuery$, query);
+        set(selectedSuggestionIndexState$, null);
+        set(previewSuggestionIndexState$, null);
+      },
+      signal,
+    );
+  });
   connectComposerFeedback(feedback, editor);
   const { workflows$, workflowNames } = createComposerWorkflowResources(
     editor,
     draft.hasInput$,
   );
-  const templates = createTemplateSignals(editor, draft);
+  const templates = createTemplateSignals(editor);
   const activeSlashRange$ = createActiveSlashRange(
     editor,
     caretIndex$,
@@ -3436,17 +3432,25 @@ export function createWorkflowComposerSignals(
   const chatThreadSuggestions$ = createComposerChatThreadSuggestions(
     activeChatThreadSuggestionRange$,
   );
-  const closeSuggestionMenu$ = createCloseSuggestionMenuCommand(
-    editor,
-    editorInteractionActiveState$,
-    previewSuggestionIndexState$,
-    caretIndex$,
-    runtime,
+  const closeSuggestionMenu$ = command(
+    ({ set }, restoreEditorFocus = false) => {
+      if (restoreEditorFocus) {
+        // Focus synchronously before dismissing the token, so the focus event
+        // cannot reopen it on a later animation frame.
+        editor.view.focus();
+      }
+      set(editorInteractionActiveState$, editor.isFocused);
+      set(previewSuggestionIndexState$, null);
+      set(caretIndex$, -1);
+      runtime.mentionQueryChange();
+    },
   );
   const focus$ = command(() => {
     editor.commands.focus("end");
   });
+  const deviceChips$ = state<readonly DeviceChip[]>([]);
   const setContainerRef$ = createMountEditorCommand({
+    deviceChips$,
     editor,
     draft,
     runtime,
@@ -3479,14 +3483,11 @@ export function createWorkflowComposerSignals(
     editor,
     setContainerRef$,
     focus$,
-    hasInput$: computed((get) => {
-      return (
-        get(draft.hasInput$) ||
-        get(draft.voiceClipIds$).length > 0 ||
-        get(feedback.active$)
-      );
-    }),
+    hasInput$: createHasInput(editor, draft, feedback, deviceChips$),
     hasTemplateAttachment$: templates.legacy.active$,
+    deviceChips$: computed((get) => {
+      return get(deviceChips$);
+    }),
     templateRequests$: templates.selection.requests$,
     activeSlashRange$,
     activeChatThreadSuggestionRange$,

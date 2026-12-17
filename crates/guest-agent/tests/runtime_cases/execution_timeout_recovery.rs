@@ -57,7 +57,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
         when.method(POST)
             .path("/api/webhooks/run/complete")
             .json_body_includes(format!(
-                r#"{{"exitCode":{},"completion":{{"cliAgentSessionId":"{THREAD_ID}"}}}}"#,
+                r#"{{"exitCode":{},"completion":{{}}}}"#,
                 AGENT_EXECUTION_TIMEOUT_EXIT_CODE
             ));
         then.status(200)
@@ -140,10 +140,6 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
             .expect("timeout diagnostic should record CLI termination")
             .reason,
         CliTerminationReason::ExecutionTimeout
-    );
-    assert_eq!(
-        std::fs::read_to_string(paths.session_id_file())?.trim(),
-        THREAD_ID
     );
     Ok(())
 }

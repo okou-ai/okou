@@ -161,7 +161,11 @@ describe("hosted website email visibility", () => {
               { status: 429 },
             );
           }
-          const share = { userId: `user_${randomUUID().slice(0, 8)}`, email };
+          const share = {
+            userId: `user_${randomUUID().slice(0, 8)}`,
+            email,
+            role: "viewer",
+          };
           shares.push(share);
           return HttpResponse.json({ share });
         },
@@ -230,6 +234,33 @@ describe("hosted website email visibility", () => {
     expect(events.indexOf("share:alice@example.com")).toBeGreaterThan(
       events.indexOf("visibility:private"),
     );
+  });
+
+  it("keeps the site private and accepts a pending invitation for an unregistered external email", async () => {
+    mockPublication();
+    mockSettings();
+    const invitation = {
+      invitationId: randomUUID(),
+      email: "external@example.com",
+      role: "viewer",
+    };
+    server.use(
+      http.post(
+        `${base}/artifacts/${artifactId}/shares`,
+        async ({ request }) => {
+          expect(await request.json()).toEqual({ email: invitation.email });
+          return HttpResponse.json({ invitation }, { status: 202 });
+        },
+      ),
+    );
+    await createHostCommand().parseAsync([
+      ...publishArgs(),
+      "--email",
+      invitation.email,
+    ]);
+    const output = JSON.parse(logs.mock.calls.at(-1)?.[0] ?? "{}");
+    expect(output).toMatchObject({ visibility: "email", shares: [invitation] });
+    expect(events).toContain("visibility:private");
   });
 
   it.each([

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AnimatedTitleText
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
@@ -13,10 +14,11 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
@@ -52,7 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -180,7 +181,7 @@ internal fun ChatListScreen(
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
-    startupSyncPending: Boolean,
+    startupSyncStale: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     forYou: ForYouEntry? = null,
@@ -534,18 +535,11 @@ internal fun ChatListScreen(
                 }
         }
     val unreadFilter = state.filter == ChatListFilter.Unread
-    val startupSyncVisible =
-        remember(startupSyncPending, state.confirmedAt) {
-            startupSyncPending &&
-                state.confirmedAt?.let {
-                    contentReadCacheIsStale(it, System.currentTimeMillis())
-                } == true
-        }
     val syncVisible =
         hasUsableList &&
             (state.listRefreshProgressVisible ||
                 unreadFilter && state.indicatorsRefreshProgressVisible ||
-                startupSyncVisible)
+                startupSyncStale)
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
         remember(groups, pendingByProject) {
@@ -567,7 +561,7 @@ internal fun ChatListScreen(
         newChat = { newChat(null) },
         feedback = feedback,
     ) { viewportHeight, bottomSpace, inlineControls ->
-        val interactive = LocalDestinationInteractive.current
+        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -635,7 +629,7 @@ internal fun ChatListScreen(
                 inboxFocusPending = false
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { interactive }
+        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
         val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
@@ -734,7 +728,7 @@ internal fun ChatListScreen(
                     when {
                         firstLoadFailed ->
                             ContentReadFailure(
-                                R.string.chat_list_first_load_failed,
+                                UiR.string.chat_list_first_load_failed,
                                 Modifier.testTag("chat_list_first_read_status"),
                                 failureLayout =
                                     if (fillFailureViewport) ContentIllustrationLayout.Viewport
@@ -1380,14 +1374,12 @@ private fun Modifier.replacingChat(swipe: ChatArchiveSwipe): Modifier =
 @Composable
 private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
     if (!enabled) ChatNotice(R.string.chat_project_empty)
+    val colors = ListItemDefaults.colors(contentColor = MaterialTheme.colorScheme.primary)
     val label: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painterResource(R.drawable.ic_edit_square),
                 contentDescription = null,
-                tint =
-                    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                    else LocalContentColor.current,
                 modifier = Modifier.size(ChatListLeadingIconSize),
             )
             Spacer(Modifier.width(ChatListLeadingIconGap))
@@ -1399,13 +1391,14 @@ private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
         }
     }
     if (onClick == null) {
-        ListItem(modifier = Modifier.fillMaxWidth()) { label() }
+        ListItem(modifier = Modifier.fillMaxWidth(), enabled = enabled, colors = colors) { label() }
     } else {
         WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface, inset = ChatListRowFocusInset) {
             ListItem(
                 onClick = onClick,
                 enabled = enabled,
                 shapes = chatRowShapes(),
+                colors = colors,
                 modifier =
                     Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
                         role = Role.Button
@@ -1698,7 +1691,7 @@ internal fun DeleteChatDialog(
         Text(
             stringResource(
                 R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
+                chatName?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
             ),
         )
     }
@@ -1804,7 +1797,7 @@ private fun ProjectRow(
             ListItem(
                 onClick = toggle,
                 onLongClick = openMenu,
-                onLongClickLabel = stringResource(R.string.chat_more_actions),
+                onLongClickLabel = stringResource(UiR.string.chat_more_actions),
                 shapes = shapes,
                 modifier =
                     swipeModifier
@@ -1837,55 +1830,57 @@ private fun ProjectRow(
                 ProjectRowContent(name, archived, activity, runningFrame, row)
             }
         }
-        if (menuOpen && canOpenMenu) {
-            val items = buildList {
-                if (newChat != null)
-                    add(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.composer_new_project),
-                            R.drawable.ic_edit_square,
-                        ) {
-                            restoreMenuFocus = false
-                            menuOpen = false
-                            newChat()
-                        },
-                    )
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(R.string.chat_rename_confirm),
-                        R.drawable.ic_edit,
-                        enabled = canRename,
-                    ) {
-                        menuOpen = false
-                        rename(restoreMenuFocus)
-                        restoreMenuFocus = false
-                    },
-                )
-                for (action in organizationActions) {
-                    add(
-                        action.copy(
-                            onClick = {
+        val showMenu = menuOpen && canOpenMenu
+        val items =
+            if (!showMenu) emptyList()
+            else
+                buildList {
+                    if (newChat != null)
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.composer_new_project),
+                                R.drawable.ic_edit_square,
+                            ) {
                                 restoreMenuFocus = false
                                 menuOpen = false
-                                action.onClick()
+                                newChat()
                             },
-                        ),
+                        )
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.chat_rename_confirm),
+                            R.drawable.ic_edit,
+                            enabled = canRename,
+                        ) {
+                            menuOpen = false
+                            rename(restoreMenuFocus)
+                            restoreMenuFocus = false
+                        },
+                    )
+                    for (action in organizationActions) {
+                        add(
+                            action.copy(
+                                onClick = {
+                                    restoreMenuFocus = false
+                                    menuOpen = false
+                                    action.onClick()
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.chat_project_delete),
+                            R.drawable.ic_delete,
+                            enabled = canDelete,
+                            destructive = true,
+                        ) {
+                            menuOpen = false
+                            delete()
+                        },
                     )
                 }
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(R.string.chat_project_delete),
-                        R.drawable.ic_delete,
-                        enabled = canDelete,
-                        destructive = true,
-                    ) {
-                        menuOpen = false
-                        delete()
-                    },
-                )
-            }
-            WorkspaceMenu(items, close = { menuOpen = false })
-        }
+        WorkspaceMenu(expanded = showMenu, items = items, close = { menuOpen = false })
     }
 }
 
@@ -1902,7 +1897,9 @@ private fun ProjectRowContent(
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
+            painterResource(
+                if (collapsed) UiR.drawable.okou_ic_folder else R.drawable.ic_folder_open,
+            ),
             contentDescription = null,
             tint = colors.onSurfaceVariant,
             modifier = Modifier.size(ChatListLeadingIconSize),
@@ -1930,7 +1927,8 @@ private fun ProjectRowContent(
             }
             Icon(
                 painterResource(
-                    if (collapsed) R.drawable.ic_chevron_right else R.drawable.ic_expand_more,
+                    if (collapsed) UiR.drawable.okou_ic_chevron_right
+                    else UiR.drawable.okou_ic_expand_more,
                 ),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
@@ -2078,9 +2076,12 @@ private fun ChatRow(
                         )
                         Spacer(Modifier.width(ChatListLeadingIconGap))
                     }
-                    Text(
-                        title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled),
-                        Modifier.weight(1f),
+                    AnimatedTitleText(
+                        text =
+                            title?.takeIf { it.isNotBlank() }
+                                ?: stringResource(UiR.string.composer_new),
+                        transitionKey = threadId,
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight =
@@ -2090,9 +2091,12 @@ private fun ChatRow(
                 }
             }
         }
-        if (menuOpen && canOpenMenu) {
-            WorkspaceMenu(
-                items =
+        val showMenu = menuOpen && canOpenMenu
+        WorkspaceMenu(
+            expanded = showMenu,
+            items =
+                if (!showMenu) emptyList()
+                else
                     actions.map { action ->
                         WorkspaceMenuItem(
                             stringResource(action.label()),
@@ -2107,9 +2111,8 @@ private fun ChatRow(
                             } else performAction(action)
                         }
                     },
-                close = { menuOpen = false },
-            )
-        }
+            close = { menuOpen = false },
+        )
     }
 }
 
@@ -2151,7 +2154,7 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.MarkRead -> R.drawable.ic_mark_chat_read
         ChatRowAction.MarkUnread -> R.drawable.ic_mark_chat_unread
         ChatRowAction.Mute -> R.drawable.ic_notifications_off
-        ChatRowAction.Unmute -> R.drawable.ic_notifications
+        ChatRowAction.Unmute -> UiR.drawable.okou_ic_notifications
         ChatRowAction.Archive -> R.drawable.ic_archive
         ChatRowAction.Unarchive -> R.drawable.ic_unarchive
         ChatRowAction.Delete -> R.drawable.ic_delete
@@ -2212,7 +2215,7 @@ internal fun ChatListFilter.label() =
 internal fun ChatListFilter.icon() =
     when (this) {
         ChatListFilter.Inbox -> R.drawable.ic_inbox
-        ChatListFilter.Unread -> R.drawable.ic_mail
+        ChatListFilter.Unread -> UiR.drawable.okou_ic_mail
         ChatListFilter.Archived -> R.drawable.ic_archive
         ChatListFilter.Muted -> R.drawable.ic_notifications_off
     }

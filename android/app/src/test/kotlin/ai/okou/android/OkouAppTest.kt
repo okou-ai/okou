@@ -24,9 +24,11 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
+import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.settingsRefreshError
@@ -74,9 +76,10 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -270,7 +273,7 @@ class OkouAppTest {
                             get() = windowSize.value ?: window.containerSize
                     },
             ) {
-                val dark = state.theme.resolveDark(isSystemInDarkTheme())
+                val dark = state.theme.toUiThemeMode().resolveDark(isSystemInDarkTheme())
                 OkouTheme(dark) {
                     val color = MaterialTheme.colorScheme.background
                     val snackbar = remember { SnackbarHostState() }
@@ -299,7 +302,8 @@ class OkouAppTest {
                                                         .collectAsStateWithLifecycle()
                                                         .value
                                                         .settingsCatalogRefreshFailure,
-                                                    R.string.settings_model_catalog_refresh_failed,
+                                                    SettingsR.string
+                                                        .settings_model_catalog_refresh_failed,
                                                     model::dismissCatalogFailure,
                                                 )
                                             }
@@ -545,7 +549,7 @@ class OkouAppTest {
         compose.onNodeWithText(percent, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)
@@ -751,7 +755,7 @@ class OkouAppTest {
         selectAppearance("Dark")
         val notice =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_appearance_sync_failed),
+                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
             )
         notice.assertIsDisplayed()
         compose.onNodeWithText("Dark").assertIsDisplayed()
@@ -772,11 +776,11 @@ class OkouAppTest {
         selectAppearance("Dark")
         val appearanceFailure =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_appearance_sync_failed),
+                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
             )
         val timezoneFailure =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_timezone_save_failed),
+                compose.activity.getString(SettingsR.string.settings_timezone_save_failed),
             )
         appearanceFailure.assertIsDisplayed()
 
@@ -826,7 +830,7 @@ class OkouAppTest {
                     failCatalog.set(true)
                     model.foreground(true)
                 }
-                val message = app.getString(R.string.settings_model_catalog_refresh_failed)
+                val message = app.getString(SettingsR.string.settings_model_catalog_refresh_failed)
                 compose.waitUntilExactlyOneExists(hasText(message), 10_000)
                 val notice = compose.onNodeWithText(message).assertIsDisplayed()
                 compose.mainClock.autoAdvance = false
@@ -914,6 +918,11 @@ class OkouAppTest {
         compose.onNodeWithTag("workspace_new_chat").assertExists()
     }
 
+    private fun waitForSendBeforeResize() {
+        // The editor accepts input while the draft journal is still loading.
+        compose.waitUntilExactlyOneExists(hasContentDescription("Send") and isEnabled(), 5_000)
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortNewChatEditorKeepsTheDraftAndSelectionWhenResized() {
@@ -937,12 +946,16 @@ class OkouAppTest {
         input.performTextReplacement(draft)
         input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
-        input.assertHeightIsEqualTo(160.dp)
+        // Six complete 24dp lines plus 6dp above and below fit under the 160dp cap.
+        input.assertHeightIsEqualTo(156.dp)
+        waitForSendBeforeResize()
 
         resize(479)
         input.assertHeightIsEqualTo(48.dp).assertIsFocused()
         val compactLayouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(compactLayouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(compactLayouts))
+        }
         val compactLayout = compactLayouts.single()
         assertEquals(1, compactLayout.lineCount)
         assertEquals(draft.length, compactLayout.getLineEnd(0))
@@ -961,11 +974,13 @@ class OkouAppTest {
         assertEquals(selection, compactSemantics[SemanticsProperties.TextSelectionRange])
 
         resize(480)
-        input.assertHeightIsEqualTo(144.dp).assertIsFocused()
+        // At the 144dp cap only five complete lines fit with the same padding.
+        input.assertHeightIsEqualTo(132.dp).assertIsFocused()
         assertDraftAndSelection()
 
         resize(520)
-        input.assertHeightIsEqualTo(156.dp)
+        input.assertHeightIsEqualTo(156.dp).assertIsFocused()
+        assertDraftAndSelection()
     }
 
     @Test
@@ -983,7 +998,9 @@ class OkouAppTest {
         val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)
         assertEquals("First line Second line".length, layout.getLineEnd(0))
@@ -1013,6 +1030,7 @@ class OkouAppTest {
         input.performTextReplacement(draft)
         input.performClick().assertIsFocused()
         input.assertHeightIsEqualTo(156.dp)
+        waitForSendBeforeResize()
 
         // Model the space lost to the IME while the editor stays focused.
         for (height in listOf(300.dp, 270.dp, 240.dp, 210.dp)) {
@@ -1108,7 +1126,7 @@ class OkouAppTest {
         compose.onNodeWithText(backToInbox, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(labelLayouts)
+            assertTrue(it(labelLayouts))
         }
         val labelLayout = labelLayouts.single()
         assertTrue(labelLayout.lineCount > 1)

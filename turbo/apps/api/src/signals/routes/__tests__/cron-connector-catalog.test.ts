@@ -407,27 +407,13 @@ function prepareCatalogRunEnv(options?: {
   }
 
   async function completeRunOk(started: StartedCatalogRun): Promise<void> {
-    const cliAgentType =
-      started.execution.cliAgentType === "pi"
-        ? "pi"
-        : started.execution.cliAgentType === "codex"
-          ? "codex"
-          : "claude-code";
-    const cliAgentSessionId =
-      cliAgentType === "pi"
-        ? (started.execution.piSessionId ?? started.threadId)
-        : `bdd-${cliAgentType}-${started.runId}`;
     await accept(
       agentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
-import ai.okou.android.artifacts.messageArtifactLink
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -13,7 +16,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +23,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -48,9 +53,6 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URLDecoder
 import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -114,37 +116,6 @@ internal fun conversationLink(
         return ConversationLink.Chat(threadId.lowercase(Locale.ROOT), anchor)
     }
     return ConversationLink.Web(url, parsed.hasParentTraversal)
-}
-
-private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
-private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
-
-private fun parseMailtoUri(value: String): String? {
-    if (value.any { it.isWhitespace() || it.isISOControl() }) return null
-    val uri =
-        try {
-            URI(value)
-        } catch (_: URISyntaxException) {
-            return null
-        }
-    if (uri.rawFragment != null || !uri.isOpaque) return null
-    val raw = uri.rawSchemeSpecificPart
-    val recipients = raw.substringBefore('?').split(',')
-    if (
-        recipients.any {
-            // RFC 6068 uses percent encoding. Preserve '+' in the local part.
-            !isMailAddress(URLDecoder.decode(it.replace("+", "%2B"), "UTF-8"))
-        }
-    )
-        return null
-    return "mailto:$raw"
-}
-
-private fun isMailAddress(value: String): Boolean {
-    val at = value.indexOf('@')
-    if (at !in 1..64 || value.length - at - 1 !in 1..253) return false
-    return value.substring(0, at).split('.').all { mailLocalPartSegment.matches(it) } &&
-        value.substring(at + 1).split('.').all { mailDomainLabel.matches(it) }
 }
 
 internal data class ConversationLinkActions(
@@ -281,7 +252,76 @@ internal fun ConversationLinkText(
                     }
                 }
             }
-        ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
+        ConversationFormattedText(
+            text,
+            style,
+            key,
+            actions,
+            alignment = alignment,
+            math = inline,
+        )
+    }
+}
+
+@Composable
+internal fun QuotedMathText(text: String, style: TextStyle) {
+    val parts = remember(text) { splitQuotedMath(text) }
+    Column {
+        var index = 0
+        while (index < parts.size) {
+            val start = index
+            val display = parts[start] as? QuotedMathPart.Formula
+            if (display?.displayMode == true) {
+                ConversationDisplayMath(display.formula, style)
+                index++
+                continue
+            }
+            while (
+                index < parts.size && (parts[index] as? QuotedMathPart.Formula)?.displayMode != true
+            ) {
+                index++
+            }
+            val end = index
+            val prose =
+                remember(parts, start, end) {
+                    buildAnnotatedString {
+                        for (part in parts.subList(start, end)) {
+                            when (part) {
+                                is QuotedMathPart.Text -> append(part.value)
+                                is QuotedMathPart.Formula -> appendMath(part.formula)
+                            }
+                        }
+                    }
+                }
+            ConversationLinkText(prose, style, "quote/$start", actions = null)
+        }
+    }
+}
+
+// Travels with the label when Compose slices a paragraph around a card or image.
+internal const val MarkdownSourcePosition = "markdown-source-position"
+
+internal data class InlineLink(
+    val range: AnnotatedString.Range<String>,
+    val link: ConversationLink,
+    val focusKey: String,
+)
+
+internal fun AnnotatedString.inlineLinks(prefix: String): List<InlineLink> {
+    val labels = getStringAnnotations(ConversationLinkAnnotation, 0, length)
+    if (labels.isEmpty()) return emptyList()
+    val positions =
+        getStringAnnotations(MarkdownSourcePosition, 0, length).associate { it.start to it.item }
+    return labels.mapIndexedNotNull { index, range ->
+        val link = conversationLink(range.item) ?: return@mapIndexedNotNull null
+        // Spaces around a linked image do not form a separate text control or preview page.
+        if (
+            link is ConversationLink.Web &&
+                (range.start until range.end).all { text[it].isWhitespace() }
+        )
+            return@mapIndexedNotNull null
+        val origin = positions[range.start] ?: index.toString()
+        InlineLink(range, link, "$prefix/link/$origin")
     }
 }
 
@@ -296,16 +336,11 @@ private fun ConversationFormattedText(
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
 ) {
     val parsedLinks =
-        remember(text, actions != null) {
-            if (actions == null) emptyList()
-            else
-                text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).mapNotNull {
-                    range ->
-                    conversationLink(range.item)?.let { range to it }
-                }
+        remember(text, key, actions != null) {
+            if (actions == null) emptyList() else text.inlineLinks(key)
         }
     val links =
-        if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.second) }
+        if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.link) }
         else parsedLinks
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
@@ -316,10 +351,12 @@ private fun ConversationFormattedText(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val focusFill = onSurface.copy(alpha = 0.16f)
     val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, mathRanges, onSurface, key, focus) {
+        remember(text, links, colors, mathRanges, onSurface) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -354,10 +391,9 @@ private fun ConversationFormattedText(
                     appendSlice(start, end)
                     start = end
                 }
-                for ((range, link) in links) {
+                for ((range, link, focusKey) in links) {
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
-                    val opensInApp = chat || messageArtifactLink(range.item) != null
                     val struckThrough =
                         text.spanStyles.any { span ->
                             span.start <= range.start &&
@@ -380,14 +416,11 @@ private fun ConversationFormattedText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            latestActions.value
-                                ?.takeIf { it.canOpen(link) }
-                                ?.let { current ->
-                                    if (opensInApp || current.isNativeMail(link)) {
-                                        focus?.saveFocusedChild()
-                                    }
-                                    current.open(link, key)
-                                }
+                            if (latestInteractive) {
+                                latestActions.value
+                                    ?.takeIf { it.canOpen(link) }
+                                    ?.open(link, focusKey)
+                            }
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
@@ -409,7 +442,7 @@ private fun ConversationFormattedText(
                         ChatLinkIcon,
                         InlineTextContent(density.chatLinkPlaceholder()) {
                             Icon(
-                                painterResource(R.drawable.ic_chat),
+                                painterResource(UiR.drawable.okou_ic_chat),
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 4.dp),
                                 tint = onSurface,
@@ -437,42 +470,57 @@ private fun ConversationFormattedText(
         return
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
-    LaunchedEffect(actions.restoreKey, key) {
-        if (actions.restoreKey == key) {
-            if (!focus.restoreFocusedChild()) focus.requestFocus()
-            actions.restored()
+    val focusManager = LocalFocusManager.current
+    LaunchedWhenInteractive(actions.restoreKey, links) {
+        val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
+        val index = links.indexOfFirst { it.focusKey == restore }
+        if (index < 0) return@LaunchedWhenInteractive
+        // Text owns its link nodes. After a page is recreated, enter its focus group
+        // and follow native tab order to the link that opened the destination.
+        if (focus.requestFocus()) {
+            for (step in 0 until index) {
+                if (!focusManager.moveFocus(FocusDirection.Next)) break
+            }
         }
+        actions.restored()
     }
     Text(
         rendered,
-        modifier.focusRequester(focus).focusGroup().drawWithCache {
-            val measured = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
-            val corner = CornerRadius(4.dp.toPx())
-            val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
-            val focusInset = 2.dp.toPx()
-            val focusStroke = Stroke(focusInset)
-            // Compose reports the active link style on the measured text.
-            val outlines = buildList {
-                for (span in measured.layoutInput.text.spanStyles) {
-                    if (span.item.background != focusFill) continue
-                    measured.forEachLinkFragment(span.start, span.end) { bounds ->
-                        add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
+        modifier
+            .focusRequester(focus)
+            .focusProperties {
+                canFocus = false
+                if (!interactive) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup()
+            .drawWithCache {
+                val measured = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
+                val corner = CornerRadius(4.dp.toPx())
+                val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
+                val focusInset = 2.dp.toPx()
+                val focusStroke = Stroke(focusInset)
+                // Compose reports the active link style on the measured text.
+                val outlines = buildList {
+                    for (span in measured.layoutInput.text.spanStyles) {
+                        if (span.item.background != focusFill) continue
+                        measured.forEachLinkFragment(span.start, span.end) { bounds ->
+                            add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
+                        }
                     }
                 }
-            }
-            onDrawWithContent {
-                drawContent()
-                for (outline in outlines) {
-                    drawRoundRect(
-                        onSurface,
-                        outline.topLeft,
-                        outline.size,
-                        corner,
-                        style = focusStroke,
-                    )
+                onDrawWithContent {
+                    drawContent()
+                    for (outline in outlines) {
+                        drawRoundRect(
+                            onSurface,
+                            outline.topLeft,
+                            outline.size,
+                            corner,
+                            style = focusStroke,
+                        )
+                    }
                 }
-            }
-        },
+            },
         style = style,
         textAlign = alignment,
         inlineContent = inlineContent,

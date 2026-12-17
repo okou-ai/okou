@@ -36,6 +36,13 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
   }
 
+  /// Authorize a Node rendezvous socket for this host generation
+  public static func computerUseHostRendezvous(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/rendezvous")
+  }
+
   /// Issue realtime credentials for this authorized host generation
   public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
     ApiRoute(
@@ -116,6 +123,9 @@ public enum ApiRoutes {
   /// Get current org
   public static let org = ApiRoute(method: "GET", path: "/api/org")
 
+  /// Check the active session against the organization security policy
+  public static let orgReverification = ApiRoute(method: "GET", path: "/api/org/reverification")
+
   /// Get feature switch overrides
   public static let featureSwitches = ApiRoute(method: "GET", path: "/api/feature-switches")
 
@@ -139,6 +149,11 @@ public enum ApiRoutes {
       method: "PUT",
       path: "/api/remote-devices/\(pathSegment(deviceId))/service-access")
   }
+
+  /// Create or update a personal model provider for the requesting user
+  public static let personalModelProviderUpsert = ApiRoute(
+    method: "POST", path: "/api/me/model-providers"
+  )
 
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(
     CharacterSet(charactersIn: "/"))

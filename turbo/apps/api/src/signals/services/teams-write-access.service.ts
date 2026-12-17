@@ -105,7 +105,6 @@ export const resolveTeamsWriteTarget$ = command(
       readonly runId?: string;
       readonly tenantId?: string;
       readonly allowSource?: boolean;
-      readonly sourceOnly?: boolean;
       readonly preflight?: boolean;
       readonly recipientId?: string;
       readonly body: {
@@ -131,13 +130,6 @@ export const resolveTeamsWriteTarget$ = command(
             signal,
           )
         : undefined;
-    if (args.sourceOnly && !source) {
-      return routeError(
-        404,
-        "The Teams source conversation is no longer authorized for this Run",
-        "NOT_FOUND",
-      );
-    }
     const [ownInstallation] = source
       ? []
       : await get(db$)

@@ -47,20 +47,13 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
   const activeRoute = useGet(activeRoute$);
   const theme = useGet(theme$);
   const authBrand = resolveAuthBrandContext();
-  const signInUrl = buildAuthModeSwitchUrl(
-    "/sign-in",
-    location.search,
-    undefined,
-    location.hash,
-  );
+  const signInUrl = buildAuthModeSwitchUrl(location.search, location.hash);
   const signInRedirectUrl = buildSignInRedirectUrl(
     location.search,
-    undefined,
     location.hash,
   );
   const signUpRedirectUrl = buildSignupRedirectUrl(
     location.search,
-    undefined,
     location.hash,
   );
 

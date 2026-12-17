@@ -133,12 +133,12 @@ HOST_ARCHES='arm-1=aarch64 arm-2=aarch64'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1, arm-2' "$HOST_GROUPS")
 assert_compact_json "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1,arm-2","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1,arm-2","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"}]'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1, arm-2' "$HOST_GROUPS" matrix)
 assert_compact_json "$out"
 assert_no_hosts_field "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"}]'
 
 selected=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1, arm-2' "$HOST_GROUPS" select-context pr-1)
 assert_selected_context_contract "$selected"
@@ -165,12 +165,12 @@ HOST_ARCHES='x86-1=x86_64'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='x86-1' "$HOST_GROUPS")
 assert_compact_json "$out"
-assert_json_eq "$out" '[{"id":"x86_64","label":"x86_64","hosts":"x86-1","target":"x86_64-unknown-linux-musl","unameM":"x86_64","cacheSuffix":"x86_64-musl","assetSuffix":"x86_64-linux"}]'
+assert_json_eq "$out" '[{"id":"x86_64","label":"x86_64","hosts":"x86-1","target":"x86_64-unknown-linux-musl","unameM":"x86_64","assetSuffix":"x86_64-linux"}]'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='x86-1' "$HOST_GROUPS" matrix)
 assert_compact_json "$out"
 assert_no_hosts_field "$out"
-assert_json_eq "$out" '[{"id":"x86_64","label":"x86_64","target":"x86_64-unknown-linux-musl","unameM":"x86_64","cacheSuffix":"x86_64-musl","assetSuffix":"x86_64-linux"}]'
+assert_json_eq "$out" '[{"id":"x86_64","label":"x86_64","target":"x86_64-unknown-linux-musl","unameM":"x86_64","assetSuffix":"x86_64-linux"}]'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='x86-1' "$HOST_GROUPS" target-matrix)
 assert_compact_json "$out"
@@ -187,12 +187,12 @@ HOST_ARCHES='arm-1=aarch64 x86-1=x86_64 x86-2=x86_64'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1,x86-1,x86-2' "$HOST_GROUPS")
 assert_compact_json "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"},{"id":"x86_64","label":"x86_64","hosts":"x86-1,x86-2","target":"x86_64-unknown-linux-musl","unameM":"x86_64","cacheSuffix":"x86_64-musl","assetSuffix":"x86_64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"},{"id":"x86_64","label":"x86_64","hosts":"x86-1,x86-2","target":"x86_64-unknown-linux-musl","unameM":"x86_64","assetSuffix":"x86_64-linux"}]'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1,x86-1,x86-2' "$HOST_GROUPS" matrix)
 assert_compact_json "$out"
 assert_no_hosts_field "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"},{"id":"x86_64","label":"x86_64","target":"x86_64-unknown-linux-musl","unameM":"x86_64","cacheSuffix":"x86_64-musl","assetSuffix":"x86_64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"},{"id":"x86_64","label":"x86_64","target":"x86_64-unknown-linux-musl","unameM":"x86_64","assetSuffix":"x86_64-linux"}]'
 
 selected=$(run_clean AWS_METAL_RUNNER_HOSTS='arm-1,x86-1,x86-2' "$HOST_GROUPS" select-context pr-1)
 assert_selected_context_contract "$selected"
@@ -249,13 +249,13 @@ HOST_ARCHES='arm-1=aarch64 arm-2=aarch64'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS=' arm-1 , , arm-2 ' "$HOST_GROUPS")
 assert_compact_json "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1,arm-2","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","hosts":"arm-1,arm-2","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"}]'
 
 HOST_ARCHES='runner-1.vm3.ai=aarch64 runner_2=aarch64'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS='runner-1.vm3.ai,runner_2' "$HOST_GROUPS" matrix)
 assert_compact_json "$out"
-assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","cacheSuffix":"aarch64-musl","assetSuffix":"aarch64-linux"}]'
+assert_json_eq "$out" '[{"id":"arm64","label":"arm64","target":"aarch64-unknown-linux-musl","unameM":"aarch64","assetSuffix":"aarch64-linux"}]'
 
 out=$(run_clean AWS_METAL_RUNNER_HOSTS=' , ' "$HOST_GROUPS" has-groups)
 [ "$out" = "false" ] || fail "expected whitespace-only host groups to be false, got: ${out}"
@@ -369,16 +369,6 @@ assert_json_eq "$out" '[]'
 
 out=$(run_clean "$HOST_GROUPS" has-groups)
 [ "$out" = "false" ] || fail "expected empty has-groups=false, got: ${out}"
-
-if bash -c '. "$1"; runner_image_cache_suffix ""' bash "$TARGET" >"${TMPDIR}/cache-empty.out" 2>"${TMPDIR}/cache-empty.err"; then
-  fail "expected empty cache suffix target to fail"
-fi
-grep -q "missing runner image target" "${TMPDIR}/cache-empty.err" || fail "expected missing cache suffix target message"
-
-if bash -c '. "$1"; runner_image_cache_suffix powerpc-unknown-linux-musl' bash "$TARGET" >"${TMPDIR}/cache.out" 2>"${TMPDIR}/cache.err"; then
-  fail "expected unsupported cache suffix target to fail"
-fi
-grep -q "unsupported runner image target: powerpc-unknown-linux-musl" "${TMPDIR}/cache.err" || fail "expected unsupported cache suffix message"
 
 if bash -c '. "$1"; runner_image_sccache_architecture ""' bash "$TARGET" >"${TMPDIR}/sccache-empty.out" 2>"${TMPDIR}/sccache-empty.err"; then
   fail "expected empty sccache architecture target to fail"

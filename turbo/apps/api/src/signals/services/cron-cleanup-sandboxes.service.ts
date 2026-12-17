@@ -411,24 +411,19 @@ const cleanupThreadlessRuns$ = command(
   async ({ set }, signal: AbortSignal): Promise<ThreadlessRunCleanupResult> => {
     const db = set(writeDb$);
     const currentTime = nowDate();
-    const candidates = await (async (): Promise<
-      readonly ThreadlessRunCandidate[]
-    > => {
-      const plan = threadlessRunCandidateReadPlan();
-      const rows = await db
-        .select(plan.selection)
-        .from(activeAgentRuns)
-        .where(and(...plan.conditions))
-        .orderBy(asc(activeAgentRuns.createdAt), asc(activeAgentRuns.runId))
-        .limit(THREADLESS_RUN_SWEEP_LIMIT);
-      return rows.map((row) => {
-        return {
-          ...row,
-          status: row.status ?? "pending",
-        };
-      });
-    })();
+    const plan = threadlessRunCandidateReadPlan();
+    const candidateRows = await db
+      .select(plan.selection)
+      .from(activeAgentRuns)
+      .where(and(...plan.conditions))
+      .orderBy(asc(activeAgentRuns.createdAt), asc(activeAgentRuns.runId))
+      .limit(THREADLESS_RUN_SWEEP_LIMIT);
     signal.throwIfAborted();
+    const candidates: readonly ThreadlessRunCandidate[] = candidateRows.map(
+      (row) => {
+        return { ...row, status: row.status ?? "pending" };
+      },
+    );
 
     let cancelled = 0;
     let waiting = 0;
@@ -586,44 +581,41 @@ export const cleanupSandboxes$ = command(
     const threadlessRuns = await set(cleanupThreadlessRuns$, signal);
     signal.throwIfAborted();
 
-    await (async (signal: AbortSignal): Promise<number> => {
-      const candidates = db
-        .select({ runId: agentRunConnectorDiagnosticRegistrations.runId })
-        .from(agentRunConnectorDiagnosticRegistrations)
-        .leftJoin(
-          activeAgentRuns,
-          eq(
-            activeAgentRuns.runId,
-            agentRunConnectorDiagnosticRegistrations.runId,
-          ),
-        )
-        .where(
-          or(
-            isNull(activeAgentRuns.runId),
-            inArray(activeAgentRuns.status, TERMINAL_RUN_STATUSES),
-          ),
-        )
-        .orderBy(
-          agentRunConnectorDiagnosticRegistrations.createdAt,
+    const diagnosticCandidates = db
+      .select({ runId: agentRunConnectorDiagnosticRegistrations.runId })
+      .from(agentRunConnectorDiagnosticRegistrations)
+      .leftJoin(
+        activeAgentRuns,
+        eq(
+          activeAgentRuns.runId,
           agentRunConnectorDiagnosticRegistrations.runId,
-        )
-        .limit(CONNECTOR_DIAGNOSTIC_REGISTRATION_CLEANUP_BATCH_SIZE);
-      const deleted = await db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          inArray(agentRunConnectorDiagnosticRegistrations.runId, candidates),
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId });
-      signal.throwIfAborted();
-
-      if (deleted.length > 0) {
-        L.debug("Cleaned up terminal connector diagnostic registrations", {
-          count: deleted.length,
-        });
-      }
-      return deleted.length;
-    })(signal);
+        ),
+      )
+      .where(
+        or(
+          isNull(activeAgentRuns.runId),
+          inArray(activeAgentRuns.status, TERMINAL_RUN_STATUSES),
+        ),
+      )
+      .orderBy(
+        agentRunConnectorDiagnosticRegistrations.createdAt,
+        agentRunConnectorDiagnosticRegistrations.runId,
+      )
+      .limit(CONNECTOR_DIAGNOSTIC_REGISTRATION_CLEANUP_BATCH_SIZE);
+    const { rowCount: deletedDiagnosticCount } = await db
+      .delete(agentRunConnectorDiagnosticRegistrations)
+      .where(
+        inArray(
+          agentRunConnectorDiagnosticRegistrations.runId,
+          diagnosticCandidates,
+        ),
+      );
     signal.throwIfAborted();
+    if ((deletedDiagnosticCount ?? 0) > 0) {
+      L.debug("Cleaned up terminal connector diagnostic registrations", {
+        count: deletedDiagnosticCount ?? 0,
+      });
+    }
     await tapError(set(cleanupExpiredOnboardingDrafts$), () => {
       L.warn("Could not remove expired onboarding drafts");
     });

@@ -13,9 +13,9 @@ use guest_contracts::exec_terminal::EXEC_OUTPUT_DRAIN_DEADLINE;
 use guest_control_proto::{
     self, DecodeWithError, MSG_EXEC_CANCEL, MSG_EXEC_CONTROL, MSG_EXEC_START,
     MSG_GUEST_DNS_READINESS, MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST,
-    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
-    MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE, MSG_WRITE_FILES,
-    MSG_WRITE_PRIVATE_FILES,
+    MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_HOME_DRIVE_MOUNT,
+    MSG_MEMORY_SNAPSHOT, MSG_QUIESCE_OPERATIONS, MSG_READY, MSG_RESUME_OPERATIONS, MSG_WRITE_FILE,
+    MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
 };
 
 use self::dispatcher::{ConnectionDispatcher, DispatchOutcome};
@@ -36,6 +36,8 @@ const VSOCK_CID_HOST: u32 = 2;
 
 /// Read buffer size for the connection event loop (local tuning constant).
 const READ_BUFFER_SIZE: usize = 64 * 1024; // 64KB
+#[cfg(target_os = "linux")]
+const THREAD_STORAGE_APPLY_PREWARM: &str = "gctl-prewarm";
 enum ConnectionEnd {
     Closed { stable: bool },
     Shutdown,
@@ -128,6 +130,7 @@ fn is_real_host_work_message(msg_type: u8) -> bool {
             | MSG_GUEST_STATE_RESTORE
             | MSG_GUEST_STORAGE_MANIFEST
             | MSG_GUEST_STORAGE_MANIFEST_NEXT
+            | MSG_GUEST_STORAGE_MANIFEST_CONCURRENT
             | guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS
             | MSG_HOME_DRIVE_MOUNT
             | MSG_QUIESCE_OPERATIONS
@@ -153,6 +156,61 @@ impl ConnectionPrograms {
             guest_storage_manifest: GuestStorageManifestProgram::production(),
             home_drive_mount: HomeDriveMountProgram::production(),
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn should_prewarm_storage_apply(
+    process_containment_mode: ProcessContainmentMode,
+    program: &GuestStorageManifestProgram,
+) -> bool {
+    matches!(
+        process_containment_mode,
+        ProcessContainmentMode::BuildConfigured
+    ) && program.is_production()
+}
+
+#[cfg(target_os = "linux")]
+fn prewarm_binary_page_cache(path: &std::path::Path) -> io::Result<u64> {
+    let mut file = std::fs::File::open(path)?;
+    let mut buf = [0u8; READ_BUFFER_SIZE];
+    let mut total = 0u64;
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => total = total.saturating_add(n as u64),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Populate the Linux page cache for `guest-storage-apply` off the `MSG_READY`
+/// critical path so the first storage batch avoids cold binary demand-paging.
+#[cfg(target_os = "linux")]
+fn maybe_prewarm_storage_apply(
+    process_containment_mode: ProcessContainmentMode,
+    program: &GuestStorageManifestProgram,
+) {
+    if !should_prewarm_storage_apply(process_containment_mode, program) {
+        return;
+    }
+    static PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
+    if PREWARM_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Err(error) = thread::Builder::new()
+        .name(THREAD_STORAGE_APPLY_PREWARM.to_owned())
+        .spawn(|| {
+            let _ = prewarm_binary_page_cache(std::path::Path::new(
+                guest_contracts::guest_binary::STORAGE_APPLY_PATH,
+            ));
+        })
+    {
+        log(
+            "WARN",
+            &format!("Failed to spawn guest-storage-apply pre-warm thread: {error}"),
+        );
     }
 }
 
@@ -547,6 +605,8 @@ fn handle_connection_with_outcome(
             .map_err(unstable_connection_failure)?;
     }
     log("INFO", "Sent ready signal");
+    #[cfg(target_os = "linux")]
+    maybe_prewarm_storage_apply(process_containment_mode, &programs.guest_storage_manifest);
 
     let mut session = ConnectionSession::new();
     let dispatcher = ConnectionDispatcher::new(
@@ -587,6 +647,14 @@ fn handle_connection_with_outcome(
                         large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
                     )
                     .map(|frame| (MSG_GUEST_STORAGE_MANIFEST_NEXT, frame))
+            })
+            .or_else(|| {
+                decoder
+                    .take_incomplete_frame(
+                        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
+                        large_frame::STREAMED_STORAGE_PAYLOAD_BYTES,
+                    )
+                    .map(|frame| (MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, frame))
             })
         {
             let Some((payload, retained)) =

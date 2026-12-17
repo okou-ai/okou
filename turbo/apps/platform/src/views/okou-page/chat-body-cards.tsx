@@ -1,3 +1,4 @@
+import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useCardReceipt } from "./use-card-receipt.ts";
@@ -18,6 +19,7 @@ import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-bod
 import type { PermissionSignals } from "../../signals/chat-page/permission-card-signals.ts";
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
+import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   applyPermissionAndResumeChat$,
@@ -48,6 +50,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -80,11 +83,8 @@ import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 type ChatImagePreviewLinkProps = {
   alt: string;
   ariaLabel: string;
-  imageClassName: string;
-  linkClassName: string;
   load: ImageLoadSignals;
   onPreview: () => void;
-  placeholderClassName: string;
   resourceUrl$: ArtifactSignals["resourceUrl$"];
   thumbnailSource$: ArtifactSignals["thumbnailSource$"];
   url: string;
@@ -119,11 +119,8 @@ const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
 function ChatImagePreviewLink({
   alt,
   ariaLabel,
-  imageClassName,
-  linkClassName,
   load,
   onPreview,
-  placeholderClassName,
   resourceUrl$,
   thumbnailSource$,
   url,
@@ -161,17 +158,14 @@ function ChatImagePreviewLink({
       onClick={openPreview}
       className={cn(
         "group/image-preview inline-grid self-start grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] align-top overflow-hidden",
-        linkClassName,
+        CHAT_INLINE_IMAGE_PREVIEW_CLASS,
       )}
       aria-label={ariaLabel}
     >
       {showPlaceholder && (
         <span
           data-testid="chat-image-preview-loading"
-          className={cn(
-            "col-start-1 row-start-1 z-10 flex min-h-0 min-w-0 items-center justify-center bg-muted/70 text-muted-foreground",
-            placeholderClassName,
-          )}
+          className="col-start-1 row-start-1 z-10 flex h-full w-full min-h-0 min-w-0 items-center justify-center bg-muted/70 text-muted-foreground"
         >
           {imageStatus === "loading" ? (
             <Loader2 size={18} className="animate-spin" />
@@ -189,8 +183,7 @@ function ChatImagePreviewLink({
           onLoad={markLoaded}
           onError={markFailed}
           className={cn(
-            "col-start-1 row-start-1 min-h-0 min-w-0",
-            imageClassName,
+            "col-start-1 row-start-1 block h-full w-full min-h-0 min-w-0 object-contain",
             showPlaceholder && "opacity-0",
           )}
         />
@@ -368,6 +361,9 @@ function renderMarkdownActionCard(
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
     }
+    case "gmail-attachment": {
+      return <GmailAttachmentCard input$={card.signals} />;
+    }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;
     }
@@ -412,11 +408,8 @@ export function MessageMediaPreview({
       <ChatImagePreviewLink
         alt={filename}
         ariaLabel={ariaLabel}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
         onPreview={onPreview}
         load={signals.previewImageLoad}
-        placeholderClassName="h-full w-full"
         resourceUrl$={signals.linkUrl$}
         thumbnailSource$={signals.thumbnailSource$}
         url={signals.url}
@@ -863,6 +856,8 @@ function usePermissionActionState(signals: PermissionSignals) {
   // useLastLoadable retains the settled result during refresh and publishes errors.
   const grantsRead = useLastLoadable(signals.grants$);
   const metadataRead = useLastLoadable(signals.metadata$);
+  const metadataState = useLoadableState(signals.metadata$);
+  const grantsState = useLoadableState(signals.grants$);
   const [save, applyGrant] = useLoadableSet(applyPermissionAndResumeChat$);
 
   const readStates = new Set([
@@ -962,15 +957,20 @@ function usePermissionActionState(signals: PermissionSignals) {
       : null;
   }
 
-  return { status, expiresAt: grantExpiry(), metadata, applyGrant };
+  const refreshing = metadataState === "loading" || grantsState === "loading";
+  return { status, expiresAt: grantExpiry(), metadata, refreshing, applyGrant };
 }
 
 function PermissionActionEditor({
   signals,
+  metadata,
+  refreshing,
   saving,
   applyGrant,
 }: {
   signals: PermissionSignals;
+  metadata: PlatformConnectorPermissionMetadata;
+  refreshing: boolean;
   saving: boolean;
   applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
 }) {
@@ -988,14 +988,14 @@ function PermissionActionEditor({
     DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
 
   const onClick = () => {
-    if (saving) {
+    if (saving || refreshing) {
       return;
     }
     detach(
       applyGrant(
         {
           owner: signals.owner,
-          connectorSlug: signals.connectorSlug,
+          metadata,
           permission: signals.permission,
           action: signals.action,
           ...(expirationAvailable ? { expiresIn } : {}),
@@ -1022,7 +1022,7 @@ function PermissionActionEditor({
       )}
       <button
         type="button"
-        disabled={saving}
+        disabled={saving || refreshing}
         onClick={onClick}
         className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
       >
@@ -1045,7 +1045,7 @@ function PermissionActionCardContent({
   signals: PermissionSignals;
 }) {
   const { t } = useTranslation();
-  const { status, expiresAt, metadata, applyGrant } =
+  const { status, expiresAt, metadata, refreshing, applyGrant } =
     usePermissionActionState(signals);
   const receipt = useCardReceipt(signals, status.kind === "applied");
   const error =
@@ -1134,11 +1134,15 @@ function PermissionActionCardContent({
                 {status.label}
               </span>
             ) : (
-              <PermissionActionEditor
-                signals={signals}
-                saving={status.kind === "saving"}
-                applyGrant={applyGrant}
-              />
+              metadata && (
+                <PermissionActionEditor
+                  signals={signals}
+                  metadata={metadata}
+                  refreshing={refreshing}
+                  saving={status.kind === "saving"}
+                  applyGrant={applyGrant}
+                />
+              )
             )}
           </div>
         )

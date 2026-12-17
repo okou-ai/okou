@@ -260,9 +260,8 @@ impl ExecutorInvocation {
                         home_image: None,
                         home_reuse_result: None,
                         startup_report: None,
-                        discovered_cli_agent_session_id: None,
-                        restored_session_identity: None,
                         memory_published: false,
+                        deferred_completion: None,
                     },
                     exit_code,
                     err,
@@ -284,7 +283,6 @@ struct FinalizationPhase {
     profile_name: String,
     rootfs_hash: String,
     reuse_key: Option<String>,
-    cli_agent_session_id: Option<String>,
     device_rate_limits: Option<sandbox::DeviceRateLimits>,
     guest_timezone_intent: GuestTimezoneIntent,
     factory: SharedFactory,
@@ -317,7 +315,6 @@ impl FinalizationPhase {
             profile_name,
             rootfs_hash,
             reuse_key,
-            cli_agent_session_id,
             device_rate_limits,
             guest_timezone_intent,
             factory,
@@ -355,6 +352,7 @@ impl FinalizationPhase {
             };
         }
         let executor::ExecuteOutcome {
+            deferred_completion: _,
             failure: _,
             sandbox_reuse_disposition,
             storage_fingerprints,
@@ -364,14 +362,11 @@ impl FinalizationPhase {
             home_image,
             home_reuse_result: _,
             startup_report: _,
-            discovered_cli_agent_session_id,
-            restored_session_identity,
             memory_published: _,
         } = outcome;
         #[cfg(test)]
         test_observer.record(StartLoopEvent::ExecutorCompleted {
             run_id,
-            discovered_cli_agent_session_id: discovered_cli_agent_session_id.clone(),
             sandbox_reuse_disposition,
         });
         // Cancellation can arrive after terminal logging or while
@@ -384,9 +379,6 @@ impl FinalizationPhase {
             profile_name,
             rootfs_hash,
             reuse_key,
-            cli_agent_session_id,
-            discovered_cli_agent_session_id,
-            restored_session_identity,
             source_ip,
             network_log_session,
             home_image,
@@ -588,11 +580,6 @@ pub(super) async fn run_job(
     let (context, completion_auth, active_input_source) = job.into_parts();
     let run_id = context.run_id;
     let reuse_key = context.reuse_key().map(str::to_owned);
-    let cli_agent_session_id = if executor::validate_resume_session_id(&context).is_ok() {
-        context.cli_agent_session_id().map(String::from)
-    } else {
-        None
-    };
     let guest_timezone_intent = GuestTimezoneIntent::from_context(&context);
     let vcpu = job_profile.vcpu;
     let memory_mb = job_profile.memory_mb;
@@ -712,7 +699,6 @@ pub(super) async fn run_job(
         profile_name,
         rootfs_hash,
         reuse_key,
-        cli_agent_session_id,
         device_rate_limits: job_device_rate_limits,
         guest_timezone_intent,
         factory,
@@ -767,7 +753,7 @@ pub(super) async fn run_job(
             executor_result.outcome.failure.as_ref(),
         );
 
-        let completion_payload = CompletionPayload::new(
+        let mut completion_payload = CompletionPayload::new(
             run_id,
             executor_result.exit_code,
             failure_reason,
@@ -775,6 +761,7 @@ pub(super) async fn run_job(
             active_sandbox.current(),
             completion_auth,
         );
+        completion_payload.deferred_completion = executor_result.outcome.deferred_completion.take();
         let warm_memory = executor_result.outcome.memory_published
             && executor_result.exit_code == 0
             && !cancelled_for_log;

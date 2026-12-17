@@ -39,7 +39,12 @@ struct DesktopView: View {
           VStack(spacing: 18) {
             BrandImage(name: "symbol").frame(width: 92, height: 92)
             ProgressView().controlSize(.small)
-            Text("Preparing").font(.system(size: 18, weight: .semibold))
+            if let notice = model.connectionNotice {
+              Text(notice).multilineTextAlignment(.center).frame(maxWidth: 320)
+              Button("Details") { model.showDiagnostics = true }
+            } else {
+              Text("Preparing").font(.system(size: 18, weight: .semibold))
+            }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.ready && model.windowMode == .logs {
           VStack(spacing: 0) {
@@ -60,7 +65,7 @@ struct DesktopView: View {
                   accountCard
                   permissionCard
                 }
-                if let error = model.error ?? model.runtime.lastError {
+                if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle")
                     Text(error).frame(maxWidth: .infinity, alignment: .leading)
@@ -218,8 +223,7 @@ struct DesktopView: View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         if model.online {
-          let size: CGFloat = (model.accessState?.services?.count ?? 0) > 1 ? min(144, max(64, height - 458)) : 240
-          Radar().scaleEffect(size / 240).frame(width: size, height: size)
+          Radar().frame(width: 240, height: 240)
         } else {
           BrandImage(name: "symbol").frame(width: 108, height: 108)
             .background(
@@ -241,13 +245,6 @@ struct DesktopView: View {
           }
           .font(.system(size: 12.5)).foregroundStyle(Color(red: 0.604, green: 0.639, blue: 0.686))
           .padding(.top, 6)
-          if let access = model.accessState {
-            if let services = access.services {
-              serviceAccessCard(access, services: services).padding(.top, 20)
-            } else {
-              remoteAccessCard(access).padding(.top, 20)
-            }
-          }
         } else {
           Button {
             model.goOnline()
@@ -261,68 +258,29 @@ struct DesktopView: View {
       footerBar
     }
   }
-  private func serviceAccessCard(_ access: RemoteDeviceAccessState, services: [ServicePolicy]) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if services.first?.service != .mac {
-        HStack {
-          Text(access.ownerAccess ? "Agent permissions" : "Permissions").font(.system(size: 16, weight: .semibold))
-          Spacer()
-          Text(access.serviceSummary(at: model.accessNow)).foregroundStyle(muted)
-        }.frame(height: 44)
-        Divider()
+  private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
+    Menu {
+      if target == .mac { Text("Includes network access on this older Mac") }
+      ForEach(model.accessState?.serviceOptions ?? [], id: \.self) { option in
+        Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(.service(target, option)) }
       }
-      ForEach(services, id: \.service) { policy in
-        if policy.service != services.first?.service { Divider() }
-        HStack(spacing: 10) {
-          if policy.service != .mac {
-            Image(systemName: serviceIcon(policy.service)).frame(width: 18)
-          }
-          VStack(alignment: .leading, spacing: 2) {
-            Text(policy.title).font(.system(size: 14, weight: .medium))
-            if policy.service == .desktop { ScreenSharingStatus() }
-          }
-          Spacer()
-          Menu {
-            ForEach(ServiceAccessOption.allCases, id: \.self) { option in
-              Button(option.title) { model.setAccess(.service(policy.service, option)) }
-            }
-          } label: {
-            HStack {
-              Text(policy.label(at: model.accessNow)).monospacedDigit().lineLimit(2)
-              Spacer()
-              Image(systemName: "chevron.down").foregroundStyle(muted)
-            }
-            .padding(.horizontal, 12).frame(width: 180, height: 36)
-            .contentShape(Rectangle())
-            .background(hoveredService == policy.service ? foreground.opacity(0.035) : .clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
-          }
-          .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
-          .onHover { hoveredService = $0 ? policy.service : nil }
-          .accessibilityLabel(policy.title)
-          .accessibilityValue(policy.label(at: model.accessNow))
-          .disabled(model.accessUpdating)
-        }.frame(height: 52)
+    } label: {
+      HStack {
+        Text(label).monospacedDigit().lineLimit(2)
+        Spacer()
+        Image(systemName: "chevron.down").foregroundStyle(muted)
       }
-      accessError
+      .padding(.horizontal, 12).frame(width: 180, height: 36)
+      .contentShape(Rectangle())
+      .background(hoveredService == target ? foreground.opacity(0.035) : .clear,
+                  in: RoundedRectangle(cornerRadius: 8))
+      .overlay { RoundedRectangle(cornerRadius: 8).stroke(foreground.opacity(0.18)) }
     }
-    .foregroundStyle(foreground)
-    .padding(.horizontal, 22).padding(.vertical, 8)
-    .frame(maxWidth: 488)
-    .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 24))
-    .overlay { RoundedRectangle(cornerRadius: 24).stroke(foreground.opacity(0.12)) }
-  }
-
-  private func serviceIcon(_ service: ServicePolicy.Service) -> String {
-    switch service {
-    case .exec: return "terminal"
-    case .fs: return "folder"
-    case .resources: return "chart.bar"
-    case .forward: return "arrow.left.arrow.right"
-    case .desktop: return "desktopcomputer"
-    default: return "lock"
-    }
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).frame(width: 180)
+    .onHover { hoveredService = $0 ? target : nil }
+    .accessibilityLabel(title)
+    .accessibilityValue(label)
+    .disabled(model.accessUpdating)
   }
 
   @ViewBuilder private var accessError: some View {
@@ -1324,13 +1282,52 @@ struct DesktopView: View {
         }
       }
       Section("Permissions") {
+        if let access = model.accessState {
+          if let target = access.accessTarget {
+            LabeledContent("Agent access") {
+              accessMenu(target, title: "Agent access", label: access.accessLabel(at: model.accessNow))
+            }
+            accessError
+          } else if access.services == nil {
+            remoteAccessCard(access)
+          }
+        }
         settingsPermissionRow(
           "Accessibility", granted: model.permissions["accessibility"].bool == true, screen: false)
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
-        if model.accessState?.services?.first?.service == .mac {
-          ScreenSharingStatus()
+        Text("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      if model.antigravityAvailable {
+        Section("Subscriptions") {
+          LabeledContent("Antigravity") {
+            HStack(spacing: 8) {
+              if model.subscriptionSyncing {
+                ProgressView().controlSize(.small)
+              }
+              Button(model.subscriptionSyncing ? "Syncing..." : "Sync Subscription") {
+                model.syncAntigravitySubscription()
+              }
+              .disabled(model.subscriptionSyncing || model.busy)
+            }
+          }
+          if let message = model.subscriptionSyncMessage {
+            Label {
+              Text(message)
+            } icon: {
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            .font(.caption)
+          }
+          if let error = model.subscriptionSyncError {
+            Text(error)
+              .font(.caption)
+              .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
+          }
+          Text("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
+            .font(.caption).foregroundStyle(.secondary)
         }
       }
       Section("Account") {
@@ -1559,38 +1556,6 @@ private struct WorkspaceButtonStyle: ButtonStyle {
           primary ? .clear : foreground.opacity(0.12), lineWidth: 1 / displayScale)
       }
       .opacity(isEnabled ? 1 : 0.5)
-  }
-}
-
-private struct ScreenSharingStatus: View {
-  @State private var available: Bool?
-  @State private var refresh = 0
-
-  var body: some View {
-    Group {
-      switch available {
-      case nil:
-        Text("Checking Screen Sharing…")
-      case true:
-        Text("Screen Sharing available")
-      case false:
-        HStack(spacing: 5) {
-          Text("Screen Sharing unavailable")
-          Link(
-            "Settings",
-            destination: URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!
-          ).foregroundStyle(Color.accentColor)
-        }.fixedSize()
-      }
-    }
-    .font(.system(size: 11)).foregroundStyle(muted)
-    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-      refresh += 1
-    }
-    .task(id: refresh) {
-      let result = await ScreenSharing.isAvailable()
-      if !Task.isCancelled { available = result }
-    }
   }
 }
 

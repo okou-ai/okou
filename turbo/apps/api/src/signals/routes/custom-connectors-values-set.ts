@@ -40,6 +40,7 @@ export const customConnectorsValuesSetRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
+        reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
         requiredCapability: "connector:write",
       },

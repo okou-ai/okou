@@ -117,7 +117,6 @@ const SESSION_HEADERS = Object.freeze({
 });
 const CLAUDE_MODEL = "claude-fable-5-1";
 const ONE_HOUR_MS = 60 * 60 * 1000;
-const MCP_PROMPT_INVENTORY_LIMIT = 20;
 
 const SLACK_TARGET = Object.freeze({
   kind: "builtin" as const,
@@ -616,18 +615,14 @@ function prepareRunEnvironment(
     }
   }
 
-  async function completeRunOk(started: StartedRun, sessionId: string) {
+  async function completeRunOk(started: StartedRun) {
     await accept(
       agentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -931,14 +926,8 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         firstRun.execution.appendSystemPrompt ?? "",
         "# MCP Connectors",
       );
-      expect(mcpPromptSection).toContain(`\`${mcpCreated.body.slug}\``);
       expect(mcpPromptSection).toContain("okou mcp list --json");
-      expect(mcpPromptSection).toContain(
-        "okou mcp list-tools <connector-slug> --json",
-      );
-      expect(mcpPromptSection).toContain(
-        "okou mcp call <connector-slug> <tool-name>",
-      );
+      expect(mcpPromptSection).not.toContain(mcpCreated.body.slug);
       expect(mcpPromptSection).not.toContain(httpCreated.body.slug);
       expect(mcpPromptSection).not.toContain("Unique Runtime MCP Display");
       expect(mcpPromptSection).not.toContain(mcpHost);
@@ -1122,11 +1111,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ]);
 
       for (const synced of [syncMoved, syncUnexpectedVars]) {
-        expectCustomSyncAvailable(
-          synced.body.results,
-          mcpConn.body.connectionId,
-          `https://${mcpHost}/v2/mcp`,
-        );
+        expect(synced.body.results[0]).toMatchObject({
+          state: "absent",
+          reason: "connector-unavailable",
+        });
       }
 
       await accept(
@@ -1947,11 +1935,11 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
           headers: bearerHeaders(started.execution.firewallToken),
           body: customAuthBody,
         }),
-        [200],
+        [424],
       );
-      expect(authAfterFailedWakeup.body.headers).toStrictEqual({
-        Authorization: "Bearer custom-secret-value",
-      });
+      expect(authAfterFailedWakeup.body.error.code).toBe(
+        "CONNECTOR_NOT_CONFIGURED",
+      );
 
       // Replace auth fields (removing `secret`) -> 424 CONNECTOR_NOT_CONFIGURED.
       await accept(
@@ -2210,14 +2198,14 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
   );
 
   it(
-    "run-lifecycle-custom-connectors.bdd-008 bounds authorized MCP awareness for an initial Claude run",
+    "run-lifecycle-custom-connectors.bdd-008 directs MCP discovery to the CLI without disclosing the inventory for an initial Claude run",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const envSetup = prepareRunEnvironment({ nativeClaude: true });
       const { actor } = envSetup;
       await envSetup.awaitBootstrap();
 
-      const totalConnected = MCP_PROMPT_INVENTORY_LIMIT + 1;
+      const totalConnected = 21;
       const connectedIndices = Array.from(
         { length: totalConnected },
         (_, idx) => {
@@ -2394,31 +2382,13 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       expect(started.execution.cliAgentType).toBe("claude-code");
       const prompt = started.execution.appendSystemPrompt ?? "";
       expect(prompt).toContain("# Agent Tools");
+      expect(prompt).toContain("okou connector custom share");
       const mcpSection = extractPromptSection(prompt, "# MCP Connectors");
 
-      const sortedSlugs = createdConnected
-        .map((entry) => {
-          return entry.body.slug;
-        })
-        .sort();
-      const includedSlugs = sortedSlugs.slice(0, MCP_PROMPT_INVENTORY_LIMIT);
-      const omittedSlug = sortedSlugs[MCP_PROMPT_INVENTORY_LIMIT];
-      if (!omittedSlug) {
-        throw new Error("Expected one omitted MCP slug");
+      expect(mcpSection).toContain("okou mcp list --json");
+      for (const entry of createdConnected) {
+        expect(mcpSection).not.toContain(entry.body.slug);
       }
-
-      const listedLines = mcpSection.split("\n").filter((line) => {
-        return line.startsWith("- `");
-      });
-      expect(listedLines).toStrictEqual(
-        includedSlugs.map((slug) => {
-          return `- \`${slug}\``;
-        }),
-      );
-      expect(mcpSection).toContain(
-        "- 1 additional authorized MCP connector was omitted from this prompt",
-      );
-      expect(mcpSection).not.toContain(omittedSlug);
       expect(mcpSection).not.toContain(unconnectedCreated.body.slug);
       expect(mcpSection).not.toContain(disabledCreated.body.slug);
       expect(mcpSection).not.toContain("BoundedDisplayName-");
@@ -2866,9 +2836,53 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       );
       const connectionId = await envSetup.connectCustomOAuth(created.body.id);
 
+      const sibling = await accept(
+        customConnectorsApi.create({
+          headers: signIn(actor),
+          body: {
+            kind: "mcp",
+            displayName: "Public MCP",
+            endpoint: "https://public-mcp.example.test/mcp",
+            transport: "streamable-http",
+            authMode: "none",
+            fields: [],
+            headerInjections: [],
+            queryInjections: [],
+          },
+        }),
+        [201],
+      );
+      const publicAccount = await accept(
+        customConnectorValuesApi.set({
+          headers: signIn(actor),
+          params: { id: sibling.body.id },
+          body: { values: [], account: { intent: "add" } },
+        }),
+        [200],
+      );
+
       const started = await envSetup.startRun({
         prompt: "Resolve OAuth credentials for MCP connector",
       });
+      const list = await accept(
+        mcpConnectorsApi.list({
+          headers: bearerHeaders(okouTokenFromExecution(started.execution)),
+        }),
+        [200],
+      );
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          connectionId,
+          endpoint,
+          runtimeAvailable: true,
+        }),
+      );
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          connectionId: publicAccount.body.connectionId,
+          runtimeAvailable: true,
+        }),
+      );
       expect(JSON.stringify(started.execution)).not.toContain(
         "custom-oauth-initial-access-token",
       );
@@ -3717,7 +3731,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         prompt: "Run that completes cleanly",
         model: CLAUDE_MODEL,
       });
-      await envSetup.completeRunOk(completedRun, `cli-ok-${randomUUID()}`);
+      await envSetup.completeRunOk(completedRun);
 
       const failedRun = await envSetup.startRun({
         prompt: "Run that fails",
@@ -3808,8 +3822,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
       expect(firstRun.execution.networkPolicies?.slack).toBeDefined();
 
-      const sessionId = `session-${randomUUID().replaceAll("-", "")}`;
-      await envSetup.completeRunOk(firstRun, sessionId);
+      await envSetup.completeRunOk(firstRun);
 
       const firstStatus = await runs.readThreadRunOutcome(
         actor,
@@ -3823,12 +3836,8 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         threadId: firstRun.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        sessionId,
-      );
-      expect(continuation.execution.nativeContinuation.generationRunId).toBe(
-        firstRun.runId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
+
       expect(continuation.execution.networkPolicies?.slack).toBeDefined();
     },
   );

@@ -4,9 +4,7 @@ import {
 } from "@okouai/api-contracts/validators/audit-events";
 import type {
   AuditAction,
-  AuditActorType,
   AuditEvent,
-  AuditOutcome,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
@@ -14,10 +12,7 @@ import { uuid } from "zod";
 
 export type AuditTypeFilter = "all" | AuditType;
 export type AuditActionFilter = "all" | AuditAction;
-export type AuditOutcomeFilter = "all" | AuditOutcome;
-export type AuditActorFilter = "all" | AuditActorType;
 export type AuditTimeRange = "any" | "24h" | "7d" | "30d";
-export type AuditPageSize = 25 | 50 | 100;
 
 type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
 
@@ -35,19 +30,13 @@ export interface AuditResourceOption extends AuditResourceSelection {
 export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
-  readonly outcome: AuditOutcomeFilter;
-  readonly actorType: AuditActorFilter;
   readonly timeRange: AuditTimeRange;
   readonly resourceKey: string;
-  readonly q: string;
-  readonly threadId: string | null;
   readonly runId: string | null;
-  readonly limit: AuditPageSize;
 }
 
-const DEFAULT_AUDIT_PAGE_SIZE: AuditPageSize = 25;
-
-export const AUDIT_PAGE_SIZES: readonly AuditPageSize[] = [25, 50, 100];
+/** Rows fetched per request; "Load more" appends the next page. */
+export const AUDIT_PAGE_LIMIT = 25;
 
 export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
   "any",
@@ -70,7 +59,8 @@ export function parseAuditActionFilter(
 ): AuditActionFilter {
   if (
     value !== null &&
-    ((CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
+    (value === "verification.checked" ||
+      (CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
       (REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(
         value,
       ))
@@ -80,40 +70,12 @@ export function parseAuditActionFilter(
   return "all";
 }
 
-export function parseAuditOutcomeFilter(
-  value: string | null,
-): AuditOutcomeFilter {
-  if (value === "success" || value === "failure" || value === "denied") {
-    return value;
-  }
-  return "all";
-}
-
-export function parseAuditActorFilter(value: string | null): AuditActorFilter {
-  if (value === "user" || value === "agent" || value === "system") {
-    return value;
-  }
-  return "all";
-}
-
-function parseAuditTypeFilter(value: string | null): AuditTypeFilter {
-  if (value === "connector" || value === "remote_device") {
-    return value;
-  }
-  return "all";
-}
-
 export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   type: "all",
   action: "all",
-  outcome: "all",
-  actorType: "all",
   timeRange: "any",
   resourceKey: "all",
-  q: "",
-  threadId: null,
   runId: null,
-  limit: DEFAULT_AUDIT_PAGE_SIZE,
 });
 
 export function actionsForAuditType(
@@ -125,7 +87,11 @@ export function actionsForAuditType(
   if (type === "remote_device") {
     return REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS;
   }
+  if (type === "security") {
+    return ["verification.checked"];
+  }
   return [
+    "verification.checked",
     ...CONNECTOR_AUDIT_HISTORY_ACTIONS,
     ...REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
   ];
@@ -138,12 +104,10 @@ export function isActionCompatibleWithType(
   if (action === "all" || type === "all") {
     return true;
   }
-  return type === "connector"
-    ? CONNECTOR_AUDIT_HISTORY_ACTIONS.includes(action)
-    : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
+  return actionsForAuditType(type).includes(action);
 }
 
-function encodeResourceKey(kind: AuditResourceKind, value: string) {
+export function encodeResourceKey(kind: AuditResourceKind, value: string) {
   return `${kind}:${value}`;
 }
 
@@ -177,7 +141,7 @@ export function isResourceCompatibleWithType(
     return true;
   }
   const parsed = parseResourceKey(resourceKey);
-  if (!parsed) {
+  if (!parsed || type === "security") {
     return false;
   }
   return type === "remote_device"
@@ -185,111 +149,12 @@ export function isResourceCompatibleWithType(
     : parsed.kind !== "remote_device";
 }
 
-function parseTimeRange(value: string | null): AuditTimeRange {
-  if (value === "24h" || value === "7d" || value === "30d") {
-    return value;
-  }
-  return "any";
-}
-
-function parsePageSize(value: string | null): AuditPageSize {
-  if (value === "50") {
-    return 50;
-  }
-  if (value === "100") {
-    return 100;
-  }
-  return 25;
-}
-
-function parseOptionalUuid(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  return uuid().safeParse(value).success ? value : null;
-}
-
-export function parseAuditFilterSearchParams(
-  params: URLSearchParams,
-): AuditFilters {
-  const type = parseAuditTypeFilter(params.get("type"));
-  const rawAction = parseAuditActionFilter(params.get("action"));
-  const action = isActionCompatibleWithType(rawAction, type)
-    ? rawAction
-    : "all";
-  const outcome = parseAuditOutcomeFilter(params.get("outcome"));
-  const actorType = parseAuditActorFilter(params.get("actor"));
-
-  const rawResource = params.get("resource") ?? "all";
-  const resourceKey =
-    rawResource !== "all" &&
-    parseResourceKey(rawResource) !== null &&
-    isResourceCompatibleWithType(rawResource, type)
-      ? rawResource
-      : "all";
-
-  return {
-    type,
-    action,
-    outcome,
-    actorType,
-    timeRange: parseTimeRange(params.get("range")),
-    resourceKey,
-    q: (params.get("q") ?? "").slice(0, 200),
-    threadId: parseOptionalUuid(params.get("threadId")),
-    runId: parseOptionalUuid(params.get("runId")),
-    limit: parsePageSize(params.get("limit")),
-  };
-}
-
-export function buildAuditFilterSearchParams(
-  filters: AuditFilters,
-): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filters.type !== "all") {
-    params.set("type", filters.type);
-  }
-  if (filters.action !== "all") {
-    params.set("action", filters.action);
-  }
-  if (filters.outcome !== "all") {
-    params.set("outcome", filters.outcome);
-  }
-  if (filters.actorType !== "all") {
-    params.set("actor", filters.actorType);
-  }
-  if (filters.timeRange !== "any") {
-    params.set("range", filters.timeRange);
-  }
-  if (filters.resourceKey !== "all") {
-    params.set("resource", filters.resourceKey);
-  }
-  const trimmedQuery = filters.q.trim();
-  if (trimmedQuery.length > 0) {
-    params.set("q", trimmedQuery);
-  }
-  if (filters.threadId) {
-    params.set("threadId", filters.threadId);
-  }
-  if (filters.runId) {
-    params.set("runId", filters.runId);
-  }
-  if (filters.limit !== DEFAULT_AUDIT_PAGE_SIZE) {
-    params.set("limit", String(filters.limit));
-  }
-  return params;
-}
-
 export function hasActiveAuditFilters(filters: AuditFilters): boolean {
   return (
     filters.type !== "all" ||
     filters.action !== "all" ||
-    filters.outcome !== "all" ||
-    filters.actorType !== "all" ||
     filters.timeRange !== "any" ||
     filters.resourceKey !== "all" ||
-    filters.q.trim().length > 0 ||
-    filters.threadId !== null ||
     filters.runId !== null
   );
 }
@@ -304,11 +169,11 @@ export function computeSinceIso(
   return new Date(anchorMs - TIME_RANGE_MS[range]).toISOString();
 }
 
-export function formatShortId(id: string, head = 6, tail = 4): string {
-  if (id.length <= head + tail + 1) {
+export function formatShortId(id: string, head = 6): string {
+  if (id.length <= head + 5) {
     return id;
   }
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
+  return `${id.slice(0, head)}…${id.slice(-4)}`;
 }
 
 export function formatConnectorSlug(slug: string): string {
@@ -333,7 +198,7 @@ function nonEmptyTrimmed(value: string | null | undefined): string | null {
 }
 
 function formatFallbackResource(prefix: string, id: string | null): string {
-  return id ? `${prefix} ${formatShortId(id, 4, 4)}` : prefix;
+  return id ? `${prefix} ${formatShortId(id, 4)}` : prefix;
 }
 
 function resolveRemoteDeviceResource(
@@ -463,185 +328,6 @@ export function combineResourceOptions(
     .sort((left, right) => {
       return left.label.localeCompare(right.label);
     });
-}
-
-export type AuditJourneyScopeKind = "connector" | "remote_device" | "mixed";
-
-interface AuditJourneyGroupBase {
-  readonly key: string;
-  readonly scopeKind: AuditJourneyScopeKind;
-  readonly latestOccurredAt: string;
-  readonly earliestOccurredAt: string;
-  /** Steps in reverse chronological order, matching the audit list. */
-  readonly steps: readonly AuditEvent[];
-}
-
-export type AuditJourneyGroup =
-  | (AuditJourneyGroupBase & {
-      readonly kind: "thread";
-      readonly threadId: string;
-      readonly threadTitle: string | null;
-      readonly runIds: readonly string[];
-    })
-  | (AuditJourneyGroupBase & {
-      readonly kind: "run";
-      readonly runId: string;
-    })
-  | (AuditJourneyGroupBase & {
-      readonly kind: "user_changes" | "system_activity";
-    });
-
-type MutableJourneyGroup =
-  | {
-      readonly key: string;
-      readonly kind: "thread";
-      readonly threadId: string;
-      threadTitle: string | null;
-      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
-    }
-  | {
-      readonly key: string;
-      readonly kind: "run";
-      readonly runId: string;
-      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
-    }
-  | {
-      readonly key: string;
-      readonly kind: "user_changes" | "system_activity";
-      readonly newestFirst: [AuditEvent, ...AuditEvent[]];
-    };
-
-function resolveScopeKind(steps: readonly AuditEvent[]): AuditJourneyScopeKind {
-  let hasConnector = false;
-  let hasRemote = false;
-  for (const step of steps) {
-    if (step.type === "connector") {
-      hasConnector = true;
-    } else {
-      hasRemote = true;
-    }
-  }
-  if (hasConnector && hasRemote) {
-    return "mixed";
-  }
-  return hasRemote ? "remote_device" : "connector";
-}
-
-function finalizeJourneyGroup(group: MutableJourneyGroup): AuditJourneyGroup {
-  const newest = group.newestFirst[0];
-  const steps = [...group.newestFirst];
-  const base: AuditJourneyGroupBase = {
-    key: group.key,
-    scopeKind: resolveScopeKind(steps),
-    latestOccurredAt: newest.occurredAt,
-    earliestOccurredAt:
-      group.newestFirst[group.newestFirst.length - 1].occurredAt,
-    steps,
-  };
-  if (group.kind === "thread") {
-    const runIdSet = new Set<string>();
-    for (const step of steps) {
-      if (step.runId) {
-        runIdSet.add(step.runId);
-      }
-    }
-    return {
-      ...base,
-      kind: "thread",
-      threadId: group.threadId,
-      threadTitle: group.threadTitle,
-      runIds: [...runIdSet],
-    };
-  }
-  if (group.kind === "run") {
-    return {
-      ...base,
-      kind: "run",
-      runId: group.runId,
-    };
-  }
-  return {
-    ...base,
-    kind: group.kind,
-  };
-}
-
-/**
- * Group newest-first audit events into conversation/run task journeys.
- * Events without a thread or run collapse only when adjacent under the same
- * actor family so manual configuration edits preserve chronological position.
- */
-export function buildAuditJourneyGroups(
-  events: readonly AuditEvent[],
-): readonly AuditJourneyGroup[] {
-  const ordered: MutableJourneyGroup[] = [];
-  const threads = new Map<
-    string,
-    Extract<MutableJourneyGroup, { readonly kind: "thread" }>
-  >();
-  const runs = new Map<
-    string,
-    Extract<MutableJourneyGroup, { readonly kind: "run" }>
-  >();
-  let standaloneIndex = 0;
-
-  for (const event of events) {
-    if (event.threadId) {
-      const existing = threads.get(event.threadId);
-      if (existing) {
-        const title = nonEmptyTrimmed(event.threadTitle);
-        if (!existing.threadTitle && title) {
-          existing.threadTitle = title;
-        }
-        existing.newestFirst.push(event);
-      } else {
-        const group: Extract<MutableJourneyGroup, { readonly kind: "thread" }> =
-          {
-            key: `thread:${event.threadId}`,
-            kind: "thread",
-            threadId: event.threadId,
-            threadTitle: nonEmptyTrimmed(event.threadTitle),
-            newestFirst: [event],
-          };
-        threads.set(event.threadId, group);
-        ordered.push(group);
-      }
-      continue;
-    }
-
-    if (event.runId) {
-      const existing = runs.get(event.runId);
-      if (existing) {
-        existing.newestFirst.push(event);
-      } else {
-        const group: Extract<MutableJourneyGroup, { readonly kind: "run" }> = {
-          key: `run:${event.runId}`,
-          kind: "run",
-          runId: event.runId,
-          newestFirst: [event],
-        };
-        runs.set(event.runId, group);
-        ordered.push(group);
-      }
-      continue;
-    }
-
-    const kind =
-      event.actorType === "user" ? "user_changes" : "system_activity";
-    const previous = ordered.at(-1);
-    if (previous?.kind === kind) {
-      previous.newestFirst.push(event);
-    } else {
-      standaloneIndex += 1;
-      ordered.push({
-        key: `${kind}:${String(standaloneIndex)}`,
-        kind,
-        newestFirst: [event],
-      });
-    }
-  }
-
-  return ordered.map(finalizeJourneyGroup);
 }
 
 interface AuditDaySection {

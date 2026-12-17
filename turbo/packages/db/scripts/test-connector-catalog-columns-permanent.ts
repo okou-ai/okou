@@ -27,6 +27,7 @@ import {
 } from "./test-connector-catalog-frontier";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq, inArray } from "drizzle-orm";
+import { prepareConnectorCatalog } from "@okouai/connectors/connector-catalog/artifacts/prepare";
 import { connectorCatalogArtifactSchema } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { connectorCatalogEntryColumns } from "@okouai/connectors/connector-catalog/entry-columns";
 import { connectorCatalogEntries } from "../src/runtime/connector-catalog";
@@ -435,18 +436,20 @@ export async function validateConnectorCatalogColumnContract(
   const raw: unknown = JSON.parse(
     await readFile(
       new URL(
-        "../../connectors/src/__tests__/fixtures/published-v4-catalog.json",
+        "../../connectors/src/__tests__/fixtures/published-catalog.json",
         import.meta.url,
       ),
       "utf8",
     ),
   );
-  const catalog = connectorCatalogArtifactSchema.parse(raw);
-  const nonMcp = catalog.connectors.find((connector) => {
-    return connector.mcp === undefined;
+  const catalog = prepareConnectorCatalog(
+    connectorCatalogArtifactSchema.parse(raw),
+  );
+  const nonMcp = catalog.entries.find((connector) => {
+    return connector.mcp === null;
   });
-  const mcp = catalog.connectors.find((connector) => {
-    return connector.mcp !== undefined;
+  const mcp = catalog.entries.find((connector) => {
+    return connector.mcp !== null;
   });
   assert.ok(nonMcp);
   assert.ok(mcp);
@@ -615,18 +618,20 @@ export async function validatePermanentConnectorCatalogColumns(
     const raw: unknown = JSON.parse(
       await readFile(
         new URL(
-          "../../connectors/src/__tests__/fixtures/published-v4-catalog.json",
+          "../../connectors/src/__tests__/fixtures/published-catalog.json",
           import.meta.url,
         ),
         "utf8",
       ),
     );
-    const catalog = connectorCatalogArtifactSchema.parse(raw);
-    const nonMcp = catalog.connectors.find((connector) => {
-      return connector.mcp === undefined;
+    const catalog = prepareConnectorCatalog(
+      connectorCatalogArtifactSchema.parse(raw),
+    );
+    const nonMcp = catalog.entries.find((connector) => {
+      return connector.mcp === null;
     });
-    const mcp = catalog.connectors.find((connector) => {
-      return connector.mcp !== undefined;
+    const mcp = catalog.entries.find((connector) => {
+      return connector.mcp !== null;
     });
     assert.ok(nonMcp);
     assert.ok(mcp);

@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
@@ -13,6 +12,7 @@ import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
+import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
@@ -37,6 +37,8 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchSettings
 import ai.okou.android.settings.FeatureSwitchState
@@ -158,10 +160,10 @@ class WorkspaceChromeAndSkeletonTest {
                     showDivider = showDivider,
                     actions = {
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(R.drawable.ic_search), "Action one")
+                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(R.drawable.ic_more_vert), "Action two")
+                            Icon(painterResource(MediaR.drawable.ic_more_vert), "Action two")
                         }
                     },
                 )
@@ -192,7 +194,7 @@ class WorkspaceChromeAndSkeletonTest {
             with(compose.density) { (secondActionTouch.left - firstActionTouch.right).toDp() },
         )
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val dividerPixels = bar.captureToImage().toPixelMap()
         assertEquals(
             colors.outlineVariant.toArgb(),
@@ -230,7 +232,7 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val sampleX = pixels.width / 2
@@ -258,7 +260,7 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
         fun assertSplit(expectedWidth: Int) {
             val listBounds = compose.onNodeWithTag("split_list").getUnclippedBoundsInRoot()
@@ -638,7 +640,7 @@ class WorkspaceChromeAndSkeletonTest {
         val listBounds = listSkeleton.assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(listBounds.bottom - listBounds.top >= 144.dp)
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val skeletonArgb = colors.surfaceContainerHigh.toArgb()
         val listPixels = listSkeleton.captureToImage().toPixelMap()
         val leadingCenterX = with(compose.density) { (16.dp + 20.dp).roundToPx() }
@@ -724,7 +726,7 @@ class WorkspaceChromeAndSkeletonTest {
         }
 
         compose.mainClock.advanceTimeBy(300)
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val skeletonArgb = colors.surfaceContainerHigh.toArgb()
 
         val placeholders = compose.onAllNodes(hasContentDescription("Loading proactive services"))
@@ -802,7 +804,7 @@ class WorkspaceChromeAndSkeletonTest {
                 )
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {
@@ -857,7 +859,7 @@ class WorkspaceChromeAndSkeletonTest {
                         .touchBoundsInRoot
                 assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
 
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
                 val row = compose.onNode(hasText("Origin chat") and hasClickAction())
                 val rowPixels = row.captureToImage().toPixelMap()
                 val leadingBounds =
@@ -913,7 +915,7 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val workflowPixels =
             compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
         val cardCenterX = workflowPixels.width / 2
@@ -985,7 +987,7 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val barHost = compose.onNodeWithTag("compact_bar_host")
         val barUnfocused = barHost.captureToImage().toPixelMap()
         val back = compose.onNodeWithContentDescription("Back")
@@ -1072,12 +1074,12 @@ class WorkspaceChromeAndSkeletonTest {
                     }
                 }
 
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
                 val toolbarHost = compose.onNodeWithTag("feature_toolbar_host")
                 val toolbarUnfocused = toolbarHost.captureToImage().toPixelMap()
                 val more =
                     compose.onNodeWithContentDescription(
-                        compose.activity.getString(R.string.chat_more_actions),
+                        compose.activity.getString(UiR.string.chat_more_actions),
                     )
                 more.performSemanticsAction(SemanticsActions.RequestFocus)
                 more.assertIsFocused()
@@ -1115,12 +1117,10 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("image_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "img-1",
                             fromAllSearch = false,
-                            openingIsImage = true,
-                            openingIsVideo = false,
+                            openingMode = ArtifactPreviewMode.Image,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),
@@ -1132,12 +1132,10 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("video_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "vid-1",
                             fromAllSearch = false,
-                            openingIsImage = false,
-                            openingIsVideo = true,
+                            openingMode = ArtifactPreviewMode.Video,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),
@@ -1149,12 +1147,10 @@ class WorkspaceChromeAndSkeletonTest {
                     Box(Modifier.fillMaxWidth().height(120.dp).testTag("doc_startup_host")) {
                         ArtifactDetailPane(
                             model = null,
-                            state = ArtifactCatalogState(),
                             page = remember { ArtifactPageState() },
                             selectedId = "doc-1",
                             fromAllSearch = false,
-                            openingIsImage = false,
-                            openingIsVideo = false,
+                            openingMode = ArtifactPreviewMode.Standard,
                             wide = false,
                             saveLauncher = null,
                             threads = emptyList(),
@@ -1167,7 +1163,7 @@ class WorkspaceChromeAndSkeletonTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
 
         val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()

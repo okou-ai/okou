@@ -21,29 +21,28 @@ export interface BuiltinTemplateCatalog {
   readonly presentations: readonly BuiltinPresentationTemplateItem[];
   readonly documents: readonly BuiltinDocumentTemplateItem[];
   readonly illustrations: readonly BuiltinIllustrationTemplateItem[];
+  readonly posters: readonly BuiltinIllustrationTemplateItem[];
+  readonly technicalImages: readonly BuiltinIllustrationTemplateItem[];
   readonly websites: readonly BuiltinWebsiteTemplateItem[];
   readonly workflows: readonly BuiltinWorkflowTemplateItem[];
-  findPresentationBySlug(
-    slug: string,
-  ): BuiltinPresentationTemplateItem | undefined;
   findPresentationByTemplateId(
     templateId: string,
   ): BuiltinPresentationTemplateItem | undefined;
   findDocument(idOrSlug: string): BuiltinDocumentTemplateItem | undefined;
   findWebsite(idOrSlug: string): BuiltinWebsiteTemplateItem | undefined;
-  findWorkflow(id: string): BuiltinWorkflowTemplateItem | undefined;
 }
 
 export function createBuiltinTemplateCatalog(
   response: BuiltinTemplatesResponse,
 ): BuiltinTemplateCatalog {
-  const presentationBySlug = new Map(
-    response.presentations.map((item) => {
-      return [item.slug, item] as const;
-    }),
-  );
+  // Keep the short scene name consistent in the gallery, preview and composer.
+  const presentations = response.presentations.map((item) => {
+    return item.slug.startsWith("ambient-")
+      ? { ...item, title: item.title.replace(/^Ambient /u, "") }
+      : item;
+  });
   const presentationByTemplateId = new Map(
-    response.presentations.map((item) => {
+    presentations.map((item) => {
       return [item.templateId, item] as const;
     }),
   );
@@ -58,21 +57,15 @@ export function createBuiltinTemplateCatalog(
     websiteById.set(item.slug, item);
     websiteById.set(item.templateId, item);
   }
-  const workflowById = new Map(
-    response.workflows.map((item) => {
-      return [item.id, item] as const;
-    }),
-  );
 
   return {
-    presentations: response.presentations,
+    presentations,
     documents: response.documents,
     illustrations: response.illustrations,
+    posters: response.posters,
+    technicalImages: response.technicalImages,
     websites: response.websites,
     workflows: response.workflows,
-    findPresentationBySlug(slug) {
-      return presentationBySlug.get(slug);
-    },
     findPresentationByTemplateId(templateId) {
       return presentationByTemplateId.get(templateId);
     },
@@ -86,9 +79,6 @@ export function createBuiltinTemplateCatalog(
         websiteById.get(normalized) ??
         websiteById.get(normalized.replace(/^website-template:/u, ""))
       );
-    },
-    findWorkflow(id) {
-      return workflowById.get(id);
     },
   };
 }

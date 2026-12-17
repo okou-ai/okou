@@ -38,7 +38,6 @@ export const runnerDispatchWarmSocketOutcomes = singleton(() => {
 });
 
 export interface RunnerDispatchTiming {
-  readonly preconnectStartedAt?: number;
   poolAtStart?: RunnerDispatchPoolStats;
   sendCount: number;
   connection?: "first_use" | "reused";
@@ -51,34 +50,16 @@ export function runnerDispatchHeaderTimings(
   timing: RunnerDispatchTiming,
   dispatchStartedAt: number,
 ) {
-  const { sentHeadersAt, preconnectStartedAt } = timing;
-  if (timing.sendCount !== 1 || sentHeadersAt === undefined) {
+  const { sentHeadersAt } = timing;
+  if (
+    timing.sendCount !== 1 ||
+    sentHeadersAt === undefined ||
+    sentHeadersAt < dispatchStartedAt
+  ) {
     return {};
   }
-  // A reserved request can emit headers before the body handoff. Keep that
-  // observation on the preconnection clock.
-  return {
-    api_preconnect_send_headers_ms:
-      preconnectStartedAt === undefined
-        ? undefined
-        : sentHeadersAt - preconnectStartedAt,
-    api_send_headers_ms:
-      sentHeadersAt >= dispatchStartedAt
-        ? sentHeadersAt - dispatchStartedAt
-        : undefined,
-  };
+  return { api_send_headers_ms: sentHeadersAt - dispatchStartedAt };
 }
-
-export interface ReservedRunnerDispatch {
-  readonly response: Promise<Response>;
-  readonly timing: RunnerDispatchTiming;
-}
-
-export interface TakenRunnerDispatch extends ReservedRunnerDispatch {
-  readonly clearDeadline: () => void;
-}
-
-export type RunnerDispatchEncoding = "identity" | "gzip";
 
 export interface RunnerDispatchTransport {
   readonly request: (url: string, options: RequestInit) => Promise<Response>;
@@ -86,22 +67,6 @@ export interface RunnerDispatchTransport {
   readonly warmOrigin?: (
     origin: string,
   ) => RunnerDispatchWarmOrigin | undefined;
-  readonly reserve: (
-    runId: string,
-    url: string,
-    start: (
-      body: ReadableStream<Uint8Array>,
-      signal: AbortSignal,
-    ) => ReservedRunnerDispatch,
-    signal: AbortSignal,
-    encoding?: RunnerDispatchEncoding,
-  ) => void;
-  readonly take: (
-    url: string,
-    body: string | Uint8Array<ArrayBuffer>,
-    signal: AbortSignal,
-    encoding?: RunnerDispatchEncoding,
-  ) => TakenRunnerDispatch | undefined;
 }
 
 // Only Vercel installs this context.

@@ -11,7 +11,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -65,7 +64,9 @@ def commit():
         body = b"conflicting retained bytes"
     with open(object_path, "wb") as destination:
         destination.write(body)
-if failing and mode in ("cancel", "hang", "hard-timeout-once"):
+if failing and mode == "budget-timeout":
+    sys.exit(124)
+if failing and mode in ("cancel", "hard-timeout-once"):
     import signal, time
     if mode == "cancel":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -241,6 +242,12 @@ class PublicationTests(unittest.TestCase):
             record for record in records if stage is None or record["stage"] == stage
         ]
 
+    def request_limits(self):
+        return [
+            json.loads(line)[1]
+            for line in (self.root / "deadlines").read_text().splitlines()
+        ]
+
     def reference(self):
         return self.root / "store/runner-binaries/transports/100" / ("a" * 64 + ".json")
 
@@ -364,21 +371,31 @@ class PublicationTests(unittest.TestCase):
         result = self.run_publication("hard-timeout-once")
         self.assertIn("category=timeout", result.stderr)
         self.assertEqual(len(self.requests("binary-put")), 2)
-        deadlines = [
-            json.loads(line)
-            for line in (self.root / "deadlines").read_text().splitlines()
-        ]
-        self.assertTrue(all(int(record[1][:-1]) <= 60 for record in deadlines))
+        self.assertTrue(all(int(limit[:-1]) <= 60 for limit in self.request_limits()))
 
     def test_shared_publication_deadline_stops_retry_and_cleans_up(self):
-        started = time.monotonic()
-        self.run_publication(
-            "hang",
-            success=False,
-            RUNNER_BINARY_PUBLICATION_DEADLINE=str(int(time.time()) + 7),
+        # Give the PUT 30s plus the 5s cleanup reserve. Consume the 30s only
+        # when AWS records the request, independent of publisher startup.
+        clock = self.root / "bin/date"
+        clock.write_text(
+            """#!/bin/sh
+set -eu
+[ "$1" = +%s ]
+if [ -s "$FIXTURE_ROOT/requests" ]; then echo 1030; else echo 1000; fi
+"""
         )
-        self.assertLess(time.monotonic() - started, 9)
-        self.assertEqual(len(self.requests("binary-put")), 1)
+        clock.chmod(0o755)
+        result = self.run_publication(
+            "budget-timeout", success=False, RUNNER_BINARY_PUBLICATION_DEADLINE="1035"
+        )
+        self.assertEqual(
+            [record["stage"] for record in self.requests()],
+            ["binary-put"],
+            f"Expected one upload before budget exhaustion: {self.publication_progress()}",
+        )
+        self.assertEqual(self.request_limits(), ["30s"])
+        self.assertIn("category=budget", result.stderr)
+        self.assertFalse((self.root / "backoff").exists())
         self.assertFalse(self.reference().exists())
 
     def test_cancellation_retires_requests_and_backoff(self):
@@ -388,10 +405,11 @@ class PublicationTests(unittest.TestCase):
             ("reference-put", "cancel"),
             ("binary-put", "cancel-backoff"),
         ):
-            with self.subTest(stage=stage):
-                # Each subcase owns a fresh store and request log.
+            with self.subTest(stage=stage, mode=mode):
+                # Each subcase owns a fresh store and fixture logs.
                 shutil.rmtree(self.root / "store", ignore_errors=True)
-                (self.root / "requests").unlink(missing_ok=True)
+                for log_name in ("requests", "backoff", "deadlines"):
+                    (self.root / log_name).unlink(missing_ok=True)
                 compressor = self.root / "bin/zstd"
                 if stage == "compress":
                     compressor.write_text(COMPRESSOR)
@@ -412,18 +430,33 @@ class PublicationTests(unittest.TestCase):
                 try:
                     self.assertTrue(
                         select.select([descriptor], [], [], 5)[0],
-                        "fixture did not become ready",
+                        f"fixture did not become ready (stage={stage}, mode={mode}, "
+                        f"{self.publication_progress()})",
                     )
                     child = int(os.read(descriptor, 100).strip())
                     child_group = os.getpgid(child)
                     child_descriptor = os.pidfd_open(child)
                     process.terminate()
-                    stdout, stderr = process.communicate(timeout=8)
-                    self.assertNotEqual(process.returncode, 0)
+                    try:
+                        stdout, stderr = process.communicate(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        self.fail(
+                            f"cancellation timed out after 8s "
+                            f"(stage={stage}, mode={mode}, {self.publication_progress()})"
+                        )
                     self.assertNotIn(SECRET, stdout + stderr)
+                    details = (
+                        f"stage={stage}, mode={mode}, returncode={process.returncode}, "
+                        f"{self.publication_progress()}"
+                    )
+                    self.assertEqual(
+                        process.returncode,
+                        128 + signal.SIGTERM,
+                        f"unexpected cancellation exit status ({details})",
+                    )
                     self.assertTrue(
                         select.select([child_descriptor], [], [], 3)[0],
-                        "owned child survived cancellation",
+                        f"owned child survived cancellation ({details})",
                     )
                     self.assertFalse(self.reference().exists())
                     self.assertFalse((self.root / "output").exists())
@@ -444,6 +477,136 @@ class PublicationTests(unittest.TestCase):
                     os.close(descriptor)
                     ready.unlink()
                     compressor.unlink(missing_ok=True)
+
+    def test_early_cancellation_after_fork_retires_owned_children(self):
+        # Inject SIGTERM immediately after runner_binary_r2_run forks its
+        # background timeout child (before capturing $!) via Bash's DEBUG trap.
+        driver = r"""
+set -euo pipefail
+source "$1"
+policy=$2
+ready=$3
+go=$4
+temp_marker=$5
+child_marker=$6
+trap 'rm -f "$temp_marker"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+: >"$temp_marker"
+runner_binary_r2_publication_init
+injected=0
+inject_after_fork() {
+  if [ "$injected" -eq 0 ] && [ -n "${!:-}" ]; then
+    injected=1
+    trap - DEBUG
+    read -r _ <"$go"
+    kill -TERM "$$"
+  fi
+}
+set -T
+trap inject_after_fork DEBUG
+if [ "$policy" = kill ]; then
+  runner_binary_r2_run "early-${policy}" 60 /dev/null /dev/null kill \
+    sh -c 'trap "" TERM; printf "%s\n" "$$" >"$1"; exec "$REAL_SLEEP" 300' sh "$ready"
+else
+  runner_binary_r2_run "early-${policy}" 60 - - forward \
+    "$TEST_PYTHON" -c '
+import os, pathlib, signal, sys, time
+ready, marker = sys.argv[1], pathlib.Path(sys.argv[2])
+marker.write_text("active\n")
+def on_term(_signum, _frame):
+    marker.unlink(missing_ok=True)
+    sys.exit(143)
+signal.signal(signal.SIGTERM, on_term)
+with open(ready, "w") as handle:
+    handle.write(f"{os.getpid()}\n")
+time.sleep(300)
+' "$ready" "$child_marker"
+fi
+"""
+        for policy in ("kill", "forward"):
+            with self.subTest(policy=policy):
+                ready = self.root / f"early-ready-{policy}"
+                go = self.root / f"early-go-{policy}"
+                temp_marker = self.root / f"early-temp-{policy}"
+                child_marker = self.root / f"early-child-{policy}"
+                os.mkfifo(ready)
+                os.mkfifo(go)
+                ready_fd = os.open(ready, os.O_RDONLY | os.O_NONBLOCK)
+                go_fd = os.open(go, os.O_RDWR | os.O_NONBLOCK)
+                child_descriptor = None
+                child_group = None
+                process = subprocess.Popen(
+                    [
+                        "bash",
+                        "-c",
+                        driver,
+                        "fixture",
+                        str(SCRIPTS / "runner-binary-r2.sh"),
+                        policy,
+                        str(ready),
+                        str(go),
+                        str(temp_marker),
+                        str(child_marker),
+                    ],
+                    env={**self.env, "TEST_PYTHON": sys.executable},
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    start_new_session=True,
+                )
+                try:
+                    self.assertTrue(
+                        select.select([ready_fd], [], [], 5)[0],
+                        f"early-cancellation child did not become ready (policy={policy})",
+                    )
+                    child = int(os.read(ready_fd, 100).strip())
+                    child_group = os.getpgid(child)
+                    child_descriptor = os.pidfd_open(child)
+                    os.write(go_fd, b"go\n")
+                    try:
+                        stdout, stderr = process.communicate(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        self.fail(
+                            f"early cancellation timed out after 8s (policy={policy})"
+                        )
+                    self.assertNotIn(SECRET, stdout + stderr)
+                    self.assertEqual(
+                        process.returncode,
+                        128 + signal.SIGTERM,
+                        f"unexpected early-cancellation exit status "
+                        f"(policy={policy}, returncode={process.returncode})",
+                    )
+                    self.assertIn(
+                        f"R2 publication stage=early-{policy} "
+                        f"target={self.env['EXPECTED_TARGET']} "
+                        f"category=cancelled exit=143",
+                        stderr,
+                    )
+                    self.assertTrue(
+                        select.select([child_descriptor], [], [], 3)[0],
+                        f"owned child survived early cancellation "
+                        f"(policy={policy}, returncode={process.returncode})",
+                    )
+                    self.assertFalse(temp_marker.exists())
+                    if policy == "forward":
+                        self.assertFalse(child_marker.exists())
+                finally:
+                    for group in (child_group, process.pid):
+                        if group is not None:
+                            with contextlib.suppress(ProcessLookupError):
+                                os.killpg(group, signal.SIGKILL)
+                    if process.poll() is None:
+                        process.communicate()
+                    if child_descriptor is not None:
+                        os.close(child_descriptor)
+                    os.close(ready_fd)
+                    os.close(go_fd)
+                    ready.unlink(missing_ok=True)
+                    go.unlink(missing_ok=True)
+                    temp_marker.unlink(missing_ok=True)
+                    child_marker.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

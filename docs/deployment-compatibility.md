@@ -174,7 +174,10 @@ cleanup; monitoring retirement never authorizes deleting cache data.
 Home-cache images, metadata, and generation-bound history evidence can outlive their producer
 and be consumed by another Runner release. Keep old formats readable or
 explicitly invalidate and purge incompatible disposable entries before the new
-reader depends on the change. Host-local status files and independently deployed
+reader depends on the change. For `storageFingerprints` evolution, metadata-only
+transitions, and incompatible Home ext4 layout bumps (`formatVersion`), follow
+the [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md).
+Host-local status files and independently deployed
 monitoring collectors also require old/new writer and reader analysis. A
 directory-allocation collector can remain independent of Runner releases when
 it measures physical blocks without interpreting cache metadata or claiming
@@ -204,11 +207,37 @@ Compatibility is not required between package internals in one frontend build,
 API build, or Runner artifact, or for state private to one Runner-owned sandbox
 lifetime. Determine the owner and lifetime before adding version negotiation.
 
-These requirements protect GA behavior. A feature still behind a non-GA switch
-has no old external client solely because its implementation exists; follow
+These requirements protect GA behavior. For a non-GA feature's own cutover, follow
 [Fallbacks](fallback.md#2-features-behind-a-feature-switch-need-no-fallback).
 A staff-only surface does not make a shared GA billing or credential writer
 non-GA.
+
+## Feature Switches
+
+Gate new user-facing behavior, including UI entry points, public API endpoints,
+integrations, and agent capabilities. A bug fix or internal refactor alone
+does not need a switch. A switch controls rollout. Enforce permissions
+independently because users can override rollout defaults in Lab, including
+defaults enabled only for staff. Never add a staff check to enforce a
+rollout default.
+
+1. Add a stable [key](../turbo/packages/core/src/feature-switch-key.ts) using
+   ASCII letters, digits, and underscores. Register its maintainer, description,
+   and default in the [registry](../turbo/packages/core/src/feature-switch.ts).
+   Start disabled for a staged rollout. Set `enabled: true` for GA.
+2. Evaluate the switch with the active user, organization, and persisted
+   overrides. Use the [API context](../turbo/apps/api/src/signals/services/feature-switches.service.ts)
+   and follow the [scope rules](../turbo/apps/api/src/signals/services/feature-switch-scope.ts)
+   for shared organization settings. Passing only IDs to `isFeatureEnabled`
+   skips overrides. In Platform, read the server result from
+   [`featureSwitches$`](../turbo/apps/platform/src/signals/external/feature-switch.ts).
+3. Gate the operation as well as its entry points. Include affected
+   [token capabilities](../turbo/apps/api/src/signals/auth/tokens.ts).
+   Deploy [connector method associations](../turbo/apps/api/src/signals/services/connector-auth-method-feature-switches.ts)
+   before publishing gated methods. Remove associations when the switch graduates.
+4. Verify the enabled and disabled behavior through the affected public
+   boundaries. Follow the [switch retirement rules](fallback.md#2-features-behind-a-feature-switch-need-no-fallback)
+   when rollout ends.
 
 ## Required Change Patterns
 
@@ -514,24 +543,29 @@ available builds, provider integration or device acceptance.
 ### Coupled Guest Disk and Retained-Image Contracts
 
 A Guest disk cutover couples the Runner/Guest build, device and mount identity,
-image layout and exact shape, current-input reconciliation, retained-history
-proof, and generation-owned publication. Update the actual producers and
+image layout and exact shape, current-input reconciliation, native session
+selection, and generation-owned publication. Update the actual producers and
 consumers together; a renamed binary, changed path, or transport capability alone
 does not establish support for the new layout. Reject incompatible images rather
 than interpreting a previous disk format as a new one.
 
-An image is not authority for current authentication, permissions, configuration,
-storage inputs, or session history. Reconcile captured Run inputs before use,
-then verify retained history against its actual source and current live bytes at
-consumption. Missing or invalid evidence requires the normal supported remote
-restore, not a format or identity fallback.
+Reconcile current authentication, permissions, configuration and storage
+inputs before using a retained image. Enforce the owning thread's reuse key
+and the image generation independently of native session selection. A Home
+hit alone cannot prove that the CLI resumed a session. See
+[Home reuse and native session continuity](runner/home-history-restore-telemetry.md).
+
+For any path promising verified session restoration, verify the source and
+live bytes at consumption. Missing or invalid evidence requires the supported
+remote restore. Preserve those checks for older readers through rollback.
+Never reuse such a format under a reader that omits those checks.
 
 Before durable publication, exclude other writers, finish protected readers,
 scrub the managed private namespace and authentication state, freeze the disk,
 and confirm termination. Publish only the owned immutable generation with its
-matching metadata and surviving proof. Namespace cleanup is not a claim of
-forensic erasure of deleted filesystem blocks; define that acceptance boundary
-explicitly in the owning issue or PR.
+matching metadata and any evidence required by that format. Namespace cleanup
+does not guarantee forensic erasure of deleted filesystem blocks. Define that
+acceptance boundary explicitly in the owning issue or PR.
 
 ## Database/API Transitions
 

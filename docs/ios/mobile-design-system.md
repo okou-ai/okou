@@ -549,6 +549,10 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
   budget across request states. The card keeps its title, secondary label, and
   status in two lines at standard sizes and reserves a separate status line at
   accessibility sizes. The native sheet owns the full details and review actions.
+- **Forms on cards** keep confirmations and short required choices inline with
+  an explicit submit button. Longer choices and mixed forms use the summary and
+  approval sheet. Preserve the draft on dismissal and keep the close control
+  separate from actions that send a response.
 - **Card actions** use `ChatCardButtonStyle`: the web's small outline button (`gray-400`
   hairline on the background fill, 8 pt corner, the pressed state laid over the fill),
   `.primary` for the card's single committing action, `.detail` for a bare text action. A
@@ -1047,7 +1051,8 @@ feature; the catalog shows each one.
   Okou?", one line on what it costs, a destructive Sign out and Cancel — the same shape as
   the app's other destructive confirmations ("Disconnect account?").
 - Account preferences live in the grouped Settings sheet: profile, workspace,
-  notifications, appearance, language, support, version, then sign out.
+  notifications, appearance, language, connections, models, AI data sharing, support,
+  version, then sign out.
   Destructive session actions stay apart from preferences. The account photo and
   the workspace mark are one size (`OkouAvatarSize.account`, 40 pt, the height of the
   account row's two lines), and the workspace card's rows share that slot so their text

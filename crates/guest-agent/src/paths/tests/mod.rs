@@ -7,17 +7,8 @@ fn guest_paths_derives_runtime_files_from_run_dir() {
 
     assert_eq!(paths.runtime_dir(), runtime_dir.as_path());
     assert_eq!(
-        paths.session_id_file(),
-        guest_contracts::runtime_paths::session_id_file(&runtime_dir).to_string_lossy()
-    );
-    assert_eq!(
         paths.finalization_error_file(),
         guest_contracts::runtime_paths::finalization_error_file(&runtime_dir).to_string_lossy()
-    );
-    assert_eq!(
-        paths.final_session_history_identity_file(),
-        guest_contracts::runtime_paths::final_session_history_identity_file(&runtime_dir)
-            .to_string_lossy()
     );
     assert_eq!(
         paths.failure_diagnostic_file(),

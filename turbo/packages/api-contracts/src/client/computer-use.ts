@@ -51,6 +51,17 @@ export const computerUseHostsContract: ClientDescriptor<
       503: true,
     },
   },
+  get: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
 };
 
 export const computerUseSessionHostsContract: ClientDescriptor<
@@ -97,6 +108,18 @@ export const computerUseSessionHostsContract: ClientDescriptor<
   state: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/state",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+  rendezvous: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/rendezvous",
     statuses: {
       200: true,
       401: true,

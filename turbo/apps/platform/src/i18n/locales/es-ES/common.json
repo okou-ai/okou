@@ -3,94 +3,14 @@
     "close": "Cerrar"
   },
   "activity": {
-    "codex": {
-      "codexError": "Error de Codex",
-      "commandStatus": "Comando {{status}}",
-      "contextCompaction": "Contexto compactado",
-      "error": "Error: {{error}}",
-      "fileChangeKind": "Cambio",
-      "fileOperationCompleted": "Operación de archivo completada",
-      "fileOperationStatus": "Operación de archivo: {{status}}",
-      "fileReadCompleted": "Lectura del archivo completada",
-      "fileReadStatus": "Lectura de archivo: {{status}}",
-      "filesChanged": "[archivos] Archivos modificados:",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}} ({{details}}){{suffix}}",
-      "idDetail": "id: {{id}}",
-      "item": "Ítem",
-      "moreChanges_one": "-... +{{count}} más cambio",
-      "moreChanges_many": "-... +{{count}} más cambios",
-      "moreChanges_other": "-... +{{count}} más cambios",
-      "moreSteps_one": "-... +{{count}} paso más",
-      "moreSteps_many": "-... +{{count}} más pasos",
-      "moreSteps_other": "-... +{{count}} más pasos",
-      "planPrefix": "[plan]",
-      "planStatus": {
-        "completed": "Completado",
-        "inProgress": "En curso",
-        "pending": "Pendiente",
-        "step": "Paso"
-      },
-      "status": "Estado: {{status}}",
-      "statusDetail": "Estado: {{status}}",
-      "subAgentActivity": {
-        "completed": "Subagente completado",
-        "interacted": "Interacción con el subagente",
-        "interrupted": "Subagente interrumpido",
-        "started": "Subagente iniciado"
-      },
-      "turnFailed": "Turno fallido",
-      "turnStatus": "Turno {{status}}",
-      "warning": "[advertencia] {{message}}",
-      "warningFallback": "Advertencia de Codex"
-    },
     "context": {
-      "access": "Acceso",
-      "cleanupPaths": "Rutas de limpieza",
-      "environmentMapping": "Asignación del entorno",
-      "featureFlags": "Indicadores de funciones",
-      "filterSkills": "Filtrar skills por nombre o ruta",
-      "firewalls": "Cortafuegos",
-      "mountKind": {
-        "instructions": "Instrucciones",
-        "memory": "Memoria",
-        "skill": "Skill",
-        "template": "Plantilla"
-      },
-      "mountOutcome": {
-        "applied": "Aplicado",
-        "empty": "Vacío",
-        "failed": "Fallido",
-        "reused": "Reutilizado",
-        "skipped": "Omitido"
-      },
-      "mountPath": "Ruta de montaje",
-      "name": "Nombre",
-      "networkPolicies": "Políticas de Red",
-      "noMatchingSkills": "No hay skills coincidentes",
-      "none": "Ninguno",
-      "prompt": "Prompt",
-      "readOnly": "Solo lectura",
-      "readWrite": "Lectura/escritura",
-      "runId": "ID de ejecución",
-      "secrets": "Secretos",
-      "session": "Sesión",
-      "skillsCount": "Skills ({{total}})",
-      "status": "Estado",
-      "storageMounts": "Montajes de almacenamiento",
-      "storageName": "Nombre de almacenamiento",
-      "systemPrompt": "Prompt del sistema",
-      "type": "Tipo",
-      "value": "Valor",
-      "variables": "Variables",
-      "version": "Versión"
+      "access": "Acceso"
     },
     "detail": {
-      "activity": "Actividad",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Espera a que termine la ejecución actual antes de iniciar otra.",
-          "title": "Se alcanzó el límite de ejecuciones simultáneas"
+          "guidance": "Vuelve a intentarlo cuando se libere un ordenador en la nube.",
+          "title": "Todos los ordenadores en la nube están ocupados"
         },
         "paidPlanRequired": {
           "title": "Se requiere un plan de pago"
@@ -99,243 +19,55 @@
           "guidance": "El proveedor del modelo está temporalmente indisponible.",
           "title": "Proveedor temporalmente no disponible"
         }
-      },
-      "fields": {
-        "duration": "Duración",
-        "model": "Modelo",
-        "source": "Fuente",
-        "status": "Estado",
-        "time": "Tiempo"
-      },
-      "modelProvidedBy": "{{model}} proporcionado por {{provider}}",
-      "steps": {
-        "matched": "({{matched}}/{{total}} coincididos)",
-        "noEvents": "No hay eventos disponibles",
-        "search": "Buscar pasos",
-        "systemPrompt": "Prompt del sistema",
-        "title": "Pasos",
-        "total": "{{total}} en total",
-        "userPrompt": "Prompt"
-      },
-      "tabs": {
-        "context": "Contexto",
-        "network": "Red",
-        "steps": "Pasos"
       }
     },
     "events": {
-      "agents_one": "agente",
-      "agents_many": "agentes",
-      "agents_other": "agentes",
-      "allTasksCompleted": "Todas las tareas completadas",
-      "argsLabel": "args:",
-      "calls_one": "{{formattedCount}} llamada",
-      "calls_many": "{{formattedCount}} llamadas",
-      "calls_other": "{{formattedCount}} llamadas",
-      "commands_one": "comando",
-      "commands_many": "comandos",
-      "commands_other": "comandos",
-      "duration": "Duración: {{duration}}",
-      "emptyOutput": "(salida vacía)",
-      "files_one": "{{formattedCount}} archivo",
-      "files_many": "{{formattedCount}} archivos",
-      "files_other": "{{formattedCount}} archivos",
-      "initialize": "Inicializar",
-      "inputTokens": "Entrada: {{formattedCount}}",
-      "models_one": "{{formattedCount}} modelo",
-      "models_many": "{{formattedCount}} modelos",
-      "models_other": "{{formattedCount}} modelos",
-      "moreItems_one": "... {{count}} elemento más",
-      "moreItems_many": "... {{count}} elementos más",
-      "moreItems_other": "... {{count}} elementos más",
-      "nameLabel": "Nombre:",
-      "outputTokens": "Salida: {{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} línea",
-      "remainingLines_many": "+{{formattedCount}} líneas",
-      "remainingLines_other": "+{{formattedCount}} líneas",
-      "searches_one": "{{formattedCount}} búsqueda",
-      "searches_many": "{{formattedCount}} búsquedas",
-      "searches_other": "{{formattedCount}} búsquedas",
       "steps_one": "{{formattedCount}} paso",
       "steps_many": "{{formattedCount}} pasos",
-      "steps_other": "{{formattedCount}} pasos",
-      "summary": "Resumen",
-      "task": "Tarea",
-      "thinking": "Pensamiento",
-      "todo": "Tareas pendientes",
-      "toolFailed": "{{toolName}} falló",
-      "tools_one": "Herramienta",
-      "tools_many": "Herramientas",
-      "tools_other": "Herramientas",
-      "truncated": "truncada",
-      "turns_one": "{{formattedCount}} turno",
-      "turns_many": "{{formattedCount}} turnos",
-      "turns_other": "{{formattedCount}} turnos",
-      "unknownTool": "Desconocido"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "El contexto de ejecución no está disponible en este registro importado.",
-        "title": "Contexto no disponible"
-      },
-      "documentTitle": "Registro de inspección",
-      "errors": {
-        "invalid": "Archivo JSON inválido. Sube un archivo JSON exportado del registro de actividad.",
-        "oversized": "El archivo JSON es demasiado grande. Sube un archivo JSON de registro de actividad exportado por debajo de 25 MB."
-      },
-      "fallbackName": "Registro importado",
-      "inspect": "Inspeccionar",
-      "networkUnavailable": {
-        "description": "Los registros de red no están disponibles en este registro importado.",
-        "title": "Registros de red no disponibles"
-      },
-      "noLog": {
-        "description": "Sube un archivo JSON del registro de actividad para inspeccionarlo.",
-        "title": "No se cargó log",
-        "upload": "Sube JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "BLOQUEAR"
-      },
-      "browser": "Navegador",
-      "capture": {
-        "binaryData": "[Datos binarios, {{size}} codificados en base64]",
-        "complete": "completo",
-        "headersWithCount": "{{title}} ({{formattedCount}})",
-        "requestBody": "Cuerpo de la solicitud",
-        "requestHeaders": "Cabeceras de peticiones",
-        "responseBody": "Cuerpo de la respuesta",
-        "responseHeaders": "Cabeceras de respuesta",
-        "truncated": "truncada"
-      },
-      "details": {
-        "action": "Acción",
-        "authCacheHit": "Impacto en caché",
-        "authRefreshedConnectors": "Conectores renovados",
-        "authRefreshedSecrets": "Secretos renovados",
-        "authResolvedSecrets": "Secretos resueltos",
-        "authUrlRewrite": "Reescritura de URL",
-        "baseUrl": "URL base",
-        "billable": "Facturable",
-        "browserUserAgent": "Agente de usuario del navegador",
-        "connectorBaseUrl": "URL base del conector",
-        "connectorDiagnostic": "Diagnóstico de conectores",
-        "connectorEnvNames": "Nombres de variables de entorno del conector",
-        "connectorReason": "Razón del conector",
-        "connectorRouteCandidates": "Candidatos a la ruta de conexión",
-        "connectorRouteReason": "Razón de la ruta del conector",
-        "dnsEvent": "Evento DNS",
-        "dnsQueryType": "Tipo de consulta DNS",
-        "dnsResult": "Resultado DNS",
-        "dnsSerial": "Serie DNS",
-        "error": "Error",
-        "firewall": "Cortafuegos",
-        "host": "Host",
-        "latency": "Latencia",
-        "method": "Método",
-        "modelCatalogCacheBypassReason": "Razón del bypass de caché en el catálogo de modelos",
-        "modelCatalogCacheEntryAge": "Edad de entrada de la caché en catálogos de modelos",
-        "modelCatalogCacheEvictionCount": "Número de expulsiones de la caché del catálogo de modelos",
-        "modelCatalogCacheStatus": "Estado de la caché del catálogo de modelos",
-        "modelCatalogCacheValidationLatency": "Latencia de validación de caché de catálogos de modelos",
-        "modelCatalogPrefetchRole": "Rol de Prefetch en el Catálogo de Modelos",
-        "modelCatalogUpstreamEncoding": "Codificación upstream del catálogo de modelos",
-        "openrouterAttempts": "OpenRouter Intentos de proveedor",
-        "openrouterAttemptsIncomplete": "OpenRouter Intentos incompletos",
-        "openrouterGenerationId": "OpenRouter ID de generación",
-        "openrouterModel": "OpenRouter Modelo",
-        "openrouterProvider": "OpenRouter Proveedor",
-        "params": "Parámetros",
-        "permission": "Permiso",
-        "permissionError": "Error de permiso",
-        "port": "Puerto",
-        "requestSize": "Tamaño de la solicitud",
-        "responseSize": "Tamaño de la respuesta",
-        "ruleMatch": "Coincidencia de regla",
-        "status": "Estado",
-        "timestamp": "Marca temporal",
-        "type": "Tipo",
-        "upstreamBindingClientBindingCount": "Recuento de vinculación de cliente aguas arriba",
-        "upstreamBindingClientBindingEndpointMatch": "Coincidencia de enlace de cliente ascendente",
-        "upstreamBindingClientBindingHosts": "Hosts de enlace de cliente aguas arriba",
-        "upstreamBindingClientBindingMatch": "Coincidencia de enlace de cliente aguas arriba",
-        "upstreamBindingClientId": "ID de cliente de vinculación ascendente",
-        "upstreamBindingClientSockname": "Nombre Sockname del Cliente de Enlace Upstream",
-        "upstreamBindingDirectBindingHost": "Host de enlace directo aguas arriba",
-        "upstreamBindingDirectBindingKinds": "Tipos de unión directa aguas arriba",
-        "upstreamBindingDirectBindingPort": "Puerto de enlace directo aguas arriba",
-        "upstreamBindingDirectBindingPresent": "Enlace directo aguas arriba presente",
-        "upstreamBindingReason": "Razón de Vinculación Aguas arriba",
-        "upstreamBindingRequestHost": "Host de Solicitud de Vinculación Upstream",
-        "upstreamBindingRequestPort": "Puerto de Solicitud de Enlace Ascendente",
-        "upstreamBindingServerAddress": "Dirección del servidor de enlace aguas arriba",
-        "upstreamBindingServerConnected": "Servidor de enlace ascendente conectado",
-        "upstreamBindingServerId": "ID de servidor de enlace ascendente",
-        "upstreamBindingServerPeername": "Nombre de par del servidor de enlace ascendente",
-        "upstreamBindingServerSockname": "Nombre Sockname del servidor de enlace ascendente",
-        "upstreamBindingTrustedHost": "Vinculación ascendente del host confiable",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "Todos los tipos",
-        "selectedTypes_one": "{{formattedCount}} tipo",
-        "selectedTypes_many": "{{formattedCount}} tipos",
-        "selectedTypes_other": "{{formattedCount}} tipos",
-        "type": "Filtro de tipo"
-      },
-      "headers": {
-        "latency": "Latencia",
-        "method": "Método",
-        "permission": "Permiso",
-        "status": "Estado",
-        "time": "Tiempo",
-        "type": "Tipo",
-        "urlHost": "URL / Host"
-      },
-      "no": "No",
-      "noMatchingLogs": "No hay registros coincidentes en los resultados cargados",
-      "unknown": "Desconocido",
-      "yes": "Sí"
-    },
-    "sources": {
-      "agent": "Agente",
-      "agentphone": "iMessage",
-      "automationEvent": "Evento de automatización",
-      "automationSchedule": "Programación de automatización",
-      "discord": "Discord",
-      "email": "Correo electrónico",
-      "feishu": "Feishu",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "Prueba",
-      "web": "Web",
-      "webhook": "Webhook",
-      "wechat": "WeChat"
+      "steps_other": "{{formattedCount}} pasos"
     },
     "statuses": {
-      "cancelled": "Cancelado",
       "completed": "Completado",
-      "failed": "Fallido",
-      "pending": "Pendiente",
-      "queued": "En cola",
-      "running": "En ejecución",
-      "timeout": "Tiempo de espera agotado"
+      "running": "En ejecución"
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Actualizados durante esta ejecución",
+      "computers": "Equipos activos",
+      "connectors": "Conectores utilizados",
+      "tasks": "Tareas",
+      "title": "Actividad en curso"
+    },
     "averageRate": "Velocidad media",
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
     "now": "Ahora",
     "peak": "Pico {{rate}}",
+    "plan": {
+      "inProgress": "En curso",
+      "partial": "Plan parcial",
+      "pending": "Pendiente",
+      "title": "Plan"
+    },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
+    "statsForNerds": "Estadísticas para nerds",
+    "subagents": {
+      "agent": "Agente {{number}}",
+      "command": "Ejecutando comando",
+      "completed": "Listo",
+      "editing": "Editando archivos",
+      "failed": "Falló",
+      "interrupted": "Interrumpido",
+      "running": "En curso",
+      "search": "Buscando",
+      "thinking": "Pensando",
+      "title": "Subagentes",
+      "tool": "Usando una herramienta",
+      "writing": "Escribiendo"
+    },
     "title": "Contexto usado",
     "total": "Tokens totales"
   },
@@ -386,7 +118,6 @@
       },
       "navigation": {
         "artifacts": "Artefactos",
-        "audit": "Auditoría",
         "connectors": "Conectores",
         "settings": "Configuración",
         "workflows": "Flujos de trabajo",
@@ -676,6 +407,7 @@
       "label": "Compartir con personas",
       "noAccounts": "No hay miembros que coincidan. Introduce un correo completo para invitar.",
       "owner": "Propietario",
+      "pendingInvitation": "Invitación pendiente",
       "placeholder": "Nombre o correo electrónico",
       "remove": "Quitar acceso a {{email}}",
       "removeAccess": "Quitar acceso",
@@ -765,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo fondo",
       "fullPreview": "Vista previa completa del sitio web {{title}}",
       "htmlPreview": "Vista previa HTML de {{title}}",
       "importDeck": "Importa tu propia presentación",
@@ -782,6 +515,7 @@
       "previousSlide": "Vista previa de la diapositiva anterior",
       "selectStyle": "Selecciona el estilo {{style}}",
       "selectTemplate": "Seleccionar plantilla {{title}}",
+      "showContent": "Mostrar contenido",
       "singleAccent": "Acento único",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Vista previa de las diapositivas de {{title}}",
@@ -838,6 +572,7 @@
       "accountReconnectRequired": "Reconexión requerida",
       "accountRenamed": "Cuenta renombrada",
       "accountSelected": "Cuenta seleccionada",
+      "computerLimitChanged": "Límite de acceso a ordenadores modificado",
       "connectionAccessChanged": "Acceso de la conexión actualizado",
       "connectionAccessed": "Conexión accedida",
       "connectionCreated": "Conexión añadida",
@@ -855,15 +590,23 @@
       "deviceCreated": "Dispositivo añadido",
       "deviceDeleted": "Dispositivo eliminado",
       "deviceRenamed": "Dispositivo renombrado",
+      "nodeAdded": "Equipo añadido",
+      "nodeRemoved": "Equipo eliminado",
+      "nodeShared": "Equipo compartido",
       "operationCompleted": "Operación remota completada",
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
       "sessionEnded": "Sesión remota finalizada",
-      "sessionStarted": "Sesión remota iniciada"
+      "sessionStarted": "Sesión remota iniciada",
+      "verificationChecked": "Verificación de identidad"
     },
     "actors": {
       "system": "Sistema",
       "user": "Tú"
+    },
+    "compactTabs": {
+      "all": "Todo",
+      "devices": "Dispositivos"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -871,43 +614,48 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No hay permisos activos",
+      "error": "No se pudieron cargar los permisos",
+      "noActions": "No se permiten acciones sin aprobación"
+    },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Revisa la actividad de tus conectores y dispositivos remotos.",
+    "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
       "accessBlocked": "Desactivado",
-      "actor": "Actor",
-      "ariaLabel": "Detalles del evento de auditoría",
+      "account": "Cuenta",
+      "actor": "Realizado por",
       "authMethod": "Método de autenticación",
       "changedFields": "Campos modificados",
-      "close": "Cerrar detalles del evento",
-      "connectionSubtitle": "Conexión {{kind}}",
       "conversation": "Conversación",
       "copyEventId": "Copiar ID del evento",
+      "copyRequestId": "Copiar ID de solicitud",
       "copyRunId": "Copiar ID de ejecución",
       "copySessionId": "Copiar ID de sesión",
       "eventId": "ID del evento",
       "exitCode": "Código de salida",
+      "expired": "Caducado",
       "expiresAt": "Hasta {{date}}",
       "filterByRun": "Filtrar actividad por esta ejecución",
-      "occurredAt": "Ocurrido el",
+      "manageConnector": "Gestionar en Conectores",
+      "manageDevice": "Gestionar dispositivo",
+      "occurredAt": "Fecha",
       "operation": "Operación",
       "permission": "Permiso",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permisos",
       "reason": "Motivo",
       "request": "Solicitud",
-      "resource": "Recurso",
+      "requestId": "ID de solicitud",
       "run": "Ejecución",
-      "scopeNotice": "Solo se muestra tu actividad en este espacio de trabajo.",
       "sessionId": "ID de sesión",
-      "status": "Estado"
+      "status": "Estado",
+      "technicalDetails": "Detalles técnicos"
     },
     "eventTitles": {
       "accountAccessAllowed": "Acceso a la cuenta permitido",
@@ -918,8 +666,12 @@
       "deviceAccessRevoked": "Acceso al dispositivo revocado",
       "operationBlocked": "Operación remota bloqueada",
       "operationFailed": "Error en la operación remota",
+      "permissionGranted": "Permiso concedido",
+      "permissionsGranted": "{{total}} permisos concedidos",
       "requestBlocked": "Solicitud de conector bloqueada",
-      "requestFailed": "Error en la solicitud de conector"
+      "requestFailed": "Error en la solicitud de conector",
+      "verificationRequired": "Se requiere verificación",
+      "verified": "Identidad verificada"
     },
     "fallbacks": {
       "connector": "Conector",
@@ -927,80 +679,43 @@
       "remoteDevice": "Dispositivo remoto"
     },
     "filters": {
-      "allActors": "Todos los actores",
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
-      "allResults": "Todos los resultados",
-      "anyTime": "Cualquier fecha",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "clearSearch": "Borrar búsqueda",
-      "clearThreadFilter": "Quitar filtro de conversación",
       "deletedResourceOption": "{{name}} (Eliminado)",
-      "refresh": "Actualizar historial",
+      "eventLabel": "Evento",
+      "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",
-      "searchAriaLabel": "Buscar en el historial de auditoría",
-      "searchPlaceholder": "Buscar recursos, eventos o IDs",
-      "threadChip": "Conversación {{id}}",
-      "typeAriaLabel": "Tipo de auditoría"
+      "timeRangeLabel": "Periodo",
+      "typeAriaLabel": "Tipo"
     },
-    "inspectEventAriaLabel": "{{event}} en {{resource}}",
-    "journey": {
-      "backgroundRun": "Ejecución {{id}}",
-      "otherChanges": "Otros cambios",
-      "recordsOnPage_one": "{{count}} registro en esta página",
-      "recordsOnPage_many": "",
-      "recordsOnPage_other": "{{count}} registros en esta página"
-    },
+    "loadMore": "Cargar más",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
       "success": "Correcto"
-    },
-    "pagination": {
-      "loading": "Cargando actividad coincidente",
-      "next": "Siguiente",
-      "previous": "Anterior",
-      "rows": "Filas",
-      "rowsPerPage": "Filas por página",
-      "showing": "Mostrando {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "permitir",
       "default": "predeterminado",
       "deny": "denegar"
     },
-    "scope": {
-      "currentWorkspace": "Tu actividad en este espacio de trabajo",
-      "inWorkspace": "Tu actividad en {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Conector",
-      "mixed": "Conector + dispositivo remoto",
-      "remoteDevice": "Dispositivo remoto"
-    },
     "states": {
       "clearFilters": "Limpiar filtros",
-      "emptyDescription": "La actividad de tus conectores y dispositivos remotos aparecerá aquí.",
-      "emptyFooter": "Sin resultados",
+      "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",
       "emptyTitle": "Aún no hay actividad",
       "errorDescription": "Inténtalo de nuevo para cargar tu actividad. Tus filtros se mantienen.",
-      "errorFooter": "Actividad no disponible",
       "errorTitle": "No se pudo cargar la actividad",
-      "loadingFooter": "Cargando actividad…",
-      "loadingHeader": "Tu actividad",
-      "noResultsDescription": "Prueba con otra búsqueda o limpia tus filtros.",
+      "loading": "Cargando actividad…",
+      "noResultsDescription": "Prueba con otro periodo o filtro.",
       "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
     },
-    "summary": {
-      "permissionAllowed": "Permiso concedido",
-      "permissionDefault": "Acceso predeterminado restablecido",
-      "permissionDenied": "Permiso denegado"
-    },
     "tabs": {
       "all": "Toda la actividad",
       "connectors": "Conectores",
+      "permissions": "Permisos actuales",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -1009,7 +724,28 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de auditoría"
+    "title": "Registros de auditoría",
+    "upgrade": {
+      "action": "Mejorar a Team",
+      "description": "Tu plan solo muestra los 3 eventos más recientes.",
+      "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
+      "title": "Ver todos los registros de auditoría"
+    },
+    "verification": {
+      "accountAccess": "Acceso a la cuenta",
+      "bankingGrant": "Autorización bancaria",
+      "cliApproval": "Aprobación de dispositivo CLI",
+      "connectionApproval": "Aprobación de conexión",
+      "connectorAuthorization": "Autorización del conector",
+      "connectorPermissions": "Permisos del conector",
+      "deviceAccess": "Acceso al dispositivo",
+      "deviceSharing": "Uso compartido del dispositivo",
+      "disableVerification": "Desactivar la verificación de identidad",
+      "oauthConsent": "Página de consentimiento OAuth",
+      "remoteDesktop": "Escritorio remoto",
+      "serviceAccess": "Acceso a servicios del dispositivo",
+      "terminal": "Terminal"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1141,49 +877,49 @@
     },
     "concurrency": {
       "activeUntil": "Activo hasta {{date}}",
-      "addSlots": "Añadir cupos",
+      "addSlots": "Añadir ordenadores en la nube",
       "billedMonthly": "Facturado mensualmente",
       "buyAmount": "Compra {{amount}}",
-      "buyButton": "Comprar concurrencia",
-      "buyTitle": "Comprar concurrencia",
-      "cancelDescription": "La renovación se detendrá al final del periodo de facturación actual. Los cupos existentes seguirán activos hasta entonces.",
+      "buyButton": "Añadir ordenadores en la nube",
+      "buyTitle": "Añadir ordenadores en la nube",
+      "cancelDescription": "La renovación se detendrá al final del periodo de facturación actual. Los ordenadores en la nube existentes seguirán activos hasta entonces.",
       "cancelEntireOption": "Cancelar toda la suscripción",
       "cancellationScheduled": "Cancelación programada",
       "changeButton": "Cambiar",
       "changeQuantityOptionDescription": "Los aumentos se aplican de inmediato. Las reducciones comienzan en la próxima fecha de facturación.",
-      "changeTitle": "Cambiar concurrencia",
-      "concurrentRun_one": "{{value}} ejecución simultánea",
-      "concurrentRun_many": "{{value}} ejecuciones simultáneas",
-      "concurrentRun_other": "{{value}} ejecuciones simultáneas",
-      "decreaseAria": "Reducir la cantidad adicional de concurrencia",
+      "changeTitle": "Gestionar ordenadores en la nube",
+      "concurrentRun_one": "{{value}} ordenador en la nube",
+      "concurrentRun_many": "{{value}} ordenadores en la nube",
+      "concurrentRun_other": "{{value}} ordenadores en la nube",
+      "decreaseAria": "Reducir el número de ordenadores en la nube",
       "dueNow": "A pagar ahora",
       "dueToday": "A pagar hoy",
-      "emptyDescription": "Compra ejecuciones concurrentes adicionales para este espacio de trabajo.",
-      "emptyTitle": "No hay suscripciones de concurrencia",
+      "emptyDescription": "Añade ordenadores en la nube a este espacio de trabajo con facturación mensual.",
+      "emptyTitle": "No hay suscripciones de ordenadores en la nube",
       "includedWithPlan": "incluidos con tu plan",
-      "increaseAria": "Aumentar la cantidad adicional de concurrencia",
+      "increaseAria": "Aumentar el número de ordenadores en la nube",
       "monthlyTotal": "Total mensual",
       "paidAddOn": "complemento de pago",
-      "payAndAddSlots": "Pagar y añadir cupos",
+      "payAndAddSlots": "Pagar y añadir ordenadores en la nube",
       "payAndUpdate": "Pagar y actualizar",
-      "restoreConcurrency": "Restaurar concurrencia",
-      "restoreQuantityDescription": "Esto restaura la renovación de tu concurrencia de pago ({{quantity}}). Tu plan no cambiará.",
+      "restoreConcurrency": "Restaurar ordenadores en la nube",
+      "restoreQuantityDescription": "Esto restaura la renovación de tu suscripción a ordenadores en la nube ({{quantity}}). Tu plan no cambiará.",
       "restoreTeamPlan": "Restaurar plan Team",
-      "restoreTitle": "¿Restaurar la suscripción de concurrencia?",
+      "restoreTitle": "¿Restaurar la suscripción de ordenadores en la nube?",
       "reviewChange": "Revisar cambio",
       "reviewDescription": "Revisa el importe a pagar ahora y tu suscripción mensual actualizada.",
       "reviewPurchase": "Revisar compra",
-      "reviewPurchaseTitle": "Revisar compra de concurrencia",
-      "reviewTitle": "Revisar cambio de concurrencia",
+      "reviewPurchaseTitle": "Revisar compra de ordenadores en la nube",
+      "reviewTitle": "Revisar cambio de ordenadores en la nube",
       "scheduleChange": "Programar cambio",
       "scheduledChange": "Cambia a {{quantity}} el {{date}}",
-      "scheduledReviewDescription": "Tus cupos actuales permanecen activos durante este periodo de facturación. La cantidad menor comienza al renovar, sin reembolso ni crédito en la cuenta.",
-      "slot_one": "{{value}} cupo",
-      "slot_many": "{{value}} cupos",
-      "slot_other": "{{value}} cupos",
-      "slots": "Cupos",
-      "title": "Concurrencia",
-      "updateSlots": "Actualizar cupos"
+      "scheduledReviewDescription": "Tus ordenadores en la nube actuales permanecen activos durante este periodo de facturación. La cantidad menor comienza al renovar, sin reembolso ni crédito en la cuenta.",
+      "slot_one": "{{value}} ordenador en la nube",
+      "slot_many": "{{value}} ordenadores en la nube",
+      "slot_other": "{{value}} ordenadores en la nube",
+      "slots": "Ordenadores en la nube",
+      "title": "Ordenadores en la nube",
+      "updateSlots": "Actualizar ordenadores en la nube"
     },
     "credits": {
       "amount": "Cantidad",
@@ -1206,8 +942,8 @@
     "downgrade": {
       "cancelSubscription": "Cancelar suscripción",
       "chooseTarget": "Elige a qué plan inferior quieres cambiar.",
-      "concurrencyEndsDate": "Tu concurrencia de pago ({{quantity}}) seguirá activa hasta el {{date}} y después finalizará junto con tu plan Team. Los slots que añadas hasta entonces finalizarán en la misma fecha.",
-      "concurrencyEndsPeriod": "Tu concurrencia de pago ({{quantity}}) seguirá activa hasta el final del periodo de facturación y después finalizará junto con tu plan Team. Los slots que añadas hasta entonces finalizarán al mismo tiempo.",
+      "concurrencyEndsDate": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa hasta el {{date}} y después finalizará junto con tu plan Team. Los ordenadores en la nube que añadas hasta entonces finalizarán en la misma fecha.",
+      "concurrencyEndsPeriod": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa hasta el final del periodo de facturación y después finalizará junto con tu plan Team. Los ordenadores en la nube que añadas hasta entonces finalizarán al mismo tiempo.",
       "confirmProCancellation": "¿Estás seguro de que quieres cancelar tu plan Pro?",
       "confirmTarget": "¿Cambiar al plan {{plan}}?",
       "inProgress": "Cambiando de plan...",
@@ -1242,11 +978,31 @@
       "downgradesOn": "Cambio a {{plan}} el {{date}}",
       "downgradeTo": "Cambiar a {{plan}}",
       "endsOn": "Termina en {{date}}",
+      "enterprise": {
+        "billingSummary": "Facturación anual y por volumen",
+        "compliance": "HIPAA · SOC 2 Type II · RGPD y CCPA/CPRA",
+        "contactSales": "Contactar con ventas",
+        "description": "Seguridad avanzada, límites personalizados y soporte dedicado.",
+        "everythingInTeam": "Todo lo de {{plan}}, más",
+        "highlights": {
+          "auditLogsZdr": "Registros de auditoría y retención cero de datos (ZDR)",
+          "bringOwnLlm": "Usa tus propias claves de LLM (BYOK)",
+          "customScale": "Volumen de créditos y ordenadores en la nube personalizados",
+          "dedicatedSupport": "Soporte dedicado y SLA",
+          "frontierModelManagement": "Gestión de modelos de IA de frontera (Claude, ChatGPT)",
+          "granularAccessControl": "Control de acceso granular",
+          "privateHosting": "Alojamiento privado (VPC y local)",
+          "ssoRbacMfa": "SSO empresarial, RBAC y MFA avanzado"
+        },
+        "name": "Enterprise",
+        "price": "Personalizado",
+        "priceSummary": "Adaptado al volumen, seguridad y facturación de tu organización."
+      },
       "free": {
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Añade más capacidad",
+        "addOnConcurrency": "Añadir ordenadores en la nube",
         "advancedTools": "Decenas de herramientas avanzadas integradas",
         "appPermissions": "Acceso específico y temporal a apps",
         "browserAndComputer": "Uso del navegador y ordenador",
@@ -1256,7 +1012,6 @@
         "everythingInBuiltForTeams": "Todo lo de {{plan}}, pensado para trabajar en equipo",
         "exports": "PDF, Excel, Google Docs y Sheets",
         "memberManagement": "Roles y paquetes de uso",
-        "proDetails": "Voz: {{requests}} solicitudes, {{minutes}} min/día · Soporte por correo",
         "projectContext": "Contexto del proyecto entre chats",
         "research": "Búsqueda de personas e investigación",
         "sharedWorkflows": "Workflows de equipo reutilizables",
@@ -1292,7 +1047,7 @@
         "bonusCredits": "Créditos de bonificación",
         "bonusIncluded": "{{credits}} de bonificación incluidos",
         "choosePlan": "Elige un plan",
-        "concurrentSlots": "Espacios simultáneos",
+        "concurrentSlots": "Ordenadores en la nube",
         "configurePackages": "Configurar paquetes de miembros",
         "credits": "Créditos",
         "currentMember": "Miembro actual",
@@ -1321,7 +1076,6 @@
         "memberPackages": "Paquetes de miembros",
         "memberUsage": "Uso del miembro",
         "migration": {
-          "action": "Convertir plan",
           "confirmDescription": "Tu plan y tus derechos actuales permanecen activos hasta que termine este período de facturación. Stripe cobra el nuevo total recurrente cuando empieza el nuevo plan.",
           "convertPlan": "Convertir plan",
           "description": "Convierte tu espacio de trabajo {{plan}} heredado a un nuevo plan con un paquete de uso mensual individual para cada miembro.",
@@ -1347,6 +1101,26 @@
         "planChangeError": "No se pudo preparar el cambio de suscripción.",
         "planStep": "Plan",
         "priceFrom": "desde",
+        "promotion": {
+          "add": "Añadir código promocional",
+          "adjustments": "Impuestos y ajustes",
+          "apply": "Aplicar",
+          "code": "Código promocional",
+          "confirm": "Confirmar {{amount}}",
+          "discount": "Descuento",
+          "estimate": "Cuota mensual estimada",
+          "expired": "El precio cambió o caducó. Vuelve a aplicar el código o quítalo.",
+          "failed": "No se pudo actualizar el precio. Inténtalo de nuevo.",
+          "forever": "El descuento se aplica cada mes.",
+          "invalid": "Este código no es válido o no se aplica a esta compra.",
+          "listPrice": "Precio mensual sin descuentos",
+          "once": "El descuento solo se aplica al primer pago.",
+          "percent": "{{percent}} % de descuento",
+          "permanent": "Para siempre",
+          "remove": "Quitar código promocional",
+          "repeating": "El descuento se aplica durante {{months}} meses.",
+          "subtotal": "Subtotal"
+        },
         "purchasedCredits": "Créditos comprados",
         "selectPlan": "Empezar con {{plan}}",
         "selectUsage": "Uso de {{name}}",
@@ -1359,26 +1133,27 @@
     "restore": {
       "cancellationDescription": "Esto anulará la cancelación programada de tu plan {{plan}}.",
       "cancellationDescriptionDate": "Esto anulará la cancelación programada de tu plan {{plan}}. Se renovará el {{date}}.",
-      "concurrencyContinues": "Tu concurrencia de pago ({{quantity}}) seguirá activa y renovándose junto con tu plan.",
+      "concurrencyContinues": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa y renovándose junto con tu plan.",
       "downgradeDescription": "Esto cancelará el cambio programado a {{target}}. Tu plan {{plan}} seguirá renovándose.",
       "inProgress": "Restaurando...",
       "title": "¿Restaurar el plan {{plan}}?"
     },
     "sidebar": {
-      "description": "Más créditos y ejecuciones simultáneas",
-      "getPlan": "Obtener {{plan}}"
+      "description": "Más créditos y ordenadores en la nube",
+      "getPlan": "Obtener {{plan}}",
+      "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Recarga automática actualizada",
       "cancellationScheduledDate": "Cancelación programada. Tu plan actual permanece activo hasta {{date}}.",
       "cancellationScheduledPeriod": "Cancelación programada. Tu plan actual permanece activo hasta que termine el periodo de facturación.",
       "checkoutCompleted": "Compra de {{plan}} completada. Los créditos se añadirán después de pagar la factura.",
-      "concurrencyAdded": "Se añadió la concurrencia. Tus nuevos cupos estarán disponibles cuando Stripe confirme la suscripción.",
-      "concurrencyCanceled": "Suscripción de concurrencia cancelada.",
-      "concurrencyCanceledDate": "Se canceló la suscripción de concurrencia. Los cupos seguirán activos hasta {{date}}.",
-      "concurrencyChanged": "Cambio de concurrencia confirmado. La cantidad de cupos se actualizará cuando Stripe procese el cambio.",
-      "concurrencyReduced": "La reducción de concurrencia está programada para la próxima fecha de facturación.",
-      "concurrencyRestored": "Se ha restaurado la suscripción de concurrencia.",
+      "concurrencyAdded": "Se añadieron ordenadores en la nube. Tus nuevos ordenadores en la nube estarán disponibles cuando Stripe confirme la suscripción.",
+      "concurrencyCanceled": "Suscripción de ordenadores en la nube cancelada.",
+      "concurrencyCanceledDate": "Se canceló la suscripción de ordenadores en la nube. Los ordenadores en la nube seguirán activos hasta {{date}}.",
+      "concurrencyChanged": "Cambio de ordenadores en la nube confirmado. La cantidad de ordenadores en la nube se actualizará cuando Stripe procese el cambio.",
+      "concurrencyReduced": "La reducción de ordenadores en la nube está programada para la próxima fecha de facturación.",
+      "concurrencyRestored": "Se ha restaurado la suscripción de ordenadores en la nube.",
       "creditPurchaseConfirmed": "Pago confirmado. Los créditos aparecerán cuando Stripe procese la factura.",
       "creditsAdded": "Créditos añadidos. Puedes seguir chateando con {{assistantName}}.",
       "downgradeScheduledDate": "Cambio de plan programado. Tu plan actual permanecerá activo hasta {{date}}.",
@@ -1406,7 +1181,8 @@
         "credits": "Créditos",
         "date": "Fecha",
         "expires": "Vencimiento",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "Se usaron {{amount}} créditos para cubrir un saldo negativo anterior."
       },
       "member": "Miembro",
       "neverExpires": "Nunca caduca",
@@ -1592,7 +1368,8 @@
       "homeCard": {
         "completeDescription": "Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.",
         "completeTitle": "Todo al día",
-        "feedback": "Acciones de sugerencia"
+        "feedback": "Acciones de sugerencia",
+        "reflection": "Descubre cómo te ve Okou"
       },
       "label": "Sugerencias",
       "later": "Más tarde",
@@ -1616,6 +1393,7 @@
     "attachments": {
       "attach": "Adjuntar",
       "fileTooLarge": "{{filename}} supera el límite de 5 GB",
+      "foldersUnsupported": "No se pueden subir carpetas. Sube archivos en su lugar.",
       "googleDrivePicker": {
         "action": "Subir desde Google Drive",
         "authorizationError": "No se pudo abrir Google Drive. Comprueba que las ventanas emergentes estén permitidas y vuelve a intentarlo.",
@@ -1964,6 +1742,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Buscar chats, proyectos y artefactos…",
+      "mentionComputersHint": "Buscar chats, proyectos y ordenadores…",
       "mentionHint": "Buscar chats y proyectos…",
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
@@ -1976,6 +1755,7 @@
       "selectedModelUnavailable": "El modelo seleccionado no está disponible. Configúralo antes de enviar.",
       "selectedModelUnavailableToast": "El modelo seleccionado no está disponible",
       "selectModel": "Seleccionar modelo",
+      "setAsDefault": "Usar por defecto",
       "slashActions": {
         "actions": "Acciones",
         "archive": "Archivar chat",
@@ -2006,6 +1786,8 @@
         "useTemplate": "Usar la plantilla {{title}}"
       },
       "temporarilySwitchTo": "Cambiar temporalmente a",
+      "thisChatOnly": "Solo este chat",
+      "ultrafastTemporary": "Ultrafast no se puede usar por defecto.",
       "useForFutureChats": "Usar este modelo en futuros chats",
       "useSuggestion": "Usar esta sugerencia",
       "workflows": {
@@ -2083,15 +1865,18 @@
         "tabDiscover": "Descubrir"
       },
       "find": "Buscar conectores...",
-      "findConnections": "Buscar conectores o dispositivos",
       "title": "Conectores"
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "cancelRequest": "Cancelar solicitud",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rechazar",
+      "declineAnswer": "Rechazar responder",
       "defaultTitle": "Acción requerida",
       "loadFailed": "No se pudo cargar esta solicitud.",
+      "notifyApproval": "Enviar la aprobación guardada al chat",
+      "notifyRefusal": "Enviar el rechazo guardado al chat",
       "openConversation": "Abrir conversación",
       "selectPlaceholder": "Selecciona una opción",
       "submit": "Enviar",
@@ -2140,6 +1925,8 @@
         "filesystemFullDescription": "Este proceso no pudo guardar más archivos. Vuelve a intentarlo para continuar.",
         "filesystemFullTitle": "Este proceso se quedó sin espacio",
         "fiveHourReset": "El límite de 5 h se restablece {{time}}",
+        "googleAccountVerificationDescription": "Abre Antigravity con la misma cuenta de Google, completa la verificación y vuelve a intentarlo.",
+        "googleAccountVerificationTitle": "Debes verificar tu cuenta de Google",
         "inputTooLargeDescription": "Acorta el mensaje y vuelve a enviarlo.",
         "inputTooLargeTitle": "Tu mensaje es demasiado grande",
         "invalidApiKeyTitle": "Hay que actualizar el inicio de sesión de tu suscripción",
@@ -2210,6 +1997,11 @@
     "forward": {
       "composerPlaceholder": "Añadir un mensaje",
       "title": "Reenviar a"
+    },
+    "gmailAttachment": {
+      "hint": "Elige un archivo guardado y revísalo en el chat antes de enviarlo.",
+      "pick": "Elegir archivo",
+      "title": "Añadir adjunto de Gmail"
     },
     "homePage": {
       "getStarted": {
@@ -2457,6 +2249,7 @@
       "file": "[Archivo: {{filename}}]",
       "pauseVoice": "Pausar mensaje de voz",
       "playVoice": "Reproducir mensaje de voz",
+      "retrySend": "Reintentar el envío del mensaje",
       "retryVoice": "Reintentar la reproducción",
       "template": "[Plantilla: {{title}}]",
       "voice": "Mensaje de voz"
@@ -2513,7 +2306,7 @@
       "animation": "Añadir animaciones",
       "notes": "Añadir notas del orador",
       "video": "Convertir en vídeo",
-      "videoPrompt": "Convierte este PPTX en un vídeo narrado. Usa el idioma que indiqué para la narración o, si no indiqué ninguno, el de nuestra conversación hasta ahora. Busca un guion adecuado en las notas del orador y en este chat. Si lo encuentras, úsalo para narrar y sincroniza cada diapositiva con la voz. Si no, pregúntame si quiero que redactes un guion por diapositivas y espera a que lo apruebe antes de crear el vídeo."
+      "videoPrompt": "Convierte este PPTX en un vídeo narrado. No generes subtítulos a menos que te lo pida expresamente. Usa el idioma que indiqué para la narración o, si no indiqué ninguno, el de nuestra conversación hasta ahora. Busca un guion adecuado en las notas del orador y en este chat. Si lo encuentras, úsalo para narrar y sincroniza cada diapositiva con la voz. Si no, pregúntame si quiero que redactes un guion por diapositivas y espera a que lo apruebe antes de crear el vídeo."
     },
     "promptDocumentTitle": "Prompt",
     "queue": {
@@ -2597,6 +2390,11 @@
         "secondsShort_one": "{{count}} s",
         "secondsShort_many": "{{count}} s",
         "secondsShort_other": "{{count}} s"
+      },
+      "estimate": {
+        "credits": "{{credits}} créditos",
+        "duration": "Aprox. {{duration}}",
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Expandir el historial de trabajo",
       "fastModelName": "{{model}} Fast",
@@ -2712,6 +2510,9 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
+      "colorPlay": "Juego de colores",
+      "inMotion": "En movimiento",
+      "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -2721,6 +2522,7 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "signatureStyles": "Estilos de autor",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",
@@ -2909,7 +2711,9 @@
     "templates": {
       "categories": {
         "illustration": "Ilustración",
+        "poster": "Póster",
         "presentation": "Presentación",
+        "technical": "3D y técnica",
         "video": "Vídeo",
         "website": "Sitio web",
         "workflow": "Flujo de trabajo"
@@ -2917,7 +2721,9 @@
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
       "removeWebsite": "Eliminar la plantilla de sitio web {{title}}",
-      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}"
+      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}",
+      "use": "Usar",
+      "useTemplate": "Usar la plantilla {{title}}"
     },
     "thread": {
       "ariaLabel": "Hilo de chat",
@@ -3021,6 +2827,10 @@
       "categoryLabel": "Finalidad del sitio",
       "empty": "No hay ejemplos que coincidan",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crea un sitio para una marca de moda independiente donde los visitantes descubran las colecciones de temporada, conozcan la historia de la marca y compren piezas de edición limitada.",
+          "title": "Marca de moda independiente"
+        },
         "black-slabs": {
           "prompt": "Crea un sitio de software de operaciones con historias de clientes, precios y un enlace para reservar una demostración.",
           "title": "Demo de software"
@@ -3033,9 +2843,29 @@
           "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
           "title": "Planes y prueba gratis"
         },
+        "consumer-ember": {
+          "prompt": "Crea un sitio para una marca de bebidas con gas donde los clientes descubran tres sabores, elijan el tamaño de la caja y se suscriban a entregas periódicas.",
+          "title": "Tienda de bebidas"
+        },
+        "creative-orbit": {
+          "prompt": "Crea un portafolio para un estudio creativo con un globo interactivo de proyectos, casos de estudio detallados y una forma clara de que los clientes inicien un proyecto.",
+          "title": "Portafolio de estudio"
+        },
+        "creator-signature": {
+          "prompt": "Crea un sitio para un coach de liderazgo donde los visitantes descubran su filosofía, exploren los programas individuales y reserven una llamada de presentación.",
+          "title": "Coaching de liderazgo"
+        },
+        "culture-stickerbomb": {
+          "prompt": "Crea un sitio para un museo de ciencia interactivo donde los visitantes descubran las exposiciones y reserven entradas con hora.",
+          "title": "Entradas de museo"
+        },
         "dot-matrix": {
           "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
           "title": "Consultoría de marca"
+        },
+        "events-cobalt": {
+          "prompt": "Crea un sitio para un congreso de negocios donde los asistentes descubran a los ponentes, planifiquen su agenda, comparen pases y se inscriban en línea.",
+          "title": "Inscripción a congreso"
         },
         "frame-stack": {
           "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
@@ -3052,6 +2882,34 @@
         "glass-bloom": {
           "prompt": "Crea una página de producto con funciones destacadas, precios y respuestas a las preguntas frecuentes.",
           "title": "Producto y FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crea un sitio para una clínica dental boutique que cuente su filosofía, presente sus tratamientos y profesionales y reciba solicitudes de cita.",
+          "title": "Clínica dental"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crea un sitio para una casa de vacaciones familiar junto a un lago, donde los huéspedes vean las habitaciones, conozcan a los anfitriones y reserven su estancia directamente.",
+          "title": "Casa de vacaciones"
+        },
+        "hotel-daylight": {
+          "prompt": "Crea un sitio para seis apartamentos de diseño gestionados por su anfitrión en Gante, donde los huéspedes vean las habitaciones, conozcan al anfitrión y soliciten una reserva directa.",
+          "title": "Apartamentos de diseño"
+        },
+        "professional-halftone": {
+          "prompt": "Crea un sitio para una consultora de estrategia donde los visitantes lean un ensayo interactivo, conozcan a los socios y reserven una primera consulta.",
+          "title": "Consultora de estrategia"
+        },
+        "realestate-axon": {
+          "prompt": "Crea un sitio para una promoción de viviendas frente al agua donde los compradores recorran el edificio planta por planta, comparen las viviendas disponibles y soliciten una visita.",
+          "title": "Viviendas frente al agua"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crea un sitio para un restaurante familiar de barrio donde los clientes consulten los platos del día, reserven mesa y pidan comida para llevar.",
+          "title": "Reservas de restaurante"
+        },
+        "saas-glassline": {
+          "prompt": "Crea un sitio para un asistente de reuniones con IA para equipos pequeños que muestre cómo graba, transcribe y resume reuniones, e invite a empezar una prueba o reservar una demo.",
+          "title": "Notas de reuniones con IA"
         },
         "serif-stack": {
           "prompt": "Crea una página de producto que presente proyectos seleccionados como casos prácticos e incluya un enlace a los precios.",
@@ -3076,9 +2934,6 @@
       "open": "Abrir flujo de trabajo {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "Permite el acceso durante 1 hora para explorar carpetas.",
-      "allowForOneHour": "Permitir durante 1 hora",
-      "allowingAccess": "Permitiendo…",
       "back": "Atrás",
       "browseFailed": "No se pudieron cargar las carpetas.",
       "browseTimeout": "Se agotó el tiempo al leer las carpetas.",
@@ -3093,9 +2948,56 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permiso denegado para esta carpeta.",
       "retry": "Reintentar",
+      "searchComputers": "Buscar equipos…",
       "updateDesktopToBrowse": "Actualiza Okou Desktop para explorar carpetas.",
       "upOneLevel": "Carpeta superior"
     }
+  },
+  "computers": {
+    "active": "Mis chats activos",
+    "busy": "Todos los ordenadores Okou están ocupados",
+    "buy": "Aumentar límite · {{price}}/mes",
+    "capacityDescription": "Los ordenadores de Okou pueden navegar por internet y ejecutar código en la nube. Solo las tareas en curso ocupan un ordenador. Al terminar la tarea, el ordenador queda libre automáticamente.",
+    "cloud": "Ordenadores de Okou",
+    "connect": "Conectar ordenador",
+    "description": "Okou puede trabajar en la nube o usar las aplicaciones y archivos de un ordenador conectado.",
+    "empty": "No hay chats activos. Inicia un chat para darle una tarea a Okou.",
+    "fullAdmin": "Pide a un administrador del espacio de trabajo que cambie el plan.",
+    "fullRemove": "Puedes conectar hasta {{limit}} ordenadores. Elimina uno antes de conectar otro.",
+    "fullTitle": "Has alcanzado el límite de ordenadores",
+    "fullUpgrade": "Tu límite es de {{limit}}. Con {{plan}}, cada persona puede conectar hasta {{next}} ordenadores.",
+    "increase": "Aumentar límite",
+    "limit": "Límite de ordenadores Okou activos",
+    "manage": "Gestionar límite",
+    "members": "Ver uso",
+    "mine": "Mis ordenadores",
+    "myHint": "Inicia un chat en un ordenador conectado para usar aplicaciones y archivos locales.",
+    "myTitle": "Mis ordenadores",
+    "noChats": "No hay chats que coincidan",
+    "noneShared": "No han compartido ordenadores contigo",
+    "okou": "Ordenadores Okou",
+    "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
+    "others": "Otros miembros",
+    "plan": "Hasta {{slots}} ordenadores Okou activos",
+    "purchase": "Ejecuta más tareas a la vez en este espacio de trabajo. Facturación mensual.",
+    "quantity_one": "{{count}} ordenador Okou",
+    "quantity_many": "{{count}} Ordenadores Okou",
+    "quantity_other": "{{count}} Ordenadores Okou",
+    "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
+    "reconnect": "Comprueba que el ordenador esté activo, conectado a internet y con Okou en ejecución.",
+    "registered": "{{used}} de {{limit}} registrados",
+    "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
+    "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
+    "search": "Buscar chats y ordenadores",
+    "team": "Ordenadores del equipo",
+    "teamHint": "Usa los ordenadores compartidos contigo según los permisos del propietario.",
+    "teamTitle": "Ordenadores del equipo",
+    "title": "Ordenadores",
+    "usage": "{{active}} / {{limit}} activos en el espacio de trabajo",
+    "view": "Ver ordenadores",
+    "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",
+    "waiting": "Esperando un ordenador Okou",
+    "working": "Trabajando para ti"
   },
   "connectorChatAccess": {
     "accountAccess": "Acceso de {{account}}",
@@ -3104,6 +3006,9 @@
     "memberSettingsDescription": "Elige qué cuentas de {{connector}} puede usar Okou en tus chats.",
     "permissions": "Permisos",
     "permissionsDescription": "Estas reglas se aplican a este conector en todos tus chats y cuentas.",
+    "sidebarAccounts_one": "{{count}} cuenta",
+    "sidebarAccounts_many": "{{count}} cuentas",
+    "sidebarAccounts_other": "{{count}} cuentas",
     "totalAccounts": "{{value}} cuentas"
   },
   "connectors": {
@@ -3162,15 +3067,19 @@
       "disconnect": "Desconectar",
       "disconnecting": "Desconectando...",
       "edit": "Editar",
-      "grant": "Conceder",
       "reconnect": "Volver a conectar",
       "returnToOkou": "Volver a Okou",
-      "revoke": "Revocar",
       "save": "Guardar",
       "saving": "Guardando...",
       "savingEllipsis": "Guardando…",
       "uninstall": "Desinstalar",
       "uninstalling": "Desinstalando..."
+    },
+    "authorizationWindow": {
+      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "open": "Abrir {{connector}}",
+      "titleConnect": "Continuar conectando {{connector}}",
+      "titleReconnect": "Continuar reconectando {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} conectado",
@@ -3199,7 +3108,6 @@
       "success": "Conectado"
     },
     "card": {
-      "accessFor": "{{action}} el acceso a {{connector}}",
       "connectAria": "Conectar {{connector}}",
       "connected": "Conectado",
       "connectionExpired": "Conexión expirada",
@@ -3451,7 +3359,6 @@
       "edit": {
         "title": "Editar conector personalizado"
       },
-      "emptyMember": "Tu organización aún no ha registrado ningún conector personalizado.",
       "icon": {
         "errors": {
           "dimensions": "Cada lado debe medir entre 32 y 4096 px.",
@@ -3465,6 +3372,15 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Más opciones",
+      "sharing": {
+        "edit": "También editar la configuración",
+        "failed": "No se pudo guardar. Inténtalo de nuevo.",
+        "help": "Se comparte la configuración. Cada miembro conecta su propia cuenta.",
+        "revoke": "Los demás miembros perderán el acceso y sus flujos de trabajo podrían fallar.",
+        "saved": "Acceso actualizado",
+        "title": "Compartir {{connector}}",
+        "view": "Ver la configuración y conectar una cuenta"
+      },
       "toasts": {
         "connected": "Conectado",
         "connectorMissing": "Este conector personalizado ya no está disponible.",
@@ -5205,7 +5121,6 @@
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
     "localFolderNeedsAccess": "Requiere acceso",
@@ -5215,8 +5130,9 @@
     "moveTitle": "Move chat",
     "moveTo": "Mover a {{name}}",
     "name": "Project name",
-    "new": "New Project",
-    "noMatches": "No projects found",
+    "new": "Nuevo proyecto",
+    "noMatches": "No se encontraron proyectos",
+    "noProject": "Sin proyecto",
     "openExistingProject": "Abrir proyecto",
     "openHome": "Nuevo chat en {{name}}",
     "options": "Options for {{name}}",
@@ -5230,7 +5146,10 @@
     "saveError": "Could not save Project",
     "saving": "Saving…",
     "search": "Search projects…",
+    "searchLocation": "Buscar proyectos, dispositivos o carpetas",
     "selectFolder": "Seleccionar carpeta",
+    "selectNamedFolder": "Seleccionar «{{name}}»",
+    "selectProject": "Seleccionar proyecto",
     "showPath": "Mostrar ruta completa",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",
     "toggle": "Show or hide chats in {{name}}",
@@ -5238,39 +5157,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} ejecución simultánea",
-    "concurrentRuns_many": "{{count}} ejecuciones simultáneas",
-    "concurrentRuns_other": "{{count}} ejecuciones simultáneas",
-    "description": "Consulta cuántas ejecuciones simultáneas están en uso y mejora para evitar la espera.",
+    "concurrentRuns_one": "{{count}} ordenador en la nube",
+    "concurrentRuns_many": "{{count}} ordenadores en la nube",
+    "concurrentRuns_other": "{{count}} ordenadores en la nube",
+    "description": "Tu tarea está en cola y empezará automáticamente cuando se libere un ordenador en la nube.",
     "perMonth": "/mes",
     "pricePerMonth": "{{price}}/mes",
     "purchase": {
       "addOn": "Complemento",
       "addsToLimit": "Añade a tu límite actual",
       "appliedAfterCheckout": "Se aplica al finalizar el pago",
-      "buy": "Comprar por {{price}} al mes",
-      "decreaseQuantity": "Reducir la cantidad de concurrencia",
-      "description": "Añade ejecuciones simultáneas dedicadas a este espacio de trabajo, facturadas mensualmente.",
-      "increaseQuantity": "Aumentar la cantidad de concurrencia",
+      "buy": "Añadir · {{price}}/mes",
+      "decreaseQuantity": "Reducir el número de ordenadores en la nube",
+      "description": "Añade ordenadores en la nube a este espacio de trabajo con facturación mensual.",
+      "increaseQuantity": "Aumentar el número de ordenadores en la nube",
       "quantity": "Cantidad",
-      "subscription_one": "{{count}} cupo con suscripción mensual",
-      "subscription_many": "{{count}} cupos con suscripción mensual",
-      "subscription_other": "{{count}} cupos con suscripción mensual",
-      "title": "Concurrencia adicional"
+      "subscription_one": "{{count}} ordenador en la nube con facturación mensual",
+      "subscription_many": "{{count}} ordenadores en la nube con facturación mensual",
+      "subscription_other": "{{count}} ordenadores en la nube con facturación mensual",
+      "title": "Añadir ordenadores en la nube"
     },
     "redirecting": "Redirigiendo...",
     "status": {
       "availableNow": "Disponible ahora",
-      "inUse_one": "{{active}} de {{limit}} cupo en uso",
-      "inUse_many": "{{active}} de {{limit}} cupos en uso",
-      "inUse_other": "{{active}} de {{limit}} cupos en uso"
+      "inUse_one": "{{active}} de {{limit}} ordenador en la nube en uso",
+      "inUse_many": "{{active}} de {{limit}} ordenadores en la nube en uso",
+      "inUse_other": "{{active}} de {{limit}} ordenadores en la nube en uso"
     },
     "tiers": {
       "free": "Gratis",
       "pro": "Pro",
       "team": "Equipo"
     },
-    "title": "Tu solicitud está en cola",
+    "title": "Todos los ordenadores en la nube están ocupados",
     "upgrade": {
       "action": "Actualizar a {{plan}}",
       "features": {
@@ -5282,7 +5201,9 @@
       "proDescription": "Plan Pro con un paquete de uso por miembro de {{price}}.",
       "recommended": "Recomendado",
       "teamDescription": "Ejecuta más tareas en paralelo con Team."
-    }
+    },
+    "usageDescription": "Cada ordenador en la nube procesa una tarea a la vez.",
+    "usageTitle": "Uso de ordenadores en la nube"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Cómo usar el acceso remoto"
@@ -5295,75 +5216,94 @@
     "resourceUnavailable": "Esta configuración no está disponible o ya no tienes acceso a ella."
   },
   "remoteDesktop": {
-    "connect": "Conectar",
+    "automatic": "Automática",
+    "buffer": "Búfer de fluctuación",
+    "clipCopy": "Copiar del equipo remoto",
+    "clipDisconnected": "Portapapeles desconectado",
+    "clipFailed": "Error al transferir el portapapeles",
+    "clipLimits": "Máximo de 1 MiB para texto, 16 MiB para imágenes y 64 MiB para archivos.",
+    "clipPaste": "Pegar en el equipo remoto",
+    "clipTooLarge": "Contenido del portapapeles demasiado grande",
+    "clipTransfer": "Transfiriendo",
+    "clipTryAgain": "Vuelve a copiar el contenido e intenta transferirlo de nuevo.",
     "connecting": "Conectando al escritorio…",
     "connectionFailed": "No se pudo conectar al escritorio. Vuelve a intentarlo.",
     "control": "Tomar control",
     "controlling": "En control",
+    "decode": "Decodificación",
     "denied": "Permite el acceso en Dispositivos remotos e inténtalo de nuevo.",
     "disconnect": "Desconectar",
     "disconnected": "Conexión cerrada. Comprueba el acceso antes de volver a conectarte.",
     "download": "Descarga",
     "expired": "La sesión ha caducado. Comprueba el acceso y vuelve a conectarte.",
-    "failed": "No se pudo iniciar sesión. Revisa el nombre de usuario y la contraseña.",
     "frames": "Actualizaciones de pantalla",
     "fullscreen": "Alternar pantalla completa",
     "history": "Descarga · 60 s",
-    "idle": "Sin cambios recientes en pantalla",
     "input": "Control remoto",
     "latency": "Ida y vuelta",
+    "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
-    "password": "Contraseña",
+    "options": "Opciones del escritorio",
     "popout": "Abrir en otra pestaña",
-    "privacy": "Usa las credenciales del ordenador. Okou no guarda la contraseña.",
     "received": "Recibido",
+    "relay": "Retransmisión",
     "release": "Soltar control",
+    "resolution": "Resolución de captura",
+    "resolutionFailed": "No se pudo conectar con la resolución elegida.",
+    "resolutionHint": "Al cambiar el límite se volverá a conectar el escritorio.",
     "retry": "Reconectar",
+    "retryAutomatic": "Reconectar con resolución automática",
     "sent": "Enviado",
-    "signInTo": "Iniciar sesión en {{name}}",
     "stats": "Estadísticas de conexión",
-    "title": "Escritorio remoto",
-    "unavailable": "Comprueba que la opción de compartir pantalla esté activada.",
-    "unsupported": "Actualiza Okou Desktop para usar el escritorio remoto.",
+    "title": "Escritorio",
+    "transport": "Transporte",
+    "unsupported": "Actualiza Okou Node u Okou Desktop en este equipo para usar el escritorio remoto.",
     "upload": "Subida",
-    "username": "Usuario",
-    "view": "Ver escritorio",
+    "video": "Vídeo",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este escritorio.",
     "watching": "Solo ver"
   },
   "remoteDevices": {
     "accessImmediateHelp": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "accessOff": "Sin acceso",
     "accessScope": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
+    "accessStillActive": "Acceso aún activo",
     "accessUntil": "hasta {{time}}",
+    "addNode": "Añadir nodo",
     "agentAccess": "Permisos del agente",
+    "allowDuration": "Permitir {{duration}}",
     "allowOneHour": "Permitir durante 1 hora",
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
+    "approvalReason": "Motivo del acceso",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
-    "ask": "Preguntar",
+    "ask": "Preguntar siempre",
     "authorizedCount": "{{value}} con acceso",
+    "blockAccess": "Bloquear acceso",
+    "blocked": "Bloqueado",
     "cancel": "Cancelar",
-    "connectionAddedAccessNudge": "{{connection}} guardado. Cambia el acceso arriba cuando quieras que Okou use este dispositivo.",
-    "connectionAddedBadge": "Añadido",
+    "confirmUpdate": "Actualizar ahora",
     "connections": "Conexiones",
     "continuationFailed": "Se concedió acceso al dispositivo. La tarea no pudo continuar.",
     "continueTask": "Continuar tarea",
+    "copyCommand": "Copiar comando",
+    "dashboard": "Panel",
     "deleteDescription": "Se eliminarán permanentemente el dispositivo y todas sus conexiones.",
     "deleteDevice": "Eliminar dispositivo",
     "deleteTitle": "¿Eliminar {{device}}?",
+    "devicePermissions": "Permisos del dispositivo",
     "empty": "Aún no hay dispositivos remotos.",
-    "fair": "Regular",
-    "fast": "Buena",
+    "extendAccess": "Ampliar acceso",
     "find": "Buscar dispositivos",
-    "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
-    "latencyHelp": "Tiempo de ida y vuelta entre este equipo y el servicio de mensajes de Okou. Cuanto menor, mejor.",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
+    "mac": "Mac",
     "macAccessScope": "En todos tus chats, el agente puede ejecutar comandos, acceder a archivos y a la red, controlar este Mac y consultar el uso de recursos.",
     "manage": "Gestionar dispositivos",
-    "managedHelp": "Los permisos se aplican a tu agente en todos tus chats. Las transferencias requieren comandos y archivos. Los comandos pueden acceder a datos locales y a la red.",
+    "minutesLeft": "Quedan {{minutes}} min",
     "moreOptions": "Más opciones para {{name}}",
     "name": "Nombre del dispositivo",
     "noConnections": "Sin conexiones",
@@ -5374,14 +5314,16 @@
     "online": "En línea",
     "onlyMe": "Solo yo",
     "policy": "Acceso a {{device}}, {{status}}",
+    "quickAccess": "Acceso del agente",
+    "removeReference": "Eliminar referencia",
     "rename": "Cambiar nombre",
     "renameDevice": "Cambiar nombre del dispositivo",
     "retry": "Reintentar",
     "revocationPending": "Revocación pendiente. Reinténtalo para confirmar la desconexión.",
+    "revoke": "Revocar acceso",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
-    "serviceCount": "{{allowed}}/{{total}} permitidos",
-    "serviceHelp": "El permiso dura 1 hora por defecto. Los comandos también permiten transferir archivos con rsync y acceder a la red del equipo.",
+    "serviceControl": "Control",
     "serviceLabels": {
       "desktop": "Escritorio remoto",
       "exec": "Ejecutar comandos",
@@ -5392,21 +5334,37 @@
     "shared": "Compartido",
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
-    "sharingHelp": "Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
-    "slow": "Latencia alta",
+    "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "specificMembers": "Miembros específicos",
+    "stopAndAsk": "Detener y preguntar la próxima vez",
+    "stopNetworkAccess": "Detener el acceso a la red",
+    "taskHint": "¿Qué quieres que haga en este ordenador?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible.",
+    "updateDesktopManually": "En este Mac, abre Okou y selecciona Okou → Check for Updates…",
+    "updateNodeManually": "Ejecuta okou-node update en este ordenador. Si no está disponible, reinstala la última versión.",
+    "updateOffline": "Espera a que este ordenador esté en línea para actualizarlo.",
+    "updateTitle": "¿Actualizar {{name}}?",
+    "updateUnconfirmed": "No se pudo confirmar la actualización. Comprueba la versión en el ordenador.",
+    "updateWarning": "La aplicación se reiniciará. Las conexiones remotas podrían interrumpirse brevemente.",
+    "updating": "Actualizando…",
     "usage": {
+      "browser": "Navegador",
+      "computer": "Computer",
+      "computerEgress": "Salida a Internet del equipo",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso de CPU",
+      "direct": "Directa",
       "diskUsed": "Disco usado",
       "download": "↓ Bajada",
       "load": "Carga",
       "memoryUsage": "Uso de memoria",
       "memoryUsed": "Memoria usada",
       "network": "Red",
+      "relay": "Retransmisión",
+      "relayNode": "Nodo de retransmisión",
       "unavailable": "Recursos no disponibles",
+      "unknownLocation": "Desconocido",
       "upload": "↑ Subida"
     },
     "wholeOrganization": "Toda la organización"
@@ -5471,6 +5429,7 @@
         "label": "Uso de suscripciones",
         "limitReached": "Límite alcanzado",
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
+        "modelWeeklyLimit": "Límite semanal de {{model}}",
         "resetTimeUnavailable": "Hora de reinicio no disponible",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{window}} restante de {{provider}}",
@@ -5533,7 +5492,7 @@
           "title": "Preferencias"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Servicios proactivos"
         },
         "tools": {
           "title": "Herramientas"
@@ -5699,9 +5658,12 @@
         "status": {
           "connected": "Conectado",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restante",
+          "modelWeekly": "{{model}} semanal",
           "stale": "Atención",
-          "week": "Semana"
+          "week": "Semana",
+          "weekShort": "S"
         },
         "useAccount": "Usar"
       },
@@ -6125,6 +6087,19 @@
         },
         "sectionTitle": "Perfil"
       },
+      "security": {
+        "computerDays": "{{days}} días",
+        "computerDescription": "Se aplica a todos los ordenadores, incluidos los compartidos. Reducir el límite también acorta los accesos vigentes.",
+        "computerLimit": "Duración máxima del acceso a ordenadores",
+        "computerUpgradeDescription": "Limita el tiempo de acceso a todos los equipos, incluidos los compartidos.",
+        "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "limitFailed": "No se ha podido guardar el límite de acceso.",
+        "noLimit": "Sin límite",
+        "sectionTitle": "Seguridad",
+        "title": "Verificación para acciones sensibles",
+        "upgrade": "Mejorar a Team",
+        "upgradeDescription": "Pide a los miembros que verifiquen su identidad antes de conceder acceso o abrir una terminal o un escritorio remoto."
+      },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
         "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",
@@ -6313,19 +6288,19 @@
     }
   },
   "webTerminal": {
+    "choose": "Elegir terminal",
     "connecting": "Conectando…",
-    "control": "Tienes el control",
     "create": "Nueva terminal",
     "denied": "Acceso denegado.",
     "disconnected": "Desconectado. Comprueba el resultado antes de repetir un comando.",
     "end": "Cerrar para todos",
-    "hint": "Elige o crea una terminal. La shell sigue activa al salir.",
-    "leave": "Salir",
-    "refresh": "Actualizar",
+    "numbered": "Terminal {{number}}",
+    "options": "Opciones del terminal",
     "retry": "Reconectar",
     "take": "Tomar el control",
     "title": "Terminal",
-    "unavailable": "No se pudo abrir. Actualiza o cierra una sesión sin usar.",
+    "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este terminal.",
     "watching": "Observando"
   },
   "workflows": {
@@ -6814,7 +6789,6 @@
       "metadata": {
         "aria": "Metadatos del flujo de trabajo",
         "description": "Descripción",
-        "descriptionHelp": "Describe cuándo debe usar Okou este flujo de trabajo.",
         "name": "Nombre",
         "nameHelp": "Se muestra en las listas de flujo de trabajo y al elegir un flujo de trabajo.",
         "namePlaceholder": "Nombre del flujo de trabajo",
@@ -6825,6 +6799,13 @@
         "slugTitle": "Usa solo letras minúsculas, números y guiones"
       },
       "notFound": "Flujo de trabajo no encontrado.",
+      "overview": {
+        "flow": "Flujo",
+        "showFewerSteps": "Ver menos",
+        "showMoreSteps": "Ver {{remaining}} más",
+        "tab": "Resumen",
+        "triggers": "Eventos"
+      },
       "refineWith": "Refinar con {{assistantName}}",
       "sectionNavigation": "Sección de detalles del flujo de trabajo",
       "visibility": {
@@ -6926,9 +6907,9 @@
     "apps": {
       "description": "Usa las aplicaciones de {{displayName}} o tus canales favoritos",
       "desktop": {
-        "description": "Usa aplicaciones, ejecuta comandos y gestiona archivos locales",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Ejecuta comandos y trabaja con archivos locales",
+        "macos": "macOS",
+        "title": "{{brandName}} para ordenador"
       },
       "ios": {
         "beta": "TestFlight",
@@ -7014,7 +6995,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Conecta con {{displayName}} a través de estos canales",
       "title": "Dónde trabaja {{displayName}}"
     },
     "slack": {

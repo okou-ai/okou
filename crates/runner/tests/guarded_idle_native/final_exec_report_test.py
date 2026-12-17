@@ -23,7 +23,8 @@ class FinalExecReportTests(unittest.TestCase):
         self.request = self.make_request()
         self.result = {"before":{"availableBytes":256*1024**2,"availableInodes":2048},
                        "after":{"availableBytes":256*1024**2,"availableInodes":2048},
-                       "home":{"availableBytes":256*1024**2,"availableInodes":2048},"removedEntries":0}
+                       "home":{"availableBytes":256*1024**2,"availableInodes":2048},
+                       "homeCleanupAttempted":False,"removedEntries":0}
         self.response = self.make_result()
         for value, old, new in (
             (self.values[2],"canonical_fixed_helper","canonical_final_exec"),
@@ -92,6 +93,9 @@ class FinalExecReportTests(unittest.TestCase):
         self.validate()
         responses = [self.make_result(exit_code=1),self.make_result(stdout=b"{}"),
                      self.make_result(stdout=b'{"before":{},"before":{},"after":{},"removedEntries":0}')]
+        for value in (None, 1, "false"):
+            changed = dict(self.result, homeCleanupAttempted=value)
+            responses.append(self.make_result(stdout=json.dumps(changed).encode()))
         for field,value in (("availableBytes",128*1024**2-1),("availableInodes",1023)):
             changed = copy.deepcopy(self.result)
             changed["after"][field] = value

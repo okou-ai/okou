@@ -11,6 +11,7 @@ import {
   artifactShares,
 } from "@okouai/db/schema/artifact-share";
 import { db$ } from "../external/db";
+import { claimArtifactEmailInvitations$ } from "./artifact-email-invitations.service";
 
 export interface ArtifactEditorIdentity {
   readonly userId: string;
@@ -31,7 +32,7 @@ interface EditableArtifactCandidate {
 /** Check editor access for a single loaded artifact with indexed point lookups. */
 export const canEditArtifact$ = command(
   async (
-    { get },
+    { get, set },
     artifact: EditableArtifactCandidate,
     identity: ArtifactEditorIdentity,
     signal: AbortSignal,
@@ -58,6 +59,15 @@ export const canEditArtifact$ = command(
     ) {
       return true;
     }
+    await set(
+      claimArtifactEmailInvitations$,
+      {
+        artifactId: artifact.id,
+        orgId: artifact.orgId,
+        userId: identity.userId,
+      },
+      signal,
+    );
     const [share] = await get(db$)
       .select({ role: artifactShares.role })
       .from(artifactShares)

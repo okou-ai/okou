@@ -12,9 +12,9 @@ import {
 import { command, computed, state } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
 import {
   findPermissionInMetadata,
+  permissionMetadataForApproval,
   resolveUserPermissionGrantPolicy,
   permissionGrantsForConnectors,
   applyUserPermissionGrants$,
@@ -44,7 +44,7 @@ function createBatchResources(descriptor: PermissionBatchActionDescriptor) {
       }),
     ),
   ].map((connectorSlug) => {
-    return firewallPermissionMetadataByConnector({ connectorSlug });
+    return permissionMetadataForApproval(connectorSlug);
   });
   const metadata$ = computed(
     async (get): Promise<readonly PlatformConnectorPermissionMetadata[]> => {
@@ -114,7 +114,7 @@ function missingPermissionGroups(
     return missing.length
       ? [
           {
-            connectorSlug: entry.connectorSlug,
+            metadata: entry,
             grants: missing.map((item) => {
               return {
                 permission: item.permission,
@@ -125,23 +125,6 @@ function missingPermissionGroups(
           },
         ]
       : [];
-  });
-}
-
-function allBatchPermissionsAllowed(
-  descriptor: PermissionBatchActionDescriptor,
-  grants: readonly PlatformUserPermissionGrant[],
-  metadata: readonly PlatformConnectorPermissionMetadata[],
-): boolean {
-  return descriptor.items.every((item) => {
-    const entry = metadata.find((candidate) => {
-      return candidate.connectorSlug === item.connectorSlug;
-    });
-    return Boolean(
-      entry &&
-      resolveUserPermissionGrantPolicy(grants, entry, item.permission) ===
-        "allow",
-    );
   });
 }
 
@@ -156,7 +139,7 @@ function mergeBatchAcknowledgements(
     for (const requested of group.grants) {
       const grant = returned.find((candidate) => {
         return (
-          candidate.connectorSlug === group.connectorSlug &&
+          candidate.connectorSlug === group.metadata.connectorSlug &&
           candidate.permission === requested.permission
         );
       });
@@ -190,16 +173,20 @@ function createBatchSaveCommand(
     chatThreadSortEventId: crypto.randomUUID(),
   };
   const performSave$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      metadata: readonly PlatformConnectorPermissionMetadata[],
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const expiresIn = get(local.expiresIn$);
       signal.throwIfAborted();
       if (get(local.dismissed$)) {
         return false;
       }
-      const [, grants, metadata] = await Promise.all([
+      // Skip grants already made elsewhere, but keep the catalog the member saw.
+      const [, grants] = await Promise.all([
         get(resources.target$),
         get(resources.grants$),
-        get(resources.metadata$),
       ]);
       signal.throwIfAborted();
       if (descriptor.threadId) {
@@ -224,25 +211,39 @@ function createBatchSaveCommand(
       if (groups.length) {
         const saved: PlatformUserPermissionGrant[] = [];
         for (const group of groups) {
-          saved.push(
-            ...(await set(
-              applyUserPermissionGrants$,
-              {
-                owner: descriptor.owner,
-                connectorSlug: group.connectorSlug,
-                mode: "patch",
-                grants: group.grants,
-              },
-              signal,
-            )),
+          const applied = await set(
+            applyUserPermissionGrants$,
+            {
+              owner: descriptor.owner,
+              ...group,
+            },
+            signal,
           );
+          if (!applied) {
+            return false;
+          }
+          saved.push(...applied);
           if (descriptor.receipt && get(descriptor.receipt.status$)) {
             return true;
           }
         }
         acknowledged = mergeBatchAcknowledgements(groups, grants, saved);
       }
-      if (!allBatchPermissionsAllowed(descriptor, acknowledged, metadata)) {
+      if (
+        !descriptor.items.every((item) => {
+          const entry = metadata.find((candidate) => {
+            return candidate.connectorSlug === item.connectorSlug;
+          });
+          return Boolean(
+            entry &&
+            resolveUserPermissionGrantPolicy(
+              acknowledged,
+              entry,
+              item.permission,
+            ) === "allow",
+          );
+        })
+      ) {
         throw new Error(
           "Batch permission response does not allow the requested permissions",
         );

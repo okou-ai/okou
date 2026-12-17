@@ -44,6 +44,9 @@ import {
   connectorAccountManagerRef$,
   completeConnectorAccountRenameMenu$,
   connectorAccountRenameDraft$,
+  connectorRenameAccount$,
+  connectorRenameMenuClosingId$,
+  connectorRenameEditingId$,
   connectorAccountRenameInputRef$,
   prepareConnectorAccountDeletion$,
   resetConnectorAccountManagerDrafts$,
@@ -66,17 +69,6 @@ interface ConnectorAccountManagerDialogProps {
   readonly onAdd?: () => void;
   readonly onReconnect: (account: ConnectorAccountConnection) => void;
   readonly onReviewScopes?: (account: ConnectorAccountConnection) => void;
-}
-
-function accountActionAfterLeave(
-  leave: (next: () => void) => void,
-  action: (account: ConnectorAccountConnection) => void,
-): (account: ConnectorAccountConnection) => void {
-  return (account) => {
-    leave(() => {
-      action(account);
-    });
-  };
 }
 
 // Account health is loaded and displayed only inside this target account dialog.
@@ -137,11 +129,9 @@ function AccountActions({
   const { t } = useTranslation();
   const startRename = useSet(startConnectorAccountRename$);
   const actionsRef = useSet(connectorAccountActionsRef$);
-  const renameDraft = useGet(connectorAccountRenameDraft$);
   const completeRenameMenu = useSet(completeConnectorAccountRenameMenu$);
   const handingOffToRename =
-    renameDraft?.account.id === account.id &&
-    renameDraft.phase === "closing-menu";
+    useGet(connectorRenameMenuClosingId$) === account.id;
   const [, prepareDisconnect] = useLoadableSet(
     prepareConnectorAccountDeletion$,
   );
@@ -237,15 +227,11 @@ function AccountRow({
   readonly enableControl?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const renameDraft = useGet(connectorAccountRenameDraft$);
   const accountLabel = useConnectorAccountLabel();
   const identity = connectorAccountExternalIdentity(account);
   const label = accountLabel(account);
   const needsReconnect = account.connectionStatus === "reconnect-required";
-  if (
-    renameDraft?.account.id === account.id &&
-    renameDraft.phase === "editing"
-  ) {
+  if (useGet(connectorRenameEditingId$) === account.id) {
     return <RenameAccountForm target={target} listed={listed} />;
   }
   return (
@@ -344,44 +330,38 @@ function AccountsCard({
 }) {
   const { t } = useTranslation();
   const policiesLoadable = useLastLoadable(accessSettings.policies$);
-  const policies =
-    policiesLoadable.state === "hasData" ? policiesLoadable.data : null;
-  const renameDraft = useGet(connectorAccountRenameDraft$);
-  const editingAccount = renameDraft?.account;
+  const policyByConnectionId = new Map(
+    (policiesLoadable.state === "hasData"
+      ? (policiesLoadable.data ?? [])
+      : []
+    ).map((entry) => {
+      return [entry.connectionId, entry] as const;
+    }),
+  );
   const { rows, displayedRows, messageKey } = accountManagerRows(
     loadable,
-    editingAccount,
+    useGet(connectorRenameAccount$),
   );
-  const accountRows = displayedRows.map((account, index) => {
-    return (
-      <div key={account.id}>
-        {index > 0 ? (
-          <div className="mx-5 h-0 border-t border-t-gray-400" />
-        ) : null}
-        <AccountRow
-          target={target}
-          account={account}
-          listed={rows.some((row) => {
-            return row.id === account.id;
-          })}
-          onReconnect={onReconnect}
-          onReviewScopes={onReviewScopes}
-          enableControl={
-            <AccountPolicyControl
-              account={account}
-              policy={policies?.find((entry) => {
-                return entry.connectionId === account.id;
-              })}
-              updatePolicy$={accessSettings.updatePolicy$}
-            />
-          }
-        />
-      </div>
-    );
-  });
+  const listedIds = new Set(
+    rows.map((row) => {
+      return row.id;
+    }),
+  );
   return (
     <>
-      {messageKey ? <AccountsMessage messageKey={messageKey} /> : null}
+      {messageKey === "loading" ? (
+        <AccountsSkeleton />
+      ) : messageKey ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {messageKey === "accountsUnavailable"
+            ? t(($) => {
+                return $.connectors.accounts.accountsUnavailable;
+              })
+            : t(($) => {
+                return $.connectors.accounts.noAccountsFound;
+              })}
+        </p>
+      ) : null}
       {policiesLoadable.state === "hasError" && (
         <p role="alert" className="pb-2 text-sm text-destructive">
           {t(($) => {
@@ -391,7 +371,29 @@ function AccountsCard({
       )}
       {displayedRows.length > 0 ? (
         <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-          {accountRows}
+          {displayedRows.map((account, index) => {
+            return (
+              <div key={account.id}>
+                {index > 0 ? (
+                  <div className="mx-5 h-0 border-t border-t-gray-400" />
+                ) : null}
+                <AccountRow
+                  target={target}
+                  account={account}
+                  listed={listedIds.has(account.id)}
+                  onReconnect={onReconnect}
+                  onReviewScopes={onReviewScopes}
+                  enableControl={
+                    <AccountPolicyControl
+                      account={account}
+                      policy={policyByConnectionId.get(account.id)}
+                      updatePolicy$={accessSettings.updatePolicy$}
+                    />
+                  }
+                />
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </>
@@ -430,28 +432,6 @@ function AccountsSkeleton() {
         })}
       </div>
     </div>
-  );
-}
-
-function AccountsMessage({
-  messageKey,
-}: {
-  readonly messageKey: "accountsUnavailable" | "loading" | "noAccountsFound";
-}) {
-  const { t } = useTranslation();
-  if (messageKey === "loading") {
-    return <AccountsSkeleton />;
-  }
-  return (
-    <p className="py-8 text-center text-sm text-muted-foreground">
-      {messageKey === "accountsUnavailable"
-        ? t(($) => {
-            return $.connectors.accounts.accountsUnavailable;
-          })
-        : t(($) => {
-            return $.connectors.accounts.noAccountsFound;
-          })}
-    </p>
   );
 }
 
@@ -593,6 +573,9 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
   const { t } = useTranslation();
   const setSearch = useSet(settingsConnectorAccounts.setSearch$);
   const signal = useGet(pageSignal$);
+  const findLabel = t(($) => {
+    return $.connectors.accounts.find;
+  });
   return (
     <div className="relative">
       <Search
@@ -603,16 +586,12 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
       <Input
         data-account-search
         className="pl-9"
-        aria-label={t(($) => {
-          return $.connectors.accounts.find;
-        })}
+        aria-label={findLabel}
         value={value}
         onChange={(event) => {
           return setSearch(event.target.value, signal);
         }}
-        placeholder={t(($) => {
-          return $.connectors.accounts.find;
-        })}
+        placeholder={findLabel}
       />
     </div>
   );
@@ -633,10 +612,16 @@ function connectorAccountSearchIsVisible(
   );
 }
 
-function connectorAccountNextCursor(
-  accounts: Loadable<ConnectorAccountList>,
-): string | null {
-  return accounts.state === "hasData" ? accounts.data.nextCursor : null;
+export function ConnectorAccountManagerDialog(
+  props: ConnectorAccountManagerDialogProps,
+) {
+  const accessSettings = useGet(managedConnectorAccountAccessSettings$);
+  return accessSettings ? (
+    <LoadedConnectorAccountManagerDialog
+      {...props}
+      accessSettings={accessSettings}
+    />
+  ) : null;
 }
 
 function ConnectorAccountManagerHeader({
@@ -644,7 +629,6 @@ function ConnectorAccountManagerHeader({
   icon,
 }: Pick<ConnectorAccountManagerDialogProps, "connectorLabel" | "icon">) {
   const { t } = useTranslation();
-
   return (
     <DialogHeader className="min-w-0 shrink-0 pr-8 text-left">
       <div className="flex items-center gap-3">
@@ -674,18 +658,6 @@ function ConnectorAccountManagerHeader({
   );
 }
 
-export function ConnectorAccountManagerDialog(
-  props: ConnectorAccountManagerDialogProps,
-) {
-  const accessSettings = useGet(managedConnectorAccountAccessSettings$);
-  return accessSettings ? (
-    <LoadedConnectorAccountManagerDialog
-      {...props}
-      accessSettings={accessSettings}
-    />
-  ) : null;
-}
-
 function LoadedConnectorAccountManagerDialog({
   target,
   connectorLabel,
@@ -711,15 +683,14 @@ function LoadedConnectorAccountManagerDialog({
   const resetDrafts = useSet(resetConnectorAccountManagerDrafts$);
   const managerRef = useSet(connectorAccountManagerRef$);
   const signal = useGet(pageSignal$);
-  const nextCursor = connectorAccountNextCursor(accountsLoadable);
-  const showSearch = connectorAccountSearchIsVisible(search, accountsLoadable);
+  const nextCursor =
+    accountsLoadable.state === "hasData"
+      ? accountsLoadable.data.nextCursor
+      : null;
   const leave = (next: () => void) => {
     resetDrafts();
     next();
   };
-  const reconnect = accountActionAfterLeave(leave, onReconnect);
-  const reviewScopes =
-    onReviewScopes && accountActionAfterLeave(leave, onReviewScopes);
   return (
     <Dialog
       open
@@ -737,7 +708,7 @@ function LoadedConnectorAccountManagerDialog({
           connectorLabel={connectorLabel}
           icon={icon}
         />
-        {showSearch ? (
+        {connectorAccountSearchIsVisible(search, accountsLoadable) ? (
           <div className="shrink-0">
             <ConnectorAccountSearch value={search} />
           </div>
@@ -747,8 +718,20 @@ function LoadedConnectorAccountManagerDialog({
             accessSettings={accessSettings}
             loadable={accountsLoadable}
             target={target}
-            onReconnect={reconnect}
-            onReviewScopes={reviewScopes}
+            onReconnect={(account) => {
+              leave(() => {
+                onReconnect(account);
+              });
+            }}
+            onReviewScopes={
+              onReviewScopes
+                ? (account) => {
+                    leave(() => {
+                      onReviewScopes(account);
+                    });
+                  }
+                : undefined
+            }
           />
           {nextCursor ? (
             <Button

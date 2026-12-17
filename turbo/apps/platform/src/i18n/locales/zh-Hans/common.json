@@ -3,92 +3,14 @@
     "close": "关闭"
   },
   "activity": {
-    "codex": {
-      "codexError": "Codex 错误",
-      "commandStatus": "命令{{status}}",
-      "contextCompaction": "已压缩上下文",
-      "error": "错误：{{error}}",
-      "fileChangeKind": "变更",
-      "fileOperationCompleted": "文件操作已完成",
-      "fileOperationStatus": "文件操作{{status}}",
-      "fileReadCompleted": "文件读取已完成",
-      "fileReadStatus": "文件读取{{status}}",
-      "filesChanged": "[文件] 变更的文件：",
-      "genericEvent": "Codex {{eventType}}",
-      "genericItem": "Codex {{label}}（{{details}}）{{suffix}}",
-      "idDetail": "id：{{id}}",
-      "item": "项目",
-      "moreChanges_one": "- … 还有 {{count}} 处变更",
-      "moreChanges_other": "- … 还有 {{count}} 处变更",
-      "moreSteps_one": "- … 还有 {{count}} 个步骤",
-      "moreSteps_other": "- … 还有 {{count}} 个步骤",
-      "planPrefix": "[计划]",
-      "planStatus": {
-        "completed": "已完成",
-        "inProgress": "进行中",
-        "pending": "等待中",
-        "step": "步骤"
-      },
-      "status": "状态：{{status}}",
-      "statusDetail": "状态：{{status}}",
-      "subAgentActivity": {
-        "completed": "子智能体已完成",
-        "interacted": "与子智能体交互",
-        "interrupted": "已中断子智能体",
-        "started": "已启动子智能体"
-      },
-      "turnFailed": "本轮失败",
-      "turnStatus": "本轮{{status}}",
-      "warning": "[警告] {{message}}",
-      "warningFallback": "Codex 警告"
-    },
     "context": {
-      "access": "访问权限",
-      "cleanupPaths": "清理路径",
-      "environmentMapping": "环境映射",
-      "featureFlags": "功能开关",
-      "filterSkills": "按名称或路径筛选技能",
-      "firewalls": "防火墙",
-      "mountKind": {
-        "instructions": "指令",
-        "memory": "记忆",
-        "skill": "技能",
-        "template": "模板"
-      },
-      "mountOutcome": {
-        "applied": "已应用",
-        "empty": "空",
-        "failed": "失败",
-        "reused": "已复用",
-        "skipped": "已跳过"
-      },
-      "mountPath": "挂载路径",
-      "name": "名称",
-      "networkPolicies": "网络策略",
-      "noMatchingSkills": "没有匹配的技能",
-      "none": "无",
-      "prompt": "提示词",
-      "readOnly": "只读",
-      "readWrite": "读写",
-      "runId": "运行 ID",
-      "secrets": "密钥",
-      "session": "会话",
-      "skillsCount": "技能（{{total}}）",
-      "status": "状态",
-      "storageMounts": "存储挂载",
-      "storageName": "存储名称",
-      "systemPrompt": "系统提示词",
-      "type": "类型",
-      "value": "值",
-      "variables": "变量",
-      "version": "版本"
+      "access": "访问权限"
     },
     "detail": {
-      "activity": "活动",
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "请等当前运行结束后再发起新的运行。",
-          "title": "已达并发运行上限"
+          "guidance": "请等云电脑空闲后再试。",
+          "title": "所有云电脑都在忙"
         },
         "paidPlanRequired": {
           "title": "需要付费套餐"
@@ -97,231 +19,54 @@
           "guidance": "模型提供方暂时不可用。",
           "title": "提供方暂时不可用"
         }
-      },
-      "fields": {
-        "duration": "时长",
-        "model": "模型",
-        "source": "来源",
-        "status": "状态",
-        "time": "时间"
-      },
-      "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "steps": {
-        "matched": "（匹配 {{matched}}/{{total}}）",
-        "noEvents": "暂无事件",
-        "search": "搜索步骤",
-        "systemPrompt": "系统提示词",
-        "title": "步骤",
-        "total": "共 {{total}} 个",
-        "userPrompt": "提示词"
-      },
-      "tabs": {
-        "context": "上下文",
-        "network": "网络",
-        "steps": "步骤"
       }
     },
     "events": {
-      "agents_one": "个智能体",
-      "agents_other": "个智能体",
-      "allTasksCompleted": "所有任务已完成",
-      "argsLabel": "参数：",
-      "calls_one": "{{formattedCount}} 次调用",
-      "calls_other": "{{formattedCount}} 次调用",
-      "commands_one": "条命令",
-      "commands_other": "条命令",
-      "duration": "时长：{{duration}}",
-      "emptyOutput": "（无输出）",
-      "files_one": "{{formattedCount}} 个文件",
-      "files_other": "{{formattedCount}} 个文件",
-      "initialize": "初始化",
-      "inputTokens": "输入：{{formattedCount}}",
-      "models_one": "{{formattedCount}} 个模型",
-      "models_other": "{{formattedCount}} 个模型",
-      "moreItems_one": "…还有 {{count}} 项",
-      "moreItems_other": "…还有 {{count}} 项",
-      "nameLabel": "名称：",
-      "outputTokens": "输出：{{formattedCount}}",
-      "remainingLines_one": "+{{formattedCount}} 行",
-      "remainingLines_other": "+{{formattedCount}} 行",
-      "searches_one": "{{formattedCount}} 次搜索",
-      "searches_other": "{{formattedCount}} 次搜索",
       "steps_one": "{{formattedCount}} 个步骤",
-      "steps_other": "{{formattedCount}} 个步骤",
-      "summary": "摘要",
-      "task": "任务",
-      "thinking": "思考",
-      "todo": "待办",
-      "toolFailed": "{{toolName}} 执行失败",
-      "tools_one": "个工具",
-      "tools_other": "个工具",
-      "truncated": "已截断",
-      "turns_one": "{{formattedCount}} 轮",
-      "turns_other": "{{formattedCount}} 轮",
-      "unknownTool": "未知"
-    },
-    "inspect": {
-      "contextUnavailable": {
-        "description": "这份导入的日志中没有执行上下文。",
-        "title": "无执行上下文"
-      },
-      "documentTitle": "检查日志",
-      "errors": {
-        "invalid": "JSON 文件无效。请上传导出的活动日志 JSON 文件。",
-        "oversized": "JSON 文件太大。请上传小于 25 MB 的活动日志 JSON 文件。"
-      },
-      "fallbackName": "导入的日志",
-      "inspect": "检查",
-      "networkUnavailable": {
-        "description": "这份导入的日志中没有网络日志。",
-        "title": "无网络日志"
-      },
-      "noLog": {
-        "description": "上传活动日志 JSON 文件即可查看。",
-        "title": "未加载日志",
-        "upload": "上传 JSON"
-      }
-    },
-    "network": {
-      "actions": {
-        "block": "拦截"
-      },
-      "browser": "浏览器",
-      "capture": {
-        "binaryData": "[二进制数据，{{size}} base64 编码]",
-        "complete": "完整",
-        "headersWithCount": "{{title}}（{{formattedCount}}）",
-        "requestBody": "请求体",
-        "requestHeaders": "请求头",
-        "responseBody": "响应体",
-        "responseHeaders": "响应头",
-        "truncated": "已截断"
-      },
-      "details": {
-        "action": "操作",
-        "authCacheHit": "缓存命中",
-        "authRefreshedConnectors": "已刷新的连接器",
-        "authRefreshedSecrets": "已刷新的密钥",
-        "authResolvedSecrets": "已解析的密钥",
-        "authUrlRewrite": "URL 重写",
-        "baseUrl": "基础 URL",
-        "billable": "是否计费",
-        "browserUserAgent": "浏览器 User-Agent",
-        "connectorBaseUrl": "连接器基础 URL",
-        "connectorDiagnostic": "连接器诊断",
-        "connectorEnvNames": "连接器环境变量名",
-        "connectorReason": "连接器原因",
-        "connectorRouteCandidates": "连接器路由候选",
-        "connectorRouteReason": "连接器路由原因",
-        "dnsEvent": "DNS 事件",
-        "dnsQueryType": "DNS 查询类型",
-        "dnsResult": "DNS 结果",
-        "dnsSerial": "DNS 序号",
-        "error": "错误",
-        "firewall": "防火墙",
-        "host": "主机",
-        "latency": "延迟",
-        "method": "方法",
-        "modelCatalogCacheBypassReason": "模型目录缓存绕过原因",
-        "modelCatalogCacheEntryAge": "模型目录缓存条目存活时长",
-        "modelCatalogCacheEvictionCount": "模型目录缓存淘汰次数",
-        "modelCatalogCacheStatus": "模型目录缓存状态",
-        "modelCatalogCacheValidationLatency": "模型目录缓存校验延迟",
-        "modelCatalogPrefetchRole": "模型目录预取角色",
-        "modelCatalogUpstreamEncoding": "模型目录上游编码",
-        "openrouterAttempts": "OpenRouter 供应商尝试",
-        "openrouterAttemptsIncomplete": "OpenRouter 尝试记录不完整",
-        "openrouterGenerationId": "OpenRouter 生成 ID",
-        "openrouterModel": "OpenRouter 模型",
-        "openrouterProvider": "OpenRouter 供应商",
-        "params": "参数",
-        "permission": "权限",
-        "permissionError": "权限错误",
-        "port": "端口",
-        "requestSize": "请求大小",
-        "responseSize": "响应大小",
-        "ruleMatch": "规则匹配",
-        "status": "状态",
-        "timestamp": "时间戳",
-        "type": "类型",
-        "upstreamBindingClientBindingCount": "上游客户端绑定数量",
-        "upstreamBindingClientBindingEndpointMatch": "上游客户端绑定端点匹配",
-        "upstreamBindingClientBindingHosts": "上游客户端绑定主机",
-        "upstreamBindingClientBindingMatch": "上游客户端绑定匹配",
-        "upstreamBindingClientId": "上游绑定客户端 ID",
-        "upstreamBindingClientSockname": "上游绑定客户端 Sockname",
-        "upstreamBindingDirectBindingHost": "上游直连绑定主机",
-        "upstreamBindingDirectBindingKinds": "上游直连绑定类型",
-        "upstreamBindingDirectBindingPort": "上游直连绑定端口",
-        "upstreamBindingDirectBindingPresent": "是否存在上游直连绑定",
-        "upstreamBindingReason": "上游绑定原因",
-        "upstreamBindingRequestHost": "上游绑定请求主机",
-        "upstreamBindingRequestPort": "上游绑定请求端口",
-        "upstreamBindingServerAddress": "上游绑定服务端地址",
-        "upstreamBindingServerConnected": "上游绑定服务端已连接",
-        "upstreamBindingServerId": "上游绑定服务端 ID",
-        "upstreamBindingServerPeername": "上游绑定服务端 Peername",
-        "upstreamBindingServerSockname": "上游绑定服务端 Sockname",
-        "upstreamBindingTrustedHost": "上游绑定可信主机",
-        "url": "URL"
-      },
-      "filter": {
-        "allTypes": "全部类型",
-        "selectedTypes_one": "{{formattedCount}} 种类型",
-        "selectedTypes_other": "{{formattedCount}} 种类型",
-        "type": "类型筛选"
-      },
-      "headers": {
-        "latency": "延迟",
-        "method": "方法",
-        "permission": "权限",
-        "status": "状态",
-        "time": "时间",
-        "type": "类型",
-        "urlHost": "URL / 主机"
-      },
-      "no": "否",
-      "noMatchingLogs": "已加载的结果中没有匹配的日志",
-      "unknown": "未知",
-      "yes": "是"
-    },
-    "sources": {
-      "agent": "智能体",
-      "agentphone": "iMessage",
-      "automationEvent": "自动化事件",
-      "automationSchedule": "自动化定时任务",
-      "discord": "Discord",
-      "email": "邮件",
-      "feishu": "飞书",
-      "github": "GitHub",
-      "lark": "Lark",
-      "slack": "Slack",
-      "teams": "Teams",
-      "telegram": "Telegram",
-      "test": "测试",
-      "web": "网页",
-      "webhook": "Webhook",
-      "wechat": "微信"
+      "steps_other": "{{formattedCount}} 个步骤"
     },
     "statuses": {
-      "cancelled": "已取消",
       "completed": "已完成",
-      "failed": "失败",
-      "pending": "等待中",
-      "queued": "排队中",
-      "running": "运行中",
-      "timeout": "超时"
+      "running": "运行中"
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "本轮期间更新的产物",
+      "computers": "正在访问的电脑",
+      "connectors": "已用连接器",
+      "tasks": "任务",
+      "title": "任务动态"
+    },
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
     "now": "现在",
     "peak": "峰值 {{rate}}",
+    "plan": {
+      "inProgress": "进行中",
+      "partial": "仅显示部分计划",
+      "pending": "待执行",
+      "title": "执行计划"
+    },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
+    "statsForNerds": "详细统计信息",
+    "subagents": {
+      "agent": "Agent {{number}}",
+      "command": "执行命令",
+      "completed": "已完成",
+      "editing": "编辑文件",
+      "failed": "失败",
+      "interrupted": "已中断",
+      "running": "运行中",
+      "search": "搜索中",
+      "thinking": "思考中",
+      "title": "子 Agent",
+      "tool": "调用工具",
+      "writing": "撰写中"
+    },
     "title": "上下文使用率",
     "total": "Token 总数"
   },
@@ -349,9 +94,9 @@
         "collapseProject": "收起 Project",
         "expandProject": "展开 Project",
         "newChat": "新建聊天",
-        "nextThread": "下一个会话",
-        "openFirstThread": "打开第一个会话",
-        "previousThread": "上一个会话",
+        "nextThread": "下一个对话",
+        "openFirstThread": "打开第一个对话",
+        "previousThread": "上一个对话",
         "renameChat": "重命名聊天",
         "scrollBottom": "滚动到底部",
         "scrollTop": "滚动到顶部",
@@ -372,7 +117,6 @@
       },
       "navigation": {
         "artifacts": "成果",
-        "audit": "审计",
         "connectors": "连接器",
         "settings": "设置",
         "workflows": "工作流",
@@ -659,6 +403,7 @@
       "label": "分享给指定用户",
       "noAccounts": "未找到匹配的工作区成员。请输入完整邮箱邀请。",
       "owner": "所有者",
+      "pendingInvitation": "待领取邀请",
       "placeholder": "姓名或邮箱地址",
       "remove": "移除 {{email}} 的访问权限",
       "removeAccess": "移除权限",
@@ -748,6 +493,7 @@
     },
     "templates": {
       "avatar": "虚拟形象",
+      "backgroundOnly": "只看背景",
       "fullPreview": "{{title}} 网站完整预览",
       "htmlPreview": "{{title}} HTML 预览",
       "importDeck": "导入你自己的演示文稿",
@@ -764,6 +510,7 @@
       "previousSlide": "预览上一页",
       "selectStyle": "选择风格 {{style}}",
       "selectTemplate": "选择模板 {{title}}",
+      "showContent": "显示内容",
       "singleAccent": "单一口音",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} 幻灯片预览",
@@ -820,6 +567,7 @@
       "accountReconnectRequired": "需要重新连接",
       "accountRenamed": "已重命名账号",
       "accountSelected": "已切换对话账号",
+      "computerLimitChanged": "已更改电脑授权时间上限",
       "connectionAccessChanged": "已更新连接访问权限",
       "connectionAccessed": "已解析连接访问",
       "connectionCreated": "已添加连接",
@@ -837,15 +585,23 @@
       "deviceCreated": "已添加设备",
       "deviceDeleted": "已删除设备",
       "deviceRenamed": "已重命名设备",
+      "nodeAdded": "已添加电脑",
+      "nodeRemoved": "已移除电脑",
+      "nodeShared": "已分享电脑",
       "operationCompleted": "远程操作已完成",
       "permissionChanged": "已更新操作权限",
       "requestCompleted": "连接器请求已完成",
       "sessionEnded": "已结束远程会话",
-      "sessionStarted": "已开始远程会话"
+      "sessionStarted": "已开始远程会话",
+      "verificationChecked": "身份验证"
     },
     "actors": {
       "system": "系统",
       "user": "你"
+    },
+    "compactTabs": {
+      "all": "全部",
+      "devices": "设备"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -853,43 +609,48 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "暂无生效中的权限",
+      "error": "无法加载权限",
+      "noActions": "所有操作均需批准或已被禁止"
+    },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已删除",
-    "description": "查看你的连接器和远程设备活动。",
+    "description": "你在此工作区的身份验证、连接器权限、账号和设备访问记录。",
     "detail": {
       "access": "访问状态",
       "accessAllowed": "已允许",
       "accessBlocked": "已关闭",
-      "actor": "操作者",
-      "ariaLabel": "审计事件详情",
+      "account": "账号",
+      "actor": "操作人",
       "authMethod": "认证方式",
       "changedFields": "变更字段",
-      "close": "关闭事件详情",
-      "connectionSubtitle": "{{kind}} 连接",
       "conversation": "对话",
       "copyEventId": "复制事件 ID",
+      "copyRequestId": "复制请求 ID",
       "copyRunId": "复制 Run ID",
       "copySessionId": "复制会话 ID",
       "eventId": "事件 ID",
       "exitCode": "退出码",
+      "expired": "已过期",
       "expiresAt": "有效期至 {{date}}",
       "filterByRun": "按此 Run 筛选活动",
-      "occurredAt": "发生时间",
+      "manageConnector": "在连接器中管理",
+      "manageDevice": "管理设备",
+      "occurredAt": "时间",
       "operation": "操作",
       "permission": "权限",
-      "permissionGrantItem": "{{permission}}（{{action}}）",
-      "permissions": "权限变更",
+      "permissions": "权限",
       "reason": "原因",
       "request": "请求",
-      "resource": "资源",
+      "requestId": "请求 ID",
       "run": "Run",
-      "scopeNotice": "仅显示你在当前工作区中的活动。",
       "sessionId": "会话 ID",
-      "status": "状态码"
+      "status": "状态码",
+      "technicalDetails": "技术详情"
     },
     "eventTitles": {
       "accountAccessAllowed": "已允许账号访问",
@@ -900,8 +661,12 @@
       "deviceAccessRevoked": "已撤销设备访问",
       "operationBlocked": "远程操作被拒绝",
       "operationFailed": "远程操作失败",
+      "permissionGranted": "已授予权限",
+      "permissionsGranted": "已授予 {{total}} 项权限",
       "requestBlocked": "连接器请求被拒绝",
-      "requestFailed": "连接器请求失败"
+      "requestFailed": "连接器请求失败",
+      "verificationRequired": "需要身份验证",
+      "verified": "身份验证已通过"
     },
     "fallbacks": {
       "connector": "连接器",
@@ -909,79 +674,43 @@
       "remoteDevice": "远程设备"
     },
     "filters": {
-      "allActors": "全部操作者",
       "allEvents": "全部事件",
       "allResources": "全部资源",
-      "allResults": "全部结果",
-      "anyTime": "全部时间",
       "clearRunFilter": "清除 Run 筛选",
-      "clearSearch": "清除搜索",
-      "clearThreadFilter": "清除对话筛选",
       "deletedResourceOption": "{{name}}（已删除）",
-      "refresh": "刷新记录",
+      "eventLabel": "事件",
+      "resourceLabel": "连接器或设备",
       "runChip": "Run {{id}}",
-      "searchAriaLabel": "搜索审计记录",
-      "searchPlaceholder": "搜索资源、事件或 ID",
-      "threadChip": "对话 {{id}}",
-      "typeAriaLabel": "审计类型"
+      "timeRangeLabel": "时间范围",
+      "typeAriaLabel": "类型"
     },
-    "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
-    "journey": {
-      "backgroundRun": "Run {{id}}",
-      "otherChanges": "其他变更",
-      "recordsOnPage_one": "本页 {{count}} 条记录",
-      "recordsOnPage_other": "本页 {{count}} 条记录"
-    },
+    "loadMore": "加载更多",
     "outcomes": {
       "denied": "已拒绝",
       "failure": "失败",
       "success": "成功"
-    },
-    "pagination": {
-      "loading": "正在加载匹配的活动",
-      "next": "下一页",
-      "previous": "上一页",
-      "rows": "每页",
-      "rowsPerPage": "每页条数",
-      "showing": "第 {{start}}–{{end}} 条"
     },
     "permissionActions": {
       "allow": "允许",
       "default": "默认",
       "deny": "拒绝"
     },
-    "scope": {
-      "currentWorkspace": "你在当前工作区的活动",
-      "inWorkspace": "你在 {{workspace}} 的活动"
-    },
-    "scopeBadges": {
-      "connector": "连接器",
-      "mixed": "连接器 + 远程设备",
-      "remoteDevice": "远程设备"
-    },
     "states": {
       "clearFilters": "清除筛选",
-      "emptyDescription": "你的连接器和远程设备活动将显示在这里。",
-      "emptyFooter": "无结果",
+      "emptyDescription": "连接账号或设备、允许权限后，记录会显示在这里。",
       "emptyTitle": "暂无活动记录",
       "errorDescription": "请重试加载活动，当前筛选条件会保留。",
-      "errorFooter": "活动暂不可用",
       "errorTitle": "无法加载活动",
-      "loadingFooter": "正在加载活动…",
-      "loadingHeader": "你的活动",
-      "noResultsDescription": "尝试调整搜索词或清除筛选条件。",
+      "loading": "正在加载活动…",
+      "noResultsDescription": "换个时间范围或筛选条件试试。",
       "noResultsTitle": "没有匹配的活动",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
     },
-    "summary": {
-      "permissionAllowed": "权限已允许",
-      "permissionDefault": "已恢复默认权限",
-      "permissionDenied": "权限已拒绝"
-    },
     "tabs": {
       "all": "全部活动",
       "connectors": "连接器",
+      "permissions": "当前权限",
       "remoteDevices": "远程设备"
     },
     "timeRanges": {
@@ -990,7 +719,28 @@
       "last30Days": "过去 30 天",
       "last7Days": "过去 7 天"
     },
-    "title": "审计记录"
+    "title": "审计日志",
+    "upgrade": {
+      "action": "升级到 Team",
+      "description": "当前套餐仅显示最近 3 条记录。",
+      "memberHint": "请联系工作区管理员升级到 Team。",
+      "title": "查看全部审计日志"
+    },
+    "verification": {
+      "accountAccess": "账号访问",
+      "bankingGrant": "银行授权",
+      "cliApproval": "CLI 设备审批",
+      "connectionApproval": "连接审批",
+      "connectorAuthorization": "连接器授权",
+      "connectorPermissions": "连接器权限",
+      "deviceAccess": "设备访问",
+      "deviceSharing": "设备共享",
+      "disableVerification": "关闭身份验证",
+      "oauthConsent": "OAuth 同意页",
+      "remoteDesktop": "远程桌面",
+      "serviceAccess": "设备服务访问",
+      "terminal": "终端"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -1012,7 +762,7 @@
       "allowed": "已允许",
       "cardDescription": "在此聊天中使用云端浏览器。这将断开 Computer Use。",
       "description": "{{assistantName}} 会在不同对话间共享网站登录状态，每个对话使用独立的浏览器窗口和标签页。启用浏览器后，此对话的 Computer Use 会断开。",
-      "enable": "为这个会话启用",
+      "enable": "为这个对话启用",
       "enabled": "云端浏览器已启用",
       "linkExpires": "链接将于{{date}}过期。",
       "title": "启用云端浏览器",
@@ -1114,47 +864,47 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加名额",
+      "addSlots": "增加云电脑",
       "billedMonthly": "按月计费",
       "buyAmount": "购买 {{amount}}",
-      "buyButton": "购买并发",
-      "buyTitle": "购买并发",
-      "cancelDescription": "这会在当前账单周期结束时停止续订，已有名额在那之前仍然有效。",
+      "buyButton": "增加云电脑",
+      "buyTitle": "增加云电脑",
+      "cancelDescription": "这会在当前账单周期结束时停止续订，已有云电脑在那之前仍然有效。",
       "cancelEntireOption": "取消整个订阅",
       "cancellationScheduled": "已安排取消",
       "changeButton": "变更",
       "changeQuantityOptionDescription": "增加立即生效，减少从下个账单日开始。",
-      "changeTitle": "变更并发",
-      "concurrentRun_one": "{{value}} 个并发运行",
-      "concurrentRun_other": "{{value}} 个并发运行",
-      "decreaseAria": "减少额外并发数量",
+      "changeTitle": "管理云电脑",
+      "concurrentRun_one": "{{value}} 台云电脑",
+      "concurrentRun_other": "{{value}} 台云电脑",
+      "decreaseAria": "减少云电脑数量",
       "dueNow": "现在应付",
       "dueToday": "今日应付",
-      "emptyDescription": "为这个工作区购买额外的并发运行。",
-      "emptyTitle": "暂无并发订阅",
+      "emptyDescription": "为工作区增加云电脑，按月计费。",
+      "emptyTitle": "暂无云电脑订阅",
       "includedWithPlan": "套餐已包含",
-      "increaseAria": "增加额外并发数量",
+      "increaseAria": "增加云电脑数量",
       "monthlyTotal": "每月合计",
       "paidAddOn": "付费加购",
-      "payAndAddSlots": "支付并增加名额",
+      "payAndAddSlots": "支付并增加云电脑",
       "payAndUpdate": "支付并更新",
-      "restoreConcurrency": "恢复并发",
-      "restoreQuantityDescription": "这会恢复你已付费并发（{{quantity}}）的续订，套餐不会变化。",
+      "restoreConcurrency": "恢复云电脑",
+      "restoreQuantityDescription": "这会恢复你已付费云电脑订阅（{{quantity}}）的续订，套餐不会变化。",
       "restoreTeamPlan": "恢复 Team 套餐",
-      "restoreTitle": "恢复并发订阅？",
+      "restoreTitle": "恢复云电脑订阅？",
       "reviewChange": "确认变更",
       "reviewDescription": "确认现在应付的金额和更新后的月度订阅。",
       "reviewPurchase": "确认购买",
-      "reviewPurchaseTitle": "确认并发购买",
-      "reviewTitle": "确认并发变更",
+      "reviewPurchaseTitle": "确认云电脑购买",
+      "reviewTitle": "确认云电脑变更",
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
-      "scheduledReviewDescription": "你当前的名额在本账单周期内仍然有效。较少的数量从续订时开始生效，不退款，也不返还账户余额。",
-      "slot_one": "{{value}} 个名额",
-      "slot_other": "{{value}} 个名额",
-      "slots": "名额",
-      "title": "并发",
-      "updateSlots": "更新名额"
+      "scheduledReviewDescription": "本账单周期内，你仍可使用现有的全部云电脑。台数将在下次续订时减少。差额不予退还，也不会转为账户余额。",
+      "slot_one": "{{value}} 台云电脑",
+      "slot_other": "{{value}} 台云电脑",
+      "slots": "云电脑",
+      "title": "云电脑",
+      "updateSlots": "更新云电脑"
     },
     "credits": {
       "amount": "金额",
@@ -1177,8 +927,8 @@
     "downgrade": {
       "cancelSubscription": "取消订阅",
       "chooseTarget": "选择要降级到的套餐。",
-      "concurrencyEndsDate": "你已付费的并发（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一天结束。",
-      "concurrencyEndsPeriod": "你已付费的并发（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一时间结束。",
+      "concurrencyEndsDate": "你已付费的云电脑订阅（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一天结束。",
+      "concurrencyEndsPeriod": "你已付费的云电脑订阅（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一时间结束。",
       "confirmProCancellation": "确定要取消 Pro 套餐吗？",
       "confirmTarget": "降级到{{plan}}？",
       "inProgress": "降级中…",
@@ -1213,11 +963,31 @@
       "downgradesOn": "将于{{date}}降级为{{plan}}",
       "downgradeTo": "降级到{{plan}}",
       "endsOn": "{{date}}结束",
+      "enterprise": {
+        "billingSummary": "批量采购与年度账单",
+        "compliance": "支持 HIPAA · SOC 2 Type II · GDPR 与 CCPA/CPRA",
+        "contactSales": "联系销售",
+        "description": "进阶安全、定制额度与专属支持。",
+        "everythingInTeam": "包含 {{plan}} 全部功能，以及",
+        "highlights": {
+          "auditLogsZdr": "审计日志与零数据留存（ZDR）",
+          "bringOwnLlm": "支持自有 LLM 密钥（BYOK）",
+          "customScale": "定制积分额度与云电脑数量",
+          "dedicatedSupport": "专属支持与 SLA",
+          "frontierModelManagement": "前沿 AI 模型统一管理（Claude、ChatGPT）",
+          "granularAccessControl": "细粒度访问权限控制",
+          "privateHosting": "私有化部署（VPC 与本地部署）",
+          "ssoRbacMfa": "企业级 SSO、RBAC 权限与高级 MFA"
+        },
+        "name": "Enterprise",
+        "price": "定制方案",
+        "priceSummary": "按组织用量、安全合规与结算需求量身定制。"
+      },
       "free": {
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "随时扩充任务容量",
+        "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
@@ -1227,7 +997,6 @@
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成员角色与用量包",
-        "proDetails": "语音：每天 {{requests}} 次、{{minutes}} 分钟 · 邮件支持",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流",
@@ -1263,7 +1032,7 @@
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
         "choosePlan": "选择套餐",
-        "concurrentSlots": "并发名额",
+        "concurrentSlots": "云电脑",
         "configurePackages": "配置成员套包",
         "credits": "积分",
         "currentMember": "当前成员",
@@ -1292,7 +1061,6 @@
         "memberPackages": "成员套包",
         "memberUsage": "成员用量",
         "migration": {
-          "action": "转换套餐",
           "confirmDescription": "你当前的套餐和权益会持续到本账单周期结束。新套餐开始时，Stripe 会按新的周期总额扣款。",
           "convertPlan": "转换套餐",
           "description": "把你的旧版{{plan}}工作区转换成新套餐，为每位成员配置独立的月度用量套包。",
@@ -1318,38 +1086,59 @@
         "planChangeError": "无法准备这次订阅变更。",
         "planStep": "套餐",
         "priceFrom": "起价",
+        "promotion": {
+          "add": "添加优惠码",
+          "adjustments": "税费及调整",
+          "apply": "应用",
+          "code": "优惠码",
+          "confirm": "确认支付 {{amount}}",
+          "discount": "优惠",
+          "estimate": "预估月费",
+          "expired": "价格已变动或预览已失效，请重新应用或移除优惠码。",
+          "failed": "无法更新价格，请重试。",
+          "forever": "优惠每月生效。",
+          "invalid": "优惠码无效或不适用于本次购买。",
+          "listPrice": "优惠前月费",
+          "once": "优惠仅适用于首笔付款。",
+          "percent": "减免 {{percent}}%",
+          "permanent": "永久有效",
+          "remove": "移除优惠码",
+          "repeating": "优惠持续 {{months}} 个月。",
+          "subtotal": "小计"
+        },
         "purchasedCredits": "已购积分",
         "selectPlan": "从{{plan}}开始",
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多云电脑支持并行运行。",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多云电脑同时处理多项任务。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },
     "restore": {
       "cancellationDescription": "这会撤销你{{plan}}套餐已安排的取消。",
       "cancellationDescriptionDate": "这会撤销你{{plan}}套餐已安排的取消，套餐将于{{date}}续订。",
-      "concurrencyContinues": "你已付费的并发（{{quantity}}）会继续有效，并随套餐一起续订。",
+      "concurrencyContinues": "你已付费的云电脑订阅（{{quantity}}）会继续有效，并随套餐一起续订。",
       "downgradeDescription": "这会取消降级到{{target}}的安排，你的{{plan}}套餐会继续续订。",
       "inProgress": "恢复中…",
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多积分和并发运行",
-      "getPlan": "获取{{plan}}"
+      "description": "更多积分和云电脑",
+      "getPlan": "获取{{plan}}",
+      "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
       "autoRechargeUpdated": "自动充值已更新",
       "cancellationScheduledDate": "已安排取消。你当前的套餐在{{date}}前仍然有效。",
       "cancellationScheduledPeriod": "已安排取消。你当前的套餐在本账单周期结束前仍然有效。",
       "checkoutCompleted": "{{plan}}结算完成。账单支付后会添加积分。",
-      "concurrencyAdded": "并发已添加。Stripe 确认订阅后，新名额即可使用。",
-      "concurrencyCanceled": "并发订阅已取消。",
-      "concurrencyCanceledDate": "并发订阅已取消。名额在 {{date}} 前仍然有效。",
-      "concurrencyChanged": "并发调整已确认。Stripe 处理完成后，名额数量会随之更新。",
-      "concurrencyReduced": "并发缩减将在下个账单日生效。",
-      "concurrencyRestored": "并发订阅已恢复。",
+      "concurrencyAdded": "云电脑已添加。Stripe 确认订阅后，新云电脑即可使用。",
+      "concurrencyCanceled": "云电脑订阅已取消。",
+      "concurrencyCanceledDate": "云电脑订阅已取消。云电脑在 {{date}} 前仍然有效。",
+      "concurrencyChanged": "云电脑调整已确认。Stripe 处理完成后，云电脑数量会随之更新。",
+      "concurrencyReduced": "云电脑数量将在下个账单日减少。",
+      "concurrencyRestored": "云电脑订阅已恢复。",
       "creditPurchaseConfirmed": "付款已确认。Stripe 处理账单后，积分就会到账。",
       "creditsAdded": "积分已到账，你可以继续和 {{assistantName}} 对话。",
       "downgradeScheduledDate": "降级已安排。当前套餐在 {{date}} 前仍然有效。",
@@ -1377,7 +1166,8 @@
         "credits": "积分",
         "date": "日期",
         "expires": "到期日期",
-        "left": "剩余"
+        "left": "剩余",
+        "overdraft": "其中 {{amount}} 积分用于抵扣此前的透支。"
       },
       "member": "成员",
       "neverExpires": "永不过期",
@@ -1562,7 +1352,8 @@
       "homeCard": {
         "completeDescription": "有值得你花时间的事时，Okou 会把下一件带到这里。",
         "completeTitle": "全部处理完了",
-        "feedback": "建议操作"
+        "feedback": "建议操作",
+        "reflection": "看看 Okou 眼中的你"
       },
       "label": "建议",
       "later": "晚点再看",
@@ -1586,6 +1377,7 @@
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
+      "foldersUnsupported": "暂不支持上传文件夹，请选择文件上传。",
       "googleDrivePicker": {
         "action": "从 Google Drive 上传",
         "authorizationError": "无法打开 Google Drive。请确认浏览器允许弹出窗口，然后重试。",
@@ -1927,6 +1719,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "搜索聊天、项目或产物…",
+      "mentionComputersHint": "搜索聊天、项目或电脑…",
       "mentionHint": "搜索聊天或项目…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
@@ -1939,6 +1732,7 @@
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",
       "selectModel": "选择模型",
+      "setAsDefault": "设为默认",
       "slashActions": {
         "actions": "操作",
         "archive": "归档对话",
@@ -1969,6 +1763,8 @@
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "临时切换到",
+      "thisChatOnly": "仅本次对话",
+      "ultrafastTemporary": "Ultrafast 不能设为默认。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -2042,15 +1838,18 @@
         "tabDiscover": "发现"
       },
       "find": "查找连接器…",
-      "findConnections": "搜索连接器或设备",
       "title": "连接器"
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "cancelRequest": "取消请求",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒绝",
+      "declineAnswer": "拒绝回答",
       "defaultTitle": "需要操作",
       "loadFailed": "无法加载此请求。",
+      "notifyApproval": "将已保存的同意决定发送到对话",
+      "notifyRefusal": "将已保存的拒绝决定发送到对话",
       "openConversation": "打开对话",
       "selectPlaceholder": "请选择一项",
       "submit": "提交",
@@ -2099,6 +1898,8 @@
         "filesystemFullDescription": "这次运行没法再保存文件。请重试后继续。",
         "filesystemFullTitle": "这次运行的存储空间用完了",
         "fiveHourReset": "5 小时额度于 {{time}} 重置",
+        "googleAccountVerificationDescription": "请用同一个 Google 账号打开 Antigravity，完成验证后再试。",
+        "googleAccountVerificationTitle": "Google 账号需要验证",
         "inputTooLargeDescription": "请缩短消息内容后重新发送。",
         "inputTooLargeTitle": "你的消息太大",
         "invalidApiKeyTitle": "你的订阅登录需要更新",
@@ -2167,6 +1968,11 @@
       "composerPlaceholder": "添加留言",
       "title": "转发到"
     },
+    "gmailAttachment": {
+      "hint": "选择已保存的文件，在聊天框确认后发送。",
+      "pick": "选择文件",
+      "title": "添加 Gmail 附件"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已签到",
@@ -2192,36 +1998,36 @@
         "intro": {
           "checkin": {
             "amount": "+{{amount}} 积分",
-            "confirm": "回去干活",
-            "description": "积分用来支付真正的工作：每一次运行、每一份成果、每一个按时间运行的工作流。",
+            "confirm": "知道了",
+            "description": "执行任务、生成内容和定时运行工作流都会消耗积分。",
             "pendingDescription": "签到已记录。符合奖励条件的积分通常会在 10 分钟内到账。",
-            "title": "今天这一步完成了"
+            "title": "今日已签到"
           },
           "connector": {
             "confirm": "浏览全部连接器",
             "connected": "已连接",
-            "description": "选一个，{{assistantName}} 就能在里面开始工作。",
+            "description": "连接后，{{assistantName}} 就能在你授权的范围内查找资料、处理任务。",
             "notConnected": "未连接",
             "pickerFailed": "连接器加载失败。",
             "pickerLoading": "正在加载连接器…",
-            "title": "{{assistantName}} 直接在你已经在用的工具里干活"
+            "title": "连接你常用的工具"
           },
           "invite": {
             "confirm": "邀请同事",
-            "description": "把同事邀请到这个工作区。",
-            "note": "你搭好一次的东西，不再只属于你自己。上午刚加入的同事，下午就能直接跑起来，不用再问你怎么用。",
-            "title": "一个人会的，所有人都能跑"
+            "description": "邀请同事加入这个工作区。",
+            "note": "你分享的工作流，同事可以直接用，不用从头设置。",
+            "title": "邀请同事，共享工作流"
           },
           "later": "以后再说",
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "同事不用再先来找你。他们在频道里提一句，结果就回到同一个会话里，所有人都看得到。",
-            "title": "在团队日常沟通的地方和 {{assistantName}} 协作"
+            "note": "同事可以直接在频道里用 @ 提问，不用先来找你。频道成员都能在同一条讨论串里看到回复。",
+            "title": "在 Slack 里协作"
           },
           "workflow": {
-            "description": "把你反复要做的事，变成团队都能跑的工作流。",
-            "title": "一次跑通，就成了团队长期能用的东西"
+            "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
+            "title": "让重复的工作自动完成"
           }
         },
         "invite": {
@@ -2387,10 +2193,11 @@
       "unavailable": "这封邮件已不可用。"
     },
     "messageDocument": {
-      "chatThread": "[聊天会话：{{title}}]",
+      "chatThread": "[对话：{{title}}]",
       "file": "[文件：{{filename}}]",
       "pauseVoice": "暂停语音消息",
       "playVoice": "播放语音消息",
+      "retrySend": "重新发送消息",
       "retryVoice": "重试语音播放",
       "template": "[模板：{{title}}]",
       "voice": "语音消息"
@@ -2445,7 +2252,7 @@
       "animation": "添加动画",
       "notes": "添加演讲者备注",
       "video": "转成视频",
-      "videoPrompt": "请将这份 PPTX 制作为带语音讲解的 presentation video。讲解语言遵循我明确指定的语言，未指定时使用当前对话语言。先检查对应的演讲稿，包括 PPTX 的 speaker notes 和对话中提供的稿件。有可用稿件时，以其为旁白并同步逐页画面；没有时，先问我是否要生成逐页讲解稿，等我确认稿件后再制作视频。"
+      "videoPrompt": "请将这份 PPTX 制作为带语音讲解的 presentation video。除非我明确要求，否则不要生成字幕。讲解语言遵循我明确指定的语言，未指定时使用当前对话语言。先检查对应的演讲稿，包括 PPTX 的 speaker notes 和对话中提供的稿件。有可用稿件时，以其为旁白并同步逐页画面；没有时，先问我是否要生成逐页讲解稿，等我确认稿件后再制作视频。"
     },
     "promptDocumentTitle": "提示词",
     "queue": {
@@ -2526,6 +2333,11 @@
         "secondsShort_one": "{{count}} 秒",
         "secondsShort_other": "{{count}} 秒"
       },
+      "estimate": {
+        "credits": "{{credits}} 积分",
+        "duration": "预计 {{duration}}",
+        "minutes": "{{range}} 分钟"
+      },
       "expandWorkHistory": "展开工作记录",
       "fastModelName": "{{model}}快速模式",
       "fastModeOff": "快速模式已关闭",
@@ -2579,7 +2391,7 @@
     "sidebar": {
       "all": "全部",
       "archive": "归档",
-      "chatThreads": "聊天会话",
+      "chatThreads": "对话列表",
       "deleteDescription": "这将永久删除该聊天。聊天中正在运行的任务会立即停止，关联的自动化会被暂停。此操作无法撤销。",
       "deleteTitle": "删除聊天？",
       "draft": "草稿",
@@ -2598,7 +2410,7 @@
       "pin": "置顶",
       "pinned": "已置顶",
       "rename": "重命名聊天",
-      "renameDescription": "为这个聊天会话输入新名称。",
+      "renameDescription": "为这个对话输入新名称。",
       "showAllChats": "显示全部聊天",
       "titlePlaceholder": "聊天标题",
       "unarchive": "取消归档",
@@ -2631,6 +2443,9 @@
       "unsupported": "不支持手动重置；用量将自然恢复。"
     },
     "taskChips": {
+      "colorPlay": "随心换色",
+      "inMotion": "流动光影",
+      "motionBadge": "动态",
       "presentationTemplates": "演示文稿模板",
       "removeTask": "移除{{task}}",
       "shelf": {
@@ -2640,6 +2455,7 @@
         "previousPage": "上一页",
         "website": "网站模板"
       },
+      "signatureStyles": "风格精选",
       "tasks": {
         "document": "文档",
         "image": "图片",
@@ -2812,8 +2628,8 @@
             "title": "把会议变成下一步行动"
           },
           "reply": {
-            "description": "盯住一个会话，回复一到就告诉你要点和下一步。",
-            "prompt": "帮我盯住一个 Gmail 会话，等我在等的那个人回复。每有一封新回复就提醒我一次，总结要点和下一步，必要时准备一封跟进草稿。回复由我自己发送。帮我选择要盯的会话，以及提醒的接收位置。",
+            "description": "盯住一个对话，回复一到就告诉你要点和下一步。",
+            "prompt": "帮我盯住一个 Gmail 对话，等我在等的那个人回复。每有一封新回复就提醒我一次，总结要点和下一步，必要时准备一封跟进草稿。回复由我自己发送。帮我选择要盯的对话，以及提醒的接收位置。",
             "title": "不错过你在等的那封回复"
           },
           "weekly": {
@@ -2828,7 +2644,9 @@
     "templates": {
       "categories": {
         "illustration": "插画",
+        "poster": "海报",
         "presentation": "演示文稿",
+        "technical": "3D 与技术",
         "video": "视频",
         "website": "网站",
         "workflow": "工作流"
@@ -2836,10 +2654,12 @@
       "previewTemplate": "预览模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除网站模板 {{title}}",
-      "removeWorkflow": "移除工作流模板 {{title}}"
+      "removeWorkflow": "移除工作流模板 {{title}}",
+      "use": "使用",
+      "useTemplate": "使用模板 {{title}}"
     },
     "thread": {
-      "ariaLabel": "聊天会话",
+      "ariaLabel": "对话",
       "changeIcon": "更换图标",
       "emoji": {
         "done": "完成",
@@ -2855,9 +2675,9 @@
       "emojiCategories": "表情分类",
       "empty": "发条消息开始对话",
       "frequentlyUsed": "常用",
-      "icon": "聊天会话图标",
+      "icon": "对话图标",
       "noEmojiFound": "没有找到表情",
-      "notFound": "找不到该聊天会话",
+      "notFound": "找不到该对话",
       "openBrowser": "打开浏览器",
       "openNamedChat": "打开聊天 {{title}}",
       "pickEmoji": "选择表情",
@@ -2940,6 +2760,10 @@
       "categoryLabel": "网站用途",
       "empty": "没有找到匹配的示例",
       "items": {
+        "beauty-riot": {
+          "prompt": "帮我做一个独立时装品牌网站，展示当季系列和品牌故事，让顾客购买限量单品。",
+          "title": "独立时装品牌"
+        },
         "black-slabs": {
           "prompt": "帮我做一个介绍企业运营软件的产品网站，展示客户案例和价格，并提供预约演示入口。",
           "title": "企业软件演示预约"
@@ -2952,9 +2776,29 @@
           "prompt": "帮我做一个产品落地页，介绍功能、对比套餐，并引导访客开始免费试用。",
           "title": "套餐对比与免费试用"
         },
+        "consumer-ember": {
+          "prompt": "帮我做一个气泡饮料品牌网站，展示三种口味，让顾客选择箱装规格并订阅定期配送。",
+          "title": "气泡饮料商店"
+        },
+        "creative-orbit": {
+          "prompt": "帮我做一个创意工作室作品集网站，用可互动的项目地球展示作品，附详细案例，让客户方便地发起合作。",
+          "title": "创意工作室作品集"
+        },
+        "creator-signature": {
+          "prompt": "帮我做一个领导力教练网站，介绍教练理念和一对一项目，让访客预约初次通话。",
+          "title": "领导力教练"
+        },
+        "culture-stickerbomb": {
+          "prompt": "帮我做一个互动科学博物馆网站，介绍展览，让观众按时段预约门票。",
+          "title": "博物馆门票预约"
+        },
         "dot-matrix": {
           "prompt": "帮我做一个品牌工作室网站，介绍品牌策略和设计服务，让潜在客户预约咨询。",
           "title": "品牌工作室咨询"
+        },
+        "events-cobalt": {
+          "prompt": "帮我做一个商业大会网站，介绍讲者，让参会者规划日程、比较票种并在线报名。",
+          "title": "大会报名"
         },
         "frame-stack": {
           "prompt": "帮我做一个产品网站，逐步介绍核心功能，并引导访客免费试用。",
@@ -2971,6 +2815,34 @@
         "glass-bloom": {
           "prompt": "帮我做一个产品落地页，展示功能亮点、价格和常见问题解答。",
           "title": "产品介绍与常见问题"
+        },
+        "health-monochrome": {
+          "prompt": "帮我做一个精品牙科诊所网站，讲清诊疗理念，介绍治疗项目和医生，让患者在线申请预约。",
+          "title": "精品牙科诊所"
+        },
+        "hotel-cumulus": {
+          "prompt": "帮我做一个湖边家庭度假屋网站，介绍房间和主人，让客人直接预订入住。",
+          "title": "度假屋预订"
+        },
+        "hotel-daylight": {
+          "prompt": "帮我做一个根特的设计公寓网站，房东亲自打理六套公寓，介绍房间和房东，让客人直接申请预订。",
+          "title": "设计公寓预订"
+        },
+        "professional-halftone": {
+          "prompt": "帮我做一个战略咨询公司网站，用一篇互动长文讲观点，介绍合伙人，让客户预约首次咨询。",
+          "title": "战略咨询公司"
+        },
+        "realestate-axon": {
+          "prompt": "帮我做一个滨水公寓楼盘网站，让购房者逐层查看楼栋、对比在售房源并预约看房。",
+          "title": "滨水公寓楼盘"
+        },
+        "restaurant-roundel": {
+          "prompt": "帮我做一个社区家庭餐厅网站，展示每日特价菜，让客人订位和点外带。",
+          "title": "餐厅订位"
+        },
+        "saas-glassline": {
+          "prompt": "帮我做一个面向小团队的 AI 会议助手网站，展示录音、转写和总结会议的过程，引导访客开始试用或预约演示。",
+          "title": "AI 会议纪要"
         },
         "serif-stack": {
           "prompt": "帮我做一个产品案例页，展示精选项目的成果，并提供查看价格的入口。",
@@ -2995,9 +2867,6 @@
       "open": "打开工作流 {{title}}"
     },
     "workspace": {
-      "allowAccessPrompt": "批准 1 小时设备访问权限即可浏览文件夹。",
-      "allowForOneHour": "允许 1 小时",
-      "allowingAccess": "批准中…",
       "back": "返回",
       "browseFailed": "无法加载文件夹。",
       "browseTimeout": "读取文件夹超时。",
@@ -3012,9 +2881,54 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "没有权限访问此文件夹。",
       "retry": "重试",
+      "searchComputers": "搜索电脑…",
       "updateDesktopToBrowse": "请更新 Okou Desktop 以浏览文件夹。",
       "upOneLevel": "上一级文件夹"
     }
+  },
+  "computers": {
+    "active": "我的活跃对话",
+    "busy": "所有 Okou 电脑都在忙",
+    "buy": "提高活跃上限 · {{price}}/月",
+    "capacityDescription": "Okou 电脑可以在云端浏览网页、运行代码。只有运行中的任务才占用电脑，任务完成后自动释放。",
+    "cloud": "Okou 云端电脑",
+    "connect": "连接电脑",
+    "description": "Okou 可以在云端工作，也可以使用你连接的电脑上的应用和文件。",
+    "empty": "暂无活跃对话。新建对话，交给 Okou 一项任务。",
+    "fullAdmin": "请联系工作区管理员升级。",
+    "fullRemove": "每人最多连接 {{limit}} 台电脑。请先移除一台，再连接新电脑。",
+    "fullTitle": "已达到电脑连接上限",
+    "fullUpgrade": "当前套餐每人最多连接 {{limit}} 台电脑。升级到 {{plan}} 后，每人可连接 {{next}} 台。",
+    "increase": "提高活跃上限",
+    "limit": "Okou 电脑活跃上限",
+    "manage": "管理活跃上限",
+    "members": "查看用量",
+    "mine": "我的电脑",
+    "myHint": "在已连接的电脑上发起对话，让 Okou 使用本地应用和文件。",
+    "myTitle": "我的电脑",
+    "noChats": "没有匹配的对话",
+    "noneShared": "还没有人向你共享电脑",
+    "okou": "Okou 电脑",
+    "one": "每个运行中的任务需要一台 Okou 电脑。已结束的任务不计入上限。",
+    "others": "其他成员",
+    "plan": "最多可同时使用 {{slots}} 台 Okou 电脑",
+    "purchase": "提高工作区可同时运行的任务数，按月计费。",
+    "quantity_other": "{{count}} 台 Okou 电脑",
+    "queued": "任务已排队，有空闲电脑时会自动开始。",
+    "reconnect": "请确认电脑已唤醒、已联网，并且 Okou 正在运行。",
+    "registered": "已注册 {{used}} / {{limit}} 台",
+    "rule": "每项任务占用一台云端电脑，完成后自动释放。",
+    "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用电脑。",
+    "search": "搜索对话和电脑",
+    "team": "团队电脑",
+    "teamHint": "在所有者授权的范围内使用共享给你的电脑。",
+    "teamTitle": "团队电脑",
+    "title": "电脑",
+    "usage": "工作区已用 {{active}} / {{limit}} 台",
+    "view": "查看电脑",
+    "waitHint": "所有云端电脑都在忙。有电脑空闲时，新任务会自动开始。",
+    "waiting": "正在等待可用的 Okou 电脑",
+    "working": "正在为你工作"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
@@ -3023,6 +2937,7 @@
     "memberSettingsDescription": "选择 Okou 可在你的所有聊天中使用的 {{connector}} 账号。",
     "permissions": "权限",
     "permissionsDescription": "这些规则适用于你所有聊天和账号中的此连接器。",
+    "sidebarAccounts_other": "{{count}} 个账号",
     "totalAccounts": "{{value}} 个账号"
   },
   "connectors": {
@@ -3033,8 +2948,8 @@
       "addAccount": "添加账号",
       "connected": "已连接",
       "disconnectAccount": "断开账号连接",
-      "disconnectDescription": "这会把该账号与 Okou 断开。使用它的会话将回到默认继承。对方平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount": "这会把该账号与 Okou 断开。{{value}} 个会话将回到默认继承。对方平台上的账号不会被删除。",
+      "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
+      "disconnectDescriptionWithCount": "断开后，原先使用此账号的 {{value}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectDescriptionWithCount_other": "",
       "disconnectTitle": "断开{{account}}的连接？",
       "fallbackByMethod": {
@@ -3079,15 +2994,19 @@
       "disconnect": "断开连接",
       "disconnecting": "正在断开…",
       "edit": "编辑",
-      "grant": "授予",
       "reconnect": "重新连接",
       "returnToOkou": "返回 Okou",
-      "revoke": "撤销",
       "save": "保存",
       "saving": "正在保存…",
       "savingEllipsis": "正在保存…",
       "uninstall": "卸载",
       "uninstalling": "正在卸载…"
+    },
+    "authorizationWindow": {
+      "description": "身份已验证。{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "open": "打开 {{connector}}",
+      "titleConnect": "继续连接 {{connector}}",
+      "titleReconnect": "继续重新连接 {{connector}}"
     },
     "callback": {
       "connected": "{{connector}}已连接",
@@ -3116,7 +3035,6 @@
       "success": "已连接"
     },
     "card": {
-      "accessFor": "{{action}}{{connector}}访问权限",
       "connectAria": "连接{{connector}}",
       "connected": "已连接",
       "connectionExpired": "连接已过期",
@@ -3367,7 +3285,6 @@
       "edit": {
         "title": "编辑自定义连接器"
       },
-      "emptyMember": "你的组织还没有注册任何自定义连接器。",
       "icon": {
         "errors": {
           "dimensions": "图片每边需为 32 至 4096 px。",
@@ -3381,6 +3298,15 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "更多选项",
+      "sharing": {
+        "edit": "还可编辑连接器配置",
+        "failed": "权限保存失败，请重试。",
+        "help": "仅分享连接器配置，每位成员需自行连接账号。",
+        "revoke": "其他成员将失去访问权限，相关工作流可能无法运行。",
+        "saved": "权限已更新",
+        "title": "分享 {{connector}}",
+        "view": "查看配置并连接自己的账号"
+      },
       "toasts": {
         "connected": "已连接",
         "connectorMissing": "此自定义连接器已不可用。",
@@ -5093,12 +5019,12 @@
     "create": "创建 Project",
     "createAction": "创建项目",
     "delete": "删除",
-    "deleteChoiceDescription": "可以只删除 Project 并保留聊天，也可以同时删除其中的聊天。",
-    "deleteProjectAndThreads_other": "删除 Project 和 {{count}} 个聊天",
+    "deleteChoiceDescription": "可以只删除 Project 并保留对话，也可以同时删除其中的对话。",
+    "deleteProjectAndThreads_other": "删除 Project 和 {{count}} 个对话",
     "deleteProjectOnly": "仅删除 Project",
-    "deleteThreadsDescription_other": "永久删除此 Project 和 {{count}} 个聊天，包括归档聊天及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
-    "deleteThreadsError": "删除已停止。部分聊天可能已被永久删除，请检查 Project 和剩余聊天后再继续。",
-    "deleteThreadsTitle": "删除 Project 及其中的聊天？",
+    "deleteThreadsDescription_other": "永久删除此 Project 和 {{count}} 个对话，包括归档对话及其历史记录。正在运行的任务会停止，关联的自动化会暂停。此操作无法撤销。",
+    "deleteThreadsError": "删除已停止。部分对话可能已被永久删除，请检查 Project 和剩余对话后再继续。",
+    "deleteThreadsTitle": "删除 Project 及其中的对话？",
     "deleteTitle": "删除 Project？",
     "deletingThreads": "正在删除…",
     "description": "将相关聊天归入同一项目。",
@@ -5107,7 +5033,6 @@
     "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
-    "loadThreadsError": "无法加载全部聊天，请重试后再删除。",
     "localFolder": "本地文件夹（可选）",
     "localFolderAccessActive": "已授权访问",
     "localFolderNeedsAccess": "需要授权",
@@ -5117,8 +5042,9 @@
     "moveTitle": "移动聊天",
     "moveTo": "移至 {{name}}",
     "name": "Project 名称",
-    "new": "新建 Project",
-    "noMatches": "No projects found",
+    "new": "新建项目",
+    "noMatches": "未找到匹配的项目",
+    "noProject": "不关联项目",
     "openExistingProject": "打开项目",
     "openHome": "在 {{name}} 中新建聊天",
     "options": "Options for {{name}}",
@@ -5132,44 +5058,47 @@
     "saveError": "无法保存 Project",
     "saving": "正在保存…",
     "search": "Search projects…",
+    "searchLocation": "搜索项目、设备或目录",
     "selectFolder": "选择文件夹",
+    "selectNamedFolder": "选择“{{name}}”",
+    "selectProject": "选择项目",
     "showPath": "显示完整路径",
-    "threadsChanged": "此 Project 中的聊天已发生变化，请检查更新后的列表并再次确认。",
+    "threadsChanged": "此 Project 中的对话已发生变化，请检查更新后的列表并再次确认。",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project 不可用",
-    "untitledThread": "未命名聊天"
+    "untitledThread": "未命名对话"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 个并发运行",
-    "concurrentRuns_other": "{{count}} 个并发运行",
-    "description": "查看正在使用的并发运行数，升级即可免去等待。",
+    "concurrentRuns_one": "{{count}} 台云电脑",
+    "concurrentRuns_other": "{{count}} 台云电脑",
+    "description": "你的任务已排队，云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "购买 {{price}}/月",
-      "decreaseQuantity": "减少并发数量",
-      "description": "为该工作区增加专属并发运行，按月计费。",
-      "increaseQuantity": "增加并发数量",
+      "buy": "增加云电脑 · {{price}}/月",
+      "decreaseQuantity": "减少云电脑数量",
+      "description": "为工作区增加云电脑，按月计费。",
+      "increaseQuantity": "增加云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 个名额的月度订阅",
-      "subscription_other": "{{count}} 个名额月度订阅",
-      "title": "增加并发数"
+      "subscription_one": "{{count}} 台云电脑，按月计费",
+      "subscription_other": "{{count}} 台云电脑，按月计费",
+      "title": "增加云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
       "availableNow": "当前可用",
-      "inUse_one": "{{limit}} 个名额中已使用 {{active}} 个",
-      "inUse_other": "{{limit}} 个名额中已使用 {{active}} 个"
+      "inUse_one": "共 {{limit}} 台云电脑，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台云电脑，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "你的请求正在排队",
+    "title": "所有云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -5181,7 +5110,9 @@
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
-    }
+    },
+    "usageDescription": "每台云电脑一次可以处理一个任务。",
+    "usageTitle": "云电脑使用情况"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"
@@ -5194,75 +5125,94 @@
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "connect": "连接",
+    "automatic": "自动",
+    "buffer": "抖动缓冲",
+    "clipCopy": "从远端复制",
+    "clipDisconnected": "剪贴板连接已断开",
+    "clipFailed": "剪贴板传输失败",
+    "clipLimits": "文字、图片、文件分别不能超过 1 MiB、16 MiB、64 MiB。",
+    "clipPaste": "粘贴到远端",
+    "clipTooLarge": "剪贴板内容过大",
+    "clipTransfer": "传输中",
+    "clipTryAgain": "请重新复制内容，再试一次。",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
     "controlling": "控制中",
+    "decode": "解码",
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
     "download": "下行速率",
     "expired": "会话已过期。请检查设备授权后重新连接。",
-    "failed": "登录失败。请检查用户名和密码。",
     "frames": "画面更新",
     "fullscreen": "切换全屏",
     "history": "下行速率 · 60 秒",
-    "idle": "近期画面无变化",
     "input": "远程控制",
     "latency": "往返延迟",
+    "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",
     "offline": "设备不可用。请确认设备在线。",
-    "password": "密码",
+    "options": "桌面选项",
     "popout": "在新标签页打开",
-    "privacy": "使用电脑的登录凭据。Okou 不会保存你的密码。",
     "received": "已接收",
+    "relay": "中继",
     "release": "停止控制",
+    "resolution": "采集分辨率",
+    "resolutionFailed": "无法以所选分辨率连接桌面。",
+    "resolutionHint": "切换分辨率上限会重新连接桌面。",
     "retry": "重新连接",
+    "retryAutomatic": "使用自动分辨率重新连接",
     "sent": "已发送",
-    "signInTo": "登录 {{name}}",
     "stats": "连接统计",
-    "title": "远程桌面",
-    "unavailable": "无法连接桌面。请确认已开启屏幕共享。",
-    "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
+    "title": "桌面",
+    "transport": "传输方式",
+    "unsupported": "请更新这台电脑上的 Okou Node 或 Okou Desktop，才能使用远程桌面。",
     "upload": "上行速率",
-    "username": "用户名",
-    "view": "查看桌面",
+    "video": "视频",
+    "visibility": "有权访问这台电脑的人都能看到此桌面。",
     "watching": "只读"
   },
   "remoteDevices": {
     "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "accessOff": "访问已关闭",
     "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
+    "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
+    "allowDuration": "允许 {{duration}}",
     "allowOneHour": "允许 1 小时",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
+    "approvalReason": "访问原因",
     "approvalTitle": "允许访问 {{device}} 吗？",
-    "approved": "已授权访问设备",
-    "ask": "询问",
+    "approved": "已授权",
+    "ask": "每次先问我",
     "authorizedCount": "{{value}} 台已授权",
+    "blockAccess": "禁止访问，不再询问",
+    "blocked": "禁止访问",
     "cancel": "取消",
-    "connectionAddedAccessNudge": "已保存 {{connection}}。需要让 Okou 使用此设备时，在上方更改访问权限即可。",
-    "connectionAddedBadge": "已添加",
+    "confirmUpdate": "确认升级",
     "connections": "连接",
     "continuationFailed": "已授权访问设备。任务未能继续。",
     "continueTask": "继续任务",
+    "copyCommand": "复制命令",
+    "dashboard": "仪表盘",
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
+    "devicePermissions": "设备权限",
     "empty": "暂无远程设备。",
-    "fair": "一般",
-    "fast": "流畅",
+    "extendAccess": "延长授权",
     "find": "搜索设备",
-    "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
-    "latencyHelp": "这台电脑与 Okou 消息服务之间的往返时间，数值越小越快。",
     "latencyMs": "{{ms}} ms",
+    "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
+    "mac": "Mac",
     "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
-    "managedHelp": "授权仅适用于你在各个对话中的 Agent。文件传输需要同时允许命令和文件。命令本身也能访问本机数据和网络。",
+    "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
     "noConnections": "暂无连接",
@@ -5273,14 +5223,16 @@
     "online": "在线",
     "onlyMe": "仅自己",
     "policy": "{{device}} 的访问权限，{{status}}",
+    "quickAccess": "Agent 访问权限",
+    "removeReference": "移除引用",
     "rename": "重命名",
     "renameDevice": "重命名设备",
     "retry": "重试",
     "revocationPending": "撤销待确认。请重试以确认连接已断开。",
+    "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
-    "serviceCount": "{{allowed}}/{{total}} 已允许",
-    "serviceHelp": "允许后默认有效 1 小时。执行命令也能通过 rsync 传输文件、访问这台电脑所在的网络。",
+    "serviceControl": "控制",
     "serviceLabels": {
       "desktop": "远程桌面",
       "exec": "执行命令",
@@ -5291,21 +5243,37 @@
     "shared": "已分享",
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
-    "slow": "延迟高",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "specificMembers": "指定成员",
+    "stopAndAsk": "停止访问，以后每次先问我",
+    "stopNetworkAccess": "停止网络访问",
+    "taskHint": "想在这台电脑上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",
+    "updateDesktopManually": "请在这台 Mac 上打开 Okou，点击菜单栏的 Okou → Check for Updates… 手动升级。",
+    "updateNodeManually": "请在这台电脑上运行 okou-node update 手动升级。如果没有此命令，请重新安装最新版。",
+    "updateOffline": "请等这台电脑上线后再升级。",
+    "updateTitle": "要升级「{{name}}」吗？",
+    "updateUnconfirmed": "暂未确认升级结果，请在电脑上查看版本。",
+    "updateWarning": "升级会重启应用，远程连接可能会短暂中断。",
+    "updating": "正在升级…",
     "usage": {
+      "browser": "浏览器",
+      "computer": "Computer",
+      "computerEgress": "Computer 公网出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直连",
       "diskUsed": "已用磁盘",
       "download": "↓ 下行",
       "load": "负载",
       "memoryUsage": "内存使用率",
       "memoryUsed": "已用内存",
       "network": "网络",
+      "relay": "中继",
+      "relayNode": "中继节点",
       "unavailable": "暂时无法获取资源信息",
+      "unknownLocation": "未知",
       "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"
@@ -5369,6 +5337,7 @@
         "label": "订阅用量",
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
+        "modelWeeklyLimit": "{{model}} 每周额度",
         "resetTimeUnavailable": "重置时间不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
@@ -5431,7 +5400,7 @@
           "title": "偏好设置"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "主动服务"
         },
         "tools": {
           "title": "工具"
@@ -5441,7 +5410,7 @@
           "balanceTitle": "积分余额",
           "usageDashboardDescription": "你的订阅 Token 用量和对话积分消耗记录。",
           "usageDashboardTitle": "用量",
-          "usageDescription": "按会话统计的积分用量。",
+          "usageDescription": "按对话统计的积分用量。",
           "usageTitle": "积分用量"
         }
       },
@@ -5467,7 +5436,7 @@
       },
       "scope": {
         "chatMessages": "你的聊天消息",
-        "chatThreads": "你的聊天会话",
+        "chatThreads": "你的对话",
         "filesExcluded": "不包含成果、附件和工作流的相关文件。",
         "memoryFiles": "你当前的记忆文件",
         "workflowInstructions": "你可访问的工作流指令"
@@ -5597,9 +5566,12 @@
         "status": {
           "connected": "已连接",
           "fiveHour": "5 小时",
+          "fiveHourShort": "5h",
           "left": "剩余 {{percent}}",
+          "modelWeekly": "{{model}} 每周",
           "stale": "需处理",
-          "week": "本周"
+          "week": "本周",
+          "weekShort": "周"
         },
         "useAccount": "使用"
       },
@@ -5748,12 +5720,12 @@
           "measuring": "正在测量…",
           "records": "条记录",
           "schema": "结构版本",
-          "snapshotDescription": "一条记录可能包含多个会话。体积按 UTF-8 JSON 估算，不含数据库开销；读取时间不包含体积估算。",
-          "snapshotEmpty": "没有缓存的会话快照。",
+          "snapshotDescription": "一条记录可能包含多个对话。体积按 UTF-8 JSON 估算，不含数据库开销；读取时间不包含体积估算。",
+          "snapshotEmpty": "没有缓存的对话快照。",
           "snapshotPayload": "预估体积",
           "snapshotReadDuration": "IndexedDB 读取时间",
-          "snapshotThreads": "快照中的会话数",
-          "snapshotTitle": "会话快照",
+          "snapshotThreads": "快照中的对话数",
+          "snapshotTitle": "对话快照",
           "stores": "个对象存储",
           "title": "IndexedDB 存储",
           "unavailable": "IndexedDB 存储不可用。"
@@ -5766,11 +5738,11 @@
           "unavailable": "不可用"
         },
         "welcomeThread": {
-          "create": "创建欢迎会话",
+          "create": "创建欢迎对话",
           "creating": "创建中…",
           "description": "创建一个包含介绍和示例的欢迎对话。",
-          "failed": "无法创建欢迎会话。",
-          "title": "欢迎会话"
+          "failed": "无法创建欢迎对话。",
+          "title": "欢迎对话"
         }
       },
       "emailSubscription": {
@@ -6019,6 +5991,19 @@
         },
         "sectionTitle": "基本信息"
       },
+      "security": {
+        "computerDays": "{{days}} 天",
+        "computerDescription": "适用于工作区内的所有电脑，包括共享电脑。缩短上限后，现有授权的剩余时间也会受限。",
+        "computerLimit": "电脑最长授权时间",
+        "computerUpgradeDescription": "统一设置工作区内所有电脑的授权时长上限，包括共享电脑。",
+        "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
+        "limitFailed": "无法保存电脑授权时间上限。",
+        "noLimit": "不限制",
+        "sectionTitle": "安全",
+        "title": "敏感操作二次验证",
+        "upgrade": "升级到 Team",
+        "upgradeDescription": "可要求成员在授权、打开终端或远程桌面前再次验证身份。"
+      },
       "toasts": {
         "deleted": "工作区已删除",
         "invitationAlreadyAccepted": "对方已接受邀请。",
@@ -6106,7 +6091,7 @@
     "searchWorkspace": "搜索工作区…",
     "sections": {
       "messages": "消息",
-      "threads": "会话"
+      "threads": "对话"
     }
   },
   "status": {
@@ -6167,19 +6152,19 @@
     "records": {
       "empty": {
         "billingPeriodTitle": "本账单周期暂无用量",
-        "description": "你在会话中消耗的积分会显示在这里。",
+        "description": "你在对话中消耗的积分会显示在这里。",
         "noBillingPeriodDescription": "账单周期开始后，团队用量就会显示在这里。",
         "noBillingPeriodTitle": "当前没有生效的账单周期",
         "rangeTitle": "该时间范围内暂无用量",
-        "teamDescription": "你的团队在会话中消耗的积分会显示在这里。"
+        "teamDescription": "你的团队在对话中消耗的积分会显示在这里。"
       },
       "loadError": "无法加载你的用量。",
       "loadMore": "加载更多",
       "myUsage": "我的用量",
       "teamLoadError": "无法加载团队用量。",
       "teamUsage": "团队用量",
-      "thread": "会话",
-      "unavailableThread": "会话不可用",
+      "thread": "对话",
+      "unavailableThread": "对话不可用",
       "untitled": "（未命名）"
     },
     "subscriptionTokens": {
@@ -6198,24 +6183,24 @@
     "units": {
       "credit_one": "{{value}}积分",
       "credit_other": "{{value}}积分",
-      "thread_one": "{{value}} 个会话",
-      "thread_other": "{{value}} 个会话"
+      "thread_one": "{{value}} 个对话",
+      "thread_other": "{{value}} 个对话"
     }
   },
   "webTerminal": {
+    "choose": "选择终端",
     "connecting": "正在连接…",
-    "control": "你正在控制",
     "create": "新建终端",
     "denied": "无权访问。",
     "disconnected": "连接已断开。请先重连并检查执行结果，再决定是否重复命令。",
     "end": "为所有人结束",
-    "hint": "请选择或新建终端。离开后 Shell 仍会运行。",
-    "leave": "离开",
-    "refresh": "刷新",
+    "numbered": "终端 {{number}}",
+    "options": "终端选项",
     "retry": "重新连接",
     "take": "接管",
     "title": "终端",
-    "unavailable": "无法打开终端，请刷新列表或结束闲置会话。",
+    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
+    "visibility": "有权访问这台电脑的人都能看到此终端。",
     "watching": "正在观看"
   },
   "workflows": {
@@ -6252,25 +6237,25 @@
       "chat": {
         "addAction": "添加聊天自动化",
         "addAria": "添加聊天运行完成自动化",
-        "addDescription": "当所监听的聊天会话中有运行结束时运行此工作流。",
+        "addDescription": "指定对话中的任务结束后，自动执行此工作流。",
         "addTitle": "添加聊天自动化",
         "anyOutput": "任意输出",
         "anyStatus": "任意结束状态",
         "patternHint": "可选，用*通配符匹配运行的最终回复。留空则匹配任意输出。",
         "patternLabel": "输出匹配规则",
         "patternPlaceholder": "*deploy failed*",
-        "runFinishedDescription": "当你的某个聊天会话中有运行结束时运行。",
+        "runFinishedDescription": "指定对话中的任务结束后，自动执行此工作流。",
         "runFinishedTitle": "聊天运行已结束",
         "statusCancelled": "已取消",
         "statusCompleted": "已完成",
         "statusesHint": "失败和已取消的运行没有回复内容，输出匹配规则对它们始终不会命中。",
         "statusesLabel": "结束状态",
         "statusFailed": "失败",
-        "threadIdHint": "打开聊天，从地址栏 URL 中复制会话 ID。该会话必须是你自己的聊天。",
-        "threadIdLabel": "聊天会话 ID",
+        "threadIdHint": "打开对话，从地址栏 URL 中复制对话 ID。该对话必须是你自己的对话。",
+        "threadIdLabel": "对话 ID",
         "viewDescription": "此自动化的筛选条件在创建后不可更改。",
         "viewTitle": "聊天运行完成自动化",
-        "watchedThreadLabel": "监听的聊天会话"
+        "watchedThreadLabel": "监听的对话"
       },
       "common": {
         "addAutomation": "添加自动化",
@@ -6701,7 +6686,6 @@
       "metadata": {
         "aria": "工作流信息",
         "description": "描述",
-        "descriptionHelp": "说明 Okou 应在什么情况下使用此 Workflow。",
         "name": "名称",
         "nameHelp": "会显示在工作流列表中，以及选择工作流时。",
         "namePlaceholder": "工作流名称",
@@ -6712,6 +6696,13 @@
         "slugTitle": "只能使用小写字母、数字和连字符"
       },
       "notFound": "未找到该工作流。",
+      "overview": {
+        "flow": "流程",
+        "showFewerSteps": "收起",
+        "showMoreSteps": "显示其余 {{remaining}} 步",
+        "tab": "概览",
+        "triggers": "触发"
+      },
       "refineWith": "用{{assistantName}}优化",
       "sectionNavigation": "工作流详情栏目",
       "visibility": {
@@ -6813,9 +6804,9 @@
     "apps": {
       "description": "使用 {{displayName}} 应用，或通过常用渠道连接",
       "desktop": {
-        "description": "操作应用、执行命令、处理本地文件",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "运行命令，处理本地文件",
+        "macos": "macOS",
+        "title": "{{brandName}} 电脑版"
       },
       "ios": {
         "beta": "TestFlight",
@@ -6886,7 +6877,7 @@
       "newCode": "生成新验证码",
       "open": "打开邮件",
       "options": "邮件选项",
-      "resumed": "{{email}} 已连接，原始请求将继续在同一个邮件会话中回复。",
+      "resumed": "{{email}} 已连接，原始请求将继续在同一个邮件对话中回复。",
       "sendTo": "发送至 {{address}}",
       "signInEmail": "登录邮箱",
       "source": "来源",
@@ -6901,7 +6892,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "通过这些渠道与{{displayName}}协作",
       "title": "{{displayName}}的工作渠道"
     },
     "slack": {

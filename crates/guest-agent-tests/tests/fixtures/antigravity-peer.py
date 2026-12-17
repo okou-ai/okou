@@ -86,6 +86,9 @@ def expect_resume(session_id, append):
         actual = req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"]
         if mode in ("memory", "resume-memory"):
             (directory / "startup-append").write_text(actual)
+        elif mode in ("recovery", "resume-missing"):
+            assert actual.startswith(append + "\n\n")
+            assert actual.count("okou chat messages --output-dir /tmp/okou-chat-history") == 1
         else:
             assert actual == append
     else:
@@ -145,7 +148,6 @@ assert matcher.startswith("^(") and matcher.endswith(")$")
 patterns = set(matcher[2:-2].split("|"))
 for builtin_denied in (
     "browser_.*",
-    "generate_image",
     "open_browser_url",
     "read_browser_page",
     "run_workflow",
@@ -159,7 +161,6 @@ for blocked_tool in (
     "read_browser_page",
     "execute_browser_javascript",
     "capture_browser_screenshot",
-    "generate_image",
     "run_workflow",
     "swarm",
 ):
@@ -184,6 +185,14 @@ else:
     assert "- search_web" not in custom_agent
     assert "search_web" in patterns
     assert re.fullmatch(matcher, "search_web")
+if mode == "image-generation-enabled":
+    assert "- generate_image\n" in custom_agent
+    assert "generate_image" not in patterns
+    assert not re.fullmatch(matcher, "generate_image")
+else:
+    assert "- generate_image" not in custom_agent
+    assert "generate_image" in patterns
+    assert re.fullmatch(matcher, "generate_image")
 
 skills_manifest = json.loads((rules / ".agents" / "skills.json").read_text())
 for builtin in (
@@ -239,6 +248,27 @@ send_result(
 # 2. Resume retained history, or create a session before applying Run rules.
 rule = "Use the run-specific system rule."
 retained_session = mode in ("resume", "resume-memory", "resume-mismatch")
+if mode.startswith("resume") or mode == "recovery":
+    (req,) = read_expected_requests("session/list")
+    cwd = "/home/user/workspace"
+    assert req["params"]["cwd"] == cwd
+    sessions = [
+        {"cwd": "/other", "updatedAt": "2026-02-01T10:00:00Z", "sessionId": "33333333-3333-4333-8333-333333333333"},
+    ]
+    if mode.startswith("resume"):
+        sessions += [
+            {"cwd": cwd, "updatedAt": "2026-01-01T10:00:00Z", "sessionId": "44444444-4444-4444-8444-444444444444"},
+            {"cwd": cwd, "updatedAt": "2026-01-02T10:00:00Z", "sessionId": session},
+        ]
+    if mode == "resume-memory":
+        latest = sessions.pop()
+        send_result(req["id"], {"sessions": sessions, "nextCursor": "more"})
+        (req,) = read_expected_requests("session/list")
+        assert req["params"] == {"cwd": cwd, "cursor": "more"}
+        # Later in UTC, despite the earlier wall time in the local zone.
+        latest["updatedAt"] = "2026-01-01T09:00:00-05:00"
+        sessions = [latest]
+    send_result(req["id"], {"sessions": sessions})
 if mode.startswith("resume"):
     req_id = expect_resume(session, "")
     if retained_session:
@@ -264,9 +294,6 @@ if mode.startswith("resume"):
             -32603,
             f"Failed to read session {session}; retry, or load it with session/load",
         )
-        if mode != "resume-missing":
-            assert read_msg() is None
-            sys.exit(0)
 
 if not retained_session:
     (req,) = read_expected_requests("session/new")
@@ -277,8 +304,6 @@ if not retained_session:
     if mode != "memory":
         session = "22222222-2222-4222-8222-222222222222"
     send_result(req["id"], {"sessionId": session})
-    if mode in ("recovery", "resume-missing"):
-        rule += "\n\nPrevious chat messages go here."
     if mode != "empty-append":
         send_result(expect_resume(session, rule), {})
 
@@ -293,6 +318,10 @@ assert model_req["params"] == {
     "configId": "model",
     "value": "gemini-4-carbon",
 }
+if mode == "unknown-model":
+    send_error(model_req["id"], -32602, "Unknown model ID: gemini-4-carbon")
+    finish(session)
+    sys.exit(0)
 send_result(model_req["id"], {})
 
 (effort_req,) = read_expected_requests("session/set_config_option")
@@ -374,14 +403,19 @@ if mode == "quota-1525":
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     finish(session)
     sys.exit(0)
-if mode == "ai-credits-low":
+if mode in ("ai-credits-low", "verification-required"):
+    notice = (
+        "Verification Required"
+        if mode == "verification-required"
+        else "Your AI credits balance is too low to continue."
+    )
     send_update(
         session,
         {
             "sessionUpdate": "agent_message_chunk",
             "content": {
                 "type": "text",
-                "text": "\n⚠ Your AI credits balance is too low to continue.\n",
+                "text": f"\n⚠ {notice}\n",
             },
         },
     )
@@ -565,6 +599,22 @@ if mode == "executor-stream-error":
         "\n⚠ agent executor error: generating and executing: "
         "A response attempt was discarded due to a generation error: provider-private-marker\n",
         "Output retries exhausted after 4 attempts\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-not-found":
+    for chunk in (
+        "Partial answer.\n",
+        "⚠ NOT_FOUND (code 404): Requested entity was not found.\n",
     ):
         send_update(
             session,
@@ -1143,7 +1193,26 @@ if mode == "steer-after-executor-error-empty":
     finish(session)
     sys.exit(0)
 
-if mode == "steer-inherited-tool-then-error":
+if mode in ("steer-verification-combined", "steer-verification-separate"):
+    (directory / "ready").write_text(str(os.getpid()))
+    (steer_req,) = read_expected_requests("session/prompt")
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    chunks = ["Partial answer.", "\n⚠ Verification Required\n"]
+    if mode == "steer-verification-combined":
+        chunks = ["".join(chunks)]
+    for text in chunks:
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": text},
+            },
+        )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode in ("steer-inherited-tool-then-error", "steer-split-verification"):
     send_update(
         session,
         {
@@ -1159,6 +1228,20 @@ if mode == "steer-inherited-tool-then-error":
     # `agy` resolves P1 immediately with `end_turn` on steer arrival while P1's
     # in-flight tool finishes, then fails the LLM call carrying S1.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    if mode == "steer-split-verification":
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "\n⚠ Verifi"},
+            },
+        )
+        remaining = "cation Required\n"
+    else:
+        remaining = (
+            "\n⚠ agent executor error: generating and executing: Error 401, "
+            "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+        )
     send_update(
         session,
         {
@@ -1173,13 +1256,7 @@ if mode == "steer-inherited-tool-then-error":
         session,
         {
             "sessionUpdate": "agent_message_chunk",
-            "content": {
-                "type": "text",
-                "text": (
-                    "\n⚠ agent executor error: generating and executing: Error 401, "
-                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
-                ),
-            },
+            "content": {"type": "text", "text": remaining},
         },
     )
     send_result(steer_req["id"], {"stopReason": "end_turn"})

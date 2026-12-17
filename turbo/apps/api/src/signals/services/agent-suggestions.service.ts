@@ -144,29 +144,85 @@ export const suggestionAccess$ = command(
   },
 );
 
-const validateThread$ = command(
+const validateThreads$ = command(
   async (
     { get },
     owner: Owner,
-    threadId: string | null,
+    threadIds: readonly (string | null)[],
     signal: AbortSignal,
   ) => {
-    if (threadId === null) {
+    const distinctIds = [
+      ...new Set(
+        threadIds.filter((threadId): threadId is string => {
+          return threadId !== null;
+        }),
+      ),
+    ];
+    if (distinctIds.length === 0) {
       return null;
     }
-    const [thread] = await get(db$)
+    const found = await get(db$)
       .select({ id: chatThreads.id })
       .from(chatThreads)
       .where(
         and(
-          eq(chatThreads.id, threadId),
+          inArray(chatThreads.id, distinctIds),
           eq(chatThreads.userId, owner.userId),
           chatThreadOrganizationPredicate(owner.orgId),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
-    return thread ? null : notFound("Thread not found");
+    return found.length === distinctIds.length
+      ? null
+      : notFound("Thread not found");
+  },
+);
+
+const upsertSuggestion$ = command(
+  async (
+    { set },
+    args: {
+      readonly owner: Owner;
+      readonly item: Suggestion;
+      readonly createdAt: Date;
+      readonly updatedAt: Date;
+      readonly expiresAt: Date;
+      readonly clearReadAt?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const { owner, item, createdAt, updatedAt, expiresAt, clearReadAt } = args;
+    const inserted = await set(writeDb$)
+      .insert(feedItems)
+      .values({
+        ...owner,
+        id: item.id,
+        type: item.type,
+        state: item.state,
+        priority: item.priority,
+        content: item.content,
+        createdAt,
+        updatedAt,
+        expiresAt,
+      })
+      .onConflictDoUpdate({
+        target: [feedItems.orgId, feedItems.userId, feedItems.id],
+        set: {
+          state: item.state,
+          priority: item.priority,
+          content: item.content,
+          createdAt,
+          updatedAt,
+          expiresAt,
+          ...(clearReadAt ? { readAt: null } : {}),
+        },
+        setWhere: and(
+          eq(feedItems.type, "suggestion"),
+          not(retainedSuggestion(updatedAt)),
+        ),
+      });
+    signal.throwIfAborted();
+    return Boolean(inserted.rowCount);
   },
 );
 
@@ -184,14 +240,19 @@ export const createSuggestion$ = command(
         "New suggestion cards are turned off. Existing cards remain available.",
       );
     }
-    for (const { threadId } of [
-      ...input.content.options,
-      input.content.customOption,
-    ]) {
-      const invalid = await set(validateThread$, owner, threadId, signal);
-      if (invalid) {
-        return invalid;
-      }
+    const invalidThread = await set(
+      validateThreads$,
+      owner,
+      [
+        ...input.content.options.map((option) => {
+          return option.threadId;
+        }),
+        input.content.customOption.threadId,
+      ],
+      signal,
+    );
+    if (invalidThread) {
+      return invalidThread;
     }
     const at = nowDate();
     const timestamp = at.toISOString();
@@ -211,37 +272,18 @@ export const createSuggestion$ = command(
       createdAt: timestamp,
       updatedAt: timestamp,
     });
-    const [inserted] = await set(writeDb$)
-      .insert(feedItems)
-      .values({
-        ...owner,
-        id: item.id,
-        type: item.type,
-        state: item.state,
-        priority: item.priority,
-        content: item.content,
+    const inserted = await set(
+      upsertSuggestion$,
+      {
+        owner,
+        item,
         createdAt: at,
         updatedAt: at,
         expiresAt: new Date(expiresAt),
-      })
-      .onConflictDoUpdate({
-        target: [feedItems.orgId, feedItems.userId, feedItems.id],
-        set: {
-          state: item.state,
-          priority: item.priority,
-          content: item.content,
-          createdAt: at,
-          updatedAt: at,
-          expiresAt: new Date(expiresAt),
-          readAt: null,
-        },
-        setWhere: and(
-          eq(feedItems.type, "suggestion"),
-          not(retainedSuggestion(at)),
-        ),
-      })
-      .returning();
-    signal.throwIfAborted();
+        clearReadAt: true,
+      },
+      signal,
+    );
     if (inserted) {
       await publishAgentSuggestionsChangedSafely(owner);
       signal.throwIfAborted();
@@ -359,14 +401,21 @@ export const updateSuggestion$ = command(
     ) {
       return badRequestMessage("Suggestion expiry must be in the future.");
     }
-    for (const { threadId } of [
-      ...(input.content?.options ?? []),
-      ...(input.content?.customOption ? [input.content.customOption] : []),
-    ]) {
-      const invalid = await set(validateThread$, owner, threadId, signal);
-      if (invalid) {
-        return invalid;
-      }
+    const invalidThread = await set(
+      validateThreads$,
+      owner,
+      [
+        ...(input.content?.options ?? []).map((option) => {
+          return option.threadId;
+        }),
+        ...(input.content?.customOption
+          ? [input.content.customOption.threadId]
+          : []),
+      ],
+      signal,
+    );
+    if (invalidThread) {
+      return invalidThread;
     }
     const item = await set(changeSuggestion$, owner, id, input, signal);
     return item
@@ -418,36 +467,17 @@ const consumeCachedSuggestion$ = command(
       },
       updatedAt: at.toISOString(),
     });
-    const [inserted] = await set(writeDb$)
-      .insert(feedItems)
-      .values({
-        ...owner,
-        id: item.id,
-        type: item.type,
-        state: item.state,
-        priority: item.priority,
-        content: item.content,
+    const inserted = await set(
+      upsertSuggestion$,
+      {
+        owner,
+        item,
         createdAt: new Date(item.createdAt),
         updatedAt: at,
         expiresAt: new Date(getSuggestionExpiresAt(snapshot)),
-      })
-      .onConflictDoUpdate({
-        target: [feedItems.orgId, feedItems.userId, feedItems.id],
-        set: {
-          state: item.state,
-          priority: item.priority,
-          content: item.content,
-          createdAt: new Date(item.createdAt),
-          updatedAt: at,
-          expiresAt: new Date(getSuggestionExpiresAt(snapshot)),
-        },
-        setWhere: and(
-          eq(feedItems.type, "suggestion"),
-          not(retainedSuggestion(at)),
-        ),
-      })
-      .returning({ id: feedItems.id });
-    signal.throwIfAborted();
+      },
+      signal,
+    );
     if (!inserted) {
       // Publication may have won after the first consume found no active card.
       // Consume its canonical value rather than replacing it with cached data.
@@ -538,25 +568,14 @@ const recordInitialSuggestionFeedback$ = command(
         "This feedback does not target an earlier response.",
       );
     }
-    const [saved] = await set(writeDb$)
-      .update(feedItems)
-      .set({
-        state: sql`${feedItems.state} || jsonb_build_object('status', 'consumed', 'selectedOptionId', NULL, 'feedbacks', ${suggestionFeedbackEvents} || jsonb_build_array(${storedFeedback(feedback)}))`,
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          scope(owner, id),
-          eq(suggestionStatus, "active"),
-          sql`jsonb_array_length(${suggestionFeedbackEvents}) < 100`,
-          not(feedbackIdentity(input.id)),
-        ),
-      )
-      .returning({ id: feedItems.id });
-    signal.throwIfAborted();
+    const saved = await set(
+      changeSuggestion$,
+      owner,
+      id,
+      { status: "consumed", selectedOptionId: null, feedback },
+      signal,
+    );
     if (saved) {
-      await publishAgentSuggestionsChangedSafely(owner);
-      signal.throwIfAborted();
       return { status: 200 as const, body: { restored: false } };
     }
     let changed: Suggestion | null = null;
@@ -822,6 +841,15 @@ export const validateSuggestionFollowup$ = command(
           : [];
       }),
     );
+    const submittedFiles = new Set(
+      document.parts
+        .filter((entry) => {
+          return entry.type === "file";
+        })
+        .map((entry) => {
+          return entry.fileId;
+        }),
+    );
     for (const { context, part } of feedbacks) {
       const entry = stored.get(context.suggestionId.toLowerCase());
       const item =
@@ -831,15 +859,6 @@ export const validateSuggestionFollowup$ = command(
       if (!item) {
         continue;
       }
-      const submittedFiles = new Set(
-        document.parts
-          .filter((entry) => {
-            return entry.type === "file";
-          })
-          .map((entry) => {
-            return entry.fileId;
-          }),
-      );
       const savedQuote =
         item?.content.customOption.draft.draftUserMessage?.parts.find(
           (entry) => {

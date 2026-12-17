@@ -15,6 +15,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
   createChatCapabilityHelpers,
+  FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   SECOND_CAPABILITY_RUN_ID,
@@ -134,6 +135,71 @@ function action(name: string, container: ParentNode): HTMLElement {
   }
   return found;
 }
+
+test("Gmail attachment handoff opens only the current chat picker", async () => {
+  installCapabilityChat({
+    events: completedConversation(
+      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const input = await screen.findByLabelText("Attach", {
+    selector: 'input[type="file"]',
+  });
+  let count = 0;
+  input.addEventListener("click", () => {
+    count++;
+  });
+  click(await findButton("Choose file"));
+  expect(count).toBe(1);
+});
+test("Gmail picker ignores user, external and other chat links", async () => {
+  installCapabilityChat({
+    events: [
+      promptEvent({
+        id: "capability-first-user",
+        runId: FIRST_CAPABILITY_RUN_ID,
+        seqId: 1,
+        text: `[User link](${RUN_PATH}#gmail-attachment)`,
+      }),
+      ...completedConversation(
+        `Save invoice.pdf in Gmail.\n\n[External](https://example.org${RUN_PATH}#gmail-attachment)\n\n[Other](/chats/${SECOND_CAPABILITY_RUN_ID}#gmail-attachment)`,
+      ).slice(1),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  await screen.findByText(/Save invoice.pdf/u);
+  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+});
+
+test("Gmail attachment handoff stays inactive outside remediation", async () => {
+  installCapabilityChat({
+    events: completedConversation(
+      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+  });
+  await readyChat();
+  await screen.findByText(/Save invoice.pdf/u);
+  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+});
 
 test("A delivery failure updates the single email chat card and its details", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";
@@ -634,4 +700,72 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   );
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(location.pathname).toBe(chatPath);
+});
+
+test("the Gmail panel preserves the draft on denial and only sends after a fresh user action", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    subject: "Release review",
+    body: "Please check the dates.",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const requestId = crypto.randomUUID();
+  const calls: unknown[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    calls.push(body);
+    if (body.answer) {
+      return respond(204);
+    }
+    if (calls.length === 1) {
+      return respond(202, {
+        requestId,
+        payload: {
+          v: 1,
+          source: "gmail",
+          message: "Send to reviewer@example.com?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approval_choice: {
+                type: "string",
+                title: "Send email?",
+                enum: ["DENY_ONCE", "ALLOW_ONCE"],
+                enumNames: ["Deny", "Allow once"],
+              },
+            },
+            required: ["approval_choice"],
+          },
+        },
+      });
+    }
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: { ...draft, status: "sent", sentAt: TIMESTAMP },
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: Release review");
+  click(action("Send", panel));
+  await within(panel).findByText("Send to reviewer@example.com?");
+  expect(calls).toHaveLength(1);
+  click(action("Deny", panel));
+  await waitFor(() => {
+    expect(action("Send", panel)).toBeEnabled();
+  });
+  expect(calls).toStrictEqual([
+    { messageId: "message-1" },
+    { messageId: "message-1", answer: { requestId, choice: "DENY_ONCE" } },
+  ]);
+  expect(within(panel).getByText("Draft")).toBeInTheDocument();
+  click(action("Send", panel));
+  await within(panel).findByText("Sent");
+  expect(calls).toHaveLength(3);
 });

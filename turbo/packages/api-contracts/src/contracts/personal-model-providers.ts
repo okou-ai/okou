@@ -68,7 +68,9 @@ export const personalModelProvidersMainContract = c.router({
       400: apiErrorSchema,
       401: apiErrorSchema,
       404: apiErrorSchema,
+      409: apiErrorSchema,
       500: apiErrorSchema,
+      503: apiErrorSchema,
     },
     summary:
       "Create or update a personal model provider for the requesting user",

@@ -19,8 +19,7 @@ import {
   DISCORD_INSTALL_SCOPES,
 } from "../external/discord-oauth-client";
 import { discordSnowflakeSchema } from "../external/discord-client";
-import { clerk$, isClerkResourceNotFound } from "../external/clerk";
-import { settle } from "../utils";
+import { fetchDiscordOrgMemberships$ } from "../services/discord-access.service";
 import { getDiscordAppConfig } from "../services/discord-config";
 import { DiscordPermission } from "../services/discord-permissions";
 import {
@@ -109,35 +108,22 @@ function callbackApproval(
 
 const ownerAuthorized$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    signal.throwIfAborted();
     // This semantic recheck is request-cancellable and deliberately fresh after
     // provider work. Do not construct a computed graph during command execution
     // or reuse an earlier request's memoized membership result.
-    const result = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList({
-        organizationId: args.orgId,
-        userId: [args.userId],
-        limit: 1,
-      }),
+    const memberships = await set(fetchDiscordOrgMemberships$, args, signal);
+    return (
+      memberships?.some((member) => {
+        return member.publicUserData?.userId === args.userId;
+      }) ?? false
     );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      if (isClerkResourceNotFound(result.error)) {
-        return false;
-      }
-      throw result.error;
-    }
-    const membership = result.value.data.find((member) => {
-      return member.publicUserData?.userId === args.userId;
-    });
-    return membership !== undefined;
   },
 );
 
@@ -223,29 +209,20 @@ const startDiscordOauth$ = command(
     );
     const createdAt = nowDate();
     const expiresAt = new Date(now() + TTL_SECONDS * 1000);
-    const started = db.$with("started_discord_oauth_attempt").as(
-      db
-        .insert(discordOauthStates)
-        .values({
-          stateHash: hash(state),
-          completionTokenHash: hash(completionToken),
-          userId: auth.userId,
-          orgId: auth.orgId,
-          flow,
-          guildId,
-          redirectUri,
-          createdAt,
-          expiresAt,
-        })
-        .returning({
-          id: discordOauthStates.id,
-          flow: discordOauthStates.flow,
-        }),
-    );
     await db
-      .with(expiredAttempts, started)
-      .select({ id: started.id })
-      .from(started);
+      .with(expiredAttempts)
+      .insert(discordOauthStates)
+      .values({
+        stateHash: hash(state),
+        completionTokenHash: hash(completionToken),
+        userId: auth.userId,
+        orgId: auth.orgId,
+        flow,
+        guildId,
+        redirectUri,
+        createdAt,
+        expiresAt,
+      });
     signal.throwIfAborted();
     set(setResHeader$, "Cache-Control", "no-store");
     return {
@@ -327,33 +304,25 @@ const verifyCallback$ = command(
       return await set(failCallback$, attempt, verified.error, signal);
     }
     const approvalProof = secret();
-    const db = set(writeDb$);
-    const verifiedAttempt = db.$with("verified_discord_oauth_attempt").as(
-      db
-        .update(discordOauthStates)
-        .set({
-          phase: "verified",
-          approvalTokenHash: hash(approvalProof),
-          verifiedGuildId: verified.data.guildId,
-          verifiedGuildName: verified.data.guildName,
-          verifiedDiscordUserId: verified.data.discordUserId,
-          verifiedBotUserId: verified.data.botUserId,
-        })
-        .where(
-          and(
-            eq(discordOauthStates.id, attempt.id),
-            eq(discordOauthStates.phase, "processing"),
-            gt(discordOauthStates.expiresAt, nowDate()),
-          ),
-        )
-        .returning({ id: discordOauthStates.id }),
-    );
-    const [saved] = await db
-      .with(verifiedAttempt)
-      .select({ id: verifiedAttempt.id })
-      .from(verifiedAttempt);
+    const saved = await set(writeDb$)
+      .update(discordOauthStates)
+      .set({
+        phase: "verified",
+        approvalTokenHash: hash(approvalProof),
+        verifiedGuildId: verified.data.guildId,
+        verifiedGuildName: verified.data.guildName,
+        verifiedDiscordUserId: verified.data.discordUserId,
+        verifiedBotUserId: verified.data.botUserId,
+      })
+      .where(
+        and(
+          eq(discordOauthStates.id, attempt.id),
+          eq(discordOauthStates.phase, "processing"),
+          gt(discordOauthStates.expiresAt, nowDate()),
+        ),
+      );
     signal.throwIfAborted();
-    return saved
+    return saved.rowCount
       ? callbackApproval(state, approvalProof, verified.data.guildId)
       : callbackError("invalid_state");
   },
@@ -386,6 +355,57 @@ const callbackDiscordOauth$ = command(
   },
 );
 
+const loadOwnedDiscordOauthAttempt$ = command(
+  async (
+    { set },
+    args: {
+      readonly auth: { readonly userId: string; readonly orgId: string };
+      readonly state: string;
+      readonly proof: string;
+      readonly kind: "approval" | "completion";
+    },
+    signal: AbortSignal,
+  ) => {
+    if (!PROOF.test(args.state) || !PROOF.test(args.proof)) {
+      return { ok: false as const, response: invalidAttempt() };
+    }
+    const [attempt] = await set(writeDb$)
+      .select()
+      .from(discordOauthStates)
+      .where(
+        and(
+          eq(discordOauthStates.stateHash, hash(args.state)),
+          args.kind === "approval"
+            ? and(
+                eq(discordOauthStates.approvalTokenHash, hash(args.proof)),
+                eq(discordOauthStates.phase, "verified"),
+              )
+            : eq(discordOauthStates.completionTokenHash, hash(args.proof)),
+          gt(discordOauthStates.expiresAt, nowDate()),
+        ),
+      );
+    signal.throwIfAborted();
+    if (!attempt) {
+      return { ok: false as const, response: invalidAttempt() };
+    }
+    if (
+      attempt.userId !== args.auth.userId ||
+      attempt.orgId !== args.auth.orgId ||
+      !(await set(ownerAuthorized$, attempt, signal))
+    ) {
+      return {
+        ok: false as const,
+        response: apiError(
+          403,
+          "FORBIDDEN",
+          "Sign in as the starting Okou account in its original workspace, or restart Discord authorization.",
+        ),
+      };
+    }
+    return { ok: true as const, attempt };
+  },
+);
+
 const approveDiscordOauth$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -394,45 +414,25 @@ const approveDiscordOauth$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!PROOF.test(body.data.state) || !PROOF.test(body.data.approvalProof)) {
-      return invalidAttempt();
+    const loaded = await set(
+      loadOwnedDiscordOauthAttempt$,
+      {
+        auth,
+        state: body.data.state,
+        proof: body.data.approvalProof,
+        kind: "approval",
+      },
+      signal,
+    );
+    if (!loaded.ok) {
+      return loaded.response;
     }
-    const db = set(writeDb$);
-    const [attempt] = await db
-      .select()
-      .from(discordOauthStates)
-      .where(
-        and(
-          eq(discordOauthStates.stateHash, hash(body.data.state)),
-          eq(
-            discordOauthStates.approvalTokenHash,
-            hash(body.data.approvalProof),
-          ),
-          eq(discordOauthStates.phase, "verified"),
-          gt(discordOauthStates.expiresAt, nowDate()),
-        ),
-      );
-    signal.throwIfAborted();
-    if (!attempt) {
-      return invalidAttempt();
-    }
-    if (
-      attempt.userId !== auth.userId ||
-      attempt.orgId !== auth.orgId ||
-      !(await set(ownerAuthorized$, attempt, signal))
-    ) {
-      return apiError(
-        403,
-        "FORBIDDEN",
-        "Sign in as the starting Okou account in its original workspace, or restart Discord authorization.",
-      );
-    }
-    const [approved] = await db
+    const approved = await set(writeDb$)
       .update(discordOauthStates)
       .set({ phase: "approved", approvalTokenHash: null })
       .where(
         and(
-          eq(discordOauthStates.id, attempt.id),
+          eq(discordOauthStates.id, loaded.attempt.id),
           eq(discordOauthStates.userId, auth.userId),
           eq(discordOauthStates.orgId, auth.orgId),
           eq(
@@ -442,10 +442,9 @@ const approveDiscordOauth$ = command(
           eq(discordOauthStates.phase, "verified"),
           gt(discordOauthStates.expiresAt, nowDate()),
         ),
-      )
-      .returning({ id: discordOauthStates.id });
+      );
     signal.throwIfAborted();
-    if (!approved) {
+    if (!approved.rowCount) {
       return invalidAttempt();
     }
     set(setResHeader$, "Cache-Control", "no-store");
@@ -529,43 +528,22 @@ const completeDiscordOauth$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (
-      !PROOF.test(body.data.state) ||
-      !PROOF.test(body.data.completionToken)
-    ) {
-      return invalidAttempt();
+    const loaded = await set(
+      loadOwnedDiscordOauthAttempt$,
+      {
+        auth,
+        state: body.data.state,
+        proof: body.data.completionToken,
+        kind: "completion",
+      },
+      signal,
+    );
+    if (!loaded.ok) {
+      return loaded.response;
     }
-    const db = set(writeDb$);
-    const [attempt] = await db
-      .select()
-      .from(discordOauthStates)
-      .where(
-        and(
-          eq(discordOauthStates.stateHash, hash(body.data.state)),
-          eq(
-            discordOauthStates.completionTokenHash,
-            hash(body.data.completionToken),
-          ),
-          gt(discordOauthStates.expiresAt, nowDate()),
-        ),
-      );
-    signal.throwIfAborted();
-    if (!attempt) {
-      return invalidAttempt();
-    }
-    if (
-      attempt.userId !== auth.userId ||
-      attempt.orgId !== auth.orgId ||
-      !(await set(ownerAuthorized$, attempt, signal))
-    ) {
-      return apiError(
-        403,
-        "FORBIDDEN",
-        "Sign in as the starting Okou account in its original workspace, or restart Discord authorization.",
-      );
-    }
+    const { attempt } = loaded;
     if (attempt.phase === "failed") {
-      await db
+      await set(writeDb$)
         .delete(discordOauthStates)
         .where(
           and(

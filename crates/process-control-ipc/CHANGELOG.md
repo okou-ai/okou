@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.5.171](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.170...process-control-ipc-v0.5.171) (2026-12-17)
+
+## [0.5.170](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.169...process-control-ipc-v0.5.170) (2026-12-17)
+
+## [0.5.169](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.168...process-control-ipc-v0.5.169) (2026-12-16)
+
+## [0.5.168](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.167...process-control-ipc-v0.5.168) (2026-12-16)
+
+## [0.5.167](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.166...process-control-ipc-v0.5.167) (2026-12-16)
+
+## [0.5.166](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.165...process-control-ipc-v0.5.166) (2026-12-16)
+
+## [0.5.165](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.164...process-control-ipc-v0.5.165) (2026-12-16)
+
+## [0.5.164](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.163...process-control-ipc-v0.5.164) (2026-12-15)
+
+## [0.5.163](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.162...process-control-ipc-v0.5.163) (2026-12-15)
+
+## [0.5.162](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.161...process-control-ipc-v0.5.162) (2026-12-15)
+
+## [0.5.161](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.160...process-control-ipc-v0.5.161) (2026-12-15)
+
+## [0.5.160](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.159...process-control-ipc-v0.5.160) (2026-12-15)
+
+## [0.5.159](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.158...process-control-ipc-v0.5.159) (2026-12-14)
+
 ## [0.5.158](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.157...process-control-ipc-v0.5.158) (2026-12-13)
 
 ## [0.5.157](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.156...process-control-ipc-v0.5.157) (2026-12-13)

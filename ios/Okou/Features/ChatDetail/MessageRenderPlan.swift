@@ -43,6 +43,7 @@ struct MessageRenderPlan: Sendable {
     case computerAuthorization(ChatComputerAuthorizationAction)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
+    case elicitation(ChatElicitation?)
     case bankingAction(ChatBankingAction)
     case walletAction(ChatWalletAction)
     case subscriptionReset(ChatSubscriptionResetAction)
@@ -50,6 +51,7 @@ struct MessageRenderPlan: Sendable {
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
+    case htmlPreview(code: String?, original: AttributedString)
     case table(MessageTable)
 
     var hasStableHeight: Bool {
@@ -66,8 +68,9 @@ struct MessageRenderPlan: Sendable {
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
         .mailDraftBatch,
         .computerAuthorization, .browserSession,
-        .browserUserAction, .bankingAction, .walletAction, .subscriptionReset, .planUpgrade,
-        .remoteDeviceApproval, .diagram:
+        .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
+        .planUpgrade,
+        .remoteDeviceApproval, .diagram, .htmlPreview:
         false
       }
     }
@@ -108,7 +111,7 @@ struct MessageRenderPlan: Sendable {
     if let action = context.action {
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, allowsMailBatch: !action.isStreaming
+        permissionMember: context.permissionMember, isStreaming: action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
@@ -123,6 +126,7 @@ struct MessageRenderPlan: Sendable {
         case .computerAuthorization(let action): return .computerAuthorization(action)
         case .browserSession(let action): return .browserSession(action)
         case .browserUserAction(let action): return .browserUserAction(action)
+        case .elicitation(let form): return .elicitation(form)
         case .bankingAction(let action): return .bankingAction(action)
         case .walletAction(let action): return .walletAction(action)
         case .subscriptionReset(let action): return .subscriptionReset(action)
@@ -141,19 +145,25 @@ struct MessageRenderPlan: Sendable {
   private static func artifactUnits(
     _ content: AttributedString, source: String, context: Context
   ) -> Unit {
-    guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
+    guard let origin = context.artifacts else {
+      return visualUnits(content, source: source, action: context.action)
+    }
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
-      markdown: { units.append(diagramUnits($0, source: source)) },
+      markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)
   }
 
-  private static func diagramUnits(_ content: AttributedString, source: String) -> Unit {
-    let units = MessageMermaidBody.blocks(content, source: source).map { block -> Unit in
+  private static func visualUnits(
+    _ content: AttributedString, source: String, action: MessageActionContext?
+  ) -> Unit {
+    let blocks = MessageVisualBody.blocks(content, source: source, action: action)
+    let units = blocks.map { block -> Unit in
       switch block {
       case .markdown(let fragment): tableUnits(fragment)
+      case .htmlPreview(let code, let original): .htmlPreview(code: code, original: original)
       case .diagram(let code, let original): .diagram(code: code, original: original)
       }
     }

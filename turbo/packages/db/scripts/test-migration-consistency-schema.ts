@@ -39,7 +39,7 @@ import { validateManagedDataRetirement } from "./test-managed-data-retirement";
  */
 
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -89,6 +89,7 @@ import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
 import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
+import { validatePhoneUseRetirement } from "./test-phone-use-retirement";
 import {
   validateLegacyRemoteAuthRetirement,
   validateRetiredRemoteAuthSchema,
@@ -977,9 +978,12 @@ async function runNormalizedComparison(
 ): Promise<boolean> {
   console.log(`📸 Running normalized schema comparison...`);
   try {
-    execCommand(
-      `tsx ${path.join(dirname, "compare-schemas-normalized.ts")} "${dbUrl1}" "${dbUrl2}"`,
-      { cwd: PACKAGE_DIR },
+    // Keep the schema diff visible when the comparison exits nonzero. CI
+    // discards its temporary databases as soon as the job ends.
+    execFileSync(
+      "tsx",
+      [path.join(dirname, "compare-schemas-normalized.ts"), dbUrl1, dbUrl2],
+      { cwd: PACKAGE_DIR, stdio: "inherit" },
     );
     return true;
   } catch {
@@ -1189,6 +1193,14 @@ async function generateFreshMigrations(): Promise<void> {
   await fs.appendFile(
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${auditFunction}`,
+  );
+  const limitAccess = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/limit-computer-access.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${limitAccess}`,
   );
 }
 
@@ -1488,6 +1500,16 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   },
   {
     schemaName: "public",
+    functionName: "limit_computer_access",
+    identityArguments: "p_org_id text, p_deadline timestamp without time zone",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "1ff4a0e24b4089cc92f89bb797df291d",
+  },
+  {
+    schemaName: "public",
     functionName: "delete_builtin_connector_local_state",
     identityArguments: "p_input jsonb, p_clock timestamp without time zone",
     kind: "f",
@@ -1504,7 +1526,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "7401f5cb04ba3cc021f8c39b3dce1b8d",
+    bodyHash: "e1f6230ffe30914a547762bac9952a67",
   },
   {
     schemaName: "public",
@@ -1525,7 +1547,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "dea3a8da17b3be777cf57247dbe8d893",
+    bodyHash: "0e33c7b6ac7a931796e2cd486a4f1e4d",
   },
   {
     schemaName: "public",
@@ -2752,6 +2774,10 @@ async function main(): Promise<void> {
     await validateLegacyRemoteAuthRetirement(
       dbUrl1,
       await migrationTimestamp("1755_drop_legacy_remote_authorization_tables"),
+    );
+    await validatePhoneUseRetirement(
+      dbUrl1,
+      await migrationTimestamp("1789_retire_phone_use"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

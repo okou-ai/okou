@@ -2,20 +2,23 @@ import { projectSnapshots } from "@okouai/db/schema/project-snapshot";
 import { command } from "ccstate";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { gunzip, gzip } from "node:zlib";
 import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   and,
   asc,
-  desc,
+  count,
   eq,
   exists,
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
+  max,
+  min,
   or,
   sql,
 } from "drizzle-orm";
@@ -28,20 +31,24 @@ import {
   chatThreadSnapshots,
 } from "@okouai/db/schema/chat-thread-snapshot";
 import { userExportEntries } from "@okouai/db/schema/user-export-entry";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { mapConcurrent } from "../../lib/map-concurrent";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   deleteS3Objects,
+  downloadS3Buffer,
   listS3ObjectsPage,
   putImmutableS3Object,
   type S3Object,
 } from "../external/s3";
 import { isAbortError, settleIncludingAbort } from "../utils";
 import { chatThreadSnapshotHeadSelection } from "./chat-thread-event.service";
-import { chatThreadSnapshotObjectKey } from "./chat-thread-snapshot-object";
+import {
+  chatThreadSnapshotObjectKey,
+  isIncrementalChatThreadSnapshot,
+} from "./chat-thread-snapshot-object";
 import { loadChatThreadSnapshotProjection$ } from "./chat-thread-snapshot-projection.service";
 
 interface SnapshotCompactionStats {
@@ -63,9 +70,9 @@ interface SnapshotGcStats {
 const log = logger("api:cron:compact-chat-thread-snapshots");
 const CHAT_THREAD_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_CHAT_THREAD_SNAPSHOT_BATCH_SIZE = 500;
-const CHAT_THREAD_SNAPSHOT_PUBLISH_CONCURRENCY = 10;
+const CHAT_THREAD_SNAPSHOT_EVENT_THRESHOLD = 100;
 const DEFAULT_CHAT_THREAD_EVENT_PRUNE_BATCH_SIZE = 500;
-const CANDIDATE_SCAN_PAGE_SIZE = 500;
+const gunzipAsync = promisify(gunzip);
 const gzipAsync = promisify(gzip);
 
 function chatThreadSnapshotBatchSize(): number {
@@ -96,10 +103,6 @@ function chatThreadEventPruneBatchSize(): number {
   return parsed;
 }
 
-interface SnapshotStorage {
-  readonly upload: (objectKey: string, body: Buffer) => Promise<void>;
-}
-
 const SNAPSHOT_GC_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const SNAPSHOT_GC_SHARDS_PER_RUN = 16;
 const SNAPSHOT_GC_PAGE_SIZE = 1000;
@@ -118,178 +121,99 @@ interface SnapshotHead {
   readonly latestEventSeqId: number | null;
   readonly objectKey: string | null;
   readonly contentDigest: string | null;
-  readonly updatedAt: Date;
+  readonly updatedAt: string;
 }
 
 interface SnapshotCandidate extends ScopeKey {
   readonly previous: SnapshotHead | null;
+  readonly eventCount: number;
   readonly latestEventId: string | null;
   readonly latestSeqId: number | null;
 }
 
-function scopeKey(scope: ScopeKey): string {
-  return `${scope.userId}\u0000${scope.orgId}`;
+function retentionCutoff() {
+  return new Date(nowDate().getTime() - CHAT_THREAD_EVENT_RETENTION_MS);
 }
 
-/** Snapshot heads for a bounded set of scopes, read by the users they name. */
-const loadSnapshotHeads$ = command(
-  async (
-    { get },
-    scopes: readonly ScopeKey[],
-  ): Promise<ReadonlyMap<string, SnapshotHead>> => {
-    if (scopes.length === 0) {
-      return new Map();
-    }
-    const db = get(db$);
-    const rows = await db
-      .select(chatThreadSnapshotHeadSelection())
-      .from(chatThreadSnapshots)
-      .where(
-        inArray(chatThreadSnapshots.userId, [
-          ...new Set(
-            scopes.map((scope) => {
-              return scope.userId;
-            }),
-          ),
-        ]),
-      );
-    return new Map(
-      rows.map((row) => {
-        return [scopeKey(row), row] as const;
-      }),
-    );
-  },
-);
-
 /**
- * The newest visible event at or below a committed sequence position. A
- * sequence position is allocated in the same statement as its event, so every
- * event up to it is committed; an id conflict can still leave a gap at the tip.
+ * The allocator can have gaps. Probe only advanced streams and use persisted
+ * events for both eligibility and the paired upper cursor. Order eligible
+ * scopes by their oldest outstanding work before applying the batch limit.
  */
-const latestEventAtOrBelow$ = command(
-  async (
-    { get },
-    scope: ScopeKey,
-    seqId: number,
-  ): Promise<{ readonly id: string; readonly seqId: number } | undefined> => {
+const findSnapshotCandidates$ = command(
+  async ({ get }, limit: number): Promise<readonly SnapshotCandidate[]> => {
     const db = get(db$);
-    const [event] = await db
-      .select({ id: chatThreadEvents.id, seqId: chatThreadEvents.seqId })
+    const streams = chatThreadEventSequences;
+    const heads = chatThreadSnapshots;
+    const covered = sql`coalesce(${heads.latestEventSeqId}, 0)`;
+    const pending = db
+      .select({
+        total: count().as("total"),
+        oldest: min(chatThreadEvents.createdAt).as("oldest"),
+        through: max(chatThreadEvents.seqId).as("through_seq"),
+      })
       .from(chatThreadEvents)
       .where(
         and(
-          eq(chatThreadEvents.userId, scope.userId),
-          eq(chatThreadEvents.orgId, scope.orgId),
-          lte(chatThreadEvents.seqId, seqId),
+          eq(chatThreadEvents.userId, streams.userId),
+          eq(chatThreadEvents.orgId, streams.orgId),
+          gt(chatThreadEvents.seqId, covered),
+          lte(chatThreadEvents.seqId, streams.lastSeqId),
         ),
       )
-      .orderBy(desc(chatThreadEvents.seqId))
-      .limit(1);
-    return event;
-  },
-);
+      .as("pending");
 
-/**
- * A scope needs a new snapshot when it has a visible event past its position
- * or still has the retired inline payload. A sequence that only advanced over
- * an id-conflict gap needs nothing.
- */
-const toCandidate$ = command(
-  async (
-    { set },
-    scope: ScopeKey,
-    lastSeqId: number,
-    previous: SnapshotHead | undefined,
-  ): Promise<SnapshotCandidate | null> => {
-    const covered = previous?.latestEventSeqId ?? 0;
-    const hasObject = previous !== undefined && previous.objectKey !== null;
-    if (hasObject && lastSeqId <= covered) {
-      return null;
-    }
-    const latest = await set(latestEventAtOrBelow$, scope, lastSeqId);
-    if (hasObject && (latest === undefined || latest.seqId <= covered)) {
-      return null;
-    }
-    // An empty scope with no snapshot and only allocator gaps has nothing to
-    // publish. Subsequent cron runs must not keep sending an empty projection.
-    if (previous === undefined && latest === undefined) {
-      return null;
-    }
-    const advanced = latest !== undefined && latest.seqId > covered;
-    return {
-      ...scope,
-      previous: previous ?? null,
-      latestEventId: advanced ? latest.id : (previous?.latestEventId ?? null),
-      latestSeqId: advanced
-        ? latest.seqId
-        : (previous?.latestEventSeqId ?? null),
-    };
-  },
-);
-
-/**
- * Finds up to `limit` scopes to compact. The global cron pages through
- * `chat_thread_event_sequences` by primary key: one row per scope, advanced in
- * the same statement as every thread event, so it is the complete and small
- * list of scopes that can have changed.
- */
-const findSnapshotCandidates$ = command(
-  async (
-    { get, set },
-    limit: number,
-  ): Promise<readonly SnapshotCandidate[]> => {
-    const candidates: SnapshotCandidate[] = [];
-    let after: ScopeKey | null = null;
-    const db = get(db$);
-    while (candidates.length < limit) {
-      const page: readonly (ScopeKey & { readonly lastSeqId: number })[] =
-        await db
-          .select({
-            userId: chatThreadEventSequences.userId,
-            orgId: chatThreadEventSequences.orgId,
-            lastSeqId: chatThreadEventSequences.lastSeqId,
-          })
-          .from(chatThreadEventSequences)
-          .where(
+    const rows = await db
+      .select({
+        userId: streams.userId,
+        orgId: streams.orgId,
+        previous: {
+          ...chatThreadSnapshotHeadSelection(),
+          // Preserve the exact CAS token, including legacy sub-ms timestamps.
+          updatedAt: sql`${heads.updatedAt}::text`.mapWith(pgTextDecoder),
+        },
+        eventCount: pending.total,
+        latestEventId: chatThreadEvents.id,
+        latestSeqId: chatThreadEvents.seqId,
+      })
+      .from(streams)
+      .leftJoin(
+        heads,
+        and(eq(heads.userId, streams.userId), eq(heads.orgId, streams.orgId)),
+      )
+      .crossJoinLateral(pending)
+      .leftJoin(
+        chatThreadEvents,
+        and(
+          eq(chatThreadEvents.userId, streams.userId),
+          eq(chatThreadEvents.orgId, streams.orgId),
+          eq(chatThreadEvents.seqId, pending.through),
+        ),
+      )
+      .where(
+        and(
+          or(gt(streams.lastSeqId, covered), isNull(heads.objectKey)),
+          or(
+            // First build needs a real event. An inline head can have no
+            // retained events left, but still needs conversion to an object.
             and(
-              after === null
-                ? undefined
-                : or(
-                    gt(chatThreadEventSequences.userId, after.userId),
-                    and(
-                      eq(chatThreadEventSequences.userId, after.userId),
-                      gt(chatThreadEventSequences.orgId, after.orgId),
-                    ),
-                  ),
+              isNull(heads.objectKey),
+              or(gt(pending.total, 0), isNotNull(heads.userId)),
             ),
-          )
-          .orderBy(
-            asc(chatThreadEventSequences.userId),
-            asc(chatThreadEventSequences.orgId),
-          )
-          .limit(CANDIDATE_SCAN_PAGE_SIZE);
-      const heads = await set(loadSnapshotHeads$, page);
-      for (const row of page) {
-        if (candidates.length >= limit) {
-          break;
-        }
-        const candidate = await set(
-          toCandidate$,
-          row,
-          row.lastSeqId,
-          heads.get(scopeKey(row)),
-        );
-        if (candidate) {
-          candidates.push(candidate);
-        }
-      }
-      const last = page.at(-1);
-      if (!last || page.length < CANDIDATE_SCAN_PAGE_SIZE) {
-        break;
-      }
-      after = last;
-    }
-    return candidates;
+            gte(pending.total, CHAT_THREAD_SNAPSHOT_EVENT_THRESHOLD),
+            lt(pending.oldest, retentionCutoff()),
+          ),
+        ),
+      )
+      .orderBy(asc(pending.oldest), asc(streams.userId), asc(streams.orgId))
+      .limit(limit);
+    return rows.map((row) => {
+      return {
+        ...row,
+        latestEventId: row.latestEventId ?? row.previous?.latestEventId ?? null,
+        latestSeqId: row.latestSeqId ?? row.previous?.latestEventSeqId ?? null,
+      };
+    });
   },
 );
 
@@ -319,9 +243,8 @@ const publishChatThreadSnapshot$ = command(
           createdAt: updatedAt,
           updatedAt,
         })
-        .onConflictDoNothing()
-        .returning({ userId: chatThreadSnapshots.userId });
-      return inserted.length > 0;
+        .onConflictDoNothing();
+      return (inserted.rowCount ?? 0) > 0;
     }
     const previous = candidate.previous;
     const updated = await db
@@ -337,34 +260,74 @@ const publishChatThreadSnapshot$ = command(
         and(
           eq(chatThreadSnapshots.userId, candidate.userId),
           eq(chatThreadSnapshots.orgId, candidate.orgId),
-          eq(chatThreadSnapshots.updatedAt, previous.updatedAt),
+          eq(
+            chatThreadSnapshots.updatedAt,
+            sql`${previous.updatedAt}::timestamp`,
+          ),
           sql`${chatThreadSnapshots.objectKey} IS NOT DISTINCT FROM ${previous.objectKey}`,
           sql`${chatThreadSnapshots.latestEventSeqId} IS NOT DISTINCT FROM ${previous.latestEventSeqId}`,
         ),
-      )
-      .returning({ userId: chatThreadSnapshots.userId });
-    return updated.length > 0;
+      );
+    return (updated.rowCount ?? 0) > 0;
   },
 );
 
 const compactCandidate$ = command(
   async (
-    { set },
+    { get, set },
     candidate: SnapshotCandidate,
-    storage: SnapshotStorage,
-    signal?: AbortSignal,
+    bucket: string,
+    signal: AbortSignal,
   ): Promise<boolean> => {
-    signal?.throwIfAborted();
-    const chatThreads = chatThreadSnapshotArchiveSchema.parse({
-      chatThreads: await set(loadChatThreadSnapshotProjection$, candidate),
-    }).chatThreads;
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
+    const previous = candidate.previous;
+    let base = null;
+    // Never carry forward pre-atomic rows, even when the old digest matches.
+    if (
+      previous?.objectKey &&
+      previous.contentDigest &&
+      previous.latestEventSeqId !== null &&
+      candidate.latestSeqId !== null &&
+      isIncrementalChatThreadSnapshot(
+        previous.objectKey,
+        candidate.userId,
+        candidate.orgId,
+      )
+    ) {
+      const bytes = await get(
+        downloadS3Buffer(bucket, previous.objectKey, signal),
+      );
+      signal.throwIfAborted();
+      if (
+        createHash("sha256").update(bytes).digest("hex") !==
+        previous.contentDigest
+      ) {
+        throw new Error("Chat thread snapshot digest mismatch");
+      }
+      const archive = chatThreadSnapshotArchiveSchema.parse(
+        JSON.parse((await gunzipAsync(bytes)).toString("utf8")),
+      );
+      base = {
+        threads: archive.chatThreads,
+        after: previous.latestEventSeqId,
+        through: candidate.latestSeqId,
+      };
+    }
+    signal.throwIfAborted();
+    // The projection may already see a later mutation. Its atomic event stays
+    // above this fixed cursor and will refresh the same ID on the next pass.
+    const chatThreads = await set(
+      loadChatThreadSnapshotProjection$,
+      candidate,
+      base,
+    );
+    signal.throwIfAborted();
     const compressed = await gzipAsync(
       Buffer.from(JSON.stringify({ chatThreads })),
     );
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const contentDigest = createHash("sha256").update(compressed).digest("hex");
-    const previousKey = candidate.previous?.objectKey ?? null;
+    const previousKey = base ? (previous?.objectKey ?? null) : null;
     // Only the sequence moved and the projection is byte-identical: keep the
     // existing immutable object and advance the head without another upload.
     const unchanged =
@@ -377,8 +340,19 @@ const compactCandidate$ = command(
           orgId: candidate.orgId,
         });
     if (!unchanged) {
-      await storage.upload(objectKey, compressed);
-      signal?.throwIfAborted();
+      await get(
+        putImmutableS3Object(
+          bucket,
+          objectKey,
+          compressed,
+          "application/json",
+          {
+            signal,
+            contentEncoding: "gzip",
+          },
+        ),
+      );
+      signal.throwIfAborted();
     }
     return await set(
       publishChatThreadSnapshot$,
@@ -552,7 +526,7 @@ const collectChatThreadSnapshotGarbage$ = command(
         }
         // Publish only a fully handled page. The cycle id fences a stale
         // invocation even if a newer scan has already wrapped to the same key.
-        const [advanced] = await db
+        const advanced = await db
           .update(chatThreadSnapshotGcState)
           .set({
             cursorObjectKey: nextCursor,
@@ -570,10 +544,9 @@ const collectChatThreadSnapshotGarbage$ = command(
                     state.cursorObjectKey,
                   ),
             ),
-          )
-          .returning({ bucket: chatThreadSnapshotGcState.bucket });
+          );
         workSignal.throwIfAborted();
-        if (!advanced || page.isTruncated) {
+        if (!advanced.rowCount || page.isTruncated) {
           stats.deferred = true;
         }
       })();
@@ -600,31 +573,21 @@ const collectChatThreadSnapshotGarbage$ = command(
 );
 
 /**
- * Deletes compacted events past retention. One bounded read picks the oldest
- * expired events, one bounded read gets their scopes' snapshot positions, and
- * one DELETE removes only the events a published snapshot already covers.
+ * Select and delete in one statement. Concurrent pruners cannot turn a
+ * selected ID into a delete of a newer, uncovered event reusing that ID.
  */
 const pruneCompactedEvents$ = command(
-  async ({ get, set }, limit: number): Promise<number> => {
-    const cutoff = new Date(
-      nowDate().getTime() - CHAT_THREAD_EVENT_RETENTION_MS,
-    );
-    const db = get(db$);
-    const expired = await db
-      .select({
-        id: chatThreadEvents.id,
-        userId: chatThreadEvents.userId,
-        orgId: chatThreadEvents.orgId,
-        seqId: chatThreadEvents.seqId,
-      })
+  async ({ set }, limit: number): Promise<number> => {
+    const cutoff = retentionCutoff();
+    const db = set(writeDb$);
+    const expired = db
+      .select({ id: chatThreadEvents.id })
       .from(chatThreadEvents)
       .where(
         and(
           lt(chatThreadEvents.createdAt, cutoff),
           // Eligibility must precede LIMIT: an uncovered expired prefix would
           // otherwise be selected on every run and starve later covered events.
-          // The head lookup uses its (user_id, org_id) primary key; the bounded
-          // read below still rechecks heads before deleting a selected batch.
           exists(
             db
               .select({ userId: chatThreadSnapshots.userId })
@@ -644,86 +607,37 @@ const pruneCompactedEvents$ = command(
       )
       .orderBy(asc(chatThreadEvents.createdAt), asc(chatThreadEvents.id))
       .limit(limit);
-    const heads = await set(loadSnapshotHeads$, expired);
-    const covered = expired
-      .filter((event) => {
-        const covering = heads.get(scopeKey(event))?.latestEventSeqId;
-        return (
-          covering !== null && covering !== undefined && event.seqId <= covering
-        );
-      })
-      .map((event) => {
-        return event.id;
-      });
-    if (covered.length === 0) {
-      return 0;
-    }
-    const writeDb = set(writeDb$);
-    const deleted = await writeDb
+    const deleted = await db
       .delete(chatThreadEvents)
-      .where(inArray(chatThreadEvents.id, covered))
-      .returning({ id: chatThreadEvents.id });
-    return deleted.length;
+      .where(inArray(chatThreadEvents.id, expired));
+    return deleted.rowCount ?? 0;
   },
 );
 
 export const compactChatThreadSnapshots$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<SnapshotCompactionStats> => {
+  async ({ set }, signal: AbortSignal): Promise<SnapshotCompactionStats> => {
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    set(writeDb$);
-    const storage: SnapshotStorage = {
-      upload: async (objectKey, body) => {
-        await get(
-          putImmutableS3Object(bucket, objectKey, body, "application/json", {
-            signal,
-            contentEncoding: "gzip",
-          }),
-        );
-      },
-    };
-    return await (async (
-      signal: AbortSignal,
-    ): Promise<SnapshotCompactionStats> => {
-      const candidates = await set(
-        findSnapshotCandidates$,
-        chatThreadSnapshotBatchSize(),
-      );
-      const published = await mapConcurrent(
-        candidates,
-        CHAT_THREAD_SNAPSHOT_PUBLISH_CONCURRENCY,
-        async (candidate) => {
-          return (await set(compactCandidate$, candidate, storage, signal))
-            ? candidate
-            : null;
-        },
-      );
-      let scopes = 0;
-      let eventsApplied = 0;
-      for (const candidate of published) {
-        if (candidate === null) {
-          continue;
-        }
-        scopes += 1;
-        // Sequence positions advanced; id-conflict gaps make this an upper bound.
-        eventsApplied += Math.max(
-          0,
-          (candidate.latestSeqId ?? 0) -
-            (candidate.previous?.latestEventSeqId ?? 0),
-        );
+    const candidates = await set(
+      findSnapshotCandidates$,
+      chatThreadSnapshotBatchSize(),
+    );
+    signal.throwIfAborted();
+    let scopes = 0;
+    let eventsApplied = 0;
+    for (const candidate of candidates) {
+      if (await set(compactCandidate$, candidate, bucket, signal)) {
+        scopes++;
+        eventsApplied += candidate.eventCount;
       }
-
-      signal?.throwIfAborted();
-      const eventsPruned = await set(
-        pruneCompactedEvents$,
-        chatThreadEventPruneBatchSize(),
-      );
-
-      const gc = await set(collectChatThreadSnapshotGarbage$, bucket, signal);
-
-      return { scopes, eventsApplied, eventsPruned, gc };
-    })(signal);
+    }
+    signal.throwIfAborted();
+    const eventsPruned = await set(
+      pruneCompactedEvents$,
+      chatThreadEventPruneBatchSize(),
+    );
+    signal.throwIfAborted();
+    const gc = await set(collectChatThreadSnapshotGarbage$, bucket, signal);
+    signal.throwIfAborted();
+    return { scopes, eventsApplied, eventsPruned, gc };
   },
 );

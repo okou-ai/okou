@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import { chatThreadPinContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -11,6 +11,33 @@ import { nowDate } from "../../lib/time";
 import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
 import type { RouteEntry } from "../route-entry";
 
+type OwnedChatThreadPinUpdate =
+  typeof updateOwnedChatThreadWithEvent$ extends Command<
+    unknown,
+    [infer Args, AbortSignal]
+  >
+    ? Args
+    : never;
+
+export const applyOwnedChatThreadPinUpdate$ = command(
+  async ({ set }, args: OwnedChatThreadPinUpdate, signal: AbortSignal) => {
+    const written = await set(updateOwnedChatThreadWithEvent$, args, signal);
+    signal.throwIfAborted();
+    if (written === "conflict") {
+      return badRequestMessage("Thread event ID is already in use");
+    }
+    if (!written) {
+      return notFound("Chat thread not found");
+    }
+    await publishThreadListChanged({
+      userId: args.userId,
+      orgId: args.orgId,
+    });
+    signal.throwIfAborted();
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 const pinInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const params = get(pathParamsOf(chatThreadPinContract.pin));
@@ -21,10 +48,9 @@ const pinInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return badRequestMessage("Invalid pin order");
   }
   const pinOrder = query?.pinOrder ?? null;
-
   const pinnedAt = nowDate();
-  const written = await set(
-    updateOwnedChatThreadWithEvent$,
+  return await set(
+    applyOwnedChatThreadPinUpdate$,
     {
       userId: auth.userId,
       orgId: auth.orgId,
@@ -39,15 +65,6 @@ const pinInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  signal.throwIfAborted();
-  if (!written) {
-    return notFound("Chat thread not found");
-  }
-
-  await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
-  signal.throwIfAborted();
-
-  return { status: 204 as const, body: undefined };
 });
 
 export const chatThreadPinRoutes: readonly RouteEntry[] = [

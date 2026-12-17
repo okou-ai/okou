@@ -10,15 +10,25 @@ import {
   type OrgMessageResponse,
   type OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
-import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import {
+  type OrgResponse,
+  isOrgTier,
+} from "@okouai/api-contracts/contracts/orgs";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import {
+  computerAccessLimitAllowed,
+  resolveComputerAccessLimit,
+  type ComputerPolicy,
+} from "./computer-access-limit";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { usagePackAllocations } from "@okouai/db/schema/usage-pack-subscription";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { object, string } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -37,7 +47,6 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { onRejection, settle } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
-import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { cancelEmptyUsagePackSubscription$ } from "./billing-downgrade.service";
 import { deleteDiscordOrgData$ } from "./discord-owner-cleanup.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
@@ -176,6 +185,102 @@ export const createdOrganizationsCount$ = command(
   },
 );
 
+function computerAllowance(tier: string, limit: number) {
+  const next = isOrgTier(tier)
+    ? ORG_PLAN_ENTITLEMENT_TIER_VALUES[tier].computerUpgradeTier
+    : null;
+  const target = next && ORG_PLAN_ENTITLEMENT_TIER_VALUES[next];
+  return {
+    computerLimit: limit,
+    ...(next && target && target.computerLimit > limit
+      ? { computerUpgrade: { tier: next, limit: target.computerLimit } }
+      : {}),
+  } satisfies Pick<OrgResponse, "computerLimit" | "computerUpgrade">;
+}
+
+function orgResponse(
+  id: string,
+  identity: OrgIdentity,
+  role: OrgRole,
+  meta:
+    | (ComputerPolicy & {
+        readonly tier: string;
+        readonly requireReverification: boolean;
+        readonly computerLimit: number | null;
+        readonly reverificationAllowed: boolean | null;
+      })
+    | undefined,
+): OrgResponse {
+  const tier = meta?.tier ?? "limited-free-1";
+  const computerAccessLimit = resolveComputerAccessLimit(meta);
+  return {
+    id,
+    name: identity.name,
+    tier,
+    ...computerAllowance(
+      tier,
+      meta?.computerLimit ??
+        ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
+    ),
+    ...(computerAccessLimit ? { computerAccessLimit } : {}),
+    ...(meta?.reverificationAllowed
+      ? { requireReverification: meta.requireReverification }
+      : {}),
+    role,
+    createdBy: identity.createdBy ?? undefined,
+  };
+}
+
+// A cache miss leaves the standalone org read responsible for Clerk and cache fill.
+// Keep onboarding available even when the workspace name has not been cached.
+export function bootstrapOrganization(args: OrgDetailArgs) {
+  return computed(async (get) => {
+    const [row] = await get(db$)
+      .select({
+        name: orgCache.name,
+        createdBy: orgCache.createdBy,
+        computerLimit: orgPlanEntitlements.computerLimit,
+        reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
+        computerAccessLimitAllowed,
+        // Keep nullable fields out of the joined group. Drizzle uses its
+        // first column to decide whether the entire metadata row is absent.
+        computerAccessHours: orgMetadata.computerAccessHours,
+        meta: {
+          tier: orgMetadata.tier,
+          requireReverification: orgMetadata.requireReverification,
+          onboardingComplete: orgMetadata.onboardingComplete,
+        },
+      })
+      .from(sql`(select 1) as s`)
+      .leftJoin(orgMetadata, eq(orgMetadata.orgId, args.orgId))
+      .leftJoin(orgCache, eq(orgCache.orgId, args.orgId))
+      .leftJoin(
+        orgPlanEntitlements,
+        eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+      );
+    return {
+      org:
+        row?.name && args.orgRole
+          ? orgResponse(
+              args.orgId,
+              { name: row.name, createdBy: row.createdBy },
+              args.orgRole,
+              row.meta
+                ? {
+                    ...row.meta,
+                    computerAccessHours: row.computerAccessHours,
+                    computerAccessLimitAllowed: row.computerAccessLimitAllowed,
+                    computerLimit: row.computerLimit,
+                    reverificationAllowed: row.reverificationAllowed,
+                  }
+                : undefined,
+            )
+          : null,
+      onboardingComplete: row?.meta?.onboardingComplete ?? false,
+    };
+  });
+}
+
 export const orgDetail$ = command(
   async (
     { get, set },
@@ -194,8 +299,19 @@ export const orgDetail$ = command(
         .where(eq(orgCache.orgId, args.orgId))
         .limit(1),
       db
-        .select({ tier: orgMetadata.tier })
+        .select({
+          computerAccessHours: orgMetadata.computerAccessHours,
+          computerAccessLimitAllowed,
+          tier: orgMetadata.tier,
+          computerLimit: orgPlanEntitlements.computerLimit,
+          reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
+          requireReverification: orgMetadata.requireReverification,
+        })
         .from(orgMetadata)
+        .leftJoin(
+          orgPlanEntitlements,
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+        )
         .where(eq(orgMetadata.orgId, args.orgId))
         .limit(1),
       db
@@ -276,55 +392,78 @@ export const orgDetail$ = command(
       );
     }
 
-    return {
-      id: args.orgId,
-      name: identity.name,
-      tier: meta[0]?.tier ?? "limited-free-1",
-      role,
-      createdBy: identity.createdBy ?? undefined,
-    };
+    return orgResponse(args.orgId, identity, role, meta[0]);
   },
 );
 
-const commitOrgMemberRemoval$ = command(
+export const finalizeOrgMemberRemovalCleanup$ = command(
   async (
     { set },
-    args: { readonly orgId: string; readonly userId: string },
-    continuation: {
-      readonly reservationId: string | null;
-      readonly deleteMembership: () => Promise<void>;
-      readonly onSlotsReleased: (slots: readonly ReleasedRunSlot[]) => void;
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly membershipId?: string;
     },
-    signal: AbortSignal,
+    requestSignal: AbortSignal,
   ): Promise<void> => {
-    signal.throwIfAborted();
-    const { reservationId, deleteMembership, onSlotsReleased } = continuation;
-    // Once Clerk accepts the deletion, billing and resource cleanup must finish
-    // even if the originating request disconnects.
-    await onRejection(deleteMembership(), async () => {
-      await set(cancelUsagePackMemberRemovalReservation$, reservationId);
-    });
-    signal.throwIfAborted();
+    const cleanupSignal = new AbortController().signal;
     const emptyCancellation = await set(
       removeUsagePackMemberAllocation$,
+      args,
+      cleanupSignal,
+    );
+    if (emptyCancellation) {
+      await set(
+        cancelEmptyUsagePackSubscription$,
+        emptyCancellation,
+        cleanupSignal,
+      );
+    }
+    await set(refundUsagePackMemberCredits$, args, cleanupSignal);
+    await set(
+      cleanupOrgMemberResources$,
+      args,
+      (slots) => {
+        set(scheduleReleasedSlotPicks$, slots, requestSignal);
+      },
+      cleanupSignal,
+    );
+  },
+);
+
+const removeOrgMembershipWithCleanup$ = command(
+  async (
+    { get, set },
+    args: { readonly orgId: string; readonly userId: string },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const client = get(clerk$);
+    const reservationId = await set(
+      reserveUsagePackMemberRemoval$,
       args,
       signal,
     );
     signal.throwIfAborted();
-    if (emptyCancellation) {
-      await set(cancelEmptyUsagePackSubscription$, emptyCancellation, signal);
-      signal.throwIfAborted();
-    }
-    await set(refundUsagePackMemberCredits$, args, signal);
+    // Once Clerk accepts the deletion, billing and resource cleanup must finish
+    // even if the originating request disconnects.
+    await onRejection(
+      client.organizations.deleteOrganizationMembership({
+        organizationId: args.orgId,
+        userId: args.userId,
+      }),
+      async () => {
+        await set(cancelUsagePackMemberRemovalReservation$, reservationId);
+      },
+    );
     signal.throwIfAborted();
-    await set(cleanupOrgMemberResources$, args, onSlotsReleased, signal);
+    await set(finalizeOrgMemberRemovalCleanup$, args, signal);
     signal.throwIfAborted();
   },
 );
 
 export const leaveOrg$ = command(
   async (
-    { get, set },
+    { set },
     args: LeaveOrgArgs,
     signal: AbortSignal,
   ): Promise<OrgMessageResponse | typeof adminCannotLeave> => {
@@ -332,34 +471,11 @@ export const leaveOrg$ = command(
       return adminCannotLeave;
     }
 
-    const client = get(clerk$);
-    const reservationId = await set(
-      reserveUsagePackMemberRemoval$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-      },
+    await set(
+      removeOrgMembershipWithCleanup$,
+      { orgId: args.orgId, userId: args.userId },
       signal,
     );
-    signal.throwIfAborted();
-    await set(
-      commitOrgMemberRemoval$,
-      args,
-      {
-        reservationId,
-        deleteMembership: async () => {
-          await client.organizations.deleteOrganizationMembership({
-            organizationId: args.orgId,
-            userId: args.userId,
-          });
-        },
-        onSlotsReleased: (slots) => {
-          set(scheduleReleasedSlotPicks$, slots, signal);
-        },
-      },
-      new AbortController().signal,
-    );
-    signal.throwIfAborted();
 
     return { message: "Left org" };
   },
@@ -403,33 +519,11 @@ export const removeOrgMember$ = command(
       return notFound("Resource not found");
     }
 
-    const reservationId = await set(
-      reserveUsagePackMemberRemoval$,
-      {
-        orgId: args.orgId,
-        userId: target.id,
-      },
+    await set(
+      removeOrgMembershipWithCleanup$,
+      { orgId: args.orgId, userId: target.id },
       signal,
     );
-    signal.throwIfAborted();
-    await set(
-      commitOrgMemberRemoval$,
-      { orgId: args.orgId, userId: target.id },
-      {
-        reservationId,
-        deleteMembership: async () => {
-          await client.organizations.deleteOrganizationMembership({
-            organizationId: args.orgId,
-            userId: target.id,
-          });
-        },
-        onSlotsReleased: (slots) => {
-          set(scheduleReleasedSlotPicks$, slots, signal);
-        },
-      },
-      new AbortController().signal,
-    );
-    signal.throwIfAborted();
 
     return { message: `Removed ${args.email} from org` };
   },
@@ -555,37 +649,26 @@ export const deleteOrg$ = command(
     const db = get(db$);
     const writeDb = set(writeDb$);
     const client = get(clerk$);
-    const orgExistsId = args.orgId;
-    const exists = await (async () => {
-      const [cached] = await db
-        .select({ cachedAt: orgCache.cachedAt })
-        .from(orgCache)
-        .where(eq(orgCache.orgId, orgExistsId))
-        .limit(1);
-
-      if (
-        cached &&
-        nowDate().getTime() - cached.cachedAt.getTime() < CACHE_TTL_MS
-      ) {
-        return true;
-      }
-
+    const [cached] = await db
+      .select({ cachedAt: orgCache.cachedAt })
+      .from(orgCache)
+      .where(eq(orgCache.orgId, args.orgId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (
+      !cached ||
+      nowDate().getTime() - cached.cachedAt.getTime() >= CACHE_TTL_MS
+    ) {
       const clerkOrgSettled = await settle(
-        client.organizations.getOrganization({ organizationId: orgExistsId }),
+        client.organizations.getOrganization({ organizationId: args.orgId }),
+        signal,
       );
       if (!clerkOrgSettled.ok) {
         if (isClerkNotFound(clerkOrgSettled.error)) {
-          return false;
+          return notFound("Resource not found");
         }
         throw clerkOrgSettled.error;
       }
-
-      return true;
-    })();
-    signal.throwIfAborted();
-
-    if (!exists) {
-      return notFound("Resource not found");
     }
 
     const memberships =
@@ -605,7 +688,7 @@ export const deleteOrg$ = command(
     await set(cancelAndRefundOrgBillingForDeletion$, args.orgId, signal);
     signal.throwIfAborted();
 
-    for (const userId of memberUserIds) {
+    if (memberUserIds.length > 0) {
       const [installation] = await db
         .select({
           slackWorkspaceId: slackOrgInstallations.slackWorkspaceId,
@@ -620,7 +703,7 @@ export const deleteOrg$ = command(
           .delete(slackOrgConnections)
           .where(
             and(
-              eq(slackOrgConnections.userId, userId),
+              inArray(slackOrgConnections.userId, memberUserIds),
               eq(
                 slackOrgConnections.slackWorkspaceId,
                 installation.slackWorkspaceId,
@@ -634,7 +717,7 @@ export const deleteOrg$ = command(
         .delete(orgMembersCache)
         .where(
           and(
-            eq(orgMembersCache.userId, userId),
+            inArray(orgMembersCache.userId, memberUserIds),
             eq(orgMembersCache.orgId, args.orgId),
           ),
         );
@@ -644,7 +727,7 @@ export const deleteOrg$ = command(
         .delete(orgMembersMetadata)
         .where(
           and(
-            eq(orgMembersMetadata.userId, userId),
+            inArray(orgMembersMetadata.userId, memberUserIds),
             eq(orgMembersMetadata.orgId, args.orgId),
           ),
         );

@@ -219,16 +219,22 @@ class BrowserUserActionServiceTest {
                                 ),
                         )
                     val changes = MutableSharedFlow<ChatChanges>()
-                    val model =
-                        BrowserUserActionModel(
-                            api.service,
-                            api.composer.service,
-                            changes,
-                            {},
-                            { throw it },
-                        )
-                    scopeJob = checkNotNull(model.viewModelScope.coroutineContext[Job])
-                    store.put("browser", model)
+                    val cards =
+                        ConversationActionCards.forTesting(changes) { scope ->
+                            ConversationActionCardStores(
+                                browserUserActions =
+                                    BrowserUserActionModel(
+                                        api.service,
+                                        api.composer.service,
+                                        {},
+                                        { throw it },
+                                        scope,
+                                    ),
+                            )
+                        }
+                    scopeJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                    store.put("cards", cards)
+                    val model = checkNotNull(cards.browserUserActions)
                     suspend fun settled(check: (BrowserActionEntry) -> Boolean) =
                         checkNotNull(
                             model.observe(browserInputRequest).first {
@@ -236,10 +242,9 @@ class BrowserUserActionServiceTest {
                             },
                         )
                     try {
-                        model.mount(browserInputRequest)
-                        model.resume(browserInputRequest)
+                        model.activate(browserInputRequest)
                         settled { it.action != null }
-                        model.open(browserInputRequest, "card")
+                        model.open(browserInputRequest)
                         settled { it.editor?.form != null }
                         api.beforeRead = {
                             readEntered.complete(Unit)
@@ -279,7 +284,7 @@ class BrowserUserActionServiceTest {
 
                         storage.enqueue(MockResponse().setResponseCode(204))
                         model.submit(browserInputRequest)
-                        settled { it.followup == BrowserFollowup.Sent }
+                        settled { it.followup == FollowupState.Sent }
                         val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
                         assertEquals("PUT", uploaded.method)
                         assertArrayEquals(bytes, uploaded.body.readByteArray())

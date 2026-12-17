@@ -9,11 +9,10 @@ const IMMUTABLE_DEPLOYMENT_HOST_PATTERN =
 function shortPublicSlugHash(
   orgId: string,
   site: string,
-  scopeKey: string,
   attempt: number,
 ): string {
   const value = createHash("sha256")
-    .update(`${orgId}\0${site}\0${scopeKey}\0${attempt}`)
+    .update(`${orgId}\0${site}\0organization\0${attempt}`)
     .digest()
     .readUInt32BE(0);
   return (value % PUBLIC_SLUG_HASH_SPACE)
@@ -28,7 +27,6 @@ function isImmutableDeploymentHostLabel(value: string): boolean {
 export function publicSlugCandidate(
   site: string,
   orgId: string,
-  scopeKey: string,
   attempt: number,
 ): string {
   if (attempt === 0 && !isImmutableDeploymentHostLabel(site)) {
@@ -41,5 +39,5 @@ export function publicSlugCandidate(
     0,
     MAX_DNS_LABEL_LENGTH - PUBLIC_SLUG_HASH_LENGTH - 1,
   );
-  return `${base}-${shortPublicSlugHash(orgId, site, scopeKey, hashAttempt)}`;
+  return `${base}-${shortPublicSlugHash(orgId, site, hashAttempt)}`;
 }

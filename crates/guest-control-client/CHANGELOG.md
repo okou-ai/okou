@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.24.61](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.60...guest-control-client-v0.24.61) (2026-12-17)
+
+## [0.24.60](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.59...guest-control-client-v0.24.60) (2026-12-17)
+
+## [0.24.59](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.58...guest-control-client-v0.24.59) (2026-12-16)
+
+## [0.24.58](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.57...guest-control-client-v0.24.58) (2026-12-16)
+
+## [0.24.57](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.56...guest-control-client-v0.24.57) (2026-12-16)
+
+## [0.24.56](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.55...guest-control-client-v0.24.56) (2026-12-16)
+
+## [0.24.55](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.54...guest-control-client-v0.24.55) (2026-12-16)
+
+## [0.24.54](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.53...guest-control-client-v0.24.54) (2026-12-15)
+
+## [0.24.53](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.52...guest-control-client-v0.24.53) (2026-12-15)
+
+## [0.24.52](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.51...guest-control-client-v0.24.52) (2026-12-15)
+
+## [0.24.51](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.50...guest-control-client-v0.24.51) (2026-12-15)
+
+
+### Documentation
+
+* **guest-control-client:** clarify storage pipeline drain limits and parking readiness ([#56537](https://github.com/okou-ai/okou/issues/56537)) ([6baaa4f](https://github.com/okou-ai/okou/commit/6baaa4f551d7884db6f953ec32d8fdc199945a93))
+* **rust:** clarify gated storage pipeline execution and failure reporting ([#56538](https://github.com/okou-ai/okou/issues/56538)) ([0aee6dc](https://github.com/okou-ai/okou/commit/0aee6dcd8e52ff8893013ed7ca636866c16ccd3c))
+
+## [0.24.50](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.49...guest-control-client-v0.24.50) (2026-12-15)
+
+
+### Documentation
+
+* **guest-control-client:** clarify response timeouts for promoted storage batches ([#56536](https://github.com/okou-ai/okou/issues/56536)) ([41632cd](https://github.com/okou-ai/okou/commit/41632cd4ec2d9d2ef74295dcdba972ba35f4762c))
+
+## [0.24.49](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.48...guest-control-client-v0.24.49) (2026-12-15)
+
+## [0.24.48](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.47...guest-control-client-v0.24.48) (2026-12-14)
+
+## [0.24.47](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.46...guest-control-client-v0.24.47) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.24.46](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.45...guest-control-client-v0.24.46) (2026-12-13)
 
 ## [0.24.45](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.44...guest-control-client-v0.24.45) (2026-12-13)

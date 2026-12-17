@@ -1,3 +1,4 @@
+import { attachmentRedirect, resumeAttachment } from "./attachment-redirect";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -19,31 +20,25 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(authContext$);
   const params = get(queryOf(webFilesContract.fileUrl));
 
-  const [object, previewImageUrl] = await Promise.all([
-    set(
-      uploadedArtifactObject$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        id: params.file_id,
-        resolvePrivateUrl: false,
-      },
-      signal,
-    ),
-    set(
-      uploadedArtifactPreviewImageUrl$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        id: params.file_id,
-      },
-      signal,
-    ),
-  ]);
+  const identity = {
+    userId: auth.userId,
+    orgId: auth.orgId,
+    id: params.file_id,
+  };
+  const object = await set(
+    uploadedArtifactObject$,
+    { ...identity, resolvePrivateUrl: false },
+    signal,
+  );
   signal.throwIfAborted();
   if (!object) {
     return notFound("File not found");
   }
+  const previewImageUrl = await set(
+    uploadedArtifactPreviewImageUrl$,
+    identity,
+    signal,
+  );
 
   // Signed against the object key resolved for this user, so the URL never
   // widens beyond what the ownership check already allowed.
@@ -67,16 +62,52 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const fileAuth = {
+  requireOrganization: false,
+  missingOrganizationStatus: 401,
+  requiredCapability: "file:read",
+} as const;
+
+const download$ = authRoute(
+  fileAuth,
+  command(async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(authContext$);
+    const { file_id: fileId } = get(queryOf(webFilesContract.attachment));
+    const file = await set(
+      uploadedArtifactObject$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        id: fileId,
+        resolvePrivateUrl: false,
+      },
+      signal,
+    );
+    if (!file) {
+      return notFound("File not found");
+    }
+    const url = await set(resolveArtifactDownloadUrl$, file, signal);
+    signal.throwIfAborted();
+    return attachmentRedirect(url);
+  }),
+);
+
 export const webFileUrlRoutes: readonly RouteEntry[] = [
   {
+    route: webFilesContract.attachment,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      const result = await set(download$, signal);
+      if (result.status === 401) {
+        return resumeAttachment(
+          "upload",
+          get(queryOf(webFilesContract.attachment)).file_id,
+        );
+      }
+      return result;
+    }),
+  },
+  {
     route: webFilesContract.fileUrl,
-    handler: authRoute(
-      {
-        requireOrganization: false,
-        missingOrganizationStatus: 401,
-        requiredCapability: "file:read",
-      },
-      fileUrlInner$,
-    ),
+    handler: authRoute(fileAuth, fileUrlInner$),
   },
 ];

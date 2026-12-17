@@ -19,6 +19,44 @@ export const orgContract: ClientDescriptor<typeof OriginalOrgContract> = {
       404: true,
     },
   },
+  reverification: {
+    method: "GET",
+    path: "/api/org/reverification",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+    },
+  },
+  setComputerAccessLimit: {
+    method: "PUT",
+    path: "/api/org/computer-access-limit",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+    },
+  },
+  verifyConsent: {
+    method: "POST",
+    path: "/api/org/reverification/consent",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+    },
+  },
+  setReverification: {
+    method: "PUT",
+    path: "/api/org/reverification",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+    },
+  },
   createdCount: {
     method: "GET",
     path: "/api/org/created-count",

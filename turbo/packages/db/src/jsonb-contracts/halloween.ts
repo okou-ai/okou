@@ -1,43 +1,23 @@
-import {
-  array,
-  boolean,
-  object,
-  string,
-  enum as zEnum,
-  type infer as Infer,
-} from "zod";
+export type HalloweenStoredQuestions = {
+  id: string;
+  text: string;
+  explanation: string;
+  options: { id: string; text: string; correct: boolean }[];
+}[];
 
-export const halloweenStoredQuestionsSchema = array(
-  object({
-    id: string(),
-    text: string(),
-    explanation: string(),
-    options: array(
-      object({ id: string(), text: string(), correct: boolean() }),
-    ),
-  }),
-);
-export type HalloweenStoredQuestions = Infer<
-  typeof halloweenStoredQuestionsSchema
->;
-export const halloweenSnapshotSchema = array(
-  object({
-    userId: string(),
-    email: string().nullable(),
-    orgId: string(),
-    firstPlayedAt: string(),
-    lastPlayedAt: string(),
-    rounds: array(
-      object({
-        id: string(),
-        outcome: zEnum(["playing", "success", "wrong", "left"]),
-        startedAt: string(),
-        completedAt: string().nullable(),
-      }),
-    ),
-    decision: zEnum(["pending", "winner", "not_selected"]),
-    notifiedAt: string().nullable(),
-    rewardedAt: string().nullable(),
-  }),
-);
-export type HalloweenSnapshot = Infer<typeof halloweenSnapshotSchema>;
+export type HalloweenSnapshot = {
+  userId: string;
+  email: string | null;
+  orgId: string;
+  firstPlayedAt: string;
+  lastPlayedAt: string;
+  rounds: {
+    id: string;
+    outcome: "playing" | "success" | "wrong" | "left";
+    startedAt: string;
+    completedAt: string | null;
+  }[];
+  decision: "pending" | "winner" | "not_selected";
+  notifiedAt: string | null;
+  rewardedAt: string | null;
+}[];

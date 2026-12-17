@@ -10,9 +10,17 @@ fi
 
 vm_name="$1"
 
-# Find the container ID and extract its port via docker port
-container_id=$(docker ps --format "{{.ID}} {{.Image}}" | grep "vsc-${vm_name}-" | awk '{print $1}' | head -n1)
-port=$(docker port "${container_id}" 8443 2>/dev/null | grep '0.0.0.0:' | cut -d: -f2 | head -n1)
+container_id=$(
+    docker ps --filter 'label=devcontainer.metadata' --filter "volume=/workspaces/$vm_name" --format '{{.ID}}' |
+        while read -r cid; do
+            if [ "$(docker inspect --format '{{.Config.Hostname}}' "$cid")" = "$vm_name" ]; then
+                echo "$cid"
+                break
+            fi
+        done
+)
+port=$(docker port "$container_id" 8443/tcp 2>/dev/null | head -n1)
+port="${port##*:}"
 
 if [ -z "$container_id" ] || [ -z "$port" ]; then
     echo "Error: Container for '${vm_name}' not found or no port mapping for 8443"
@@ -21,8 +29,13 @@ if [ -z "$container_id" ] || [ -z "$port" ]; then
     exit 1
 fi
 
+if [ "$port" = 8443 ]; then
+    echo "Already available at https://app.vm7.ai:8443"
+    exit 0
+fi
+
 echo "Forwarding localhost:8443 -> localhost:${port} (container: ${vm_name})"
 echo "Press Ctrl+C to stop"
 
 # Use socat to forward port 8443 to the container's port
-socat TCP-LISTEN:8443,fork,reuseaddr TCP:localhost:${port}
+socat TCP-LISTEN:8443,bind=127.0.0.1,fork,reuseaddr TCP:127.0.0.1:${port}

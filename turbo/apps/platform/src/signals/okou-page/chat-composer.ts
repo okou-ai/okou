@@ -1,3 +1,4 @@
+import { createAmbientPreview } from "./ambient-preview.ts";
 import type {
   BuiltinDocumentTemplateItem,
   BuiltinWebsiteTemplateItem,
@@ -39,7 +40,12 @@ function createTemplatePreviewReturnFocusSignals() {
     const active = document.activeElement;
     const trigger = active instanceof HTMLElement ? active : null;
     set(trigger$, trigger);
-    set(shelf$, trigger?.closest<HTMLElement>("[data-rail-root]") ?? null);
+    set(
+      shelf$,
+      trigger?.closest<HTMLElement>(
+        "[data-rail-root], [data-slot=template-page-grid]",
+      ) ?? null,
+    );
   });
   const setFinalFocus$ = command(({ set }, target: HTMLElement) => {
     set(trigger$, target);
@@ -49,8 +55,9 @@ function createTemplatePreviewReturnFocusSignals() {
     if (trigger?.isConnected) {
       return trigger;
     }
-    // Deleting a custom template removes its Eye. Restore a surviving shelf
-    // control rather than leaving focus on the page body.
+    // Deleting a custom template removes its Eye, or its cover on the template
+    // page. Restore a surviving shelf control rather than leaving focus on the
+    // page body.
     const shelf = get(shelf$);
     return shelf?.isConnected
       ? shelf.querySelector<HTMLElement>(
@@ -136,6 +143,7 @@ function createTemplatePreviewSignals(
     }),
   );
   return {
+    ambient: createAmbientPreview(closeTemplatePreview$),
     templatePreviewKind$,
     templatePreviewMounted$,
     templatePreviewOpen$,

@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import type { UserMessageRequest } from "./send-raw-event.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
@@ -11,7 +12,11 @@ export interface OptimisticChatEventInput {
   optimisticUserMessageAssociation?: OptimisticUserMessageAssociation;
 }
 
-export type OptimisticChatEventEntry = OptimisticChatEventInput;
+// One ordered local buffer keeps a bubble in place as it moves between
+// sending and retryable. A persistent match retires either state by id.
+export interface OptimisticChatEventEntry extends OptimisticChatEventInput {
+  readonly failedRequest?: UserMessageRequest;
+}
 
 export function createOptimisticChatEventEntry(
   input: OptimisticChatEventInput,
@@ -19,7 +24,7 @@ export function createOptimisticChatEventEntry(
   return { ...input };
 }
 
-const internalOptimisticChatEvents$ = state<OptimisticChatEventEntry[]>([]);
+const localChatEvents$ = state<OptimisticChatEventEntry[]>([]);
 
 export const appendOptimisticSessionOutput$ = command(
   (
@@ -30,7 +35,7 @@ export const appendOptimisticSessionOutput$ = command(
     if (persistedIds.has(chunk.eventId)) {
       return false;
     }
-    const entries = get(internalOptimisticChatEvents$);
+    const entries = get(localChatEvents$);
     const existing = entries.find((entry) => {
       return (
         entry.threadId === chunk.threadId && entry.event.id === chunk.eventId
@@ -45,7 +50,7 @@ export const appendOptimisticSessionOutput$ = command(
         return false;
       }
       set(
-        internalOptimisticChatEvents$,
+        localChatEvents$,
         entries.map((entry) => {
           return entry === existing
             ? {
@@ -63,7 +68,7 @@ export const appendOptimisticSessionOutput$ = command(
     if (chunk.chunkIndex !== 0) {
       return false;
     }
-    set(internalOptimisticChatEvents$, [
+    set(localChatEvents$, [
       ...entries,
       {
         threadId: chunk.threadId,
@@ -82,29 +87,60 @@ export const appendOptimisticSessionOutput$ = command(
   },
 );
 
-/**
- * Every event the page projected locally and no persistent event has replaced
- * yet. Event ids are unique across threads, so a view can ask about one message
- * without knowing which thread buffered it.
- */
-export const optimisticEventIds$ = computed((get): ReadonlySet<string> => {
-  return new Set(
-    get(internalOptimisticChatEvents$).map((entry) => {
-      return entry.event.id;
-    }),
-  );
+export const userMessageDelivery$ = computed((get) => {
+  const delivery = new Map<string, "sending" | "failed">();
+  for (const entry of get(localChatEvents$)) {
+    if (entry.optimisticUserMessageAssociation !== undefined) {
+      delivery.set(entry.event.id, entry.failedRequest ? "failed" : "sending");
+    }
+  }
+  return delivery;
 });
+
+export const markUserMessageFailed$ = command(
+  ({ set }, request: UserMessageRequest) => {
+    // The stream can confirm the event before its POST rejects. Only transition
+    // an existing entry, never recreate an already reconciled message.
+    set(localChatEvents$, (entries) => {
+      return entries.map((entry) => {
+        return entry.event.id === request.body.clientEventId
+          ? { ...entry, failedRequest: request }
+          : entry;
+      });
+    });
+  },
+);
+
+export const takeFailedUserMessage$ = command(
+  ({ get, set }, eventId: string) => {
+    const entries = get(localChatEvents$);
+    const failed = entries.find((entry) => {
+      return entry.event.id === eventId;
+    });
+    if (!failed?.failedRequest) {
+      return;
+    }
+    const { failedRequest, ...sending } = failed;
+    set(
+      localChatEvents$,
+      entries.map((entry) => {
+        return entry === failed ? sending : entry;
+      }),
+    );
+    return failedRequest;
+  },
+);
 
 export function createOptimisticChatEventsForThread(threadId: string) {
   return computed((get): OptimisticChatEventEntry[] => {
-    return get(internalOptimisticChatEvents$).filter((entry) => {
+    return get(localChatEvents$).filter((entry) => {
       return entry.threadId === threadId;
     });
   });
 }
 export const appendOptimisticChatEvent$ = command(
   ({ set }, entry: OptimisticChatEventEntry) => {
-    set(internalOptimisticChatEvents$, (prev) => {
+    set(localChatEvents$, (prev) => {
       const next = prev.filter((item) => {
         return item.event.id !== entry.event.id;
       });
@@ -126,7 +162,7 @@ export const reconcileOptimisticChatEvents$ = command(
       readonly completedRunIds: ReadonlySet<string>;
     },
   ) => {
-    set(internalOptimisticChatEvents$, (prev) => {
+    set(localChatEvents$, (prev) => {
       return prev.filter((entry) => {
         if (entry.threadId !== threadId) {
           return true;

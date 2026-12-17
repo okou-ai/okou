@@ -44,6 +44,9 @@ pub struct FailureDiagnostic {
     /// Available native evidence from the selected direct Codex terminal error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_failure: Option<crate::codex_failure::CodexFailureEvidence>,
+    /// Content-free evidence from the selected Antigravity terminal failure, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_failure: Option<crate::antigravity_failure::AntigravityFailureEvidence>,
     /// Conservative session-history target status recorded during failure handling.
     pub session_history_status: SessionHistoryStatus,
     /// Content-safe shape classification for the submitted prompt.
@@ -107,6 +110,30 @@ impl FailureDiagnostic {
             })
     }
 
+    /// Whether this failure is eligible for host-owned MITM network-log auth
+    /// classification (`ReconnectRequired` or `FirewallAuthFailed`).
+    #[must_use]
+    pub fn eligible_for_provider_network_auth_classification(&self, failure_error: &str) -> bool {
+        if self.failure_class != FailureClass::CliNonzero || self.cli_termination.is_some() {
+            return false;
+        }
+        match self.framework {
+            AgentFramework::Codex => {
+                self.failure_reason.is_none()
+                    && failure_error.trim() == "workspace routing discovery failed"
+            }
+            AgentFramework::Antigravity => matches!(
+                self.failure_reason,
+                None | Some(
+                    FailureReason::InvalidCredentials
+                        | FailureReason::UnsupportedModel
+                        | FailureReason::ProviderServerError
+                )
+            ),
+            AgentFramework::ClaudeCode | AgentFramework::Pi => false,
+        }
+    }
+
     /// Create a diagnostic with required fields and empty optional details.
     #[must_use]
     pub fn new(
@@ -125,6 +152,7 @@ impl FailureDiagnostic {
             failure_reason: None,
             model_request: None,
             codex_failure: None,
+            antigravity_failure: None,
             session_history_status: SessionHistoryStatus::Unknown,
             prompt_shape: prompt.prompt_shape,
             prompt_bytes: prompt.prompt_bytes,
@@ -704,7 +732,7 @@ pub enum FailureClass {
     CliExecutionError,
     /// The CLI exited with a non-zero status.
     CliNonzero,
-    /// Publishing session history or artifacts during Run finalization failed.
+    /// Publishing artifacts during Run finalization failed.
     FinalizationFailed,
 }
 
@@ -745,8 +773,10 @@ pub enum FailureReason {
     InvalidCredentials,
     /// The provider account must accept updated consumer terms.
     TermsAcceptanceRequired,
-    /// The provider requires account verification before replying.
+    /// Anthropic requires account verification before replying.
     AccountVerificationRequired,
+    /// Google requires account verification in Antigravity.
+    GoogleAccountVerificationRequired,
     /// The model context window was exhausted.
     ContextWindowExceeded,
     /// The Codex app-server input limit was exceeded.
@@ -805,6 +835,7 @@ impl FailureReason {
             Self::InvalidCredentials => "invalid_credentials",
             Self::TermsAcceptanceRequired => "terms_acceptance_required",
             Self::AccountVerificationRequired => "account_verification_required",
+            Self::GoogleAccountVerificationRequired => "google_account_verification_required",
             Self::ContextWindowExceeded => "context_window_exceeded",
             Self::InputTooLarge => "input_too_large",
             Self::ProviderImageTooLarge => "provider_image_too_large",
@@ -845,6 +876,9 @@ impl From<FailureReason>
             FailureReason::InvalidCredentials => Self::InvalidCredentials,
             FailureReason::TermsAcceptanceRequired => Self::TermsAcceptanceRequired,
             FailureReason::AccountVerificationRequired => Self::AccountVerificationRequired,
+            FailureReason::GoogleAccountVerificationRequired => {
+                Self::GoogleAccountVerificationRequired
+            }
             FailureReason::ContextWindowExceeded => Self::ContextWindowExceeded,
             FailureReason::InputTooLarge => Self::InputTooLarge,
             FailureReason::ProviderImageTooLarge => Self::ProviderImageTooLarge,

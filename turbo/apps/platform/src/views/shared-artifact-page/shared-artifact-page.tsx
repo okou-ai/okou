@@ -101,11 +101,7 @@ function ArtifactViewerActions({
           })}
           onClick={() => {
             detach(
-              copyAttachmentLinkToClipboard(
-                window.location.href,
-                undefined,
-                pageSignal,
-              ),
+              copyAttachmentLinkToClipboard(window.location.href, pageSignal),
               Reason.DomCallback,
             );
           }}

@@ -1,5 +1,16 @@
 import { command } from "ccstate";
-import { and, eq, exists, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContained,
+  arrayContains,
+  eq,
+  exists,
+  inArray,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import type { RemoteAudience } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
@@ -14,6 +25,7 @@ import { publishRemoteDevicesChangedSafely } from "../external/realtime";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 import { revokeRemotePipes$, departedPipes } from "./remote-pipes";
+import { remoteConnectionAuditSql } from "./audit-event-sql";
 import { shareableHost } from "./remote-audience";
 
 export function audience(
@@ -81,33 +93,63 @@ const saveAudience$ = command(
     { set },
     owner: RemoteDeviceOwner,
     policy: typeof shares.$inferInsert,
+    restrictAudience: boolean,
     signal: AbortSignal,
   ) => {
     const { connectionId, organization, members } = policy;
     const db = set(writeDb$);
+    const fields = {
+      id: shares.connectionId,
+      organization: shares.organization,
+      members: shares.members,
+    };
+    // Recheck the live row at write time. A concurrent revocation must not be
+    // undone by an edit that looked like a reduction before membership lookup.
     const saved = db.$with("saved").as(
-      db
-        .insert(shares)
-        .select(
-          db
-            .select({
-              connectionId: hosts.id,
-              organization: sql`${organization}::boolean`
-                .mapWith(shares.organization)
-                .as("organization"),
-              members: sql`${sql.param(members, shares.members)}::text[]`
-                .mapWith(shares.members)
-                .as("members"),
+      restrictAudience
+        ? db
+            .update(shares)
+            .set({ organization, members })
+            .where(
+              and(
+                eq(shares.connectionId, connectionId),
+                exists(
+                  db
+                    .select({ id: hosts.id })
+                    .from(hosts)
+                    .where(ownedShareable(owner, connectionId)),
+                ),
+                or(
+                  eq(shares.organization, true),
+                  organization
+                    ? undefined
+                    : arrayContains(shares.members, members),
+                ),
+              ),
+            )
+            .returning(fields)
+        : db
+            .insert(shares)
+            .select(
+              db
+                .select({
+                  connectionId: hosts.id,
+                  organization: sql`${organization}::boolean`
+                    .mapWith(shares.organization)
+                    .as("organization"),
+                  members: sql`${sql.param(members, shares.members)}::text[]`
+                    .mapWith(shares.members)
+                    .as("members"),
+                })
+                .from(hosts)
+                .where(ownedShareable(owner, connectionId))
+                .for("share"),
+            )
+            .onConflictDoUpdate({
+              target: shares.connectionId,
+              set: { organization, members },
             })
-            .from(hosts)
-            .where(ownedShareable(owner, connectionId))
-            .for("share"),
-        )
-        .onConflictDoUpdate({
-          target: shares.connectionId,
-          set: { organization, members },
-        })
-        .returning({ id: shares.connectionId }),
+            .returning(fields),
     );
     // Commit the new audience and grant removal together. Check the old
     // audience too, so a grant that raced a removal cannot be restored on
@@ -142,8 +184,22 @@ const saveAudience$ = command(
     );
     const result = await db
       .with(saved, removed)
-      .select({ id: saved.id })
-      .from(saved);
+      .select({
+        id: saved.id,
+        // Only expansion of the audience is a share. Saving the same members,
+        // reordering them and withdrawing access are not new invitations.
+        auditEventId: remoteConnectionAuditSql(
+          hosts,
+          "desktop",
+          "connection.node_shared",
+          sql`${shares.connectionId} IS NULL OR
+           (NOT ${shares.organization} AND (${saved.organization} OR NOT (${arrayContained(saved.members, shares.members)})))
+          `,
+        ),
+      })
+      .from(saved)
+      .innerJoin(hosts, eq(hosts.id, saved.id))
+      .leftJoin(shares, eq(shares.connectionId, saved.id));
     signal.throwIfAborted();
     return result;
   },
@@ -154,7 +210,10 @@ export const shareConnection$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     connectionId: string,
-    access: RemoteAudience,
+    {
+      access,
+      restrictAudience,
+    }: { access: RemoteAudience; restrictAudience: boolean },
     signal: AbortSignal,
   ) => {
     const [target] = await get(db$)
@@ -184,11 +243,12 @@ export const shareConnection$ = command(
         saveAudience$,
         owner,
         { connectionId, organization, members },
+        restrictAudience,
         signal,
       );
       signal.throwIfAborted();
       if (!result.length) {
-        return "missing";
+        return restrictAudience ? "verificationRequired" : "missing";
       }
     }
     signal.throwIfAborted();

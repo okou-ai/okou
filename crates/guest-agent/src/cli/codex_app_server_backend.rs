@@ -1,10 +1,13 @@
 //! Codex app-server execution backend.
 
+mod live_progress;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use serde_json::{Map, Value, json};
 
 use crate::env::Framework;
@@ -59,10 +62,36 @@ struct PreparedNotificationIngest {
     terminal_exit_code: Option<i32>,
 }
 
+// The native tool tells Codex its images are already visible. Okou Web needs
+// artifact links, so remind the model once per turn, including multi-image runs.
+const WEB_IMAGE_UPLOAD_REMINDER: &str = "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.";
+
+#[derive(Default, PartialEq, Eq)]
+enum ImageUploadReminder {
+    #[default]
+    Off,
+    AwaitingImage,
+    Pending,
+}
+
+impl ImageUploadReminder {
+    fn for_turn(runtime: &CliRuntimeConfig<'_>) -> Self {
+        if runtime.framework_image_generation_enabled()
+            && user_env_value(runtime.user_env, "OKOU_CURRENT_INTEGRATION") == "web"
+        {
+            Self::AwaitingImage
+        } else {
+            Self::Off
+        }
+    }
+}
+
 #[derive(Default)]
 struct CodexNotificationState {
+    image_upload: ImageUploadReminder,
     thread_started_emitted: bool,
     secondary_thread_notification_logged: bool,
+    progress: Option<live_progress::LiveProgress>,
     turn_usage: CodexTurnUsageTracker,
     allow_historical_usage: bool,
 }
@@ -290,12 +319,11 @@ async fn run_codex_app_server(
     );
     let mut output_timing = CodexOutputTiming::default();
     let mut message_preview = CodexMessagePreview::new(session_output);
-    let resume_thread_id = resume_thread_id_from_runtime(runtime)?;
-    let can_replay_historical_usage = resume_thread_id.is_some();
-    let mut notification_state = CodexNotificationState {
-        allow_historical_usage: can_replay_historical_usage,
-        ..CodexNotificationState::default()
-    };
+
+    // Local submissions may still explicitly request a thread. Reject malformed
+    // input before starting a child, independently of API-led continuation.
+    let local_thread_id = resume_thread_id_from_runtime(runtime)?;
+    let mut notification_state = CodexNotificationState::default();
     let mut active_turn = None;
     let mut inputs = super::codex_voice::CodexInputs::new(runtime, workload_containment);
     let mut client = CodexAppServerClient::spawn(codex_app_server_config(
@@ -315,6 +343,26 @@ async fn run_codex_app_server(
     let run = async {
         let startup = async {
             client.initialize().await?;
+            let resume_thread_id = if runtime.continue_session {
+                let listed = client
+                    .request_value(
+                        "thread/list",
+                        json!({
+                            "cwd": paths::CANONICAL_WORKING_DIR, "sortKey": "updated_at",
+                            "sortDirection": "desc", "limit": 1
+                        }),
+                    )
+                    .await?;
+                listed
+                    .get("data")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| AgentError::Execution("thread/list omitted data".into()))?
+                    .first()
+                    .map(|entry| non_empty_string_at(entry, "/id", "thread/list omitted thread id"))
+                    .transpose()?
+            } else {
+                local_thread_id
+            };
             let (thread_response, native_resumed) =
                 start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime).await?;
             let thread_identity = thread_identity_from_response(&thread_response)?;
@@ -348,13 +396,19 @@ async fn run_codex_app_server(
                 notification_state.thread_started_emitted = true;
             }
 
-            if native_resumed
+            let instruction = if runtime.continue_session && !native_resumed {
+                Some(NATIVE_CONTEXT_RECOVERY_PROMPT.to_owned())
+            } else if native_resumed
                 && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
                 && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
             {
-                let text = format!(
+                Some(format!(
                     "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
-                );
+                ))
+            } else {
+                None
+            };
+            if let Some(text) = instruction {
                 client
                     .request_value(
                         "thread/inject_items",
@@ -392,7 +446,7 @@ async fn run_codex_app_server(
             turn_id: turn_id.clone(),
         });
         // The publisher belongs to this turn, including cancellation and early returns.
-        let _context_publisher = super::live_context::start(
+        notification_state.progress = super::live_context::start(
             runtime,
             workload_containment,
             &[
@@ -400,11 +454,12 @@ async fn run_codex_app_server(
                 runtime.codex_home(),
                 &thread_identity.canonical_id,
             ],
-            std::process::Stdio::null(),
-        );
+            std::process::Stdio::piped(),
+        )
+        .and_then(live_progress::LiveProgress::new);
+        notification_state.image_upload = ImageUploadReminder::for_turn(runtime);
         let mut active_input_open = true;
         let mut turn_started_observed = false;
-        notification_state.allow_historical_usage = can_replay_historical_usage;
 
         #[cfg(feature = "test-support")]
         if let Some(gate) = codex_turn_start_gate {
@@ -420,6 +475,29 @@ async fn run_codex_app_server(
         }
 
         let exit_code = loop {
+            // Both normal ingestion and the queue drained during a user steer
+            // reach this point only while the turn is still active.
+            if notification_state.image_upload == ImageUploadReminder::Pending {
+                notification_state.image_upload = ImageUploadReminder::Off;
+                let input = inputs.prepare(WEB_IMAGE_UPLOAD_REMINDER, None).await;
+                let params = json!({
+                    "threadId": thread_identity.wire_id,
+                    "expectedTurnId": turn_id,
+                    "input": input,
+                });
+                app_server_with_heartbeat(
+                    async {
+                        match client.request_value("turn/steer", params).await {
+                            Ok(_) => Ok(()),
+                            // Completion may already be in flight. Consume it normally.
+                            Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
+                            Err(error) => Err(error),
+                        }
+                    },
+                    heartbeat_monitor,
+                )
+                .await?;
+            }
             let event = next_codex_run_event(
                 &mut client,
                 &mut active_input,
@@ -638,16 +716,14 @@ async fn start_or_resume_thread(
             match resumed {
                 Ok(thread) => Ok((thread, true)),
                 Err(CodexAppServerError::Rpc { method, error, .. })
-                    if runtime.native_continuation.is_some()
+                    if runtime.continue_session
                         && method == "thread/resume"
                         && error.code == -32602
                         && (error.message.starts_with("no rollout found for thread id")
                             || error.message.starts_with("thread not found")) =>
                 {
-                    let mut fresh = runtime.clone();
-                    fresh.enable_native_recovery();
                     client
-                        .request_value("thread/start", thread_params(&fresh))
+                        .request_value("thread/start", thread_params(runtime))
                         .await
                         .map(|thread| (thread, false))
                 }
@@ -1095,6 +1171,9 @@ fn prepare_notification_ingest(
     if let Some(secondary_thread_id) =
         secondary_notification_thread_id(&notification, expected_thread_id)
     {
+        if let Some(live) = &mut notification_state.progress {
+            live.observe(&notification, &secondary_thread_id, expected_thread_id);
+        }
         if !notification_state.secondary_thread_notification_logged {
             log_info!(
                 LOG_TAG,
@@ -1166,6 +1245,26 @@ fn prepare_notification_ingest(
         });
     };
     validate_event_scope(&event, expected_thread_id, active_turn_id)?;
+    if notification_state.image_upload == ImageUploadReminder::AwaitingImage
+        && event.get("type").and_then(Value::as_str) == Some("item.completed")
+        && let Some(item) = event.get("item")
+        && item.get("type").and_then(Value::as_str) == Some("image_generation")
+        && item.get("status").and_then(Value::as_str) == Some("completed")
+        && item
+            .get("saved_path")
+            .and_then(Value::as_str)
+            .is_some_and(|path| !path.trim().is_empty())
+    {
+        notification_state.image_upload = ImageUploadReminder::Pending;
+    }
+    if let Some(live) = &mut notification_state.progress {
+        if notification.method == "turn/plan/updated" {
+            live.replace_plan(&event);
+        } else if event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
+        {
+            live.observe(&notification, expected_thread_id, expected_thread_id);
+        }
+    }
     if !active_turn_id.is_empty() && event_turn_id(&event).is_some() {
         notification_state.allow_historical_usage = false;
     }

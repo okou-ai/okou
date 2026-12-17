@@ -37,7 +37,7 @@ data class PendingText(
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             attachmentReferences.ifEmpty {
-                firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                firstInput?.draft?.attachments?.filterNot { it.voice }?.mapNotNull { it.reference }
                     ?: send.userMessage.parts
                         .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                         .map {
@@ -68,10 +68,13 @@ data class PendingText(
 }
 
 @Serializable
-data class PendingFirstInput(
+@ConsistentCopyVisibility
+data class PendingFirstInput
+internal constructor(
     val request: SendRequestVariant4,
     val draft: EditableComposerDraft,
     val confirmationOnly: Boolean = false,
+    @Transient internal val followUp: FollowUpDraft? = null,
 )
 
 internal fun PendingFirstInput.canReplayAt(wallMillis: Long): Boolean {
@@ -133,6 +136,7 @@ data class ComposerEntry(
     val pending: PendingText? = null,
     val receipt: TextReceipt? = null,
     val createdThreadId: String? = null,
+    val createdModel: DraftModelSelection? = null,
     val recovery: ComposerRecovery? = null,
     val suggestionOption: String? = null,
     val suggestionDraftThreadId: String? = null,
@@ -156,6 +160,10 @@ data class ComposerJournal(
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
+
+// Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.followUp: FollowUpDraft?
+    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values
@@ -243,15 +251,13 @@ internal sealed interface OpeningComposerAction {
         val mentions: List<ComposerInlineMention>,
     ) : OpeningComposerAction
 
-    data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
-}
+    data class AddFeedback(
+        val target: ComposerTarget,
+        val selection: ComposerFeedbackSelection,
+        val blockId: String,
+    ) : OpeningComposerAction
 
-class PendingAttachmentSelection(val draftKey: String, val source: String) {
-    internal fun destination(journal: ComposerJournal?): String {
-        // A new-chat send can move an editable draft while Android owns the picker.
-        val created = journal?.entries?.get(source)?.createdThreadId
-        return if (draftKey == "new:" && created != null) "thread:$created" else draftKey
-    }
+    data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
 
 enum class ComposerPersistence {
@@ -272,6 +278,7 @@ enum class ComposerContext {
 
 enum class RecoveryOperationPhase {
     Preparing,
+    Resetting,
     CheckingReset,
 }
 
@@ -280,6 +287,9 @@ internal data class AttachmentSkip(
     val draftKey: String,
     val attachments: List<DraftChatAttachment>,
 )
+
+// Each read has its own place in the queue, even for repeated selections in the same draft.
+internal class AttachmentRead
 
 @ConsistentCopyVisibility
 data class ComposerState
@@ -292,10 +302,11 @@ internal constructor(
     val checking: Set<String> = emptySet(),
     val recovering: Map<RecoverySelection, RecoveryOperationPhase> = emptyMap(),
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
+    val recoveryResetNewerMessage: Map<String, RecoverySelection> = emptyMap(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
-    internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),
+    internal val readingAttachmentKeys: Map<AttachmentRead, String> = emptyMap(),
 ) {
     fun draftKey(target: ComposerTarget) = target.draftKey(journal)
 
@@ -333,12 +344,26 @@ internal constructor(
             ?.let { AttachmentSkip(target.key, draftKey(target), it) }
 
     internal fun draftModel(target: ComposerTarget) =
-        if (target.fork != null) entry(target).forkModel else journal?.newChatModel
+        when {
+            target.fork != null -> entry(target).forkModel
+            target.threadId == null &&
+                target.suggestionId == null &&
+                entry(target).createdThreadId != null -> entry(target).createdModel
+            else -> journal?.newChatModel
+        }
 
     internal fun usesDraftModel(target: ComposerTarget) =
         journal != null &&
             target.threadId == null &&
             (if (target.fork != null) target.key in journal.drafts else draftKey(target) == "new:")
+
+    internal fun displaysDraftModel(target: ComposerTarget) =
+        usesDraftModel(target) ||
+            (journal != null &&
+                target.threadId == null &&
+                target.fork == null &&
+                target.suggestionId == null &&
+                entry(target).createdThreadId != null)
 
     internal fun canEditDraftModel(target: ComposerTarget) =
         usesDraftModel(target) &&
@@ -346,10 +371,7 @@ internal constructor(
             (target.fork != null || !firstInputPending)
 
     internal val firstInputPending: Boolean
-        get() =
-            journal?.entries?.any { (key, entry) ->
-                key.startsWith("new:") && entry.pending?.firstInput != null
-            } == true
+        get() = journal?.followUp != null
 
     internal val canReceiveShare: Boolean
         get() {
@@ -405,10 +427,25 @@ internal constructor(
             ?.takeIf { it.startsWith("new:") }
             ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
-    fun canSend(target: ComposerTarget): Boolean {
-        val entry = entry(target)
-        val draftKey = draftKey(target)
-        val attachments = journal?.drafts?.get(draftKey)?.attachments.orEmpty()
+    internal fun draft(target: ComposerTarget): EditableComposerDraft? =
+        journal?.drafts?.get(draftKey(target))
+
+    internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
+
+    internal fun canAddFeedback(target: ComposerTarget): Boolean {
+        val journal = journal ?: return target.fork == null
+        val key = target.draftKey(journal)
+        val draft = journal.drafts[key]
+        if (target.fork != null && (draft == null || journal.entries[key]?.pending != null)) {
+            return false
+        }
+        return synchronization[key] != ComposerSync.Unsupported && draft?.structuredParts == null
+    }
+
+    internal fun canStartSend(
+        target: ComposerTarget,
+        entry: ComposerEntry,
+    ): Boolean {
         return journal != null &&
             (target.fork == null || target.key in journal.drafts) &&
             (target.key !in busy || target.key in checking) &&
@@ -419,13 +456,23 @@ internal constructor(
                 target.fork != null ||
                 !firstInputPending) &&
             target.threadId?.let(::pendingFirstInputKey) == null &&
-            (entry.createdThreadId == null || target.suggestionId != null) &&
-            readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
+            (entry.createdThreadId == null || target.suggestionId != null)
+    }
+
+    fun canSend(target: ComposerTarget): Boolean {
+        val entry = entry(target)
+        if (!canStartSend(target, entry)) return false
+        val draftKey = draftKey(target)
+        val draft = journal?.drafts?.get(draftKey)
+        val attachments = draft?.attachments.orEmpty()
+        return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
+            !attachments.voiceOverLimit &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||
-                journal.drafts[draftKey]?.hasStructuredContent == true)
+                draft?.hasFeedback == true ||
+                draft?.hasStructuredContent == true)
     }
 }
 

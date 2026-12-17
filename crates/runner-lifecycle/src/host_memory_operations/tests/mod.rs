@@ -5,6 +5,7 @@ mod refresh;
 mod retirement;
 mod settlement;
 
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +20,24 @@ use crate::host_memory_policy::HostMemoryBounds;
 use crate::test_fixtures::memory_observation::FileMemoryObservationSource as FileSource;
 
 const MIB: u64 = 1024 * 1024;
+
+fn blocked_write_pair() -> (UnixStream, UnixStream) {
+    use nix::sys::socket::{getsockopt, setsockopt, sockopt::SndBuf};
+
+    let (writer, reader) = UnixStream::pair().unwrap();
+    // Reading the first byte must still leave the 1 MiB write blocked until drain.
+    setsockopt(&writer, SndBuf, &4096).unwrap();
+    let capacity = getsockopt(&writer, SndBuf).unwrap();
+    assert!(capacity < 64 * 1024, "unexpected SO_SNDBUF: {capacity}");
+
+    writer
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    reader
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    (writer, reader)
+}
 
 // Synthetic measured-input/availability fixtures, never production calibration.
 fn policy() -> MemoryOperationPolicy {

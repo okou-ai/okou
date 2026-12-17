@@ -1,3 +1,4 @@
+import { createThreadConnectorSignals } from "./chat-page/thread-connector-signals.ts";
 import { parseTrustedPlatformLink } from "./chat-page/trusted-platform-url.ts";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { command } from "ccstate";
@@ -20,7 +21,6 @@ import {
 } from "./chat-page/connector-account-action-block.ts";
 import {
   createElicitationActionSignals,
-  mcpFormElicitationEnabled$,
   parseElicitationActionUrl,
 } from "./chat-page/elicitation-action-block.ts";
 import { updatePage$ } from "./react-router.ts";
@@ -42,7 +42,7 @@ const loadApprovalCard$ = command(
       [200, 404],
       signal,
     );
-    if (thread.status === 404) {
+    if (thread.status === 404 || thread.body.hidden) {
       return null;
     }
 
@@ -59,18 +59,24 @@ const loadApprovalCard$ = command(
     }
     const elicitation = parseElicitationActionUrl(link, context);
     if (elicitation.status === "valid") {
-      if (!(await get(mcpFormElicitationEnabled$))) {
+      const signals = createElicitationActionSignals(elicitation.descriptor);
+      if (!(await set(signals.load$, signal))) {
         return null;
       }
       return createElement(ElicitationActionCard, {
-        signals: createElicitationActionSignals(elicitation.descriptor),
+        signals,
         variant: "standalone",
       });
     }
     const account = parseConnectorAccountActionUrl(link, context);
     if (account.status === "valid") {
-      const signals = createConnectorAccountActionSignals(account.descriptor);
-      set(signals.subscribe$, signal);
+      const shared = createThreadConnectorSignals();
+      const signals = createConnectorAccountActionSignals(
+        account.descriptor,
+        shared,
+      );
+      set(shared.subscribe$, signal);
+      set(shared.subscribeAccess$, signal);
       return createElement(ConnectorAccountActionCard, { signals });
     }
     return null;
@@ -84,7 +90,10 @@ export const setupStandaloneChatApprovalPage$ = command(
     const page = card
       ? createElement(
           "main",
-          { className: "mx-auto w-full max-w-xl p-6 pt-safe-offset-8" },
+          {
+            className:
+              "mx-auto min-h-0 w-full max-w-xl overflow-y-auto p-6 pt-safe-offset-8",
+          },
           card,
         )
       : createElement(NotFoundPage);

@@ -2,7 +2,11 @@ import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
 import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "../illustration-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+  TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+} from "../illustration-template-items";
 import { officialStaticTemplatePreview } from "../official-static-template-preview";
 import { isOfficialTemplatePreviewUrl } from "../official-template-preview";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "../presentation-template-items";
@@ -10,7 +14,7 @@ import { WEBSITE_TEMPLATE_ITEMS } from "../website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "../workflow-template-items";
 
 describe("builtin templates catalog", () => {
-  it("projects all five curated template catalogs into the API schema without server-only fields", () => {
+  it("projects the curated template catalogs into the API schema without server-only fields", () => {
     const payload = buildBuiltinTemplatesResponse();
     const parsed = builtinTemplatesResponseSchema.parse(payload);
 
@@ -21,10 +25,57 @@ describe("builtin templates catalog", () => {
     expect(parsed.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
+    expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
+    expect(parsed.technicalImages).toMatchObject(
+      [
+        "image-style:exploded-view",
+        "image-style:technical-blueprint",
+        "image-style:wireframe-3d",
+        "image-style:cutaway-view",
+        "image-style:flow-visualization",
+      ].map((illustrationStyleId) => {
+        return { illustrationStyleId, width: 1448, height: 1086 };
+      }),
+    );
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");
     expect(payload.workflows[0]).not.toHaveProperty("promptGuidance");
+  });
+
+  it("delivers optional video previews alongside the website posters", () => {
+    const { websites } = builtinTemplatesResponseSchema.parse(
+      buildBuiltinTemplatesResponse(),
+    );
+    const clips = websites.filter((item) => {
+      return item.previewVideoUrl !== undefined;
+    });
+    expect(clips.length).toBeGreaterThan(0);
+    for (const item of clips) {
+      expect(item.previewVideoUrl).toMatch(
+        /^https:\/\/static\.vm0\.io\/vm0\/artifact-templates\/website\/motion\/[a-z-]+-[a-f0-9]{12}\.mp4$/u,
+      );
+      expect(item.previewImageUrl).toBeTruthy();
+    }
+    expect(
+      websites.some((item) => {
+        return !item.previewVideoUrl;
+      }),
+    ).toBe(true);
+  });
+
+  it("preserves the original presentation cover for previously sent Ambient links", () => {
+    const url = new URL(
+      "https://static.vm0.io/vm0/artifact-templates/presentation/d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
+    );
+    expect(officialStaticTemplatePreview(url)).toMatchObject({
+      artifactKind: "presentation-html",
+      previewImageUrl:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/cd3eacb0-807b-5d98-a1b4-2f249117cd4f/ambient-tide.png",
+    });
+    expect(
+      officialStaticTemplatePreview(new URL("other.html", url)),
+    ).toBeNull();
   });
 
   it("keeps official preview allowlist synchronized with presentation and illustration catalogs", () => {
@@ -37,7 +88,11 @@ describe("builtin templates catalog", () => {
         previewImageUrl: item.previewImage,
       });
     }
-    for (const item of ILLUSTRATION_TEMPLATE_ITEMS) {
+    for (const item of [
+      ...ILLUSTRATION_TEMPLATE_ITEMS,
+      ...POSTER_TEMPLATE_ITEMS,
+      ...TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+    ]) {
       for (const url of item.previewImages) {
         expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);
       }

@@ -409,7 +409,7 @@ export const apiConnectorsHandlers = [
   mockApi(connectorCatalogContract.release, ({ respond }) => {
     return respond(200, {
       catalog: {
-        schemaVersion: 4,
+        schemaVersion: 5,
         catalogVersion: "2026-11-03.1",
         catalogDigest: `sha256:${"a".repeat(64)}`,
       },

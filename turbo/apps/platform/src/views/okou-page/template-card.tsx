@@ -80,8 +80,8 @@ export function TemplateCard({
   description,
   slot,
   ratio,
-  coverClassName,
   children,
+  opensDialog = false,
   onSelect,
 }: {
   readonly title: string;
@@ -90,8 +90,9 @@ export function TemplateCard({
   readonly description?: string;
   readonly slot?: string;
   readonly ratio: string;
-  readonly coverClassName?: string;
   readonly children: ReactNode;
+  /** The card opens a dialog, such as its template's preview, instead of acting at once. */
+  readonly opensDialog?: boolean;
   readonly onSelect: () => void;
 }) {
   return (
@@ -101,10 +102,11 @@ export function TemplateCard({
       data-slot={slot}
       aria-label={label}
       aria-description={description}
+      aria-haspopup={opensDialog ? "dialog" : undefined}
       className={TEMPLATE_CARD}
       onClick={onSelect}
     >
-      <TemplateCardFace title={title} ratio={ratio} className={coverClassName}>
+      <TemplateCardFace title={title} ratio={ratio}>
         {children}
       </TemplateCardFace>
     </Button>

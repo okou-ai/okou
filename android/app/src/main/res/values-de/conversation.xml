@@ -58,13 +58,7 @@
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
     <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
     <string name="conversation_code_generic">Code</string>
-    <string name="conversation_code_copy">Code kopieren</string>
-    <string name="conversation_code_copied">Code kopiert</string>
-    <string name="conversation_code_copy_failed">Code konnte nicht kopiert werden</string>
     <string name="conversation_table">Tabelle</string>
-    <string name="conversation_table_copy">Tabelle kopieren</string>
-    <string name="conversation_table_copied">Tabelle kopiert</string>
-    <string name="conversation_table_copy_failed">Tabelle konnte nicht kopiert werden</string>
     <string name="conversation_mermaid_show_source">Quellcode anzeigen</string>
     <string name="conversation_mermaid_hide_source">Quellcode ausblenden</string>
     <string name="conversation_mermaid_unavailable">Dieses Diagramm konnte nicht dargestellt werden</string>
@@ -76,6 +70,7 @@
     </plurals>
     <string name="conversation_code_view">Vollständigen Code ansehen</string>
     <string name="conversation_code_full">Vollständiger Code</string>
+    <string name="conversation_code_loading">Code wird geladen…</string>
     <string name="conversation_code_expand">Codeansicht erweitern</string>
     <string name="conversation_code_collapse">Codeansicht verkleinern</string>
     <string name="conversation_feedback_suggestion">Vorschlag</string>
@@ -98,4 +93,12 @@
     </plurals>
     <string name="conversation_task_completed">Abgeschlossen</string>
     <string name="conversation_task_incomplete">Nicht abgeschlossen</string>
+    <string name="conversation_selection_quote">Zitieren</string>
+    <string name="conversation_selection_fork">Verzweigen</string>
+    <string name="composer_quote_note_hint">Frage oder Kommentar zu diesem Zitat</string>
+    <string name="composer_quote_remove">Zitat entfernen</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d Zitat</item>
+        <item quantity="other">%1$d Zitate</item>
+    </plurals>
 </resources>

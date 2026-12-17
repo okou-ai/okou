@@ -9,6 +9,8 @@ import {
 } from "@okouai/browser-extension-client";
 import {
   browserChatWindow,
+  browserChatWindowColumns,
+  clearedBrowserWindowValues,
   type BrowserChatWindow,
 } from "./browser-chat-session";
 import {
@@ -102,28 +104,22 @@ const RETIREMENT_PROVIDER_ERROR_CODES = Object.freeze([
   "BROWSER_USE_TIMEOUT",
 ]);
 
+const NATIVE_HEALTH_ERROR_CLASSES = [
+  [CdpConnectionError, "CdpConnectionError"],
+  [BrowserBridgeError, "BrowserBridgeError"],
+  [ZodError, "ZodError"],
+  [DOMException, "DOMException"],
+  [TypeError, "TypeError"],
+  [SyntaxError, "SyntaxError"],
+  [RangeError, "RangeError"],
+] as const;
+
 /** Class names are fixed labels, never arbitrary provider-controlled names. */
 function nativeHealthErrorClass(error: unknown) {
-  if (error instanceof CdpConnectionError) {
-    return "CdpConnectionError";
-  }
-  if (error instanceof BrowserBridgeError) {
-    return "BrowserBridgeError";
-  }
-  if (error instanceof ZodError) {
-    return "ZodError";
-  }
-  if (error instanceof DOMException) {
-    return "DOMException";
-  }
-  if (error instanceof TypeError) {
-    return "TypeError";
-  }
-  if (error instanceof SyntaxError) {
-    return "SyntaxError";
-  }
-  if (error instanceof RangeError) {
-    return "RangeError";
+  for (const [ErrorType, label] of NATIVE_HEALTH_ERROR_CLASSES) {
+    if (error instanceof ErrorType) {
+      return label;
+    }
   }
   return error instanceof Error ? "Error" : "unknown";
 }
@@ -238,6 +234,20 @@ function exactProfile(profile: Profile) {
     profile.providerSessionId === null
       ? isNull(profiles.providerSessionId)
       : eq(profiles.providerSessionId, profile.providerSessionId),
+  );
+}
+
+function exactProfileExists(profile: Profile, expiredAt?: Date) {
+  return exists(
+    new QueryBuilder()
+      .select({ id: profiles.id })
+      .from(profiles)
+      .where(
+        and(
+          exactProfile(profile),
+          expiredAt ? lte(profiles.timeoutAt, expiredAt) : undefined,
+        ),
+      ),
   );
 }
 
@@ -398,6 +408,7 @@ const claimBrowserWindowRetirement$ = command(
         : null;
     signal.throwIfAborted();
     const at = nowDate();
+    const instanceExpired = exactProfileExists(profile, at);
     // Claim retirement and publish recovery in one UPDATE of this chat row.
     progress.phase = "claim-retirement";
     const [closing] = await db
@@ -413,30 +424,16 @@ const claimBrowserWindowRetirement$ = command(
           eq(windows.state, "active"),
           or(
             lte(windows.expiresAt, at),
-            exists(
-              new QueryBuilder()
-                .select({ id: profiles.id })
-                .from(profiles)
-                .where(and(exactProfile(profile), lte(profiles.timeoutAt, at))),
-            ),
+            instanceExpired,
             orphanedWindow(),
             nativeMissing ? eq(windows.state, "active") : undefined,
           ),
         ),
       )
       .returning({
-        chatThreadId: windows.chatThreadId,
-        instanceId: windows.instanceId,
-        state: windows.state,
-        primaryWindowId: windows.primaryWindowId,
-        expiresAt: windows.expiresAt,
+        ...browserChatWindowColumns(windows),
         idleExpired: lte(windows.expiresAt, at).mapWith(pgBooleanDecoder),
-        instanceExpired: exists(
-          new QueryBuilder()
-            .select({ id: profiles.id })
-            .from(profiles)
-            .where(and(exactProfile(profile), lte(profiles.timeoutAt, at))),
-        ).mapWith(pgBooleanDecoder),
+        instanceExpired: instanceExpired.mapWith(pgBooleanDecoder),
         threadDeleted: orphanedWindow().mapWith(pgBooleanDecoder),
       });
     signal.throwIfAborted();
@@ -480,12 +477,7 @@ const markBrowserProviderGone$ = command(
         and(
           eq(windows.instanceId, profile.instanceId),
           eq(windows.state, "active"),
-          exists(
-            new QueryBuilder()
-              .select({ id: profiles.id })
-              .from(profiles)
-              .where(exactProfile(profile)),
-          ),
+          exactProfileExists(profile),
         ),
       )
       .returning({
@@ -536,13 +528,7 @@ const retireBrowserWindow$ = command(
     const identity = browserLifetime(owner, profile, target.window);
     progress.phase = "read-window";
     const [currentRow] = await get(db$)
-      .select({
-        chatThreadId: windows.chatThreadId,
-        instanceId: windows.instanceId,
-        state: windows.state,
-        primaryWindowId: windows.primaryWindowId,
-        expiresAt: windows.expiresAt,
-      })
+      .select(browserChatWindowColumns(windows))
       .from(windows)
       .where(identity)
       .limit(1);
@@ -621,19 +607,12 @@ const retireBrowserWindow$ = command(
     }
     // Recovery uses only an accepted snapshot, even if fresh capture failed.
     progress.phase = "release-window";
-    const [closed] = await set(writeDb$)
+    const closed = await set(writeDb$)
       .update(windows)
-      .set({
-        instanceId: null,
-        state: null,
-        primaryWindowId: null,
-        expiresAt: null,
-        updatedAt: nowDate(),
-      })
-      .where(and(identity, eq(windows.state, "closing")))
-      .returning({ id: windows.chatThreadId });
+      .set(clearedBrowserWindowValues(nowDate()))
+      .where(and(identity, eq(windows.state, "closing")));
     signal.throwIfAborted();
-    if (!closed) {
+    if (!closed.rowCount) {
       return "unchanged";
     }
     recordBrowserLifecycleFact({
@@ -679,8 +658,7 @@ const stopEmptyBrowser$ = command(
               eq(profiles.status, "active"),
               noWindows("active"),
             ),
-          )
-          .returning({ id: profiles.id }),
+          ),
       );
       signal.throwIfAborted();
       if (!claim.ok) {
@@ -689,7 +667,7 @@ const stopEmptyBrowser$ = command(
         }
         throw claim.error;
       }
-      if (claim.value.length === 0) {
+      if ((claim.value.rowCount ?? 0) === 0) {
         return false;
       }
       if (!skipActiveClaimInvalidation) {
@@ -749,13 +727,7 @@ const stopEmptyBrowser$ = command(
     const closed = db.$with("closed_browser_windows").as(
       db
         .update(windows)
-        .set({
-          instanceId: null,
-          state: null,
-          primaryWindowId: null,
-          expiresAt: null,
-          updatedAt: nowDate(),
-        })
+        .set(clearedBrowserWindowValues(nowDate()))
         .where(
           and(
             eq(windows.instanceId, candidate.instanceId),
@@ -935,40 +907,6 @@ const recoverBrowserCreations$ = command(
   },
 );
 
-function browserStopCondition(
-  owner: Owner | null,
-  closedInstances: readonly string[],
-  at: Date,
-) {
-  return and(
-    ownerScope(owner),
-    isNotNull(profiles.providerSessionId),
-    noWindows("active"),
-    or(
-      eq(profiles.status, "stopping"),
-      and(
-        eq(profiles.status, "active"),
-        or(
-          // Fresh setup keeps its deadline; final retirement stops immediately.
-          lte(profiles.creationExpiresAt, at),
-          inArray(profiles.instanceId, closedInstances),
-          exists(
-            new QueryBuilder()
-              .select({ id: windows.chatThreadId })
-              .from(windows)
-              .where(
-                and(
-                  eq(windows.instanceId, profiles.instanceId),
-                  eq(windows.state, "closing"),
-                ),
-              ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 const reconcileBrowserWindow$ = command(
   async (
     { set },
@@ -1114,13 +1052,7 @@ const reconcileBrowserWindows$ = command(
     const rows = await get(db$)
       .select({
         profile: profiles,
-        window: {
-          chatThreadId: windows.chatThreadId,
-          instanceId: windows.instanceId,
-          state: windows.state,
-          primaryWindowId: windows.primaryWindowId,
-          expiresAt: windows.expiresAt,
-        },
+        window: browserChatWindowColumns(windows),
         threadId: chatThreads.id,
       })
       .from(windows)
@@ -1168,7 +1100,35 @@ const reconcileBrowserWindows$ = command(
     const empty = await get(db$)
       .select()
       .from(profiles)
-      .where(browserStopCondition(owner, reconciled.closedInstances, nowDate()))
+      .where(
+        and(
+          ownerScope(owner),
+          isNotNull(profiles.providerSessionId),
+          noWindows("active"),
+          or(
+            eq(profiles.status, "stopping"),
+            and(
+              eq(profiles.status, "active"),
+              or(
+                // Fresh setup keeps its deadline; final retirement stops immediately.
+                lte(profiles.creationExpiresAt, nowDate()),
+                inArray(profiles.instanceId, reconciled.closedInstances),
+                exists(
+                  new QueryBuilder()
+                    .select({ id: windows.chatThreadId })
+                    .from(windows)
+                    .where(
+                      and(
+                        eq(windows.instanceId, profiles.instanceId),
+                        eq(windows.state, "closing"),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
       .orderBy(profiles.updatedAt)
       .limit(BATCH_SIZE);
     signal.throwIfAborted();

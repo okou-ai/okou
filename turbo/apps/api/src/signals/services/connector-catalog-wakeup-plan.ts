@@ -1,16 +1,15 @@
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import {
   orgCustomConnectorOauthConfigs,
   type OrgCustomConnectorOAuthProviderAdapter,
 } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { and, eq } from "drizzle-orm";
-import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogView } from "./connector-catalog-view";
 
 import type { CustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "./feishu-custom-connector-permissions";
 import type { ConnectorRuntimeWakeupBusinessArgs } from "./connector-runtime-wakeup.service";
-import { createAcceptedConnectorServerFirewallCatalog } from "./connector-server-firewall-catalog.service";
+import { createAcceptedConnectorServerFirewallCatalogFromConnectors } from "./connector-server-firewall-catalog.service";
 
 type CustomConnectorWakeupRow = Pick<
   typeof orgCustomConnectors.$inferSelect,
@@ -25,11 +24,11 @@ type CustomConnectorWakeupRow = Pick<
 };
 
 export function customCatalogWakeupReadPlan(
-  artifact: ConnectorCatalogArtifact,
+  artifact: ConnectorCatalogView["artifact"],
 ) {
   return {
-    catalog: createAcceptedConnectorServerFirewallCatalog({
-      artifact,
+    catalog: createAcceptedConnectorServerFirewallCatalogFromConnectors({
+      connectors: artifact.connectors,
       runtimeMethodsForSlug: () => {
         return [];
       },
@@ -48,13 +47,6 @@ export function customCatalogWakeupReadPlan(
       eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
     ),
     condition: eq(orgCustomConnectors.enabled, true),
-  };
-}
-
-export function catalogWakeupRunColumns() {
-  return {
-    runId: activeAgentRuns.runId,
-    runnerGroup: activeAgentRuns.runnerGroup,
   };
 }
 

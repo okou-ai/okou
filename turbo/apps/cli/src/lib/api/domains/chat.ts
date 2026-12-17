@@ -302,7 +302,7 @@ export async function updateChatThreadModelSelection(options: {
   threadId: string;
   model: string | null;
   reasoningEffort?: ReasoningEffort;
-}): Promise<{ threadId: string; selectedModel: string | null }> {
+}): Promise<void> {
   const config = await getClientConfig();
   const client = initClient(chatThreadModelSelectionContract, config);
   // The API validates the ID against the global model catalog.
@@ -316,10 +316,7 @@ export async function updateChatThreadModelSelection(options: {
     },
   });
   if (result.status === 204) {
-    return {
-      threadId: options.threadId,
-      selectedModel: options.model,
-    };
+    return;
   }
   handleError(result, "Failed to update chat thread model");
 }

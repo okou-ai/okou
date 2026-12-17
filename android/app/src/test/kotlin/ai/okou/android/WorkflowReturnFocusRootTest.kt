@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -254,9 +256,13 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 1f,
             )
 
-            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            compose
+                .onNodeWithTag("workflow_tab_automations")
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeByFrame()
-            compose.onNodeWithText("Add automation").performClick()
+            compose
+                .onNodeWithText("Add automation")
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true
@@ -273,8 +279,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         val started = AtomicReference<String?>(null)
         val workflowResponse = chatsFixture.commandResponse
         chatsFixture.commandResponse = { request ->
-            val url = request.requestUrl
-            val path = url?.encodedPath
+            val path = request.requestUrl?.encodedPath
             if (
                 request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
             ) {
@@ -282,35 +287,28 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 if (path == "/api/chat-threads" || wire["destination"] != null) {
                     val threadId = wire["clientThreadId"]?.jsonPrimitive?.content
                     if (threadId != null && started.compareAndSet(null, threadId)) {
-                        chatsFixture.historyThreadIds += threadId
+                        chatsFixture.setHistoryEvents(
+                            threadId,
+                            listOf(
+                                historyEventWire(
+                                    id = HISTORY_RUN,
+                                    seq = 1,
+                                    thread = threadId,
+                                    type = "input.automation",
+                                    payload =
+                                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
+                                ),
+                                historyEventWire(
+                                    thread = threadId,
+                                    type = "run.completed",
+                                    payload = "null",
+                                ),
+                            ),
+                        )
                     }
                 }
             }
-            val startedId = started.get()
-            if (
-                request.method == "GET" &&
-                    startedId != null &&
-                    path == "/api/chat-threads/$startedId/event-rows"
-            ) {
-                val rows =
-                    if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L) {
-                        val launch =
-                            historyEventWire(
-                                id = HISTORY_RUN,
-                                seq = 1,
-                                thread = startedId,
-                                type = "input.automation",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_SHARED","workflowName":"$sharedTitle"}]}}""",
-                            )
-                        "$launch,${historyEventWire(thread = startedId, type = "run.completed", payload = "null")}"
-                    } else ""
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-                )
-            } else {
-                workflowResponse(request)
-            }
+            workflowResponse(request)
         }
 
         app.gate.countDown()
@@ -371,7 +369,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
         workflowTitle.assertIsDisplayed().assertTextContains(sharedTitle)
 
         val gesture = PredictiveBackGesture(compose)
-        gesture.assertShrinks(workflowTitle)
+        gesture.assertSlides(workflowTitle)
         compose.onNodeWithTag("chat_artifact_resources", useUnmergedTree = true).assertExists()
         gesture.commit()
         waitForTag("chat_artifact_resources")

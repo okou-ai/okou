@@ -1,10 +1,7 @@
-import { object, string, uuid, type infer as zInfer } from "zod";
-
-export const wechatDeliveryTargetSchema = object({
-  connectionId: uuid(),
-  generation: uuid(),
-  contextId: uuid(),
-  senderId: string(),
-  messageId: string(),
-});
-export type WechatDeliveryTarget = zInfer<typeof wechatDeliveryTargetSchema>;
+export interface WechatDeliveryTarget {
+  readonly connectionId: string;
+  readonly generation: string;
+  readonly contextId: string;
+  readonly senderId: string;
+  readonly messageId: string;
+}

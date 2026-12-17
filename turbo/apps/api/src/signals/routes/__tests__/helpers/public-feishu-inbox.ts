@@ -270,27 +270,17 @@ export async function createFeishuPublicInbox(
         [200],
       );
     }
-    const cliAgentType = execution.cliAgentType ?? "claude-code";
-    const sessionId =
-      cliAgentType === "pi"
-        ? feishuThread(execution)
-        : `feishu-native-${execution.runId}`;
     await callbacks.requestAgentComplete(
       {
         runId: execution.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType,
-          cliAgentSessionId: sessionId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
         ...(answer ? { lastEventSequence: 1 } : {}),
       },
       headers,
       [200],
     );
     await flushWaitUntilForTest();
-    return sessionId;
   }
 
   return {
@@ -326,7 +316,7 @@ export async function createFeishuPublicInbox(
         .receivedDispatches(owner.runnerGroup)
         .filter((dispatch) => {
           return (
-            dispatch.executionContext.appendSystemPrompt?.includes(
+            dispatch.executionContext.platformEnvironment.OKOU_RUN_CONTEXT?.includes(
               `You are currently running inside: ${integration}`,
             ) ?? false
           );

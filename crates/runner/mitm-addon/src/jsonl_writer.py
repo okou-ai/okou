@@ -4,8 +4,6 @@ import os
 import queue
 import threading
 import time
-from collections.abc import Collection, Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 
 import addon_process_logging
@@ -28,11 +26,10 @@ class _WriteItem:
 
 @dataclass
 class _PathProgress:
-    """Sequence progress retained until completion and the final flush pin retire."""
+    """Sequence progress while this path has outstanding writes."""
 
-    accepted: int = 0
+    accepted: int
     completed: int = 0
-    flush_waiters: int = 0
 
 
 @dataclass(eq=False)
@@ -78,9 +75,9 @@ def write_jsonl_line(log_path: str, line: bytes, log_name: str) -> None:
     the worker can leave the entry unaccepted. ``log_name`` supplies warning context,
     but not every rejection emits one.
 
-    Flush operations wait only for writes that were accepted, so they can succeed
-    even if this call was rejected. Processing an accepted write, including a failed
-    append attempt, does not guarantee persistence.
+    A flush boundary covers only accepted writes, so it can be processed even
+    if this call was rejected. Processing includes failed append attempts and
+    does not guarantee persistence.
     """
     global _pending_bytes, _queued_writes
 
@@ -112,7 +109,10 @@ def write_jsonl_line(log_path: str, line: bytes, log_name: str) -> None:
                 sequence=sequence,
             )
             _queue.put_nowait(item)
-            _path_progress_locked(log_path).accepted = sequence
+            if progress is None:
+                _progress_by_path[log_path] = _PathProgress(accepted=sequence)
+            else:
+                progress.accepted = sequence
             _pending_bytes += line_size
             _queued_writes += 1
 
@@ -124,8 +124,8 @@ def capture_flush_boundary(log_path: str) -> FlushBoundary | None:
     """Admit an observer without I/O; cancellation cannot release its writer slot.
 
     Completion includes failed append attempts, not successful persistence. The
-    writer retires tickets and their sequence pins only after the captured prefix
-    is processed, even when the control connection no longer exists.
+    writer retires tickets only after the captured prefix is processed, even
+    when the control connection no longer exists.
     """
     with _condition:
         if len(_pending_flushes) >= MAX_PENDING_FLUSHES:
@@ -135,53 +135,8 @@ def capture_flush_boundary(log_path: str) -> FlushBoundary | None:
         pending = target - (progress.completed if progress is not None else 0)
         boundary = FlushBoundary(log_path, target, pending)
         if pending:
-            _increment_flush_waiter_locked(log_path)
             _pending_flushes.append(boundary)
         return boundary
-
-
-def flush_log_path(log_path: str, *, timeout: float | None = None) -> bool:
-    """Wait until writes accepted so far for ``log_path`` have been processed.
-
-    Processing includes append attempts that fail. Those failures are reported
-    through addon process events and do not affect the return value. Return
-    ``False`` only when a configured timeout expires with accepted writes still
-    pending; ``True`` does not confirm that every line was persisted.
-    """
-    if not log_path:
-        return True
-
-    with _condition:
-        progress = _path_progress_locked(log_path)
-        target = progress.accepted
-        deadline = None if timeout is None else time.monotonic() + timeout
-        with _pin_flush_paths_locked((log_path,)):
-            while progress.completed < target:
-                if deadline is None:
-                    _condition.wait()
-                    continue
-
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    return False
-                _condition.wait(remaining)
-            return True
-
-
-def flush_all_logs() -> None:
-    """Wait until writes accepted so far for every path have been processed.
-
-    Processing includes append attempts that fail. Those failures are reported
-    through addon process events, and returning does not confirm that every line
-    was persisted.
-    """
-    with _condition:
-        targets = {path: progress.accepted for path, progress in _progress_by_path.items()}
-        with _pin_flush_paths_locked(targets):
-            while any(
-                _progress_by_path[path].completed < target for path, target in targets.items()
-            ):
-                _condition.wait()
 
 
 def shutdown_writer(*, timeout: float | None = SHUTDOWN_JOIN_TIMEOUT_SECONDS) -> bool:
@@ -407,51 +362,12 @@ def _complete_batch(items: list[_WriteItem]) -> None:
             )
             if boundary.pending == 0:
                 _pending_flushes.remove(boundary)
-                _decrement_flush_waiter_locked(boundary.log_path)
+        # Once a path catches up, every ticket for its prefix has retired.
         for log_path in completed_by_path:
-            _prune_completed_path_locked(log_path)
+            progress = _progress_by_path[log_path]
+            if progress.completed == progress.accepted:
+                del _progress_by_path[log_path]
         _condition.notify_all()
-
-
-def _path_progress_locked(log_path: str) -> _PathProgress:
-    progress = _progress_by_path.get(log_path)
-    if progress is None:
-        progress = _PathProgress()
-        _progress_by_path[log_path] = progress
-    return progress
-
-
-@contextmanager
-def _pin_flush_paths_locked(paths: Collection[str]) -> Iterator[None]:
-    """Hold the captured paths' sequence progress for a synchronous wait."""
-    for path in paths:
-        _increment_flush_waiter_locked(path)
-    try:
-        yield
-    finally:
-        for path in paths:
-            _decrement_flush_waiter_locked(path)
-        for path in paths:
-            _prune_completed_path_locked(path)
-
-
-def _increment_flush_waiter_locked(log_path: str) -> None:
-    _path_progress_locked(log_path).flush_waiters += 1
-
-
-def _decrement_flush_waiter_locked(log_path: str) -> None:
-    progress = _progress_by_path[log_path]
-    progress.flush_waiters = max(0, progress.flush_waiters - 1)
-
-
-def _prune_completed_path_locked(log_path: str) -> None:
-    progress = _progress_by_path.get(log_path)
-    if (
-        progress is not None
-        and progress.flush_waiters == 0
-        and progress.completed >= progress.accepted
-    ):
-        del _progress_by_path[log_path]
 
 
 def _warn_drop_once(log_name: str) -> None:

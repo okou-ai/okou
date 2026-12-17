@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.12.99](https://github.com/okou-ai/okou/compare/runner-host-v0.12.98...runner-host-v0.12.99) (2026-12-17)
+
+## [0.12.98](https://github.com/okou-ai/okou/compare/runner-host-v0.12.97...runner-host-v0.12.98) (2026-12-17)
+
+## [0.12.97](https://github.com/okou-ai/okou/compare/runner-host-v0.12.96...runner-host-v0.12.97) (2026-12-16)
+
+## [0.12.96](https://github.com/okou-ai/okou/compare/runner-host-v0.12.95...runner-host-v0.12.96) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.12.95](https://github.com/okou-ai/okou/compare/runner-host-v0.12.94...runner-host-v0.12.95) (2026-12-16)
+
+## [0.12.94](https://github.com/okou-ai/okou/compare/runner-host-v0.12.93...runner-host-v0.12.94) (2026-12-16)
+
+## [0.12.93](https://github.com/okou-ai/okou/compare/runner-host-v0.12.92...runner-host-v0.12.93) (2026-12-16)
+
+## [0.12.92](https://github.com/okou-ai/okou/compare/runner-host-v0.12.91...runner-host-v0.12.92) (2026-12-15)
+
+## [0.12.91](https://github.com/okou-ai/okou/compare/runner-host-v0.12.90...runner-host-v0.12.91) (2026-12-15)
+
+## [0.12.90](https://github.com/okou-ai/okou/compare/runner-host-v0.12.89...runner-host-v0.12.90) (2026-12-15)
+
+## [0.12.89](https://github.com/okou-ai/okou/compare/runner-host-v0.12.88...runner-host-v0.12.89) (2026-12-15)
+
+## [0.12.88](https://github.com/okou-ai/okou/compare/runner-host-v0.12.87...runner-host-v0.12.88) (2026-12-15)
+
+## [0.12.87](https://github.com/okou-ai/okou/compare/runner-host-v0.12.86...runner-host-v0.12.87) (2026-12-14)
+
+## [0.12.86](https://github.com/okou-ai/okou/compare/runner-host-v0.12.85...runner-host-v0.12.86) (2026-12-14)
+
 ## [0.12.85](https://github.com/okou-ai/okou/compare/runner-host-v0.12.84...runner-host-v0.12.85) (2026-12-13)
 
 

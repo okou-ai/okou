@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEventsEventsItem
+import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
@@ -52,6 +53,8 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
+// Reserve one of 999 SQLite bind parameters for the workspace scope.
+private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private const val MAX_READING_ANCHORS = 200
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
@@ -85,7 +88,14 @@ internal data class PreparedChatList(
 
 internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
-internal class HistoryReadRequest(val order: Long, val detailOnly: Boolean)
+internal class HistoryReadRequest(
+    val order: Long,
+    val detailOnly: Boolean,
+    internal val detailThreadId: String? = null,
+) {
+    // Guarded by ChatCacheStore.Lease.leaseGuard.
+    internal var detailAccessConfirmed = false
+}
 
 // Even a chat with no stored rows belongs to a request. Local read failures and database
 // recovery can invalidate an incremental cursor, but cannot reconfirm access.
@@ -330,19 +340,25 @@ internal constructor(
         var failed = false
     }
 
+    private class HistoryReadState(
+        val cacheIds: MutableSet<String>,
+        val deletionOverlapIds: MutableSet<String>? = null,
+    )
+
     inner class Lease
     internal constructor(
         private val key: String,
         private val authorization: String,
         private val authorized: () -> Boolean,
-    ) : AutoCloseable {
+    ) : AutoCloseable, ArtifactCatalogCache {
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
+
         // Each request owns its registration. Invalidating a chat touches one set per
         // live batch, without scanning the other chats or retaining past requests.
         private var historyRequestOrder = 0L
-        private val historyReads = WeakHashMap<HistoryReadRequest, MutableSet<String>>()
+        private val historyReads = WeakHashMap<HistoryReadRequest, HistoryReadState>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -407,7 +423,7 @@ internal constructor(
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
                 ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
 
-        internal suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
+        override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
             withContext(dispatcher) {
                 readSnapshot(this@Lease) { dao ->
                     val catalog = dao.artifactCatalog(key, threadId)
@@ -430,7 +446,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun saveArtifactCatalog(
+        override suspend fun saveArtifactCatalog(
             threadId: String,
             snapshot: ConfirmedArtifactCatalog,
             appendedTo: ConfirmedArtifactCatalog?,
@@ -480,7 +496,7 @@ internal constructor(
             }
         }
 
-        internal suspend fun deleteArtifactCatalog(threadId: String? = null) =
+        override suspend fun deleteArtifactCatalog(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     if (threadId == null) dao.deleteArtifactCatalogs(key)
@@ -488,15 +504,16 @@ internal constructor(
                     true
                 }
             }
+        }
 
-        internal suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
+        override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
             loadChatRelations(threadId)?.let {
                 ConfirmedRelatedChats(it.created, it.communicating).takeIf { related ->
                     related.oldestConfirmation != null
                 }
             }
 
-        internal suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources? =
+        override suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources? =
             loadChatRelations(threadId)?.workflows
 
         private suspend fun loadChatRelations(threadId: String): CachedChatRelations? =
@@ -516,15 +533,18 @@ internal constructor(
                     }
                 }
 
-        internal suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) =
+        override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
             updateChatRelations(threadId) {
                 it.copy(created = data?.created, communicating = data?.communicating)
             }
+        }
 
-        internal suspend fun saveWorkflowResources(
+        override suspend fun saveWorkflowResources(
             threadId: String,
             data: ConfirmedWorkflowResources,
-        ) = updateChatRelations(threadId) { it.copy(workflows = data) }
+        ) {
+            updateChatRelations(threadId) { it.copy(workflows = data) }
+        }
 
         private suspend fun updateChatRelations(
             threadId: String,
@@ -545,13 +565,14 @@ internal constructor(
                 }
             }
 
-        internal suspend fun deleteRelatedResources(threadId: String?) =
+        override suspend fun deleteRelatedResources(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     dao.deleteRelatedResources(key, threadId)
                     true
                 }
             }
+        }
 
         private val readingFile = AtomicFile(directory.resolve("reading-$key.json"))
         private var readingAnchors: LinkedHashMap<String, ConversationAnchor>? = null
@@ -700,18 +721,27 @@ internal constructor(
         private fun registerHistoryRead(
             threadIds: List<String>,
             detailOnly: Boolean,
+            detailThreadId: String? = null,
         ): HistoryReadRequest {
             val activeIds = threadIds.toMutableSet()
             return synchronized(leaseGuard) {
-                activeIds.removeAll { removals.running(key, it) }
-                HistoryReadRequest(++historyRequestOrder, detailOnly).also {
-                    historyReads[it] = activeIds
+                var overlapIds: MutableSet<String>? = null
+                val iterator = activeIds.iterator()
+                while (iterator.hasNext()) {
+                    val id = iterator.next()
+                    if (removals.running(key, id)) {
+                        iterator.remove()
+                        (overlapIds ?: mutableSetOf<String>().also { overlapIds = it }).add(id)
+                    }
+                }
+                HistoryReadRequest(++historyRequestOrder, detailOnly, detailThreadId).also {
+                    historyReads[it] = HistoryReadState(activeIds, overlapIds)
                 }
             }
         }
 
         internal fun beginDetailRead(threadId: String) =
-            registerHistoryRead(listOf(threadId), detailOnly = true)
+            registerHistoryRead(listOf(threadId), detailOnly = true, detailThreadId = threadId)
 
         internal fun beginHistoryRead(threadId: String) =
             registerHistoryRead(listOf(threadId), detailOnly = false)
@@ -736,23 +766,41 @@ internal constructor(
 
         internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
-                threadId in historyReads[request].orEmpty()
+                threadId in historyReads[request]?.cacheIds.orEmpty()
             }
+
+        internal fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
+            synchronized(leaseGuard) { request.detailAccessConfirmed }
 
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
         internal fun confirmAccess(threadId: String, request: HistoryReadRequest) =
-            retireHistoryReads(threadId, request)
+            retireHistoryReads(threadId, request, confirmedAccess = true)
 
         // Decide at network confirmation, before SQLite writes. Foreground history
         // confirmation and accepted removal retire all outstanding reads for this chat.
-        private fun retireHistoryReads(threadId: String, before: HistoryReadRequest? = null) =
+        private fun retireHistoryReads(
+            threadId: String,
+            before: HistoryReadRequest? = null,
+            confirmedAccess: Boolean = false,
+        ) =
             synchronized(leaseGuard) {
-                if (before != null && !acceptsHistoryRead(threadId, before)) return@synchronized
-                for ((request, ids) in historyReads) {
+                val caller = before?.let(historyReads::get)
+                val accepted = before == null || caller != null && threadId in caller.cacheIds
+                val confirmsAccess =
+                    confirmedAccess &&
+                        (accepted || caller?.deletionOverlapIds?.contains(threadId) == true)
+                if (!accepted && !confirmsAccess) return@synchronized
+                for ((request, state) in historyReads) {
                     if (before != null && request.order >= before.order) continue
                     if (before?.detailOnly == true && !request.detailOnly) continue
-                    ids.remove(threadId)
+                    if (accepted) state.cacheIds.remove(threadId)
+                    state.deletionOverlapIds?.remove(threadId)
+                    if (
+                        confirmsAccess && request.detailOnly && request.detailThreadId == threadId
+                    ) {
+                        request.detailAccessConfirmed = true
+                    }
                 }
             }
 
@@ -813,7 +861,7 @@ internal constructor(
             baseline: CachedHistory? = null,
         ): CachedHistory? {
             // The server has confirmed access even if the disk write later fails.
-            retireHistoryReads(checkpoint.threadId)
+            retireHistoryReads(checkpoint.threadId, confirmedAccess = true)
             return writeHistory(checkpoint, confirmedAt, baseline) { true }
         }
 
@@ -854,7 +902,17 @@ internal constructor(
                 val request = registerHistoryRead(threadIds, detailOnly = false)
                 val cursors =
                     readSnapshot(this@Lease) { dao ->
-                        threadIds.associateWith { warmCursor(dao.historyScope(key, it)) }
+                        if (threadIds.size == 1) {
+                            val id = threadIds.single()
+                            return@readSnapshot mapOf(id to warmCursor(dao.historyScope(key, id)))
+                        }
+                        buildMap {
+                            for (batch in threadIds.chunked(HISTORY_SCOPE_BATCH_SIZE)) {
+                                for (row in dao.historyScopes(key, batch)) {
+                                    put(row.threadId, warmCursor(row))
+                                }
+                            }
+                        }
                     }
                 threadIds.associateWith { HistoryWarmBaseline(it, cursors?.get(it), request) }
             }

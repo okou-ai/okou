@@ -35,7 +35,6 @@ setup() {
     assert_output --partial "echo from codex"
     [[ -n "$(runner_chat_field "$output" '.runId')" ]]
     [[ -n "$(runner_chat_field "$output" '.threadId')" ]]
-    [[ -n "$(runner_chat_field "$output" '.sessionId')" ]]
     local run_id
     run_id="$(runner_chat_field "$output" '.runId')"
     run runner_e2e_run_completion_summary "$run_id" 30

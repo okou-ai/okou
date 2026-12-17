@@ -1,47 +1,55 @@
 import Darwin
 import Foundation
 
-/// Loopback port the resident node serves.
-public struct NodeEndpoint: Equatable, Sendable {
-  public let port: Int
-
-  public init(port: Int) {
-    self.port = port
-  }
-}
-
 /// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
-/// `pipeWake` payloads carry credentials and MUST NOT be
+/// Rendezvous messages carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue)
-  case pipeWake(JSONValue)
-  case agentAccessRevoked
+    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false,
+    installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
+  case refreshIrohTransport
+  case rendezvous(JSONValue)
+  case prepareUpdate
   case accessRevoked
   case goaway(reason: String)
 
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let workspaces, let permissions):
-      value = .object([
+    case .configure(
+      let hostId, let workspaces, let permissions, let nativeScreen, let installationId,
+      let irohRelays, let irohRelayToken):
+      var fields: [String: JSONValue] = [
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
         "workspaces": .array(
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
           }),
+        "nativeScreen": .bool(nativeScreen),
         "permissions": .object([
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
-      ])
-    case .pipeWake(let payload):
-      value = .object(["type": .string("pipeWake"), "payload": payload])
-    case .agentAccessRevoked:
-      value = .object(["type": .string("agentAccessRevoked")])
+      ]
+      if let installationId, !installationId.isEmpty {
+        fields["installationId"] = .string(installationId)
+      }
+      if !irohRelays.isEmpty {
+        fields["irohRelays"] = .strings(irohRelays)
+      }
+      if let irohRelayToken, !irohRelayToken.isEmpty {
+        fields["irohRelayToken"] = .string(irohRelayToken)
+      }
+      value = .object(fields)
+    case .refreshIrohTransport:
+      value = .object(["type": .string("refreshIrohTransport")])
+    case .rendezvous(let credentials):
+      value = .object(["type": .string("rendezvous"), "credentials": credentials])
+    case .prepareUpdate:
+      value = .object(["type": .string("prepareUpdate")])
     case .accessRevoked:
       value = .object(["type": .string("accessRevoked")])
     case .goaway(let reason):
@@ -54,17 +62,14 @@ public enum NodeControlMessage: Sendable, Equatable {
     return data
   }
 
-  /// Returns the bound port from the node's `ready` line when it speaks protocol v2.
-  public static func readyPort(_ line: Data) -> Int? {
+  public static func isReady(_ line: Data) -> Bool {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line),
       value["type"].string == "ready",
-      let port = value["port"].number, port.rounded(.towardZero) == port,
-      port >= 1, port <= 65_535,
       let minimum = value["protocol"]["min"].number,
       let maximum = value["protocol"]["max"].number,
       minimum <= 2, maximum >= 2
-    else { return nil }
-    return Int(port)
+    else { return false }
+    return true
   }
 }
 
@@ -108,11 +113,12 @@ public typealias NodeLauncher =
 /// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
-/// Recording and Accessibility use to Okou.app. The node serves the loopback
-/// tunnel and services, and runs every Ably `pipeWake` in-process. If Desktop
+/// Recording and Accessibility use to Okou.app. The node serves the
+/// tunnel and services, and handles wakes and revocation. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let nodeTunnelCapability = "node.tunnel.v2"
+  public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.
@@ -121,19 +127,37 @@ public actor NodeProcessManager {
   public let isAvailable: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
+  private var updateWaiter: CheckedContinuation<Bool, Never>?
+  private var irohRefreshWaiters: [UUID: CheckedContinuation<JSONValue?, Never>] = [:]
   private var wanted = false
   private var process: (any NodeProcessHandle)?
   private var processGeneration = 0
   private var launchedAt: ContinuousClock.Instant?
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
-  private var endpoint: NodeEndpoint?
+  public private(set) var isReady = false
+  private var nodeEvents: AsyncStream<String>.Continuation?
+  public private(set) var supportsRendezvous = false
+  public private(set) var supportsTrickle = false
+  public private(set) var supportsTunnelV3 = false
+  public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var installationId: String?
+  private var irohRelays: [String] = []
+  private var irohRelayToken: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
-  private var endpointObserver: (@Sendable () async -> Void)?
+  private var readinessObserver: (@Sendable () async -> Void)?
+  private var relayRefreshObserver: (@Sendable () async -> Void)?
+
+  private static func tunnelV3EnvEnabled() -> Bool {
+    guard let raw = ProcessInfo.processInfo.environment["OKOU_TUNNEL_V3"]?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    else { return false }
+    return raw == "1" || raw == "true"
+  }
 
   public init(
     helpersDirectory: URL? = nil,
@@ -153,11 +177,15 @@ public actor NodeProcessManager {
       let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
+        var arguments = [
+          "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
+        ]
+        if Self.tunnelV3EnvEnabled() {
+          arguments.append("--enable-tunnel-v3")
+        }
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
-          arguments: [
-            "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
-          ],
+          arguments: arguments,
           helpersDirectory: helpersDirectory,
           home: home
         )
@@ -168,29 +196,95 @@ public actor NodeProcessManager {
     self.launcher = nil
   }
 
-  /// Launches the node (once) and waits briefly for its loopback port.
+  /// Launches the node (once) and waits briefly for protocol readiness.
   @discardableResult
-  public func start() async -> NodeEndpoint? {
-    guard isAvailable else { return nil }
+  public func start() async -> Bool {
+    guard isAvailable else { return false }
     if !wanted {
       wanted = true
       restartAttempt = 0
       launch()
     }
     var waited: Duration = .zero
-    while wanted, endpoint == nil, waited < Self.readyTimeout {
+    while wanted, !isReady, waited < Self.readyTimeout {
       try? await Task.sleep(for: Self.readyPollInterval)
       waited += Self.readyPollInterval
     }
-    return endpoint
+    return isReady
+  }
+
+  /// The bundled node keeps serving until it can atomically close admission.
+  public func waitForUpdateWindow() async -> Bool {
+    guard wanted, process != nil else { return true }
+    guard updateWaiter == nil, send(.prepareUpdate) else { return false }
+    return await withCheckedContinuation { updateWaiter = $0 }
+  }
+
+  private func finishUpdateWait(ready: Bool) {
+    updateWaiter?.resume(returning: ready)
+    updateWaiter = nil
+  }
+
+  /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
+  /// periodic proof refreshes do not trigger spurious `/state` re-advertisements.
+  public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
+    guard case .object(var fields) = value else { return value }
+    fields.removeValue(forKey: "proofTimestamp")
+    fields.removeValue(forKey: "endpointProof")
+    return .object(fields)
+  }
+
+  private func resumeIrohRefreshWaiters(_ value: JSONValue?) {
+    guard !irohRefreshWaiters.isEmpty else { return }
+    let waiters = irohRefreshWaiters.values
+    irohRefreshWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume(returning: value)
+    }
+  }
+
+  private func timeoutIrohRefreshWaiter(_ id: UUID) {
+    guard let waiter = irohRefreshWaiters.removeValue(forKey: id) else { return }
+    waiter.resume(returning: nil)
+  }
+
+  /// Requests a freshly signed `irohTransport` descriptor from `okou-node` for
+  /// every registration, state sync, and heartbeat. Never reuses a cached proof
+  /// so cache age plus Mac/server clock skew cannot exceed the API's 300 s window.
+  public func freshIrohTransport(
+    timeout: Duration = .seconds(2)
+  ) async -> JSONValue? {
+    guard supportsTunnelV3, wanted, isReady, send(.refreshIrohTransport) else {
+      return nil
+    }
+    let id = UUID()
+    let timeoutTask = Task { [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      await self?.timeoutIrohRefreshWaiter(id)
+    }
+    let refreshed: JSONValue? = await withCheckedContinuation { continuation in
+      irohRefreshWaiters[id] = continuation
+    }
+    timeoutTask.cancel()
+    return refreshed
   }
 
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.
   public func stop() async {
+    finishUpdateWait(ready: false)
+    resumeIrohRefreshWaiters(nil)
     wanted = false
     restartTask?.cancel()
     restartTask = nil
-    endpoint = nil
+    isReady = false
+    supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
+    irohRelays = []
+    irohRelayToken = nil
+    nodeEvents?.finish()
+    nodeEvents = nil
     hostId = nil
     guard let running = process else { return }
     let generation = processGeneration
@@ -207,17 +301,35 @@ public actor NodeProcessManager {
     }
   }
 
-  public func currentEndpoint() -> NodeEndpoint? {
-    endpoint
+  public func setReadinessObserver(_ observer: @escaping @Sendable () async -> Void) {
+    readinessObserver = observer
   }
 
-  public func setEndpointObserver(_ observer: @escaping @Sendable () async -> Void) {
-    endpointObserver = observer
+  public func setRelayRefreshObserver(_ observer: @escaping @Sendable () async -> Void) {
+    relayRefreshObserver = observer
+  }
+
+  public var nativeScreenEnabled: Bool {
+    hostId != nil && permissions["accessibility"].bool == true
+      && permissions["screenRecording"].bool == true
   }
 
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
     hostId = id
+    sendConfiguration()
+  }
+
+  public func setInstallationId(_ id: String?) {
+    guard installationId != id else { return }
+    installationId = id
+    sendConfiguration()
+  }
+
+  public func setIrohRelays(_ relays: [String], token: String? = nil) {
+    guard irohRelays != relays || irohRelayToken != token else { return }
+    irohRelays = relays
+    irohRelayToken = token
     sendConfiguration()
   }
 
@@ -233,15 +345,12 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
-  /// Forwards an Ably `pipeWake` payload; the node validates it and runs the pipe.
-  @discardableResult
-  public func forwardPipeWake(_ payload: JSONValue) -> Bool {
-    guard endpoint != nil else { return false }
-    return send(.pipeWake(payload))
-  }
-
-  public func revokeAgentAccess() {
-    _ = send(.agentAccessRevoked)
+  func rendezvous(_ credentials: JSONValue) -> AsyncStream<String>? {
+    guard isReady, supportsRendezvous, send(.rendezvous(credentials)) else { return nil }
+    let stream = AsyncStream<String>.makeStream()
+    nodeEvents?.finish()
+    nodeEvents = stream.continuation
+    return stream.stream
   }
 
   /// Closes every tunnel session and pipe in the node.
@@ -270,19 +379,60 @@ public actor NodeProcessManager {
   }
 
   private func handleOutput(_ line: Data, generation: Int) {
-    guard generation == processGeneration, wanted, endpoint == nil,
-      let port = NodeControlMessage.readyPort(line)
-    else { return }
-    endpoint = NodeEndpoint(port: port)
-    notifyEndpointObserver()
+    guard generation == processGeneration, wanted else { return }
+    guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "rendezvous", let event = value["event"].string {
+      if event == "disconnected" {
+        nodeEvents?.finish()
+        nodeEvents = nil
+      } else {
+        nodeEvents?.yield(event)
+      }
+      return
+    }
+    if value["type"].string == "irohRelayRefresh" {
+      notifyRelayRefreshObserver()
+      return
+    }
+    if value["type"].string == "irohTransport" {
+      let transport = value["irohTransport"]
+      if transport != .null {
+        let previousStructural = Self.irohTransportStructuralDescriptor(irohTransport)
+        let nextStructural = Self.irohTransportStructuralDescriptor(transport)
+        irohTransport = transport
+        resumeIrohRefreshWaiters(transport)
+        if previousStructural != nextStructural {
+          notifyReadinessObserver()
+        }
+      }
+      return
+    }
+    if updateWaiter != nil, value["type"].string == "updateReady" {
+      finishUpdateWait(ready: true)
+      return
+    }
+    guard !isReady, NodeControlMessage.isReady(line) else { return }
+    supportsRendezvous = value["rendezvous"].bool == true
+    supportsTrickle = value["trickle"].bool == true
+    supportsTunnelV3 = value["tunnelV3"].bool == true
+    isReady = true
+    notifyReadinessObserver()
   }
 
   private func handleExit(generation: Int) {
     guard generation == processGeneration, process != nil else { return }
+    finishUpdateWait(ready: false)
+    resumeIrohRefreshWaiters(nil)
     process = nil
-    let hadEndpoint = endpoint != nil
-    endpoint = nil
-    if hadEndpoint { notifyEndpointObserver() }
+    nodeEvents?.finish()
+    nodeEvents = nil
+    let wasReady = isReady
+    isReady = false
+    supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
+    irohRelayToken = nil
+    if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }
 
@@ -308,7 +458,9 @@ public actor NodeProcessManager {
   private func sendConfiguration() {
     _ = send(
       .configure(
-        hostId: hostId, workspaces: workspaces, permissions: permissions))
+        hostId: hostId, workspaces: workspaces, permissions: permissions,
+        nativeScreen: nativeScreenEnabled, installationId: installationId,
+        irohRelays: irohRelays, irohRelayToken: irohRelayToken))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
@@ -321,8 +473,13 @@ public actor NodeProcessManager {
     }
   }
 
-  private func notifyEndpointObserver() {
-    guard let observer = endpointObserver else { return }
+  private func notifyReadinessObserver() {
+    guard let observer = readinessObserver else { return }
+    Task { await observer() }
+  }
+
+  private func notifyRelayRefreshObserver() {
+    guard let observer = relayRefreshObserver else { return }
     Task { await observer() }
   }
 

@@ -14,6 +14,7 @@ import {
   sameOriginAssetPath,
 } from "./scripts/message-pdf-worker.ts";
 import {
+  DESKTOP_WORKER_FILE_PATTERN,
   applicationJavaScriptBundlePlugin,
   singleWorkerJavaScriptBundlePlugin,
 } from "./scripts/single-bundle.ts";
@@ -61,7 +62,9 @@ export default defineConfig(({ command }) => ({
         hostType === "js" &&
         type === "asset" &&
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
+          DESKTOP_WORKER_FILE_PATTERN.test(filename) ||
           /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
+          /^assets\/okou_tunnel_wasm_bg\.wasm-[^/]+\.gz$/u.test(filename) ||
           // These are fetched during bootstrap, so preview must use its app
           // origin rather than relying on the production CDN's CORS policy.
           /^assets\/(?:common|de-DE|es-ES|fr-FR|hi-IN|id-ID|it-IT|ja-JP|ko-KR|pt-BR|zh-Hans|zh-Hant)-[\w-]+\.json$/u.test(
@@ -118,8 +121,7 @@ export default defineConfig(({ command }) => ({
       preserveEntrySignatures: false,
       output: {
         strictExecutionOrder: true,
-        // Load KaTeX and noVNC only when used. Vendor membership is generated from the
-        // dependency graph and stays fixed between reviewed manifest updates.
+        // Keep optional runtimes out of the fixed vendor groups.
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: vendor.groups,

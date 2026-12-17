@@ -1,100 +1,30 @@
 import { randomUUID } from "node:crypto";
 
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
-import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welcome-chat-threads";
 import { createStore } from "ccstate";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { artifactCatalogRoutes } from "../artifact-catalog";
-import { chatThreadRoutes } from "../chat-threads";
-import { sharedThreadRoutes } from "../shared-threads";
-import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
 } from "./helpers/org-membership";
-import { createRouteMocks } from "./helpers/route-test";
-import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
+import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 
 const context = testContext();
-const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-const app = setupApp({
-  context,
-  routes: [
-    ...sharedThreadRoutes,
-    ...artifactCatalogRoutes,
-    ...welcomeChatThreadRoutes,
-    ...chatThreadRoutes,
-  ],
-});
-const shares = app(sharedThreadsContract);
+const { app, shares, signIn, threadWithMessage, setupVisibilityStorage } =
+  createThreadSharingFixture(context);
 const visibility = app(sharedThreadVisibilityContract);
 const catalog = app(artifactCatalogContract);
-const welcomeThreads = app(welcomeChatThreadsContract);
-const threadEvents = app(chatThreadEventsContract);
-
-function signIn(user: ApiTestUser | null) {
-  if (!user) {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    return {};
-  }
-  createRouteMocks(context).clerk.session(
-    user.userId,
-    user.orgId,
-    user.orgRole ?? "org:admin",
-  );
-  return headers;
-}
-
-/** A member's Thread with one durable text-only message; returns its ID and text. */
-async function threadWithMessage(member: ApiTestUser): Promise<{
-  readonly threadId: string;
-  readonly eventId: string;
-  readonly content: string;
-}> {
-  const created = await accept(
-    welcomeThreads.create({
-      headers: signIn(member),
-      body: { clientThreadId: randomUUID() },
-    }),
-    [201],
-  );
-  const threadId = created.body.id;
-  const listed = await accept(
-    threadEvents.rows({
-      headers: signIn(member),
-      params: { threadId },
-      query: { sinceSeqId: 0, limit: 50 },
-    }),
-    [200],
-  );
-  const events = projectChatEventRows(listed.body.rows);
-  const message = events.find((event) => {
-    return event.eventType === "output.message";
-  });
-  if (!message || message.eventType !== "output.message" || !message.content) {
-    throw new Error("Expected a text message in the Thread");
-  }
-  return { threadId, eventId: message.id, content: message.content };
-}
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
   const listed = await accept(
@@ -109,20 +39,14 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
 
 /** Title model fixture that records every shared-title request it answers. */
 function titleModel(text: string) {
-  mockGoogleText();
-  const requests: ReturnType<typeof vertexTextRequest>[] = [];
+  const requests: ReturnType<typeof openRouterTextRequest>[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      requests.push(vertexTextRequest(await request.json(), request.url));
-      return vertexTextResponse(text);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      requests.push(openRouterTextRequest(await request.json()));
+      return openRouterTextResponse(text);
     }),
   );
   return requests;
-}
-
-function setupVisibilityStorage() {
-  mockEnv("R2_HOSTED_SITES_BUCKET_NAME", "test-hosted-sites");
-  installSharedThreadStorage(context);
 }
 
 describe("conversation share visibility", () => {

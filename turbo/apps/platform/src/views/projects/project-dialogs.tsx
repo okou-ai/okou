@@ -171,7 +171,10 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
         }
       }}
     >
-      <DialogContent contentClassName="grid-cols-1">
+      <DialogContent
+        maxWidth={picking ? 420 : "lg"}
+        contentClassName="grid-cols-1"
+      >
         <ProjectEditorHeader dialog={dialog} />
         {picking ? (
           <ProjectFolderPicker />
@@ -454,50 +457,41 @@ function ProjectMembershipPicker({
 }
 function ProjectDeleteChoices({
   disabled,
-  confirmError,
   onDeleteProject,
   onConfirmThreads,
 }: {
   readonly disabled: boolean;
-  readonly confirmError: boolean;
   readonly onDeleteProject: () => void;
   readonly onConfirmThreads: () => void;
 }) {
   const { t } = useTranslation();
   const threads = useGet(projectDeletionThreads$);
   return (
-    <>
-      <div className="flex flex-col gap-2">
-        <Button disabled={disabled} onClick={onDeleteProject}>
-          {t(($) => {
-            return $.projects.deleteProjectOnly;
-          })}
+    <div className="flex flex-col gap-2">
+      <Button disabled={disabled} onClick={onDeleteProject}>
+        {t(($) => {
+          return $.projects.deleteProjectOnly;
+        })}
+      </Button>
+      {threads.length > 0 && (
+        <Button
+          variant="destructive"
+          disabled={disabled}
+          onClick={onConfirmThreads}
+        >
+          {t(
+            ($) => {
+              return $.projects.deleteProjectAndThreads;
+            },
+            { count: threads.length },
+          )}
         </Button>
-        {threads.length > 0 && (
-          <Button
-            variant="destructive"
-            disabled={disabled}
-            onClick={onConfirmThreads}
-          >
-            {t(
-              ($) => {
-                return $.projects.deleteProjectAndThreads;
-              },
-              { count: threads.length },
-            )}
-          </Button>
-        )}
-      </div>
-      {confirmError && (
-        <p role="alert" className="text-sm text-destructive">
-          {t(($) => {
-            return $.projects.loadThreadsError;
-          })}
-        </p>
       )}
-    </>
+    </div>
   );
 }
+
+const THREAD_PREVIEW_LIMIT = 10;
 
 function ProjectDeleteConfirmation({
   pending,
@@ -540,7 +534,7 @@ function ProjectDeleteConfirmation({
         </DialogDescription>
       </DialogHeader>
       <ul className="max-h-48 overflow-y-auto text-sm">
-        {confirmation?.map((thread) => {
+        {confirmation?.slice(0, THREAD_PREVIEW_LIMIT).map((thread) => {
           return (
             <li key={thread.id} className="truncate py-1">
               {thread.title ??
@@ -598,9 +592,7 @@ function DeleteProjectDialog({
   const { t } = useTranslation();
   const close = useSet(closeProjectDialog$);
   const remove = useSet(deleteProject$);
-  const [confirming, confirmThreads] = useLoadableSet(
-    confirmProjectThreadDeletion$,
-  );
+  const confirmThreads = useSet(confirmProjectThreadDeletion$);
   const [threadDeletion, removeThreads] = useLoadableSet(
     deleteProjectAndThreads$,
   );
@@ -609,7 +601,6 @@ function DeleteProjectDialog({
   const signal = useGet(pageSignal$);
   const deleteSignal = useGet(rootSignal$);
   const pending = threadDeletion.state === "loading";
-  const choicesDisabled = pending || confirming.state === "loading";
   return (
     <Dialog
       open
@@ -639,13 +630,12 @@ function DeleteProjectDialog({
           </DialogDescription>
         </DialogHeader>
         <ProjectDeleteChoices
-          disabled={choicesDisabled}
-          confirmError={confirming.state === "hasError"}
+          disabled={pending}
           onDeleteProject={() => {
             detach(remove(dialog, deleteSignal), Reason.DomCallback);
           }}
           onConfirmThreads={() => {
-            detach(confirmThreads(dialog, signal), Reason.DomCallback);
+            confirmThreads(dialog);
           }}
         />
         <Dialog

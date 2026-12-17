@@ -1,6 +1,6 @@
 import { command, computed } from "ccstate";
 import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
-import { projects$, reorderProject$ } from "./projects.ts";
+import { reorderProject$, unarchivedProjects$ } from "./projects.ts";
 
 export const projectReorderEnabled$ = computed((get) => {
   return get(chatThreadFilter$) === "unarchived";
@@ -17,7 +17,7 @@ export const stepProject$ = command(
     if (!get(projectReorderEnabled$)) {
       return;
     }
-    const projects = get(projects$);
+    const projects = get(unarchivedProjects$);
     signal.throwIfAborted();
     const index = projects.findIndex((project) => {
       return project.id === projectId;

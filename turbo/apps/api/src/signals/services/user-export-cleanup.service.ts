@@ -340,9 +340,13 @@ export const cleanupExpiredExportJobs$ = command(
     }
 
     const stuckCutoffTime = new Date(now() - EXPORT_JOB_TIMEOUT_MS);
-    const stuckExportJobs = await db
-      .select({ id: exportJobs.id })
-      .from(exportJobs)
+    const failedStuckJobs = await db
+      .update(exportJobs)
+      .set({
+        status: "failed",
+        completedAt: currentTime,
+        error: "Export job timed out",
+      })
       .where(
         and(
           inArray(exportJobs.status, ["pending", "running"]),
@@ -351,24 +355,7 @@ export const cleanupExpiredExportJobs$ = command(
         ),
       );
     signal.throwIfAborted();
-
-    for (const job of stuckExportJobs) {
-      await db
-        .update(exportJobs)
-        .set({
-          status: "failed",
-          completedAt: currentTime,
-          error: "Export job timed out",
-        })
-        .where(
-          and(
-            eq(exportJobs.id, job.id),
-            inArray(exportJobs.status, ["pending", "running"]),
-          ),
-        );
-      signal.throwIfAborted();
-      exportJobsStuck++;
-    }
+    exportJobsStuck = failedStuckJobs.rowCount ?? 0;
 
     if (exportJobsStuck > 0) {
       L.debug("Failed stuck export jobs", { count: exportJobsStuck });

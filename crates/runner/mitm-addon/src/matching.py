@@ -424,6 +424,7 @@ class _CompiledNetworkPolicy(NamedTuple):
     unknown_policy: UnknownPolicy
     permission_malformed: bool
     unknown_policy_malformed: bool
+    mcp_tools: Mapping[str, frozenset[str]]
 
 
 class CompiledNetworkPolicies(NamedTuple):
@@ -1295,6 +1296,7 @@ def compile_network_policies(raw_network_policies: object | None) -> CompiledNet
                 "allow",
                 True,
                 False,
+                MappingProxyType({}),
             )
             continue
 
@@ -1312,11 +1314,21 @@ def compile_network_policies(raw_network_policies: object | None) -> CompiledNet
         else:
             unknown_policy_malformed = True
 
+        tools: dict[str, frozenset[str]] = {}
+        raw_tools = grant.get("mcpTools")
+        if isinstance(raw_tools, dict):
+            for endpoint, names in raw_tools.items():
+                if isinstance(endpoint, str) and isinstance(names, list):
+                    allowed, malformed = _compile_permission_set(names)
+                    if not malformed:
+                        tools[endpoint] = allowed
+
         compiled[fw_name] = _CompiledNetworkPolicy(
             deny | ask,
             unknown_policy,
             allow_malformed or deny_malformed or ask_malformed,
             unknown_policy_malformed,
+            MappingProxyType(tools),
         )
 
     return CompiledNetworkPolicies(MappingProxyType(compiled), False)
@@ -1351,6 +1363,9 @@ class FirewallAllow(NamedTuple):
     rule: str | None
     rel_path: str
     selection_hint: Literal["intent", "placeholder"] | None = None
+    # Include the selected tools in the match so revalidation after an async
+    # credential lookup also observes grants changed by runtime sync.
+    mcp_tools: frozenset[str] | None = None
 
 
 class FirewallPolicyAllow(NamedTuple):
@@ -1563,7 +1578,7 @@ def _resolve_firewall_decision(
     if state.allowed_match is not None:
         allowed_match = state.allowed_match
         candidate = allowed_match.candidate
-        return _permission_allow(
+        allowed = _permission_allow(
             allowed_match.api_entry,
             name=allowed_match.name,
             permission=candidate.permission,
@@ -1571,6 +1586,12 @@ def _resolve_firewall_decision(
             rule=candidate.rule,
             rel_path=allowed_match.rel_path,
         )
+        endpoint = allowed.api_entry.get("mcpEndpoint")
+        if isinstance(endpoint, str):
+            policy = compiled_network_policies.policies.get(allowed.name)
+            if policy is not None:
+                return allowed._replace(mcp_tools=policy.mcp_tools.get(endpoint))
+        return allowed
     if state.denied_match is not None:
         denied_match = state.denied_match
         return FirewallBlock(

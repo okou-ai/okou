@@ -228,14 +228,11 @@ function optionalStringField(
   return value;
 }
 
-function booleanField(
-  payload: WorkflowAutomationEventPayload,
-  field: string,
-): boolean {
-  const value = payload[field];
+function booleanField(payload: WorkflowAutomationEventPayload): boolean {
+  const value = payload.merged;
   if (typeof value !== "boolean") {
     throw new Error(
-      `Workflow automation event payload field "${field}" must be a boolean`,
+      'Workflow automation event payload field "merged" must be a boolean',
     );
   }
   return value;
@@ -291,7 +288,7 @@ function renderGithubPullRequestSummary(
         return `GitHub user "${stringField(author, "login")}" ${action} ${subject}`;
       }
       case "closed": {
-        return booleanField(pullRequest, "merged")
+        return booleanField(pullRequest)
           ? `GitHub ${subject} was merged into "${stringField(pullRequest, "baseBranch")}"`
           : `GitHub ${subject} was closed without merging`;
       }

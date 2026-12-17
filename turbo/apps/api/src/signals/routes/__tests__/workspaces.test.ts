@@ -69,7 +69,7 @@ const projectsApi = app(projectsContract);
 const hostApi = app(computerUseSessionHostsContract);
 
 describe("local-folder projects, skills sync, and local connections", () => {
-  it("creates local-folder projects with uniqueness, syncs personal and project skills, preserves immutable bindings through replay, and exposes loopback info only while online", async () => {
+  it("creates local-folder projects with uniqueness, syncs personal and project skills and preserves immutable bindings through replay", async () => {
     const owner = member();
     signIn(owner);
 
@@ -83,7 +83,6 @@ describe("local-folder projects, skills sync, and local connections", () => {
           osVersion: "macOS 15.0",
           supportedCapabilities: ["node.tunnel.v2"],
           permissions: { accessibility: false, screenRecording: false },
-          localPort: 43_127,
         },
       }),
       [200],

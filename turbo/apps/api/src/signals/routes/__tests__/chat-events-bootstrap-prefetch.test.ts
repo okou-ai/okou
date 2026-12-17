@@ -72,28 +72,6 @@ const CLERK_SESSION_HEADERS = Object.freeze({
   authorization: "Bearer clerk-session",
 });
 
-function completionMetadataForExecution(
-  execution: RunnerExecutionInput,
-  target: { readonly runId: string; readonly threadId: string },
-) {
-  if (execution.cliAgentType === "pi") {
-    return {
-      cliAgentType: "pi" as const,
-      cliAgentSessionId: execution.piSessionId ?? target.threadId,
-      cliAgentSessionHistoryDisposition: "native_only" as const,
-    };
-  }
-  const cliAgentType =
-    execution.cliAgentType === "codex"
-      ? ("codex" as const)
-      : ("claude-code" as const);
-  return {
-    cliAgentType,
-    cliAgentSessionId: `bdd-${cliAgentType}-${target.runId}`,
-    cliAgentSessionHistoryDisposition: "native_only" as const,
-  };
-}
-
 function buildMemoryArchive(
   files: readonly { readonly path: string; readonly content: string }[],
 ) {
@@ -573,7 +551,7 @@ describe("chat-events-bootstrap-prefetch", () => {
           body: {
             runId: target.runId,
             exitCode: 0,
-            completion: completionMetadataForExecution(execution, target),
+            completion: {},
           },
         }),
         [200],
@@ -611,7 +589,6 @@ describe("chat-events-bootstrap-prefetch", () => {
       });
       const initialExec = await chatActor.runExecution(initialRun.runId);
       const initialMemory = initialExec.execution.startupInputs.memory;
-      expect(initialMemory).not.toBeNull();
       if (!initialMemory) {
         throw new Error("Expected initial Run to mount user Memory");
       }

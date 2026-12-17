@@ -33,24 +33,6 @@ interface WechatReplyRequest {
   readonly content?: string;
 }
 
-const formatWechatReply$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly runId: string | null;
-      readonly chatEventId: string;
-      readonly runFailureId?: string | null;
-      readonly content: string;
-      readonly error: string | null;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await set(formatIntegrationChatMessage$, args, signal);
-  },
-);
-
 export const sendWechatChatReply$ = command(
   async ({ set }, args: WechatReplyRequest, signal: AbortSignal) => {
     const prepareStartedAt = monotonicNow();
@@ -128,7 +110,7 @@ export const sendWechatChatReply$ = command(
     let content = args.content;
     if (content === undefined) {
       content = await set(
-        formatWechatReply$,
+        formatIntegrationChatMessage$,
         {
           ...owner,
           ...reply,

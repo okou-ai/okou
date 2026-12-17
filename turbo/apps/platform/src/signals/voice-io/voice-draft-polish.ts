@@ -1,7 +1,6 @@
 import { command } from "ccstate";
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/client/voice-io-polish";
 import { VOICE_IO_POLISH_MAX_SEGMENTS } from "@okouai/api-contracts/validators/voice-io-polish";
-import type { VoiceIoPolishSegmentsRequest } from "@okouai/api-contracts/contracts/voice-io-polish";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
@@ -10,23 +9,10 @@ import {
 } from "../external/voice-draft-store.ts";
 import type { VoiceDraftTranscriptionResult } from "./voice-draft-transcription-segment.ts";
 
-const requestPolish$ = command(
-  async ({ get }, body: VoiceIoPolishSegmentsRequest, signal: AbortSignal) => {
-    return await accept(
-      get(apiClient$)(voiceIoPolishSegmentsContract).post({
-        body,
-        fetchOptions: { signal },
-      }),
-      [200, 402, 503],
-      signal,
-    );
-  },
-);
-
 /** Final editing owns no audio uploads; successful segment checkpoints survive retries. */
 export const polishVoiceDraft$ = command(
   async (
-    { set },
+    { get },
     key: string,
     recordingId: string,
     signal: AbortSignal,
@@ -74,11 +60,14 @@ export const polishVoiceDraft$ = command(
                   .join(" ");
               },
             );
-      const response = await set(
-        requestPolish$,
-        {
-          segments: packedSegments,
-        },
+      const response = await accept(
+        get(apiClient$)(voiceIoPolishSegmentsContract).post({
+          body: {
+            segments: packedSegments,
+          },
+          fetchOptions: { signal },
+        }),
+        [200, 402, 503],
         signal,
       );
       if (response.status === 402) {

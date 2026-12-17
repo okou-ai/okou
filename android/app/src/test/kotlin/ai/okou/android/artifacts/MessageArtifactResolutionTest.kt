@@ -297,7 +297,7 @@ class MessageArtifactResolutionTest {
                     checkNotNull(labeledText.resolvedAccess),
                 )
             assertEquals("Quarterly", labeledText.item.title)
-            assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).rendered.text)
+            assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).text)
 
             assertTrue(seenPaths.any { it == "/api/web/file-url?file_id=file-42" })
             assertTrue(seenPaths.none { it.startsWith("/api/artifact-references") })
@@ -441,33 +441,28 @@ class MessageArtifactResolutionTest {
                 owners.put("catalog", model)
                 model.setActive(true, showCatalog = false)
 
-                model.select("https://private-deck.okou.app/reports/q4?tab=summary#revenue")
+                val privateUrl = "https://private-deck.okou.app/reports/q4?tab=summary#revenue"
+                model.select(privateUrl)
                 val resolvedPrivate =
-                    model.state.first {
-                        it.preview?.id ==
-                            "https://private-deck.okou.app/reports/q4?tab=summary#revenue" &&
-                            it.preview.info?.browserUrl != null
-                    }
+                    model.observePreview(privateUrl).first { it?.info?.browserUrl != null }
                 assertEquals(
                     "https://pv-signed-grant.okou.app/reports/q4?tab=summary#revenue",
-                    resolvedPrivate.preview?.info?.browserUrl?.toString(),
+                    resolvedPrivate?.info?.browserUrl?.toString(),
                 )
                 assertEquals(
                     "https://private-deck.okou.app/",
-                    (resolvedPrivate.preview?.linkSource as? ArtifactLinkSource.Website)
+                    (resolvedPrivate?.linkSource as? ArtifactLinkSource.Website)
                         ?.address
                         ?.toString(),
                 )
 
-                model.select("https://public-deck.okou.app/")
+                val publicUrl = "https://public-deck.okou.app/"
+                model.select(publicUrl)
                 val resolvedPublic =
-                    model.state.first {
-                        it.preview?.id == "https://public-deck.okou.app/" &&
-                            it.preview.info?.browserUrl != null
-                    }
+                    model.observePreview(publicUrl).first { it?.info?.browserUrl != null }
                 assertEquals(
                     "https://public-deck.okou.app/",
-                    resolvedPublic.preview?.info?.browserUrl?.toString(),
+                    resolvedPublic?.info?.browserUrl?.toString(),
                 )
             }
         } finally {
@@ -488,13 +483,12 @@ class MessageArtifactResolutionTest {
                 val missingUrl = api.server.url("/artifacts/j0cekeay38.v1.md").toString()
                 model.select(missingUrl)
                 val failed =
-                    model.state.first {
-                        it.preview?.id == missingUrl &&
-                            it.preview.problem == ArtifactProblem.Missing
+                    model.observePreview(missingUrl).first {
+                        it?.problem == ArtifactProblem.Missing
                     }
-                assertNull(failed.preview?.item)
-                assertNull(failed.preview?.info)
-                assertNull(failed.preview?.access)
+                assertNull(failed?.item)
+                assertNull(failed?.info)
+                assertNull(failed?.access)
                 assertEquals(
                     setOf("$ExternalImagePreviewPrefix$missingUrl"),
                     model.inlineImages.unavailableSources(CHAT_PERSONAL),
@@ -569,9 +563,7 @@ class MessageArtifactResolutionTest {
 
                 revokeUpload = true
                 model.select(labeledUpload)
-                model.state.first {
-                    it.preview?.id == labeledUpload && it.preview.problem == ArtifactProblem.Denied
-                }
+                model.observePreview(labeledUpload).first { it?.problem == ArtifactProblem.Denied }
                 assertTrue(labeledUpload in model.inlineImages.unavailableSources(CHAT_PERSONAL))
             }
         } finally {
@@ -608,12 +600,12 @@ class MessageArtifactResolutionTest {
                     model.setActive(true, showCatalog = false)
 
                     model.select(svgEndpoint)
-                    val previewedSvg =
-                        model.state.first {
-                            it.preview?.id == svgEndpoint &&
-                                (it.preview.content != null || it.preview.problem != null)
-                        }
-                    val resolvedPreview = checkNotNull(previewedSvg.preview)
+                    val resolvedPreview =
+                        checkNotNull(
+                            model.observePreview(svgEndpoint).first {
+                                it?.content != null || it?.problem != null
+                            },
+                        )
                     assertNull(resolvedPreview.problem)
                     assertEquals(false, resolvedPreview.access?.isRasterImage)
                     assertNotNull(resolvedPreview.access?.save)

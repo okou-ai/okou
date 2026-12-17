@@ -36,6 +36,7 @@
     <string name="mail_review_deleted">Eliminado</string>
     <string name="mail_review_unavailable">Borrador de correo no disponible</string>
     <string name="mail_review_read_failed">No se pudo cargar el borrador.</string>
+    <string name="mail_review_batch_read_failed">No se pudo cargar este lote de correos.</string>
     <string name="mail_review_rate_limited">Tu proveedor de correo está limitando las solicitudes. Inténtalo de nuevo más tarde.</string>
     <string name="mail_review_write_rejected">No se pudo completar la acción. Revisa el borrador e inténtalo de nuevo.</string>
     <string name="mail_review_changed">El borrador ha cambiado. Revisa la última versión antes de continuar.</string>
@@ -82,5 +83,87 @@
         <item quantity="one">%d en cola</item>
         <item quantity="many">%d en cola</item>
         <item quantity="other">%d en cola</item>
+    </plurals>
+    <string name="mail_review_filter_all">Todos</string>
+    <string name="mail_review_filter_drafts">Borradores</string>
+    <string name="mail_review_filter_sent">Enviados</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">No hay correos coincidentes</string>
+    <string name="mail_review_filter_no_drafts">No quedan borradores</string>
+    <string name="mail_review_select_all_ready">Seleccionar todos los listos</string>
+    <string name="mail_review_select_email">Seleccionar %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d seleccionado</item>
+        <item quantity="many">%d seleccionados</item>
+        <item quantity="other">%d seleccionados</item>
+    </plurals>
+    <string name="mail_review_discard">Descartar</string>
+    <string name="mail_review_discarding">Descartando…</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Enviar %d</item>
+        <item quantity="many">Enviar %d</item>
+        <item quantity="other">Enviar %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">¿Enviar %d correo?</item>
+        <item quantity="many">¿Enviar %d correos?</item>
+        <item quantity="other">¿Enviar %d correos?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Cada correo se enviará por separado.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d correo más</item>
+        <item quantity="many">+%d correos más</item>
+        <item quantity="other">+%d correos más</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">¿Descartar %d borrador?</item>
+        <item quantity="many">¿Descartar %d borradores?</item>
+        <item quantity="other">¿Descartar %d borradores?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Se eliminarán los borradores seleccionados de tu cuenta de correo. Los correos enviados no se ven afectados.</string>
+    <string name="mail_review_batch_switch_check_failed">No se pudo verificar la disponibilidad del envío masivo. Inténtalo de nuevo.</string>
+    <string name="mail_review_batch_discarding_progress">Descartando %1$d de %2$d…</string>
+    <string name="mail_review_batch_row_failed">Error</string>
+    <string name="mail_review_batch_row_unconfirmed">Estado desconocido</string>
+    <string name="mail_review_batch_row_rate_limited">Límite alcanzado</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d enviado</item>
+        <item quantity="many">%d enviados</item>
+        <item quantity="other">%d enviados</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d descartado</item>
+        <item quantity="many">%d descartados</item>
+        <item quantity="other">%d descartados</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d ya eliminado</item>
+        <item quantity="many">%d ya eliminados</item>
+        <item quantity="other">%d ya eliminados</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d fallido</item>
+        <item quantity="many">%d fallidos</item>
+        <item quantity="other">%d fallidos</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d sin confirmar</item>
+        <item quantity="many">%d sin confirmar</item>
+        <item quantity="other">%d sin confirmar</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d sin enviar</item>
+        <item quantity="many">%d sin enviar</item>
+        <item quantity="other">%d sin enviar</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d sin descartar</item>
+        <item quantity="many">%d sin descartar</item>
+        <item quantity="other">%d sin descartar</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d omitido</item>
+        <item quantity="many">%d omitidos</item>
+        <item quantity="other">%d omitidos</item>
     </plurals>
 </resources>

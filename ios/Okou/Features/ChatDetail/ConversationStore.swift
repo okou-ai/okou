@@ -83,6 +83,7 @@ final class ConversationStore {
     get { projection.history }
     set {
       projection.confirmHistory(newValue)
+      approvals.reconcileElicitationDrafts()
       reconcileActivitySummary()
       reconcileRecommendedFollowup()
     }
@@ -174,6 +175,7 @@ final class ConversationStore {
   lazy var approvals = ApprovalCardRegistry(
     thread: thread, commands: commands, sync: sync, graph: graph,
     featureSwitches: modelSelection?.models.featureSwitches,
+    persistedEventIDs: projection.persistedEventIDs,
     remoteDevices: modelSelection?.connectors.remoteDevices, didFail: didFail,
     didContinue: { [weak self] in
       guard let self, !closed else { return }
@@ -217,6 +219,7 @@ final class ConversationStore {
     readRetrySleep: @escaping @Sendable (Duration) async throws -> Void = {
       try await Task.sleep(for: $0)
     },
+    sharesContent: @escaping @MainActor () async -> Bool = { true },
     lifecycleTasks: LifecycleTasks? = nil
   ) {
     let lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
@@ -234,10 +237,10 @@ final class ConversationStore {
       sync: sync, threadID: thread.id, graph: graph, didFail: didFail)
     self.activitySummary = ConversationActivitySummary(
       sync: sync, threadID: thread.id, graph: graph, didRequireUpgrade: didFail,
-      sleep: activitySleep, lifecycleTasks: lifecycleTasks)
+      sharesContent: sharesContent, sleep: activitySleep, lifecycleTasks: lifecycleTasks)
     recommendedFollowup = ConversationRecommendedFollowup(
       sync: sync, threadID: thread.id, graph: graph, didRequireUpgrade: didFail,
-      lifecycleTasks: lifecycleTasks)
+      sharesContent: sharesContent, lifecycleTasks: lifecycleTasks)
     threadState = CCState.State(thread)
     measurements = ConversationMeasurementCache(
       namespace: measurementScope.map {

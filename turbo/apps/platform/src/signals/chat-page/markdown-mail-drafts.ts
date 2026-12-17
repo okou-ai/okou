@@ -38,7 +38,10 @@ export const embedMarkdownMailDrafts$ = command(
     }
     const standalone = new Map<
       Element,
-      Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>
+      {
+        card: Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>;
+        cardUrl: string;
+      }
     >();
     visit(tree, "element", (node, _index, parent) => {
       if (node.data?.card) {
@@ -63,7 +66,7 @@ export const embedMarkdownMailDrafts$ = command(
             parent.tagName === "p" &&
             tree.children.includes(parent)
           ) {
-            standalone.set(parent, card);
+            standalone.set(parent, { card, cardUrl: node.properties.href });
           } else {
             node.data = { ...node.data, card };
           }
@@ -86,13 +89,13 @@ export const embedMarkdownMailDrafts$ = command(
 
     // Nested list, table and prose anchors retain their Markdown position.
     tree.children = tree.children.map((node): RootContent => {
-      const card = node.type === "element" ? standalone.get(node) : undefined;
-      return card
+      const data = node.type === "element" ? standalone.get(node) : undefined;
+      return data
         ? {
             type: "element",
             tagName: "div",
             properties: {},
-            data: { card },
+            data,
             children: node.type === "element" ? node.children : [],
           }
         : node;

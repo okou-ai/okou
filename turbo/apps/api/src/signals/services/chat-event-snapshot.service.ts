@@ -1,9 +1,11 @@
 import {
-  ownedThread,
-  currentSnapshotPointer$,
+  assertValidSnapshotCursor,
   chatEventRowFromDbRow,
+  chatEventRowSelection,
+  currentSnapshotPointer$,
   isCurrentChatEventSnapshotObjectKey,
   isLegacyChatEventSnapshotObjectKey,
+  ownedThread,
 } from "./chat-event-row-read.service";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
@@ -20,22 +22,6 @@ import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import { refreshChatEventSnapshotThread$ } from "./cron-snapshot-chat-events.service";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
-
-const BATCH_CHAT_EVENT_ROW_SELECTION = {
-  id: chatEvents.id,
-  chatThreadId: chatEvents.chatThreadId,
-  runId: chatEvents.runId,
-  revokesEventId: chatEvents.revokesEventId,
-  eventType: chatEvents.eventType,
-  payload: chatEvents.payload,
-  failureReason: chatEvents.failureReason,
-  contextType: chatEvents.contextType,
-  contextId: chatEvents.contextId,
-  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-  runEventId: chatEvents.runEventId,
-  seqId: chatEvents.seqId,
-  createdAt: chatEvents.createdAt,
-} as const;
 
 const SNAPSHOT_URL_TTL_SECONDS = PRESIGNED_URL_TTL_SECONDS;
 /** Cursor that reads a thread from its very first event. */
@@ -68,35 +54,15 @@ interface ChatEventBatchContinuation {
   readonly lastSeqId: number;
 }
 
-interface ChatEventBatchSnapshotCoverage {
-  readonly lastSeqId: number;
-  readonly physicalLastSeqId: number;
-}
-
-function validatedBatchSnapshotCursor(
-  snapshot: ChatEventBatchSnapshotCursor,
-): ChatEventBatchSnapshotCoverage {
-  if (
-    snapshot.lastSeqId === null ||
-    !(
-      (snapshot.lastSeqId === THREAD_START_SEQ_ID &&
-        snapshot.lastEventId === null) ||
-      (snapshot.lastSeqId > THREAD_START_SEQ_ID &&
-        snapshot.lastEventId !== null)
-    )
-  ) {
-    throw new Error("Current Chat Event Snapshot cursor is incomplete");
-  }
-  return {
-    lastSeqId: snapshot.lastSeqId,
-    physicalLastSeqId: snapshot.physicalLastSeqId,
-  };
-}
-
 function resolveBatchContinuations(
   requested: ReadonlyMap<string, number>,
-  ownedThreadLastSeqIds: ReadonlyMap<string, number>,
-  snapshotsByThreadId: ReadonlyMap<string, ChatEventBatchSnapshotCoverage>,
+  ownedByThreadId: ReadonlyMap<
+    string,
+    {
+      readonly lastChatEventSeqId: number;
+      readonly snapshot: ChatEventBatchSnapshotCursor | undefined;
+    }
+  >,
 ): {
   readonly eventThreadIds: readonly string[];
   readonly continuations: readonly ChatEventBatchContinuation[];
@@ -106,19 +72,24 @@ function resolveBatchContinuations(
   const continuations: ChatEventBatchContinuation[] = [];
   const notFoundThreads: string[] = [];
   for (const [threadId, lastSeqId] of requested) {
-    const threadLastSeqId = ownedThreadLastSeqIds.get(threadId);
-    if (threadLastSeqId === undefined || lastSeqId > threadLastSeqId) {
+    const owned = ownedByThreadId.get(threadId);
+    if (owned === undefined || lastSeqId > owned.lastChatEventSeqId) {
       notFoundThreads.push(threadId);
       continue;
     }
-    if (lastSeqId === threadLastSeqId) {
+    if (lastSeqId === owned.lastChatEventSeqId) {
       eventThreadIds.push(threadId);
       continue;
     }
-    const snapshot = snapshotsByThreadId.get(threadId);
+    const snapshot = owned.snapshot
+      ? {
+          lastSeqId: assertValidSnapshotCursor(owned.snapshot),
+          physicalLastSeqId: owned.snapshot.physicalLastSeqId,
+        }
+      : undefined;
     if (snapshot?.lastSeqId === lastSeqId) {
       eventThreadIds.push(threadId);
-      if (snapshot.physicalLastSeqId !== threadLastSeqId) {
+      if (snapshot.physicalLastSeqId !== owned.lastChatEventSeqId) {
         continuations.push({
           threadId,
           lastSeqId: snapshot.physicalLastSeqId,
@@ -160,6 +131,8 @@ export function catchUpChatThreadEvents(args: {
 
     const db = get(db$);
     const threadIds = [...requested.keys()];
+    // Event writes reserve this watermark in the same transaction as their
+    // rows. Unused reservations can only send a thread through the slow path.
     const ownedRows = await db
       .select({
         threadId: chatThreads.id,
@@ -167,11 +140,24 @@ export function catchUpChatThreadEvents(args: {
           sql`COALESCE(${chatEventSequences.lastSeqId}, 0)`.mapWith(
             chatEventSequences.lastSeqId,
           ),
+        snapshotLastEventId: chatEventSnapshots.terminalEventId,
+        snapshotLastSeqId: chatEventSnapshots.terminalSeqId,
+        snapshotPhysicalLastSeqId: chatEventSnapshots.lastSeqId,
       })
       .from(chatThreads)
       .leftJoin(
         chatEventSequences,
         eq(chatEventSequences.chatThreadId, chatThreads.id),
+      )
+      .leftJoin(
+        chatEventSnapshots,
+        and(
+          eq(chatEventSnapshots.chatThreadId, chatThreads.id),
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+          ),
+        ),
       )
       .where(
         and(
@@ -180,63 +166,33 @@ export function catchUpChatThreadEvents(args: {
           chatThreadOrganizationPredicate(args.orgId),
         ),
       );
-    const ownedThreadLastSeqIds = new Map(
-      ownedRows.map((row): readonly [string, number] => {
-        return [row.threadId, row.lastChatEventSeqId];
+    const ownedByThreadId = new Map(
+      ownedRows.map((row) => {
+        return [
+          row.threadId,
+          {
+            lastChatEventSeqId: row.lastChatEventSeqId,
+            snapshot:
+              row.snapshotPhysicalLastSeqId === null
+                ? undefined
+                : {
+                    lastEventId: row.snapshotLastEventId,
+                    lastSeqId: row.snapshotLastSeqId,
+                    physicalLastSeqId: row.snapshotPhysicalLastSeqId,
+                  },
+          },
+        ] as const;
       }),
     );
 
-    // Event writes reserve this watermark in the same transaction as their
-    // rows. Unused reservations can only send a thread through the slow path.
-    const laggingThreadIds = [...requested]
-      .filter(([threadId, lastSeqId]) => {
-        const threadLastSeqId = ownedThreadLastSeqIds.get(threadId);
-        return threadLastSeqId !== undefined && lastSeqId < threadLastSeqId;
-      })
-      .map(([threadId]) => {
-        return threadId;
-      });
-
-    const snapshots =
-      laggingThreadIds.length === 0
-        ? []
-        : await db
-            .select({
-              threadId: chatEventSnapshots.chatThreadId,
-              lastEventId: chatEventSnapshots.terminalEventId,
-              lastSeqId: chatEventSnapshots.terminalSeqId,
-              physicalLastSeqId: chatEventSnapshots.lastSeqId,
-            })
-            .from(chatEventSnapshots)
-            .where(
-              and(
-                inArray(chatEventSnapshots.chatThreadId, laggingThreadIds),
-                eq(
-                  chatEventSnapshots.archiveSchemaVersion,
-                  CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-                ),
-              ),
-            );
-    const snapshotsByThreadId = new Map(
-      snapshots.map(
-        (snapshot): readonly [string, ChatEventBatchSnapshotCoverage] => {
-          return [snapshot.threadId, validatedBatchSnapshotCursor(snapshot)];
-        },
-      ),
-    );
-
     const { eventThreadIds, continuations, notFoundThreads } =
-      resolveBatchContinuations(
-        requested,
-        ownedThreadLastSeqIds,
-        snapshotsByThreadId,
-      );
+      resolveBatchContinuations(requested, ownedByThreadId);
 
     const physicalRows =
       continuations.length === 0
         ? []
         : await db
-            .select(BATCH_CHAT_EVENT_ROW_SELECTION)
+            .select(chatEventRowSelection())
             .from(chatEvents)
             .where(
               or(

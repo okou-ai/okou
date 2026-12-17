@@ -24,7 +24,6 @@ use crate::executor::ExecutorConfig;
 use crate::heartbeat::{HeartbeatContext, HeartbeatController, HeartbeatProfile};
 use crate::idle_prune_control::PruneIdleListener;
 use crate::ingress::dispatch::{self, DispatchIntake, DispatchWork, PreferredHomeProbe};
-use crate::ingress::ephemeral_tasks::{self, EphemeralSubmission, EphemeralTaskIntake};
 use crate::ingress::{IngressConfig, IngressRuntime};
 use crate::lifecycle::RunnerMode;
 use runner_lifecycle::home_image_cache::snapshot::HomeCacheStateSnapshot;
@@ -72,7 +71,6 @@ pub(super) struct StartedRunner {
     pub heartbeat: HeartbeatController,
     pub acceptance_slots: Arc<Semaphore>,
     pub dispatch_rx: mpsc::Receiver<DispatchWork>,
-    pub ephemeral_rx: mpsc::Receiver<EphemeralSubmission>,
 }
 
 struct StartupOwner {
@@ -84,7 +82,6 @@ struct StartupOwner {
     heartbeat: Option<HeartbeatController>,
     signal: SignalController,
     dispatch_rx: mpsc::Receiver<DispatchWork>,
-    ephemeral_rx: mpsc::Receiver<EphemeralSubmission>,
     resources: StartupResources,
 }
 
@@ -92,7 +89,6 @@ impl StartupOwner {
     /// Consume startup custody only after its dependent work has been joined.
     async fn rollback(mut self, ctx: &StartupContext<'_>, context: &'static str) {
         dispatch::reject_queued(self.dispatch_rx).await;
-        ephemeral_tasks::reject_queued(self.ephemeral_rx).await;
         if let Some(task) = self.initial_inventory.take() {
             task.abort();
             match task.await {
@@ -204,12 +200,10 @@ pub(super) async fn start(
     });
     let (dispatch_intake, dispatch_rx) =
         DispatchIntake::new(Arc::clone(&acceptance_slots), preferred_home_probe);
-    let (ephemeral_intake, ephemeral_rx) = EphemeralTaskIntake::new();
     let mut startup = StartupOwner {
         resources,
         signal,
         dispatch_rx,
-        ephemeral_rx,
         factories: BTreeMap::new(),
         initial_inventory: None,
         home_cache_observation: None,
@@ -341,8 +335,7 @@ pub(super) async fn start(
         }
     }
     let readiness = {
-        let cache_readiness =
-            finish_initial_inventory(&mut startup, &inventory, dispatch_intake, ephemeral_intake);
+        let cache_readiness = finish_initial_inventory(&mut startup, &inventory, dispatch_intake);
         let cache_readiness =
             tokio::time::timeout(INITIAL_HOME_CACHE_READINESS_TIMEOUT, cache_readiness);
         tokio::pin!(cache_readiness);
@@ -385,7 +378,6 @@ pub(super) async fn start(
             home_cache_observation: Some(home_cache_observation),
             heartbeat: Some(heartbeat),
             dispatch_rx,
-            ephemeral_rx,
         } => Ok(Some(StartedRunner {
             resources,
             signal,
@@ -397,7 +389,6 @@ pub(super) async fn start(
             heartbeat,
             acceptance_slots,
             dispatch_rx,
-            ephemeral_rx,
         })),
         startup => {
             startup
@@ -414,7 +405,6 @@ async fn finish_initial_inventory(
     startup: &mut StartupOwner,
     inventory: &StartupInventory<'_>,
     dispatch_intake: DispatchIntake,
-    ephemeral_intake: EphemeralTaskIntake,
 ) -> RunnerResult<()> {
     let initialized = startup
         .initial_inventory
@@ -450,7 +440,6 @@ async fn finish_initial_inventory(
             intake
         };
         ingress.enable_dispatch(dispatch_intake);
-        ingress.enable_ephemeral_tasks(ephemeral_intake);
     }
     let controller = startup
         .heartbeat

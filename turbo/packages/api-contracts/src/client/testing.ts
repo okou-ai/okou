@@ -5,6 +5,8 @@
 
 import type { AppRouter } from "../contracts/trpc-contract";
 import type { ClientRouter } from "./types";
+import { acquisitionEventsContract as OriginalAcquisitionEventsContract } from "../contracts/acquisition-events";
+import { acquisitionEventsContract } from "./acquisition-events";
 import { androidNotificationsContract as OriginalAndroidNotificationsContract } from "../contracts/android-notifications";
 import { androidNotificationsContract } from "./android-notifications";
 import { androidPushRegistrationsContract as OriginalAndroidPushRegistrationsContract } from "../contracts/android-push-registrations";
@@ -13,6 +15,8 @@ import { androidUpdatesContract as OriginalAndroidUpdatesContract } from "../con
 import { androidUpdatesContract } from "./android-updates";
 import { antigravityDeviceAuthContract as OriginalAntigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { antigravityDeviceAuthContract } from "./antigravity-device-auth";
+import { appBootstrapContract as OriginalAppBootstrapContract } from "../contracts/app-bootstrap";
+import { appBootstrapContract } from "./app-bootstrap";
 import { artifactAccessContract as OriginalArtifactAccessContract } from "../contracts/artifact-access";
 import { artifactAccessContract } from "./artifact-access";
 import { artifactCatalogContract as OriginalArtifactCatalogContract } from "../contracts/artifact-catalog";
@@ -123,6 +127,7 @@ import {
   chatThreadComputerUseHostContract as OriginalChatThreadComputerUseHostContract,
   chatThreadConnectorSelectionContract as OriginalChatThreadConnectorSelectionContract,
   chatThreadDraftContract as OriginalChatThreadDraftContract,
+  chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
   chatThreadMarkAllReadContract as OriginalChatThreadMarkAllReadContract,
   chatThreadMarkReadContract as OriginalChatThreadMarkReadContract,
@@ -146,6 +151,7 @@ import {
   chatThreadComputerUseHostContract,
   chatThreadConnectorSelectionContract,
   chatThreadDraftContract,
+  chatThreadEstimatesContract,
   chatThreadEventsContract,
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
@@ -235,11 +241,10 @@ import {
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
-  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGetStartedTasksContract as OriginalCronProcessGetStartedTasksContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
-  cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
   cronProjectChatEventSearchContract as OriginalCronProjectChatEventSearchContract,
@@ -253,6 +258,7 @@ import {
   cronRenewGoogleFormsWatchesContract as OriginalCronRenewGoogleFormsWatchesContract,
   cronRenewGoogleWorkspaceEventSubscriptionsContract as OriginalCronRenewGoogleWorkspaceEventSubscriptionsContract,
   cronRetainChatEventsContract as OriginalCronRetainChatEventsContract,
+  cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronSyncSkillsContract as OriginalCronSyncSkillsContract,
@@ -270,11 +276,10 @@ import {
   cronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
-  cronPhoneUseCleanupContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
+  cronProcessGetStartedTasksContract,
   cronProcessGmailSendQueueContract,
-  cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
   cronProjectChatEventSearchContract,
@@ -288,6 +293,7 @@ import {
   cronRenewGoogleFormsWatchesContract,
   cronRenewGoogleWorkspaceEventSubscriptionsContract,
   cronRetainChatEventsContract,
+  cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract,
   cronSyncSkillsContract,
@@ -504,14 +510,8 @@ import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } 
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
-import { marketingEventsContract as OriginalMarketingEventsContract } from "../contracts/marketing-events";
-import { marketingEventsContract } from "./marketing-events";
 import { marketingHandoffsContract as OriginalMarketingHandoffsContract } from "../contracts/marketing-handoffs";
 import { marketingHandoffsContract } from "./marketing-handoffs";
-import { marketingRewardNotificationContract as OriginalMarketingRewardNotificationContract } from "../contracts/marketing-reward-notification";
-import { marketingRewardNotificationContract } from "./marketing-reward-notification";
-import { marketingRewardSettlementContract as OriginalMarketingRewardSettlementContract } from "../contracts/marketing-reward-settlement";
-import { marketingRewardSettlementContract } from "./marketing-reward-settlement";
 import { mcpProjectChatSearchContract as OriginalMcpProjectChatSearchContract } from "../contracts/mcp-chat-search";
 import { mcpProjectChatSearchContract } from "./mcp-chat-search";
 import { mcpThreadSnapshotContract as OriginalMcpThreadSnapshotContract } from "../contracts/mcp-chat-snapshots";
@@ -582,8 +582,6 @@ import {
   personalModelProvidersMainContract,
   personalSubscriptionsContract,
 } from "./personal-model-providers";
-import { phoneUseContract as OriginalPhoneUseContract } from "../contracts/phone-use";
-import { phoneUseContract } from "./phone-use";
 import { posthogSurveysContract as OriginalPosthogSurveysContract } from "../contracts/posthog-surveys";
 import { posthogSurveysContract } from "./posthog-surveys";
 import { prefillsContract as OriginalPrefillsContract } from "../contracts/prefills";
@@ -743,6 +741,7 @@ import {
   webhookStoragesPrepareContract as OriginalWebhookStoragesPrepareContract,
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
+  webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
   webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
@@ -767,6 +766,7 @@ import {
   webhookStoragesPrepareContract,
   webhookStripeConnectContract,
   webhookStripeContract,
+  webhookSubscriptionUsageContract,
   webhookTelemetryContract,
   webhookUsageEventContract,
   webhookWorkflowAutomationContract,
@@ -792,10 +792,12 @@ export const clientDescriptorContracts: readonly (readonly [
   ClientRouter,
   AppRouter,
 ])[] = [
+  [acquisitionEventsContract, OriginalAcquisitionEventsContract],
   [androidNotificationsContract, OriginalAndroidNotificationsContract],
   [androidPushRegistrationsContract, OriginalAndroidPushRegistrationsContract],
   [androidUpdatesContract, OriginalAndroidUpdatesContract],
   [antigravityDeviceAuthContract, OriginalAntigravityDeviceAuthContract],
+  [appBootstrapContract, OriginalAppBootstrapContract],
   [artifactAccessContract, OriginalArtifactAccessContract],
   [artifactCatalogContract, OriginalArtifactCatalogContract],
   [artifactDownloadsContract, OriginalArtifactDownloadsContract],
@@ -878,6 +880,7 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalChatThreadConnectorSelectionContract,
   ],
   [chatThreadDraftContract, OriginalChatThreadDraftContract],
+  [chatThreadEstimatesContract, OriginalChatThreadEstimatesContract],
   [chatThreadEventsContract, OriginalChatThreadEventsContract],
   [chatThreadMarkAllReadContract, OriginalChatThreadMarkAllReadContract],
   [chatThreadMarkReadContract, OriginalChatThreadMarkReadContract],
@@ -973,19 +976,18 @@ export const clientDescriptorContracts: readonly (readonly [
     cronMonitorChatEventQueueContract,
     OriginalCronMonitorChatEventQueueContract,
   ],
-  [cronPhoneUseCleanupContract, OriginalCronPhoneUseCleanupContract],
   [cronProactiveContract, OriginalCronProactiveContract],
   [
     cronProcessBackgroundJobsContract,
     OriginalCronProcessBackgroundJobsContract,
   ],
   [
-    cronProcessGmailSendQueueContract,
-    OriginalCronProcessGmailSendQueueContract,
+    cronProcessGetStartedTasksContract,
+    OriginalCronProcessGetStartedTasksContract,
   ],
   [
-    cronProcessMarketingRewardJobsContract,
-    OriginalCronProcessMarketingRewardJobsContract,
+    cronProcessGmailSendQueueContract,
+    OriginalCronProcessGmailSendQueueContract,
   ],
   [cronProcessUsageEventsContract, OriginalCronProcessUsageEventsContract],
   [cronProcessUserExportsContract, OriginalCronProcessUserExportsContract],
@@ -1021,6 +1023,7 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronRenewGoogleWorkspaceEventSubscriptionsContract,
   ],
   [cronRetainChatEventsContract, OriginalCronRetainChatEventsContract],
+  [cronRunEstimatesContract, OriginalCronRunEstimatesContract],
   [cronSnapshotChatEventsContract, OriginalCronSnapshotChatEventsContract],
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
   [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
@@ -1213,16 +1216,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
   [mailContract, OriginalMailContract],
-  [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
-  [
-    marketingRewardNotificationContract,
-    OriginalMarketingRewardNotificationContract,
-  ],
-  [
-    marketingRewardSettlementContract,
-    OriginalMarketingRewardSettlementContract,
-  ],
   [mcpProjectChatSearchContract, OriginalMcpProjectChatSearchContract],
   [mcpThreadSnapshotContract, OriginalMcpThreadSnapshotContract],
   [mcpChatCommandContract, OriginalMcpChatCommandContract],
@@ -1261,7 +1255,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalPersonalModelProvidersMainContract,
   ],
   [personalSubscriptionsContract, OriginalPersonalSubscriptionsContract],
-  [phoneUseContract, OriginalPhoneUseContract],
   [posthogSurveysContract, OriginalPosthogSurveysContract],
   [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],
@@ -1357,6 +1350,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [webhookStoragesPrepareContract, OriginalWebhookStoragesPrepareContract],
   [webhookStripeConnectContract, OriginalWebhookStripeConnectContract],
   [webhookStripeContract, OriginalWebhookStripeContract],
+  [webhookSubscriptionUsageContract, OriginalWebhookSubscriptionUsageContract],
   [webhookTelemetryContract, OriginalWebhookTelemetryContract],
   [webhookUsageEventContract, OriginalWebhookUsageEventContract],
   [

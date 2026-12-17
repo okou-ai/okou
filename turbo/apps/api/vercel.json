@@ -21,7 +21,7 @@
       "schedule": "* * * * *"
     },
     {
-      "path": "/api/cron/process-marketing-reward-jobs",
+      "path": "/api/cron/process-get-started-tasks",
       "schedule": "*/5 * * * *"
     },
     {
@@ -85,6 +85,14 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/reconcile-run-estimates",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/calibrate-run-estimates",
+      "schedule": "17 0 * * *"
+    },
+    {
       "path": "/api/cron/compact-usage-events",
       "schedule": "* * * * *"
     },
@@ -109,6 +117,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/prune-connector-catalog",
+      "schedule": "5-59/10 * * * *"
+    },
+    {
       "path": "/api/cron/sync-connector-catalog",
       "schedule": "*/10 * * * *"
     },
@@ -122,10 +134,6 @@
     },
     {
       "path": "/api/cron/prune-storage-presigned-urls",
-      "schedule": "0 * * * *"
-    },
-    {
-      "path": "/api/cron/phone-use-cleanup",
       "schedule": "0 * * * *"
     },
     {

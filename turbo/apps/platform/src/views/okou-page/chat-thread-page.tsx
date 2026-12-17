@@ -1,3 +1,7 @@
+import { useAttachmentLink } from "./attachment-link.ts";
+import { RunActivity } from "./run-activity.tsx";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
 import {
   chatRunReferenceHash,
@@ -9,6 +13,7 @@ import {
   ChatPageHeader,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
+import { DeviceReference } from "./device-reference.tsx";
 import { ProjectReference } from "../projects/project-reference.tsx";
 import {
   MessageShareMenu,
@@ -17,7 +22,10 @@ import {
 } from "./shared-thread-share-menu.tsx";
 import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import type { SharedThreadVisibilitySignals } from "../../signals/shared-thread-visibility.ts";
-import { emptyChatRunUsage$ } from "../../signals/chat-page/chat-run-usage.ts";
+import {
+  emptyChatRunEstimate$,
+  emptyChatRunUsage$,
+} from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
 import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
@@ -25,6 +33,7 @@ import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
+import { RunEstimateChip } from "./run-estimate-chip.tsx";
 import { MessagePdfAction } from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -65,6 +74,7 @@ import {
 } from "../../signals/chat-page/run-usage-popover.ts";
 import {
   AlertCircle,
+  RotateCw,
   Coffee,
   Flag,
   Hand,
@@ -174,6 +184,7 @@ import {
 } from "./platform-assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
+  ChatConnectionActions,
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
@@ -225,9 +236,10 @@ import {
   idleThinkingIndicatorsShown$,
   type ChatThreadRowSignals,
 } from "../../signals/chat-page/chat-thread-rows.ts";
+import { sameTranscriptLayout } from "../../signals/chat-page/chat-transcript-pages.ts";
 import { chatEventRenderKey } from "../../signals/chat-page/chat-event-group-keys.ts";
 import {
-  chatGroupForSharing,
+  chatGroupsForSharing,
   shareableEventFromChatEvent,
   type SharedThreadSelectionPhase,
 } from "../../signals/chat-page/chat-thread-sharing.ts";
@@ -272,8 +284,10 @@ import {
 import {
   buildGmailLabelAppliedEventConfig,
   buildGmailNewMessageEventConfig,
-  GMAIL_TEXT_FIELDS,
+  GMAIL_TEXT_FIELD_NAMES,
   WorkflowIntervalField,
+  decomposeIntervalSeconds,
+  gmailTextFieldLabel,
   localDateTimeInputValue,
   readIntervalSchedule,
   readOnceSchedule,
@@ -292,7 +306,8 @@ import {
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
-import { optimisticEventIds$ } from "../../signals/chat-page/optimistic-chat-events.ts";
+import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
+import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
   sameSelectedModel,
@@ -595,6 +610,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
             }}
           />
           <ChatResourcesButton thread={thread} />
+          <ChatConnectionActions thread={thread} />
           <DesktopChatThreadMoreMenu thread={thread} />
         </div>
       </SettledChatThreadActions>
@@ -1405,29 +1421,16 @@ function formatHeaderClockTime(
 }
 
 function formatHeaderIntervalSeconds(seconds: number): string {
-  if (seconds % 3600 === 0) {
-    const hours = seconds / 3600;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyHour;
-      },
-      { count: hours },
-    );
-  }
-  if (seconds % 60 === 0) {
-    const minutes = seconds / 60;
-    return i18n.t(
-      ($) => {
-        return $.chat.automations.everyMinute;
-      },
-      { count: minutes },
-    );
-  }
+  const { unit, count } = decomposeIntervalSeconds(seconds);
   return i18n.t(
     ($) => {
-      return $.chat.automations.everySecond;
+      return unit === "hour"
+        ? $.chat.automations.everyHour
+        : unit === "minute"
+          ? $.chat.automations.everyMinute
+          : $.chat.automations.everySecond;
     },
-    { count: seconds },
+    { count },
   );
 }
 
@@ -1552,60 +1555,48 @@ type HeaderGmailNewMessageAutomation = Extract<
   { readonly eventType: "gmail-new-message" }
 >;
 
-function headerAutomationFilterSummary(
-  values: readonly string[] | undefined,
-  fallback: string,
-): string {
-  return values?.join(", ") ?? fallback;
-}
-
 function headerWorkflowAutomationMatchSummary(
   automation: ChatThreadWorkflowAutomation,
 ): string | null {
   if (automation.kind !== "event") {
     return null;
   }
-  switch (automation.eventType) {
-    case "github-pull-request": {
-      return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
-    }
-    case "github-workflow-run-completed":
-    case "github-workflow-job-completed": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.conclusions,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyResult;
-        }),
-      );
-    }
-    case "github-pull-request-review-submitted": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.reviewStates,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyReview;
-        }),
-      );
-    }
-    case "github-deployment-status-created": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.states,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyDeploymentState;
-        }),
-      );
-    }
-    case "github-issue-comment-created": {
-      return headerAutomationFilterSummary(
-        automation.eventConfig.filters.commentPrefixes,
-        i18n.t(($) => {
-          return $.chat.automations.matchSummary.anyComment;
-        }),
-      );
-    }
-    default: {
-      return workflowAutomationMatchSummary(automation, "chat");
-    }
+  if (automation.eventType === "github-pull-request") {
+    return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
   }
+  const githubValues =
+    automation.eventType === "github-workflow-run-completed" ||
+    automation.eventType === "github-workflow-job-completed"
+      ? automation.eventConfig.filters.conclusions
+      : automation.eventType === "github-pull-request-review-submitted"
+        ? automation.eventConfig.filters.reviewStates
+        : automation.eventType === "github-deployment-status-created"
+          ? automation.eventConfig.filters.states
+          : automation.eventType === "github-issue-comment-created"
+            ? automation.eventConfig.filters.commentPrefixes
+            : undefined;
+  if (
+    automation.eventType === "github-workflow-run-completed" ||
+    automation.eventType === "github-workflow-job-completed" ||
+    automation.eventType === "github-pull-request-review-submitted" ||
+    automation.eventType === "github-deployment-status-created" ||
+    automation.eventType === "github-issue-comment-created"
+  ) {
+    if (githubValues) {
+      return githubValues.join(", ");
+    }
+    const eventType = automation.eventType;
+    return i18n.t(($) => {
+      return eventType === "github-pull-request-review-submitted"
+        ? $.chat.automations.matchSummary.anyReview
+        : eventType === "github-deployment-status-created"
+          ? $.chat.automations.matchSummary.anyDeploymentState
+          : eventType === "github-issue-comment-created"
+            ? $.chat.automations.matchSummary.anyComment
+            : $.chat.automations.matchSummary.anyResult;
+    });
+  }
+  return workflowAutomationMatchSummary(automation, "chat");
 }
 
 function headerWorkflowAutomationRows(
@@ -1966,69 +1957,46 @@ function HeaderScheduleFields({
   readonly displayTimezone: string;
 }) {
   const { t } = useTranslation();
+  if (schedule.type === "loop") {
+    return (
+      <WorkflowIntervalField
+        label={t(($) => {
+          return $.chat.automations.every;
+        })}
+        disabled={saving}
+        defaultIntervalSeconds={schedule.intervalSeconds}
+      />
+    );
+  }
+  const once = schedule.type === "once";
+  const label = t(($) => {
+    return once ? $.chat.automations.runAt : $.chat.automations.cronExpression;
+  });
   return (
-    <>
-      {schedule.type === "loop" ? (
-        <WorkflowIntervalField
-          label={t(($) => {
-            return $.chat.automations.every;
-          })}
-          disabled={saving}
-          defaultIntervalSeconds={schedule.intervalSeconds}
-        />
-      ) : null}
-      {schedule.type === "once" ? (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.automations.runAt;
-          })}
-          <Input
-            name="atTime"
-            aria-label={t(($) => {
-              return $.chat.automations.runAt;
-            })}
-            type="datetime-local"
-            defaultValue={localDateTimeInputValue(schedule.atTime)}
-            disabled={saving}
-          />
-          <span>
-            {t(
-              ($) => {
-                return $.chat.automations.displaysIn;
-              },
-              {
-                timezone: displayTimezone,
-              },
-            )}
-          </span>
-        </label>
-      ) : null}
-      {schedule.type === "cron" ? (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.chat.automations.cronExpression;
-          })}
-          <Input
-            name="cronExpression"
-            aria-label={t(($) => {
-              return $.chat.automations.cronExpression;
-            })}
-            defaultValue={schedule.cronExpression}
-            disabled={saving}
-          />
-          <span>
-            {t(
-              ($) => {
-                return $.chat.automations.runsIn;
-              },
-              {
-                timezone: schedule.timezone,
-              },
-            )}
-          </span>
-        </label>
-      ) : null}
-    </>
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <Input
+        name={once ? "atTime" : "cronExpression"}
+        aria-label={label}
+        type={once ? "datetime-local" : undefined}
+        defaultValue={
+          once
+            ? localDateTimeInputValue(schedule.atTime)
+            : schedule.cronExpression
+        }
+        disabled={saving}
+      />
+      <span>
+        {t(
+          ($) => {
+            return once
+              ? $.chat.automations.displaysIn
+              : $.chat.automations.runsIn;
+          },
+          { timezone: once ? displayTimezone : schedule.timezone },
+        )}
+      </span>
+    </label>
   );
 }
 
@@ -2108,6 +2076,12 @@ function HeaderGmailThreadIdFields({
   );
 }
 
+const HEADER_GMAIL_MATCHER_INPUTS = [
+  { key: "contains", suffix: "Contains" },
+  { key: "containsAny", suffix: "ContainsAny" },
+  { key: "doesNotContain", suffix: "DoesNotContain" },
+] as const;
+
 function HeaderGmailTextMatcherFields({
   eventConfig,
   disabled,
@@ -2118,60 +2092,36 @@ function HeaderGmailTextMatcherFields({
   const { t } = useTranslation();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {GMAIL_TEXT_FIELDS.map(({ field, chatLabel: label }) => {
-        const doesNotContainLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.doesNotContain;
-          },
-          { field: label },
-        );
-        const containsAnyLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.containsAny;
-          },
-          { field: label },
-        );
-        const containsLabel = t(
-          ($) => {
-            return $.chat.automations.gmail.contains;
-          },
-          { field: label },
-        );
+      {GMAIL_TEXT_FIELD_NAMES.map((field) => {
+        const chatLabel = gmailTextFieldLabel(field, true);
         return (
           <div key={field} className="grid grid-cols-3 gap-2">
-            <Input
-              name={`${field}Contains`}
-              aria-label={containsLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "contains",
-              )}
-              disabled={disabled}
-              placeholder={containsLabel}
-            />
-            <Input
-              name={`${field}ContainsAny`}
-              aria-label={containsAnyLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "containsAny",
-              )}
-              disabled={disabled}
-              placeholder={containsAnyLabel}
-            />
-            <Input
-              name={`${field}DoesNotContain`}
-              aria-label={doesNotContainLabel}
-              defaultValue={gmailMatcherDefaultValue(
-                eventConfig,
-                field,
-                "doesNotContain",
-              )}
-              disabled={disabled}
-              placeholder={doesNotContainLabel}
-            />
+            {HEADER_GMAIL_MATCHER_INPUTS.map(({ key, suffix }) => {
+              const label = t(
+                ($) => {
+                  return key === "contains"
+                    ? $.chat.automations.gmail.contains
+                    : key === "containsAny"
+                      ? $.chat.automations.gmail.containsAny
+                      : $.chat.automations.gmail.doesNotContain;
+                },
+                { field: chatLabel },
+              );
+              return (
+                <Input
+                  key={key}
+                  name={`${field}${suffix}`}
+                  aria-label={label}
+                  defaultValue={gmailMatcherDefaultValue(
+                    eventConfig,
+                    field,
+                    key,
+                  )}
+                  disabled={disabled}
+                  placeholder={label}
+                />
+              );
+            })}
           </div>
         );
       })}
@@ -2443,7 +2393,9 @@ function ChatThreadRenderedEventGroups({
   thread: ChatPanelSignals;
 }) {
   const rows = useGet(thread.visibleRows$);
-  const layout = useGet(thread.transcriptPages.layout$);
+  const layout = useGet(thread.transcriptPages.layout$, {
+    equalityFn: sameTranscriptLayout,
+  });
   const bindPages = useSet(thread.transcriptPages.containerOnRef$);
   const bindPage = useSet(thread.transcriptPages.pageOnRef$);
   const renderRow = (row: ChatThreadRowSignals) => {
@@ -2617,6 +2569,7 @@ function ActiveRunModelNotice({
 
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
+  runId: string | undefined,
   expanded: boolean,
   onToggle: (key: string) => void,
 ): RunWorkSectionControl | undefined {
@@ -2626,6 +2579,7 @@ function createRunWorkSectionControl(
   const { key, ...control } = section;
   return {
     ...control,
+    runId,
     expanded,
     onToggle: () => {
       if (!expanded) {
@@ -2692,6 +2646,7 @@ function ChatThreadRow({
         dateDividers={dateDividers}
         runWorkSection={createRunWorkSectionControl(
           runWorkSection,
+          firstRunIdForEvents(group.events),
           runWorkExpanded,
           toggleRunWorkExpanded,
         )}
@@ -3128,6 +3083,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
       >
         <ChatThreadMainContent thread={thread}>
           <ChatThreadEventsPane thread={thread} />
+          <RunActivity thread={thread} />
         </ChatThreadMainContent>
       </ChatPageLayout>
       <ChatThreadFeedbackSlot thread={thread} />
@@ -3592,6 +3548,39 @@ interface ServerThinkingLabel {
   readonly messages: readonly ThinkingMessage[];
 }
 
+function ComputerQueueLabel() {
+  const { t } = useTranslation();
+  const usage = useLastResolved(queueData$)?.concurrency;
+  const openQueueDrawer = useSet(openQueueDrawer$);
+  const full = usage && usage.limit > 0 && usage.available === 0;
+  return (
+    <p
+      className={cn(
+        CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
+        "flex min-w-0 items-center gap-1",
+      )}
+    >
+      <ShimmerText as="span" className="flex-initial">
+        {t(($) => {
+          return full ? $.computers.busy : $.computers.waiting;
+        })}
+      </ShimmerText>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={() => {
+          openQueueDrawer();
+        }}
+        className="shrink-0 underline underline-offset-2"
+      >
+        {t(($) => {
+          return $.computers.members;
+        })}
+      </button>
+    </p>
+  );
+}
+
 function ThinkingLabel({
   isQueued,
   thinkingLabel,
@@ -3603,9 +3592,13 @@ function ThinkingLabel({
 }) {
   const { t } = useTranslation();
   const openQueueDrawer = useSet(openQueueDrawer$);
+  const computers = useLastResolved(computersEnabled$);
 
   // The server holds input without a run. The queue drawer shows the org's
   // slot usage by member and how to add slots.
+  if (isQueued && computers) {
+    return <ComputerQueueLabel />;
+  }
   if (isQueued) {
     const waitingIn = t(($) => {
       return $.chat.run.waitingIn;
@@ -3681,7 +3674,7 @@ function InlineThinkingRow({
 }) {
   const className = cn(
     CHAT_THREAD_RESPONSE_LINE_CLASS,
-    "group/thinking flex w-full items-center gap-0 py-0 text-start",
+    "flex w-full items-center gap-0 py-0 text-start",
   );
   const content = (
     <>
@@ -3698,10 +3691,7 @@ function InlineThinkingRow({
   return isQueued ? (
     <div className={className}>{content}</div>
   ) : (
-    <ThinkingUsageRow
-      className={className}
-      diagnostics$={thread.liveDiagnostics$}
-    >
+    <ThinkingUsageRow className={className} diagnostics={thread.diagnostics}>
       {content}
     </ThinkingUsageRow>
   );
@@ -3757,13 +3747,10 @@ function FinishedStatusRow({
   thread: ChatPanelSignals;
   finalEvent: EnrichedChatEvent | undefined;
 }) {
-  const switches = useLastResolved(featureSwitches$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
-    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
-    sharingPhase === "idle" &&
-    presentationActions$ !== undefined;
+    sharingPhase === "idle" && presentationActions$ !== undefined;
   const presentationActionsLoadable = useLoadable(
     showPresentationActions ? presentationActions$ : emptyPresentationActions$,
   );
@@ -4832,6 +4819,11 @@ const failureCards = Object.freeze({
     "accountVerificationTitle",
     "accountVerificationDescription",
   ),
+  google_account_verification_required: recoveryCard(
+    AlertCircle,
+    "googleAccountVerificationTitle",
+    "googleAccountVerificationDescription",
+  ),
   context_window_exceeded: recoveryCard(
     AlertCircle,
     "contextWindowTitle",
@@ -5333,32 +5325,51 @@ function shareGroupDates(
   return { leadingDate, contentDates };
 }
 
-function SelectablePagedGroupRow({
+function SelectablePagedGroupRow(props: Parameters<typeof PagedGroupRow>[0]) {
+  const phase = useGet(props.thread.sharing.phase$);
+  if (phase === "idle") {
+    return <PagedGroupRow {...props} />;
+  }
+  const groups = chatGroupsForSharing(
+    props.group,
+    props.runWorkSection?.resultCount,
+  );
+  return groups.map((group, index) => {
+    return (
+      <SharePickerGroup
+        key={group.beginEventId}
+        {...props}
+        displayGroup={group}
+        animateAvatar={props.animateAvatar && index === groups.length - 1}
+        phase={phase}
+      />
+    );
+  });
+}
+
+function SharePickerGroup({
   group,
+  displayGroup,
   thread,
   modelChanges,
   animateAvatar,
-  stackFirstOnPrevious,
   dateDividers,
   runWorkSection,
-  statusRow,
-  statusTailEvents,
-}: Parameters<typeof PagedGroupRow>[0]) {
+  phase,
+}: Parameters<typeof PagedGroupRow>[0] & {
+  displayGroup: ChatEventGroup;
+  phase: SharedThreadSelectionPhase;
+}) {
   const { t } = useTranslation();
-  const phase = useGet(thread.sharing.phase$);
   const selectedEventIds = useGet(thread.sharing.selectedEventIds$);
   const toggle = useSet(thread.sharing.toggle$);
   const nameLine =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
     true;
-  const sharing = phase !== "idle";
-  const displayGroup = sharing ? chatGroupForSharing(group) : group;
-  const events = sharing
-    ? displayGroup.events.flatMap((event) => {
-        const shareable = shareableEventFromChatEvent(event);
-        return shareable ? [shareable] : [];
-      })
-    : [];
+  const events = displayGroup.events.flatMap((event) => {
+    const shareable = shareableEventFromChatEvent(event);
+    return shareable ? [shareable] : [];
+  });
   const { leadingDate, contentDates } = shareGroupDates(
     displayGroup,
     dateDividers,
@@ -5370,11 +5381,7 @@ function SelectablePagedGroupRow({
       group={displayGroup}
       thread={thread}
       modelChanges={modelChanges}
-      stackFirstOnPrevious={sharing ? false : stackFirstOnPrevious}
       dateDividers={contentDates}
-      runWorkSection={sharing ? undefined : runWorkSection}
-      statusRow={sharing ? undefined : statusRow}
-      statusTailEvents={sharing ? undefined : statusTailEvents}
     />
   );
   if (events.length === 0) {
@@ -5391,7 +5398,7 @@ function SelectablePagedGroupRow({
     if (phase !== "selecting") {
       return;
     }
-    const result = toggle(group.beginEventId, events);
+    const result = toggle(displayGroup.beginEventId, events);
     if (result === "too-large") {
       toast.error(
         t(($) => {
@@ -5402,7 +5409,8 @@ function SelectablePagedGroupRow({
   };
 
   const aliasEventIds =
-    group.role === "assistant"
+    group.role === "assistant" &&
+    group.beginEventId === displayGroup.beginEventId
       ? [...group.events, ...(runWorkSection?.hiddenEvents ?? [])]
           .map((event) => {
             return event.id;
@@ -5432,12 +5440,26 @@ function SelectablePagedGroupRow({
         data-chat-share-selectable-group
         data-chat-scroll-anchor-alias-event-ids={aliasEventIds}
         data-selected={hasSelection || undefined}
-        className={shareGroupClassName({
-          nameLine,
-          role: group.role,
-          phase,
-          hasSelection,
-        })}
+        className={cn(
+          "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
+          // Keep the checkbox outside the reading column only once the pane
+          // has enough gutter for it and, in the avatar layout, the avatar.
+          nameLine
+            ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
+            : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
+          // Sharing offers no per-message action, so a user message drops the
+          // action row under its bubble. Every group then sits the same 16px
+          // from the next, and the tint hugs the bubble.
+          group.role === "user" &&
+            "[&_[data-chat-user-message-actions]]:hidden",
+          // Keep the warm surface tint when adding hover feedback to a selection.
+          "data-selected:bg-secondary-hover",
+          phase === "selecting" && "cursor-default",
+          phase === "selecting" &&
+            (hasSelection
+              ? "data-selected:hover:bg-state-hover-overlay"
+              : "hover:bg-secondary"),
+        )}
         onClick={(event) => {
           if (phase === "selecting" && isShareGroupSelectionClick(event)) {
             toggleGroup();
@@ -5475,38 +5497,6 @@ function isShareGroupSelectionClick(event: ReactMouseEvent<HTMLDivElement>) {
     !selection.isCollapsed &&
     selection.rangeCount > 0 &&
     selection.getRangeAt(0).intersectsNode(event.currentTarget)
-  );
-}
-
-function shareGroupClassName({
-  nameLine,
-  role,
-  phase,
-  hasSelection,
-}: {
-  readonly nameLine: boolean;
-  readonly role: ChatEventGroup["role"];
-  readonly phase: SharedThreadSelectionPhase;
-  readonly hasSelection: boolean;
-}): string {
-  return cn(
-    "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
-    // Keep the checkbox outside the reading column only once the pane
-    // has enough gutter for it and, in the avatar layout, the avatar.
-    nameLine
-      ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
-      : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
-    // Sharing offers no per-message action, so a user message drops the
-    // action row under its bubble. Every group then sits the same 16px
-    // from the next, and the tint hugs the bubble.
-    role === "user" && "[&_[data-chat-user-message-actions]]:hidden",
-    // Keep the warm surface tint when adding hover feedback to a selection.
-    "data-selected:bg-secondary-hover",
-    phase === "selecting" && "cursor-default",
-    phase === "selecting" &&
-      (hasSelection
-        ? "data-selected:hover:bg-state-hover-overlay"
-        : "hover:bg-secondary"),
   );
 }
 
@@ -5892,7 +5882,7 @@ function MessageAnnotation({
     const label = renderPart.part.clientName ?? "MCP";
     return (
       <div className={className}>
-        <McpMark size={15} />
+        <McpMark />
         <span className="min-w-0 truncate">{label}</span>
       </div>
     );
@@ -6026,7 +6016,9 @@ function UserMessageArtifactReference({
 
 function UserMessageFeedbackNote({
   note,
+  threadId,
 }: {
+  threadId: string;
   note: readonly FeedbackNotePart[];
 }) {
   const partOccurrences = new Map<string, number>();
@@ -6037,7 +6029,9 @@ function UserMessageFeedbackNote({
         const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
         partOccurrences.set(identity, occurrence);
         const key = `${identity}:${String(occurrence)}`;
-        return <UserMessageInlinePart key={key} part={part} />;
+        return (
+          <UserMessageInlinePart threadId={threadId} key={key} part={part} />
+        );
       })}
     </div>
   );
@@ -6134,9 +6128,11 @@ function userMessageFeedbackHeading(
 }
 
 function UserMessageFeedbackGroup({
+  threadId,
   parts,
   chatRunSourceTitle,
 }: {
+  threadId: string;
   parts: readonly UserMessageFeedbackRenderPart[];
   chatRunSourceTitle: string | undefined;
 }) {
@@ -6175,7 +6171,10 @@ function UserMessageFeedbackGroup({
                 <QuotedMathText text={renderPart.part.quote} />
               )}
             </blockquote>
-            <UserMessageFeedbackNote note={renderPart.part.note} />
+            <UserMessageFeedbackNote
+              threadId={threadId}
+              note={renderPart.part.note}
+            />
           </div>
         );
       })}
@@ -6190,7 +6189,13 @@ type UserMessageContentRenderPart = Exclude<
   }
 >;
 
-function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
+function UserMessageInlinePart({
+  part,
+  threadId,
+}: {
+  part: FeedbackNotePart;
+  threadId: string;
+}) {
   switch (part.type) {
     case "text": {
       return <PlainTextWithLinks text={part.text} chatThreadChips />;
@@ -6205,6 +6210,9 @@ function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
     }
     case "artifact": {
       return <UserMessageArtifactReference part={part} />;
+    }
+    case "remote_device": {
+      return <DeviceReference part={part} threadId={threadId} />;
     }
     case "project": {
       return (
@@ -6244,8 +6252,10 @@ function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
 
 function UserMessageView({
   document,
+  threadId,
   bodyParts,
 }: {
+  threadId: string;
   document: UserMessageRenderDocument;
   bodyParts: readonly UserMessageContentRenderPart[];
 }) {
@@ -6276,6 +6286,7 @@ function UserMessageView({
       }
       renderedParts.push(
         <UserMessageFeedbackGroup
+          threadId={threadId}
           key={`feedback:${String(index)}`}
           parts={feedbackParts}
           chatRunSourceTitle={chatRunSourceTitle}
@@ -6289,7 +6300,11 @@ function UserMessageView({
     partOccurrences.set(identity, occurrence);
     const key = `${identity}:${String(occurrence)}`;
     renderedParts.push(
-      <UserMessageInlinePart key={key} part={renderPart.part} />,
+      <UserMessageInlinePart
+        threadId={threadId}
+        key={key}
+        part={renderPart.part}
+      />,
     );
     index += 1;
   }
@@ -6369,27 +6384,40 @@ function UserMessageContent({
   const hasBody =
     bodyParts.length > 0 || document.visualizationPreferences !== undefined;
 
+  const attachments = (
+    <UserMessageAttachments
+      media={media}
+      files={files}
+      voicePlayer={document.voicePlayer}
+      hasBody={hasBody}
+    />
+  );
+  // Attachment-only messages need the same delivery action as text.
+  if (!hasBody) {
+    return leading ? (
+      <div className="flex w-full items-start justify-end gap-2">
+        {leading}
+        {attachments}
+      </div>
+    ) : (
+      attachments
+    );
+  }
   return (
     <>
-      <UserMessageAttachments
-        media={media}
-        files={files}
-        voicePlayer={document.voicePlayer}
-        hasBody={hasBody}
-      />
-      {hasBody ? (
-        // The bubble gets its own full-width row so `leading` can sit against
-        // its left edge while the bubble's `max-w-[85%]` still resolves against
-        // the whole message width.
-        <div className="flex w-full items-start justify-end gap-2">
-          {leading}
-          <ChatUserMessageBubble>
-            <div className="px-4 py-3">
-              <UserMessageView document={document} bodyParts={bodyParts} />
-            </div>
-          </ChatUserMessageBubble>
-        </div>
-      ) : null}
+      {attachments}
+      <div className="flex w-full items-start justify-end gap-2">
+        {leading}
+        <ChatUserMessageBubble>
+          <div className="px-4 py-3">
+            <UserMessageView
+              threadId={threadId}
+              document={document}
+              bodyParts={bodyParts}
+            />
+          </div>
+        </ChatUserMessageBubble>
+      </div>
     </>
   );
 }
@@ -6497,25 +6525,46 @@ function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
     : undefined;
 }
 
-/**
- * The message is still page-local until a persistent event with the same id
- * replaces it, so the spinner subscribes on its own instead of making the whole
- * message row re-render on every optimistic change.
- */
-function OptimisticSpinner({ eventId }: { eventId: string }) {
-  const optimisticEventIds = useGet(optimisticEventIds$);
-  // The slot repeats the bubble's own padding and line metrics so the spinner
-  // centers on the first line of text however many lines the message wraps to.
-  // It stays reserved when the message is confirmed, so the bubble never
-  // reflows.
+function RetryUserMessage({ eventId }: { eventId: string }) {
+  const { t } = useTranslation();
+  const retry = useSet(retryUserMessage$);
+  const rootSignal = useGet(rootSignal$);
+  const label = t(($) => {
+    return $.chat.messageDocument.retrySend;
+  });
   return (
-    <div
-      aria-hidden
-      className="flex shrink-0 py-3 text-[0.9375rem] leading-[1.7]"
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => {
+        detach(retry(eventId, rootSignal), Reason.DomCallback);
+      }}
     >
+      <AlertCircle
+        aria-hidden
+        className="size-4 group-hover/retry:hidden group-focus-visible/retry:hidden"
+      />
+      <RotateCw
+        aria-hidden
+        className="hidden size-4 group-hover/retry:block group-focus-visible/retry:block"
+      />
+    </button>
+  );
+}
+
+// Keep the same first-line slot across sends, failures and confirmations.
+function UserMessageDelivery({ eventId }: { eventId: string }) {
+  const delivery = useGet(userMessageDelivery$).get(eventId);
+  return (
+    <div className="flex shrink-0 py-3 text-[0.9375rem] leading-[1.7]">
       <span className="flex h-[1.7em] w-3.5 items-center">
-        {optimisticEventIds.has(eventId) ? (
+        {delivery === "failed" ? (
+          <RetryUserMessage eventId={eventId} />
+        ) : delivery === "sending" ? (
           <LazySpinner
+            aria-hidden
             size={14}
             data-optimistic-user-message
             className="text-muted-foreground"
@@ -6613,7 +6662,7 @@ function PagedUserMessage({
                     pageSignal,
                   );
                 }}
-                leading={<OptimisticSpinner eventId={event.id} />}
+                leading={<UserMessageDelivery eventId={event.id} />}
               />
               {/* The row belongs to the bubble, not to the button inside it.
                   Sharing hides the button and a message nobody can copy has
@@ -6648,6 +6697,7 @@ function PagedUserMessage({
 }
 
 type RunWorkSectionControl = Omit<RunWorkSection, "key"> & {
+  readonly runId: string | undefined;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 };
@@ -6682,6 +6732,94 @@ function AssistantMessages({
   });
 }
 
+function RunWorkSectionContent({
+  group,
+  thread,
+  section,
+  main,
+}: {
+  group: ChatEventGroup;
+  thread: ChatPanelSignals;
+  section: RunWorkSectionControl;
+  main: readonly EnrichedChatEvent[];
+}) {
+  const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
+    return run.runId === section.runId;
+  });
+  const resolved = useLastResolved(
+    runUsage?.estimate$ ?? emptyChatRunEstimate$,
+  );
+  const estimate =
+    group.showRunUsage &&
+    section.endTime === undefined &&
+    resolved?.runId === section.runId
+      ? resolved
+      : undefined;
+  const numberFormat = useGet(numberFormat$);
+  const showHistory =
+    (section.expanded || section.stepCount === 0) &&
+    section.hiddenEvents.length > 0;
+  return (
+    <>
+      <div
+        data-chat-run-work-history
+        className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
+      >
+        <RunWorkSectionRow {...section} />
+        {showHistory ? (
+          <div
+            data-chat-run-work-history-list
+            className={cn(
+              "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
+              CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
+            )}
+          >
+            <AssistantMessages
+              events={section.hiddenEvents}
+              thread={thread}
+              workHistory
+            />
+          </div>
+        ) : null}
+      </div>
+      <div
+        key={group.beginEventId}
+        data-chat-run-work-main
+        className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+      >
+        <AssistantMessages events={main} thread={thread} />
+        {!showHistory && section.remainingActionCards.length > 0 && (
+          <MarkdownEventBody
+            tree={{ type: "root", children: [...section.remainingActionCards] }}
+            mediaPreview
+          />
+        )}
+        <PagedGroupActions
+          group={group}
+          content={main
+            .map((event) => {
+              return event.content;
+            })
+            .join("\n\n")}
+          thread={thread}
+          shareEvents={main}
+          estimateAction={
+            estimate && (
+              <RunEstimateChip
+                estimate={estimate}
+                startTime={section.startTime}
+                numberFormat={numberFormat}
+              />
+            )
+          }
+          relatedArtifacts={section.remainingArtifactCards}
+          embedded
+        />
+      </div>
+    </>
+  );
+}
+
 function PagedRunWorkAssistantContent({
   group,
   thread,
@@ -6691,52 +6829,16 @@ function PagedRunWorkAssistantContent({
 }: Omit<PagedAssistantGroupProps, "animateAvatar">) {
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
-  const main = section ? group.events[0]! : undefined;
-  const showHistory =
-    section &&
-    (section.expanded || section.stepCount === 0) &&
-    section.hiddenEvents.length > 0;
+  const main = section ? group.events.slice(0, section.resultCount) : undefined;
   return (
     <>
       {section && main ? (
-        <>
-          <div
-            data-chat-run-work-history
-            className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
-          >
-            <RunWorkSectionRow {...section} />
-            {showHistory ? (
-              <div
-                data-chat-run-work-history-list
-                className={cn(
-                  "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
-                  CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
-                )}
-              >
-                <AssistantMessages
-                  events={section.hiddenEvents}
-                  thread={thread}
-                  workHistory
-                />
-              </div>
-            ) : null}
-          </div>
-          <div
-            key={main.id}
-            data-chat-run-work-main
-            className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-          >
-            <PagedAssistantEventItem event={main} thread={thread} />
-            <PagedGroupActions
-              group={group}
-              content={main.content ?? ""}
-              thread={thread}
-              shareEvents={[main]}
-              relatedArtifacts={section.remainingArtifactCards}
-              embedded
-            />
-          </div>
-        </>
+        <RunWorkSectionContent
+          group={group}
+          thread={thread}
+          section={section}
+          main={main}
+        />
       ) : (
         <AssistantMessages
           events={
@@ -6759,7 +6861,7 @@ function PagedRunWorkAssistantContent({
               thread={thread}
               statusRow={statusRow}
               finalEvent={
-                main ??
+                main?.at(-1) ??
                 group.events
                   .filter((event) => {
                     return event.eventType === "output.message";
@@ -7067,6 +7169,8 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
     card.signals.previewSupported;
+  const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
+  const download = useAttachmentLink(previewSupported ? null : display);
   const name = relatedArtifactDisplayName(card);
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
@@ -7094,9 +7198,25 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
             )
       }
       data-chat-run-related-artifact-url={card.signals.url}
-      onClick={() => {
-        detach(openArtifact(card, pageSignal), Reason.DomCallback);
-      }}
+      nativeButton={!download}
+      render={
+        download ? (
+          <a
+            href={download.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={download.onClick}
+            role="link"
+          />
+        ) : undefined
+      }
+      onClick={
+        download
+          ? undefined
+          : () => {
+              detach(openArtifact(card, pageSignal), Reason.DomCallback);
+            }
+      }
     >
       <RelatedArtifactIcon kind={card.signals.kind} />
       <span className="min-w-0 flex-1">
@@ -7210,10 +7330,10 @@ function RelatedArtifactsDialog({
 }
 
 function PagedGroupPrimaryActions({
-  firstRunId,
   hasContent,
-  showRunUsage,
+  usageRunId,
   thread,
+  estimateAction,
   onCopy,
   onShare,
   onFork,
@@ -7222,10 +7342,10 @@ function PagedGroupPrimaryActions({
   responseFeedback,
   relatedArtifacts,
 }: {
-  firstRunId: string | undefined;
   hasContent: boolean;
-  showRunUsage: boolean;
+  usageRunId: string | undefined;
   thread: ChatPanelSignals;
+  estimateAction?: ReactNode;
   onCopy: () => Promise<boolean>;
   onShare: ((audience: SharedThreadAudience) => void) | undefined;
   onFork?: () => void;
@@ -7238,7 +7358,7 @@ function PagedGroupPrimaryActions({
   return (
     <div
       className={cn(
-        "flex items-center gap-1",
+        "flex min-w-0 flex-wrap items-center gap-1",
         // Icon buttons keep their 28px hit target centered around the 16px
         // glyph. Let the target overhang so the visible glyph, not its box,
         // starts on the response column.
@@ -7309,9 +7429,8 @@ function PagedGroupPrimaryActions({
       {relatedArtifacts ? (
         <RelatedArtifactsDialog cards={relatedArtifacts} />
       ) : null}
-      {showRunUsage && firstRunId && (
-        <RunUsageChip runId={firstRunId} thread={thread} />
-      )}
+      {estimateAction ??
+        (usageRunId && <RunUsageChip runId={usageRunId} thread={thread} />)}
     </div>
   );
 }
@@ -7321,6 +7440,7 @@ function PagedGroupActions({
   content,
   thread,
   shareEvents,
+  estimateAction,
   relatedArtifacts,
   embedded = false,
 }: {
@@ -7329,6 +7449,7 @@ function PagedGroupActions({
   thread: ChatPanelSignals;
   /** The assistant events this action bar shares, with their user prompt. */
   shareEvents: readonly EnrichedChatEvent[];
+  estimateAction?: ReactNode;
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
   embedded?: boolean;
 }) {
@@ -7400,10 +7521,10 @@ function PagedGroupActions({
   const actions = (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS}>
       <PagedGroupPrimaryActions
-        firstRunId={firstRunId}
         hasContent={hasContent}
-        showRunUsage={group.showRunUsage ?? false}
+        usageRunId={group.showRunUsage ? firstRunId : undefined}
         thread={thread}
+        estimateAction={estimateAction}
         onCopy={handleCopy}
         onShare={handleShare}
         onFork={handleFork}
@@ -7426,7 +7547,7 @@ function PagedGroupActions({
           ) : undefined
         }
         responseFeedback={
-          switches?.[FeatureSwitchKey.ChatResponseFeedback] && feedbackRunId ? (
+          feedbackRunId ? (
             <ChatResponseFeedbackActions
               key={feedbackRunId}
               signals={thread.responseFeedback}

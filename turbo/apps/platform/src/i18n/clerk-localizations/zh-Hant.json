@@ -805,7 +805,7 @@
     },
     "password": {
       "actionLink": "使用其他方式",
-      "subtitle": "請輸入您的密碼以繼續",
+      "subtitle": "請輸入您的 Okou 帳號密碼以繼續",
       "title": "需要驗證您的身分"
     },
     "phoneCode": {

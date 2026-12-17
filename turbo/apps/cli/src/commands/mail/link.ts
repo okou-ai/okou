@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "../../lib/okou-env";
 import { Command, Option } from "commander";
 
 import { linkMailDraft } from "../../lib/api/domains/mail";
@@ -31,20 +32,23 @@ export const linkCommand = new Command()
   .argument("<draft-id>", "Gmail draft ID or Outlook message ID")
   .option("--provider <provider>", "Mail provider: gmail or outlook", "gmail")
   .addOption(callbackPromptOption)
-  .addHelpText(
-    "after",
-    `
+  .addHelpText("after", () => {
+    return `
 Examples:
   okou mail link r-test-draft
   okou mail link <outlook-message-id> --provider outlook
 
 Notes:
+  - Gmail: ${workspaceMcpOnly() ? "Use the official Gmail MCP tool create_draft with all attachments. For revisions, provide the revised text and ask the user to edit the same draft in Gmail to preserve attachments. Do not recreate it. If a file cannot be accessed, ask the user to attach it here or finish editing in Gmail. Wait for user confirmation before continuing. Never send directly or use REST." : "use the Gmail skill and GMAIL_TOKEN. Read GET /gmail/v1/users/me/settings/sendAs before composing. Match From or use the default. Append its HTML signature exactly once with a readable plain-text equivalent. Use multipart/alternative, HTML paragraphs and one logical line per plain-text paragraph. Use RFC822 media upload for attachments. Revise via PUT on the same draft."}
+  - Outlook: use outlook-mail (OUTLOOK_MAIL_TOKEN), never microsoft-365. Send X-Okou-Connector-Intent: outlook-mail and Prefer: IdType="ImmutableId" on every Graph v1.0 request. Create via /me/messages or createReply/createReplyAll, then PATCH the same draft. Use HTML paragraphs. Attachments under 3 MB use /attachments, larger ones use upload sessions. Never import Gmail signatures.
+  - Web chat users send their own email. Never send directly, including via batch requests. A 202 response does not prove delivery.
   - Links an existing provider draft; it does not create, update, or send email
   - Return the exact review URL, tell the user the draft remains editable, and end the turn so the user can review and send it
   - For the standard web email handoff, do not add a mail callback prompt
 ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its link instead of creating a second draft
-  - Never assume the user sent it; verify the provider reports the email as sent (Gmail: the SENT label) before reporting a send`,
-  )
+  - Never assume the user sent it; verify the provider reports the email as sent (Gmail: the SENT label on the message in the original thread. Outlook: isDraft=false and sentDateTime on the immutable ID).
+  - For Gmail reply tracking check for existing automations first. Only after user agreement use workflow-setup for a gmail-new-message trigger scoped to the correspondent and subject. Follow-ups remain drafts. This trigger does not monitor Outlook.`;
+  })
   .action(
     withErrorHandler(
       async (
@@ -58,10 +62,13 @@ ${callbackPromptNotes}  - Revise the same provider draft in place and reuse its 
             ? { provider: "outlook" as const, outlookMessageId: draftId }
             : { gmailDraftId: draftId }),
         });
-        const reviewUrl = finalizeActionUrl(
-          new URL(result.mailDraftUrl),
-          opts.callbackPrompt,
-        );
+        const reviewUrl =
+          opts.callbackPrompt === undefined
+            ? result.mailDraftUrl
+            : finalizeActionUrl(
+                new URL(result.mailDraftUrl),
+                opts.callbackPrompt,
+              );
         console.log(
           `Return the exact review URL on its own line, separated from other text by blank lines. Example reply:\n\nYour email draft is ready to review and send.\n\n${reviewUrl}`,
         );

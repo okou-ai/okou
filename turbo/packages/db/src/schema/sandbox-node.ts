@@ -2,11 +2,14 @@ import {
   bigint,
   boolean,
   integer,
+  jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { activeAgentRuns } from "./active-agent-run";
 
 /**
@@ -29,6 +32,35 @@ export const sandboxNodes = pgTable("sandbox_nodes", {
   targets: text("targets").array().notNull(),
   pipeId: text("pipe_id").notNull(),
   pipeExp: integer("pipe_exp").notNull(),
+  irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
   claimed: boolean("claimed").notNull().default(false),
   leaseUntil: timestamp("lease_until").notNull(),
 });
+
+// Each loopback port has its own one-use relay, independent of Agent Context.
+// nodeId identifies the publisher so a late release cannot remove its successor.
+export const sandboxPorts = pgTable(
+  "sandbox_ports",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(
+        () => {
+          return activeAgentRuns.runId;
+        },
+        { onDelete: "cascade" },
+      ),
+    port: integer("port").notNull(),
+    nodeId: uuid("node_id").notNull(),
+    runnerGeneration: bigint("runner_generation", { mode: "number" }).notNull(),
+    runnerId: uuid("runner_id").notNull(),
+    pipeId: text("pipe_id").notNull(),
+    pipeExp: integer("pipe_exp").notNull(),
+    irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
+    claimed: boolean("claimed").notNull(),
+    leaseUntil: timestamp("lease_until").notNull(),
+  },
+  (table) => {
+    return [primaryKey({ columns: [table.runId, table.port] })];
+  },
+);

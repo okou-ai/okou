@@ -23,8 +23,7 @@ type RestoreResult =
       readonly checkoutUrl: string;
     }
   | { readonly ok: false; readonly reason: "no_subscription" }
-  | { readonly ok: false; readonly reason: "not_scheduled" }
-  | { readonly ok: false; readonly reason: "billing_changed" };
+  | { readonly ok: false; readonly reason: "not_scheduled" };
 
 interface RestoreArgs {
   readonly orgId: string;
@@ -114,22 +113,25 @@ export const restoreSubscription$ = command(
 
     signal.throwIfAborted();
     const restoredAt = nowDate();
+    const clearedSchedule = {
+      cancelAtPeriodEnd: false,
+      pendingSubscriptionScheduleId: null,
+      pendingSubscriptionTargetTier: null,
+      pendingSubscriptionChangeAt: null,
+      updatedAt: restoredAt,
+    };
     // Stripe has applied the restore; record it as main did, without a
     // row-version guard that a concurrent debit or webhook rewrite would trip.
     if (pendingScheduleId) {
-      const restored = db.$with("restored_subscription").as(
-        db
-          .update(orgMetadata)
-          .set({
-            cancelAtPeriodEnd: false,
-            pendingSubscriptionScheduleId: null,
-            pendingSubscriptionTargetTier: null,
-            pendingSubscriptionChangeAt: null,
-            updatedAt: restoredAt,
-          })
-          .where(eq(orgMetadata.orgId, args.orgId))
-          .returning({ orgId: orgMetadata.orgId }),
-      );
+      const restored = db
+        .$with("restored_subscription")
+        .as(
+          db
+            .update(orgMetadata)
+            .set(clearedSchedule)
+            .where(eq(orgMetadata.orgId, args.orgId))
+            .returning({ orgId: orgMetadata.orgId }),
+        );
       // Consume the organization write before updating its scheduled changes,
       // including when it returns no row, without gating the child write.
       await db
@@ -152,13 +154,7 @@ export const restoreSubscription$ = command(
     } else {
       await db
         .update(orgMetadata)
-        .set({
-          cancelAtPeriodEnd: false,
-          pendingSubscriptionScheduleId: null,
-          pendingSubscriptionTargetTier: null,
-          pendingSubscriptionChangeAt: null,
-          updatedAt: restoredAt,
-        })
+        .set(clearedSchedule)
         .where(eq(orgMetadata.orgId, args.orgId));
     }
     signal.throwIfAborted();

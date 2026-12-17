@@ -652,8 +652,18 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       clipboardWrite: (): ClipboardRichWriteMock => {
         return mockClipboardWrite();
       },
+      videoDecoder: (codecs: readonly string[]): void => {
+        const descriptor = defineWindowProperty(globalThis, "VideoDecoder", {
+          isConfigSupported({ codec }: VideoDecoderConfig) {
+            return Promise.resolve({ supported: codecs.includes(codec) });
+          },
+        });
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(globalThis, "VideoDecoder", descriptor);
+        });
+      },
       dedicatedWorker: (
-        respond: (message: unknown) => Promise<unknown>,
+        respond: Parameters<typeof mockDedicatedWorker>[0],
       ): void => {
         const signal = getSignal();
         restoreOnAbort(signal, mockDedicatedWorker(respond, signal));
@@ -983,6 +993,8 @@ function mockPostHog(signal: AbortSignal): PostHogMock {
                   "Something else",
                 ],
                 hasOpenChoice: true,
+                shuffleOptions:
+                  id !== BILLING_FEEDBACK_SURVEYS.credits_exhausted,
                 translations: {
                   "zh-cn": {
                     question: "是什么让你没有完成购买？",

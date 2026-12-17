@@ -27,7 +27,7 @@ fn packed_members_round_trip_in_index_order_with_one_payload_inode() {
     let cancel = CancellationToken::new();
     publish(&home, "name", "v1", 100, Some(&files), &cancel).unwrap();
     let name_hash = short_digest("name");
-    let key = format!("decoded-v2-{}", short_digest("v1"));
+    let key = format!("decoded-v3-{}", short_digest("v1"));
     let entry = home.storages_dir().join(&name_hash).join(&key);
     assert_eq!(fs::read(entry.join("data.bin")).unwrap(), b"lastfirst");
     assert_eq!(fs::read_dir(&entry).unwrap().count(), 2);

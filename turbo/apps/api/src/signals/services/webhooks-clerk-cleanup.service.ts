@@ -13,7 +13,8 @@ import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command } from "ccstate";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, notExists, or } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -28,23 +29,18 @@ import { cancelClerkDeletedOwnerRuns$ } from "./agent-run-cancellation.service";
 import {
   cancelClerkBannedUserRuns$,
   type DeletedOwner,
-  type ReleasedRunSlot,
 } from "./agent-run-terminal-transition.service";
-import { cancelEmptyUsagePackSubscription$ } from "./billing-downgrade.service";
 import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
+import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
-import { cleanupOrgMemberResources$ } from "./org-member-cleanup.service";
 import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
-import { removeUsagePackMemberAllocation$ } from "./usage-pack-allocation-change.service";
-import { refundUsagePackMemberCredits$ } from "./usage-pack-credit-refund.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.service";
 
 const L = logger("WebhookClerkCleanup");
-type SlotsReleased = (slots: readonly ReleasedRunSlot[]) => void;
 
 async function publishCancelBestEffort(
   runnerGroup: string | null,
@@ -80,30 +76,34 @@ const stopClerkDeletedOwnerSchedules$ = command(
         )
         .returning({ task: proactiveSchedules.task }),
     );
-    await db
-      .with(removedSchedules)
-      .update(workflowAutomations)
-      .set({ enabled: false, updatedAt: stoppedAt })
-      .where(
-        owner.kind === "user"
-          ? eq(workflowAutomations.ownerUserId, owner.userId)
-          : eq(workflowAutomations.orgId, owner.orgId),
-      );
-    signal.throwIfAborted();
-    await db
-      .update(morningBriefEnrollments)
-      .set({ state: "departed", updatedAt: stoppedAt })
-      .where(
-        and(
+    const disabledAutomations = db.$with("disabled_workflow_automations").as(
+      db
+        .update(workflowAutomations)
+        .set({ enabled: false, updatedAt: stoppedAt })
+        .where(
           owner.kind === "user"
-            ? eq(morningBriefEnrollments.userId, owner.userId)
-            : eq(morningBriefEnrollments.orgId, owner.orgId),
-          inArray(morningBriefEnrollments.state, ["checking", "pending"]),
-        ),
-      );
-    signal.throwIfAborted();
+            ? eq(workflowAutomations.ownerUserId, owner.userId)
+            : eq(workflowAutomations.orgId, owner.orgId),
+        )
+        .returning({ id: workflowAutomations.id }),
+    );
+    const departedEnrollments = db.$with("departed_morning_briefs").as(
+      db
+        .update(morningBriefEnrollments)
+        .set({ state: "departed", updatedAt: stoppedAt })
+        .where(
+          and(
+            owner.kind === "user"
+              ? eq(morningBriefEnrollments.userId, owner.userId)
+              : eq(morningBriefEnrollments.orgId, owner.orgId),
+            inArray(morningBriefEnrollments.state, ["checking", "pending"]),
+          ),
+        )
+        .returning({ orgId: morningBriefEnrollments.orgId }),
+    );
     // Keep journal identity and history; only unsettled occurrences stop.
     await db
+      .with(removedSchedules, disabledAutomations, departedEnrollments)
       .update(morningBriefScheduleClaims)
       .set({
         settlement: "revoked",
@@ -241,9 +241,8 @@ function queueFallbackStripeSubscriptionCleanup(
   targets.cancelAtPeriodEndSubscriptionIds.add(subscriptionId);
 }
 
-export const cleanupClerkDeletedOrg$ = command(
-  async ({ set }, orgId: string, signal: AbortSignal): Promise<void> => {
-    const owner = { kind: "organization", orgId } as const;
+const cleanupClerkDeletedOwner$ = command(
+  async ({ set }, owner: DeletedOwner, signal: AbortSignal): Promise<void> => {
     await set(deleteTeamsOwnerAccounts$, owner, signal);
     await set(deleteFeishuOwnerAccounts$, owner, signal);
     await set(deleteWechatOwnerData$, owner, signal);
@@ -254,6 +253,16 @@ export const cleanupClerkDeletedOrg$ = command(
     await set(eraseOnboardingDrafts$, owner);
     signal.throwIfAborted();
     await set(deletePersonalInstructions$, owner, signal);
+  },
+);
+
+export const cleanupClerkDeletedOrg$ = command(
+  async ({ set }, orgId: string, signal: AbortSignal): Promise<void> => {
+    await set(
+      cleanupClerkDeletedOwner$,
+      { kind: "organization", orgId },
+      signal,
+    );
   },
 );
 
@@ -266,48 +275,9 @@ export const cleanupClerkDeletedOrgBilling$ = command(
 
 export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
-    const owner = { kind: "user", userId } as const;
     await set(deleteFeatureGuideReceipts$, userId, signal);
     await set(deleteMarketingContentGrants$, userId, signal);
-    await set(deleteTeamsOwnerAccounts$, owner, signal);
-    await set(deleteFeishuOwnerAccounts$, owner, signal);
-    await set(deleteWechatOwnerData$, owner, signal);
-    await set(deleteEmailOwnerData$, owner, signal);
-    await set(stopClerkDeletedOwnerSchedules$, owner, signal);
-    await set(stopClerkDeletedOwnerRuns$, owner, signal);
-    signal.throwIfAborted();
-    await set(eraseOnboardingDrafts$, owner);
-    signal.throwIfAborted();
-    await set(deletePersonalInstructions$, owner, signal);
-  },
-);
-
-const commitClerkDeletedOrgMembershipCleanup$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly membershipId?: string;
-    },
-    onSlotsReleased: SlotsReleased,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    signal.throwIfAborted();
-    const emptyCancellation = await set(
-      removeUsagePackMemberAllocation$,
-      args,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (emptyCancellation) {
-      await set(cancelEmptyUsagePackSubscription$, emptyCancellation, signal);
-      signal.throwIfAborted();
-    }
-    await set(refundUsagePackMemberCredits$, args, signal);
-    signal.throwIfAborted();
-    await set(cleanupOrgMemberResources$, args, onSlotsReleased, signal);
-    signal.throwIfAborted();
+    await set(cleanupClerkDeletedOwner$, { kind: "user", userId }, signal);
   },
 );
 
@@ -321,14 +291,7 @@ export const cleanupClerkDeletedOrgMembership$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    await set(
-      commitClerkDeletedOrgMembershipCleanup$,
-      args,
-      (slots) => {
-        set(scheduleReleasedSlotPicks$, slots, signal);
-      },
-      new AbortController().signal,
-    );
+    await set(finalizeOrgMemberRemovalCleanup$, args, signal);
     signal.throwIfAborted();
   },
 );
@@ -356,77 +319,79 @@ export const cleanupClerkBannedUser$ = command(
     ]);
     signal.throwIfAborted();
     await (async (): Promise<void> => {
-      const adminOrgs = await db
-        .select({ orgId: orgMembersCache.orgId })
+      const otherAdmins = alias(orgMembersCache, "other_org_admins");
+      const qb = new QueryBuilder();
+      const soleAdminBillingOrgs = await db
+        .select({
+          orgId: orgMembersCache.orgId,
+          stripeCustomerId: orgMetadata.stripeCustomerId,
+          stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+          subscriptionStatus: orgMetadata.subscriptionStatus,
+        })
         .from(orgMembersCache)
+        .innerJoin(orgMetadata, eq(orgMetadata.orgId, orgMembersCache.orgId))
         .where(
           and(
             eq(orgMembersCache.userId, userId),
             eq(orgMembersCache.role, "admin"),
+            or(
+              isNotNull(orgMetadata.stripeCustomerId),
+              isNotNull(orgMetadata.stripeSubscriptionId),
+            ),
+            notExists(
+              qb
+                .select({ userId: otherAdmins.userId })
+                .from(otherAdmins)
+                .where(
+                  and(
+                    eq(otherAdmins.orgId, orgMembersCache.orgId),
+                    eq(otherAdmins.role, "admin"),
+                    ne(otherAdmins.userId, userId),
+                  ),
+                ),
+            ),
           ),
         );
-      for (const { orgId } of adminOrgs) {
-        const [result] = await db
-          .select({ adminCount: count() })
-          .from(orgMembersCache)
-          .where(
-            and(
-              eq(orgMembersCache.orgId, orgId),
-              eq(orgMembersCache.role, "admin"),
-            ),
-          );
-        if ((result?.adminCount ?? 0) <= 1) {
-          await tapError(
-            (async (): Promise<void> => {
-              const [meta] = await db
-                .select({
-                  stripeCustomerId: orgMetadata.stripeCustomerId,
-                  stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-                  subscriptionStatus: orgMetadata.subscriptionStatus,
-                })
-                .from(orgMetadata)
-                .where(eq(orgMetadata.orgId, orgId))
-                .limit(1);
-              if (!meta?.stripeCustomerId && !meta?.stripeSubscriptionId) {
-                return;
+      for (const meta of soleAdminBillingOrgs) {
+        const { orgId } = meta;
+        await tapError(
+          (async (): Promise<void> => {
+            const stripe = getStripeClient();
+            const targets: StripeSubscriptionCleanupTargets = {
+              cancelNowSubscriptionIds: new Set<string>(),
+              cancelAtPeriodEndSubscriptionIds: new Set<string>(),
+              nonRenewingSubscriptionIds: new Set<string>(),
+            };
+            if (meta.stripeCustomerId) {
+              const subscriptions = await listAllStripeSubscriptions(stripe, {
+                customer: meta.stripeCustomerId,
+                status: "all",
+              });
+              for (const subscription of subscriptions) {
+                queueStripeSubscriptionCleanup(targets, subscription);
               }
-              const stripe = getStripeClient();
-              const targets: StripeSubscriptionCleanupTargets = {
-                cancelNowSubscriptionIds: new Set<string>(),
-                cancelAtPeriodEndSubscriptionIds: new Set<string>(),
-                nonRenewingSubscriptionIds: new Set<string>(),
-              };
-              if (meta.stripeCustomerId) {
-                const subscriptions = await listAllStripeSubscriptions(stripe, {
-                  customer: meta.stripeCustomerId,
-                  status: "all",
-                });
-                for (const subscription of subscriptions) {
-                  queueStripeSubscriptionCleanup(targets, subscription);
-                }
-              }
-              queueFallbackStripeSubscriptionCleanup(
-                targets,
-                meta.stripeSubscriptionId,
-                meta.subscriptionStatus,
-              );
-              for (const subscriptionId of targets.cancelNowSubscriptionIds) {
-                await stripe.subscriptions.cancel(subscriptionId);
-              }
-              for (const subscriptionId of targets.cancelAtPeriodEndSubscriptionIds) {
-                await stripe.subscriptions.update(subscriptionId, {
-                  cancel_at_period_end: true,
-                });
-              }
-            })(),
-            (error) => {
-              L.warn(
-                "failed to cancel stripe subscriptions for banned last admin",
-                { userId, orgId, error },
-              );
-            },
-          );
-        }
+            }
+            queueFallbackStripeSubscriptionCleanup(
+              targets,
+              meta.stripeSubscriptionId,
+              meta.subscriptionStatus,
+            );
+            for (const subscriptionId of targets.cancelNowSubscriptionIds) {
+              await stripe.subscriptions.cancel(subscriptionId);
+            }
+            for (const subscriptionId of targets.cancelAtPeriodEndSubscriptionIds) {
+              await stripe.subscriptions.update(subscriptionId, {
+                cancel_at_period_end: true,
+              });
+            }
+          })(),
+          (error) => {
+            L.warn(
+              "failed to cancel stripe subscriptions for banned last admin",
+              { userId, orgId, error },
+            );
+          },
+        );
       }
     })();
   },

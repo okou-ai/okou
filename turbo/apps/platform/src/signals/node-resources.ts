@@ -1,12 +1,14 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state } from "ccstate";
-import pLimit from "p-limit";
 import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
+import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
+import { locale$ } from "./locale.ts";
 import { apiClient$ } from "./api-client.ts";
-import { openTunnel$ } from "./node-tunnel-transport.ts";
+import { openTunnel$, acquireControl$ } from "./node-tunnel-transport.ts";
 import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
 
 const snapshot = object({
@@ -38,48 +40,16 @@ type Traffic = {
 export type ResourceSample = Infer<typeof snapshot> & {
   readonly traffic: readonly Traffic[];
 };
-const current$ = state<
-  { id: string; sample: ResourceSample | null | undefined } | undefined
->(undefined);
+function createViewer() {
+  return state<
+    { id: string; sample: ResourceSample | null | undefined } | undefined
+  >(undefined);
+}
+const current$ = createViewer();
 
 export const nodeResources$ = computed((get) => {
   return get(current$);
 });
-
-type Usage = Pick<
-  ResourceSample,
-  "cpuIdle" | "memoryAvailable" | "memoryTotal"
->;
-const summaries$ = state<ReadonlyMap<string, Usage | null | undefined>>(
-  new Map(),
-);
-export const resourceSummaries$ = computed((get) => {
-  return get(summaries$);
-});
-
-const updateSummary$ = command(
-  ({ get, set }, id: string, sample: Usage | null | undefined) => {
-    const next = new Map(get(summaries$));
-    if (sample === undefined) {
-      next.delete(id);
-    } else if (sample === null) {
-      next.set(id, null);
-    } else {
-      const { cpuIdle, memoryAvailable, memoryTotal } = sample;
-      const last = next.get(id);
-      if (
-        last &&
-        last.cpuIdle === cpuIdle &&
-        last.memoryAvailable === memoryAvailable &&
-        last.memoryTotal === memoryTotal
-      ) {
-        return;
-      }
-      next.set(id, { cpuIdle, memoryAvailable, memoryTotal });
-    }
-    set(summaries$, next);
-  },
-);
 
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
@@ -109,45 +79,76 @@ const readResources$ = command(
   async (
     { get, set },
     id: string,
-    mode: "summary" | "preview",
+    viewer$: ReturnType<typeof createViewer>,
     signal: AbortSignal,
   ) => {
-    const issued = await accept(
-      get(apiClient$)(nodeTunnelContract).createTicket({
-        body: { connectionId: id, services: ["svc:resources"] },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 404, 409, 503],
-      signal,
-      { showErrorToast: false },
-    );
-    signal.throwIfAborted();
-    if (issued.status !== 200) {
-      return false;
-    }
-    const ticket = issued.body;
-    const opened = await set(
-      openTunnel$,
-      id,
-      ticket,
-      { localPort: ticket.localPort, services: ["svc:resources"] },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!("session" in opened)) {
-      return opened.kind === "timeout" || opened.kind === "transport-error";
-    }
-    const { session } = opened;
-    const close = () => {
-      session.close("Resource subscription ended");
+    // All milestones share one origin. Preserve the first ICE connection even
+    // when the browser subsequently reports both connected and completed.
+    const started = monotonicNow();
+    const stages: Partial<Record<TunnelStage, number>> = {};
+    const stageTime = (stage: TunnelStage) => {
+      stages[stage] ??= Math.round(monotonicNow() - started);
     };
+    const control = await set(acquireControl$, id, stageTime, signal);
+    signal.throwIfAborted();
+    async function legacy(connectionId: string) {
+      const issued = await accept(
+        get(apiClient$)(nodeTunnelContract).createTicket({
+          query: {
+            rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+            wake: "resources",
+          },
+          body: { connectionId, services: ["svc:resources"] },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 404, 409, 503],
+        signal,
+        { showErrorToast: false },
+      );
+      signal.throwIfAborted();
+      if (issued.status !== 200) {
+        return false;
+      }
+      const ticket = issued.body;
+      const opened = await set(
+        openTunnel$,
+        connectionId,
+        ticket,
+        {
+          services: ["svc:resources"],
+          onStage: stageTime,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!("session" in opened)) {
+        return opened.kind === "timeout" || opened.kind === "transport-error";
+      }
+      return {
+        session: opened.session,
+        ticket: ticket.ticket,
+        bundled: !!ticket.grant,
+        release() {
+          opened.session.close("Resource subscription ended");
+        },
+      };
+    }
+    const transport = control
+      ? { ...control, bundled: true }
+      : await legacy(id);
+    signal.throwIfAborted();
+    if (typeof transport === "boolean") {
+      return transport;
+    }
+    const authenticatedMs = Math.round(monotonicNow() - started);
+    const { session, ticket, release: close } = transport;
     signal.addEventListener("abort", close, { once: true });
     const consume = async () => {
       signal.throwIfAborted();
       const result = await nodeTunnelFetch(session, "svc:resources", {
         method: "GET",
         path: "/v1/resources",
-        ticket: ticket.ticket,
+        ticket,
         headers: { Accept: "text/event-stream" },
         signal,
       });
@@ -157,20 +158,28 @@ const readResources$ = command(
       let traffic: readonly Traffic[] = [];
       for await (const value of samples(result.body)) {
         signal.throwIfAborted();
-        if (mode === "summary") {
-          return value;
-        }
         const at = monotonicNow();
+        if (traffic.length === 0) {
+          captureNodeResourceStartup({
+            direct: control?.direct,
+            stages,
+            bundled: transport.bundled,
+            authenticatedMs,
+            firstDataMs: Math.round(at - started),
+          });
+        }
         traffic = [
           ...traffic.slice(-29).filter((point) => {
             return at - point.at < 30_000;
           }),
-          { at, tx: value.tx, rx: value.rx },
+          {
+            at,
+            tx: value.tx,
+            rx: value.rx,
+          },
         ];
-        if (get(summaries$).has(id)) {
-          set(updateSummary$, id, value);
-        }
-        set(current$, {
+
+        set(viewer$, {
           id,
           sample: {
             ...value,
@@ -187,109 +196,79 @@ const readResources$ = command(
   },
 );
 
-// Bound simultaneous tunnel handshakes. A list row reads one frame without
-// pinging the node or keeping a live subscription between refreshes.
-const limitSummaries$ = computed(() => {
-  return pLimit(3);
-});
-
-export const mountResourceSummary$ = onRef(
-  command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-    const id = element.dataset.connectionId;
-    if (!id) {
-      return;
-    }
-    const limit = get(limitSummaries$);
-    // Register before the first read so an immediately opened preview can
-    // publish its live values even while the snapshot is still queued.
-    set(summaries$, new Map(get(summaries$)).set(id, undefined));
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(updateSummary$, id, undefined);
-      },
-      { once: true },
-    );
-    setLoop(
-      async () => {
-        await limit(async () => {
-          signal.throwIfAborted();
-          if (document.hidden || get(current$)?.id === id) {
-            return;
-          }
-          const previous = get(summaries$).get(id);
-          const request = AbortSignal.any([
-            signal,
-            AbortSignal.timeout(15_000),
-          ]);
-          const [read] = await Promise.allSettled([
-            set(readResources$, id, "summary", request),
-          ]);
-          signal.throwIfAborted();
-          // A live preview may have opened and closed during the handshake.
-          if (
-            get(current$)?.id !== id &&
-            get(summaries$).get(id) === previous
-          ) {
-            set(
-              updateSummary$,
-              id,
-              read.status === "fulfilled" && typeof read.value === "object"
-                ? read.value
-                : null,
-            );
-          }
-        });
-        return false;
-      },
-      30_000,
-      signal,
-      { testIntervalMs: 30_000 },
-    );
-  }),
-);
-
-const resetViewer$ = resetSignal();
-export const mountResources$ = onRef(
-  command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
-    const id = element.dataset.connectionId;
-    if (!id) {
-      return;
-    }
-    const follow = () => {
-      const signal = set(resetViewer$, parent);
-      set(current$, { id, sample: undefined });
-      if (document.hidden) {
+export function createResourceMonitor(viewer$ = createViewer()) {
+  const resetViewer$ = resetSignal();
+  const mountResources$ = onRef(
+    command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
+      const id = element.dataset.connectionId;
+      if (!id) {
         return;
       }
-      setLoop(
-        async () => {
-          const [read] = await Promise.allSettled([
-            set(readResources$, id, "preview", signal),
-          ]);
-          signal.throwIfAborted();
-          if (get(summaries$).has(id)) {
-            set(updateSummary$, id, null);
-          }
-          set(current$, { id, sample: null });
-          return read.status === "fulfilled" && !read.value;
-        },
-        5000,
-        signal,
-      );
-    };
-    parent.addEventListener(
-      "abort",
-      () => {
-        if (get(current$)?.id === id) {
-          set(current$, undefined);
+      const follow = () => {
+        const signal = set(resetViewer$, parent);
+        set(viewer$, { id, sample: undefined });
+        if (document.hidden) {
+          return;
         }
-      },
-      { once: true },
+        setLoop(
+          async () => {
+            const [read] = await Promise.allSettled([
+              set(readResources$, id, viewer$, signal),
+            ]);
+            signal.throwIfAborted();
+
+            set(viewer$, { id, sample: null });
+            return read.status === "fulfilled" && !read.value;
+          },
+          5000,
+          signal,
+        );
+      };
+      parent.addEventListener(
+        "abort",
+        () => {
+          if (get(viewer$)?.id === id) {
+            set(viewer$, undefined);
+          }
+        },
+        { once: true },
+      );
+      document.addEventListener("visibilitychange", onDomEventFn(follow), {
+        signal: parent,
+      });
+      follow();
+    }),
+  );
+
+  // A stream updates throughput continuously. Only the edge and locale affect its name.
+  const relayColo$ = computed((get) => {
+    const link = get(viewer$)?.sample?.link;
+    return link?.transport === "Relay" ? link.colo : null;
+  });
+  const relayCity$ = computed(async (get) => {
+    const colo = get(relayColo$);
+    if (!colo || !/^[A-Z]{3}$/.test(colo)) {
+      return null;
+    }
+    const result = await accept(
+      get(apiClient$)(nodeTunnelContract).relayCity({
+        query: { colo, locale: get(locale$) },
+      }),
+      [200],
+      undefined,
+      { showErrorToast: false },
     );
-    document.addEventListener("visibilitychange", onDomEventFn(follow), {
-      signal: parent,
-    });
-    follow();
-  }),
-);
+    return result.body.city;
+  });
+  return {
+    relayCity$,
+    mountResources$,
+    sample$: computed((get) => {
+      return get(viewer$)?.sample;
+    }),
+  };
+}
+export const { mountResources$, relayCity$ } = createResourceMonitor(current$);
+export function usedPercent(available: number, total: number) {
+  return Math.round(100 * (Math.max(0, total - available) / total));
+}

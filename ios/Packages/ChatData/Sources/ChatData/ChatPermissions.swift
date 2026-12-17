@@ -45,11 +45,13 @@ public struct ChatPermissionMetadata: Decodable, Sendable {
   public let connectorSlug: String
   public let label: String
   public let permissions: [Permission]
+  public let supportsUnknownEndpoints: Bool?
   public let defaultPolicy: Defaults
   public let categories: Categories?
 
   public func contains(_ permission: String) -> Bool {
-    permission == "__unknown__" || permissions.contains { $0.name == permission }
+    if permission == "__unknown__" { return supportsUnknownEndpoints != false }
+    return permissions.contains { $0.name == permission }
   }
 
   public func policy(
@@ -147,6 +149,7 @@ public struct ChatPermissions: Sendable {
       let mode: String
       let grants: [ChatPermissionEdit]
     }
+    if reset || edits.contains(where: { $0.action == "allow" }) { try await client.reverify() }
     let result: MemberConnectorPermissions = try await client.request(
       "/api/connector-permissions", method: "PUT",
       body: JSONEncoder().encode(

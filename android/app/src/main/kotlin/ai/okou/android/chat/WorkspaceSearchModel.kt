@@ -4,8 +4,13 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.artifactHttpProblem
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorEntry
@@ -262,6 +267,7 @@ internal constructor(
     private val recents: SearchRecentChatsStore?,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
+    private val onCatalogDenied: (() -> Unit)? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(WorkspaceSearchResults())
     internal val results = mutable.asStateFlow()
@@ -297,14 +303,7 @@ internal constructor(
             searches.clear()
             mutable.value = WorkspaceSearchResults(keyword)
         }
-        if (!artifactsAvailable) {
-            searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
-            mutable.value =
-                mutable.value.copy(
-                    artifacts = SearchRead.Scheduled,
-                    artifactsReadStartedAt = null,
-                )
-        }
+        if (!artifactsAvailable) clearArtifacts(SearchRead.Scheduled)
         visibleType.value = type.takeIf { visible && keyword.isNotEmpty() }
         if (visibleType.value == null) return
         if (type.includes(WorkspaceSearchType.Messages)) {
@@ -320,22 +319,8 @@ internal constructor(
                 )
             }
         }
-        // Dedicated Artifacts tab is owned directly by ArtifactCatalogModel; All fetches page 1
-        // only.
         if (artifactsAvailable && type == WorkspaceSearchType.All) {
-            val retry =
-                previousType != WorkspaceSearchType.All && mutable.value.artifacts.hasFailure
-            request(
-                WorkspaceSearchType.Artifacts,
-                refresh = retry,
-                inScope = { it == WorkspaceSearchType.All },
-                read = { artifactPage(keyword) },
-            ) { state, read, startedAt ->
-                state.copy(
-                    artifacts = state.artifacts.updated(read),
-                    artifactsReadStartedAt = startedAt,
-                )
-            }
+            requestArtifacts(keyword, retry = previousType != WorkspaceSearchType.All)
         }
     }
 
@@ -343,9 +328,39 @@ internal constructor(
         visibleType.value = null
     }
 
-    private suspend fun artifactPage(keyword: String): SearchRead.Ready<SearchArtifactHit> {
-        val page = service.searchArtifacts(keyword)
-        return SearchRead.Ready(page.hits.distinctBy { it.id }, page.nextCursor)
+    internal fun catalogRefreshed(query: ArtifactQuery) {
+        val keyword = mutable.value.keyword
+        if (query != ArtifactQuery(keyword = keyword) || WorkspaceSearchType.Artifacts !in searches)
+            return
+        // A directory refresh can span multiple pages. All needs its own first page and cursor.
+        clearArtifacts(SearchRead.Scheduled)
+        if (visibleType.value == WorkspaceSearchType.All) requestArtifacts(keyword, retry = false)
+    }
+
+    internal fun evictDeniedArtifacts() {
+        clearArtifacts(SearchRead.AccessLost)
+    }
+
+    private fun clearArtifacts(result: SearchRead<Nothing>) {
+        searches.remove(WorkspaceSearchType.Artifacts)?.cancel()
+        mutable.value = mutable.value.copy(artifacts = result, artifactsReadStartedAt = null)
+    }
+
+    private fun requestArtifacts(keyword: String, retry: Boolean) {
+        request(
+            WorkspaceSearchType.Artifacts,
+            refresh = retry && mutable.value.artifacts.hasFailure,
+            inScope = { it == WorkspaceSearchType.All },
+            read = {
+                val page = service.searchArtifacts(keyword)
+                SearchRead.Ready(page.hits.distinctBy { it.id }, page.nextCursor)
+            },
+        ) { state, read, startedAt ->
+            state.copy(
+                artifacts = state.artifacts.updated(read),
+                artifactsReadStartedAt = startedAt,
+            )
+        }
     }
 
     private fun <T> request(
@@ -359,60 +374,68 @@ internal constructor(
         mutable.value = publish(mutable.value, SearchRead.Scheduled, null)
         searches[type] = viewModelScope.launch {
             delay(SearchDebounceMillis)
-            readSearch(inScope, read) { result, startedAt ->
+            readSearch(type, inScope, read) { result, startedAt ->
                 mutable.value = publish(mutable.value, result, startedAt)
             }
         }
     }
 
     private suspend fun <T> readSearch(
+        type: WorkspaceSearchType,
         inScope: (WorkspaceSearchType) -> Boolean,
         read: suspend () -> SearchRead.Ready<T>,
         publish: (SearchRead<T>, TimeMark?) -> Unit,
     ) {
         val context = currentCoroutineContext()
-        var failures = 0
         var startedAt: TimeMark? = null
-        while (true) {
-            visibleType.first { it != null && inScope(it) }
-            context.ensureActive()
-            if (!authorized()) return
-            if (startedAt == null) {
-                startedAt = markContentReadStart()
-                publish(SearchRead.Loading, startedAt)
-            }
-            val result =
+        val failure =
+            retryBoundedRead(
+                canRead = authorized,
+                retryDelay = { error, retries -> error.boundedApiRetryDelayMillis(retries) },
+                awaitRetry = { wait, _ ->
+                    if (authorized()) publish(SearchRead.Retrying, startedAt)
+                    delay(wait)
+                },
+            ) {
+                visibleType.first { it != null && inScope(it) }
+                context.ensureActive()
+                if (!authorized()) return@retryBoundedRead null
+                if (startedAt == null) {
+                    startedAt = markContentReadStart()
+                    publish(SearchRead.Loading, startedAt)
+                }
                 try {
-                    read()
+                    val result = read()
+                    context.ensureActive()
+                    if (authorized()) publish(result, null)
+                    null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     context.ensureActive()
-                    if (!authorized()) return
+                    if (!authorized()) return@retryBoundedRead null
                     if (error.isWorkspaceSessionFailure()) {
                         onFailure(error)
+                    } else if (
+                        type == WorkspaceSearchType.Artifacts &&
+                            error is ApiFailure.Http &&
+                            artifactHttpProblem(error.status) == ArtifactProblem.Denied
+                    ) {
+                        onCatalogDenied?.invoke() ?: evictDeniedArtifacts()
+                        return@retryBoundedRead null
                     }
-                    val retryDelay = error.boundedApiRetryDelayMillis(failures)
-                    if (authorized()) {
-                        publish(
-                            when {
-                                error.isWorkspaceSessionFailure() ||
-                                    error is ApiFailure.Http && error.status == 403 ->
-                                    SearchRead.AccessLost
-                                retryDelay == null -> SearchRead.Failed
-                                else -> SearchRead.Retrying
-                            },
-                            startedAt.takeIf { retryDelay != null },
-                        )
-                    }
-                    if (retryDelay == null) return
-                    delay(retryDelay)
-                    failures++
-                    continue
+                    error
                 }
-            context.ensureActive()
-            if (authorized()) publish(result, null)
-            return
+            }
+        if (failure != null && authorized()) {
+            publish(
+                if (failure.isWorkspaceSessionFailure() || failure.isAccessDeniedFailure()) {
+                    SearchRead.AccessLost
+                } else {
+                    SearchRead.Failed
+                },
+                null,
+            )
         }
     }
 }

@@ -462,6 +462,7 @@ check_required_executable "/usr/bin/awk" "awk"
 check_required_executable "/usr/bin/xargs" "xargs"
 check_required_executable "/usr/bin/mktemp" "mktemp"
 check_required_executable "/usr/bin/tr" "tr"
+check_required_executable "/usr/bin/xmllint" "xmllint"
 
 # Home mount and terminal freeze helpers.
 check_required_executable "/usr/bin/mountpoint" "mountpoint"
@@ -493,6 +494,7 @@ check_required_executable "/usr/local/bin/agent-browser" "agent-browser CLI"
 # Check CLIs
 check_required_executable "/usr/local/bin/uv" "uv"
 check_required_executable "/usr/local/bin/uvx" "uvx"
+check_required_executable "/usr/local/bin/yq" "yq"
 check_required_executable "/usr/local/bin/agy" "Antigravity CLI"
 check_required_executable "/usr/local/bin/gwscli" "Google Workspace CLI"
 check_required_executable "$CLAUDE_CLI_DEST" "Claude Code CLI"
@@ -547,6 +549,7 @@ if [[ -f "${MOUNT_DIR}/usr/bin/redis-server" ]]; then
 else
   errors+=("redis-server not found at /usr/bin/redis-server")
 fi
+check_required_executable "/usr/bin/sqlite3" "sqlite3"
 
 ca_path="${MOUNT_DIR}/${CA_ROOTFS_DEST}"
 env_path="${MOUNT_DIR}/etc/environment"

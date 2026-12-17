@@ -8,20 +8,20 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
-import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,9 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +47,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
@@ -61,7 +58,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -119,16 +115,7 @@ internal class ConversationFindVisit(
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
         val actionContext: ConversationActionContext?,
-    ) {
-        val hasBatchLinks by lazy {
-            messages.any { message ->
-                message.role == HistoryRole.Assistant &&
-                    message.blocks.any {
-                        it.kind == HistoryBlockKind.Text && MailDraftBatchPath in it.text
-                    }
-            }
-        }
-    }
+    )
 
     private var snapshot by
         mutableStateOf<Snapshot?>(
@@ -148,7 +135,6 @@ internal class ConversationFindVisit(
         )
     private var resultImageNames: Map<String, String>? = null
     private var resultTimeFormat: MarkdownTimeFormat? = null
-    private var resultMailLinks: MailLinkPresentation? = null
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -156,9 +142,6 @@ internal class ConversationFindVisit(
 
     val hasLoadedMessages: Boolean
         get() = snapshot?.messages?.isNotEmpty() == true
-
-    val hasBatchLinks: Boolean
-        get() = snapshot?.hasBatchLinks == true
 
     val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
     val input: TextFieldState
@@ -230,11 +213,10 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
-        mailLinks: Flow<MailLinkPresentation?> = flowOf(null),
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache, timeFormats, mailLinks)
+            collectResults(dispatcher, textCache, timeFormats)
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -244,21 +226,18 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
         timeFormats: Flow<MarkdownTimeFormat?>,
-        mailLinks: Flow<MailLinkPresentation?>,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
         combine(
                 snapshotFlow { query },
                 loaded.imageNames ?: flowOf(emptyMap()),
-                combine(timeFormats, mailLinks, ::Pair),
+                timeFormats,
                 ::Triple,
             )
-            .collectLatest { (request, names, formats) ->
+            .collectLatest { (request, names, timeFormat) ->
                 if (request !== query) return@collectLatest
-                val (timeFormat, links) = formats
                 if (
                     resultTimeFormat != timeFormat ||
-                        resultMailLinks != links ||
                         resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
                 ) {
                     results = null
@@ -275,7 +254,7 @@ internal class ConversationFindVisit(
                             names,
                             request.keyword,
                             textCache,
-                            loaded.actionContext?.copy(mail = links),
+                            loaded.actionContext,
                             timeFormat,
                         )
                     }
@@ -289,7 +268,6 @@ internal class ConversationFindVisit(
                 if (request === query) {
                     resultImageNames = names
                     resultTimeFormat = timeFormat
-                    resultMailLinks = links
                     results = matches
                 }
             }
@@ -402,21 +380,15 @@ private const val FindTextCacheBudget = 128 * 1024
 internal class ConversationFindTextCache(private val directory: File? = null) : AutoCloseable {
     private var imageNames: Map<String, String> = emptyMap()
     private var timeFormat: MarkdownTimeFormat? = null
-    private var mailLinks: MailLinkPresentation? = null
     private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
     private var spool: ConversationFindSpool? = null
     private var canSpill = directory != null
 
-    internal fun forRenderInputs(
-        names: Map<String, String>,
-        format: MarkdownTimeFormat?,
-        mail: MailLinkPresentation? = null,
-    ) {
-        if (imageNames == names && timeFormat == format && mailLinks == mail) return
+    internal fun forRenderInputs(names: Map<String, String>, format: MarkdownTimeFormat?) {
+        if (imageNames == names && timeFormat == format) return
         imageNames = names
         timeFormat = format
-        mailLinks = mail
         entries.clear()
         discardSpool()
         remaining = FindTextCacheBudget
@@ -481,7 +453,7 @@ internal suspend fun conversationFindResults(
     timeFormat: MarkdownTimeFormat? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
-    cache.forRenderInputs(imageNames, timeFormat, actionContext?.mail)
+    cache.forRenderInputs(imageNames, timeFormat)
     val byId = messages.associateBy { it.id }
     return rows
         .asReversed()
@@ -714,14 +686,8 @@ internal fun ConversationFind(
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
-    val mailModel = LocalMailDrafts.current
-    if (mailModel != null && visit.hasBatchLinks) ObserveMailSwitches(mailModel)
-    LaunchedWhileInteractive(visit, cacheDirectory, mailModel) {
-        visit.search(
-            cacheDirectory,
-            timeFormats = snapshotFlow { timeFormat },
-            mailLinks = mailModel?.findMailLinks ?: flowOf(null),
-        )
+    LaunchedWhileInteractive(visit, cacheDirectory) {
+        visit.search(cacheDirectory, timeFormats = snapshotFlow { timeFormat })
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     LaunchedWhenInteractive(visit) {
@@ -880,13 +846,11 @@ private fun FindLoadingRows() {
     val label = stringResource(R.string.history_loading)
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().semantics { contentDescription = label }) {
         repeat(4) { index ->
-            val position = SegmentedRowPosition(index, 4)
-            SegmentedListItem(
-                shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
-                colors = workspaceSegmentedListItemColors(),
-                modifier = Modifier.fillMaxWidth().workspaceSegmentedRowPadding(position, 8.dp),
+            OkouSegmentedItem(
+                position = SegmentedRowPosition(index, 4),
+                topOffset = 8.dp,
             ) {
-                ChatSkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp))
+                OkouSkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp))
             }
         }
     }
@@ -902,18 +866,10 @@ private fun FindResultRow(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
-    SegmentedListItem(
+    OkouSegmentedItem(
+        position = position,
         onClick = onClick,
-        shapes = shapes,
-        colors = workspaceSegmentedListItemColors(),
-        modifier =
-            Modifier.fillMaxWidth()
-                .workspaceSegmentedRowPadding(position)
-                .then(modifier)
-                .focusProperties { canFocus = true }
-                .workspaceSearchFocusOutline(shapes.focusedShape)
-                .semantics { role = Role.Button },
+        modifier = modifier,
         trailingContent =
             if (inlineTime && timestamp != null) ({ FindTimestamp(timestamp) }) else null,
         supportingContent =
@@ -938,7 +894,7 @@ private fun FindResultRow(
             } else {
                 stringResource(
                     if (result.role == HistoryRole.User) R.string.conversation_find_you
-                    else R.string.app_name,
+                    else UiR.string.app_name,
                 )
             }
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)

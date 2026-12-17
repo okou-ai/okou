@@ -1,13 +1,18 @@
 //! On-demand machine snapshots shared by all viewers of this node.
 use std::io;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
+use hyper::header::{self, HeaderValue};
+use hyper::{StatusCode, Version};
 use serde_json::{Map, Value, json};
 use sysinfo::{Disks, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-use tokio::io::{AsyncWrite, AsyncWriteExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, mpsc};
 
-use super::http;
+use super::context::NodeContext;
+use super::http::{self, Response, ResponseBody};
+use super::session::LinkKind;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 // Mount enumeration and GPU subprocesses are more expensive than reading counters.
@@ -164,6 +169,11 @@ async fn gpu() -> Option<Value> {
 }
 
 impl Resources {
+    #[cfg(test)]
+    pub(super) async fn is_warm(&self) -> bool {
+        self.0.lock().await.is_some()
+    }
+
     async fn snapshot(&self) -> io::Result<(Value, Duration)> {
         let mut cache = self.0.lock().await;
         if let Some(last) = cache.as_ref()
@@ -195,47 +205,71 @@ impl Resources {
         Ok((value, wait))
     }
 
-    pub(super) async fn serve(
-        &self,
-        io: &mut (impl AsyncWrite + Unpin),
-        link: &super::session::LinkKind,
-        stream: bool,
-    ) -> io::Result<()> {
-        // Per-viewer route details must never be stored in the machine cache.
-        let with_link = |mut value: Value| {
-            if let Some(fields) = value.as_object_mut() {
-                fields.insert("link".into(), json!(link));
-            }
-            value
-        };
+    pub(super) async fn handle(ctx: Arc<NodeContext>, link: LinkKind, stream: bool) -> Response {
         if !stream {
-            return http::write_json(io, 200, &[], &with_link(self.snapshot().await?.0)).await;
+            return match ctx.resources.snapshot().await {
+                Ok((value, _)) => http::json_response(StatusCode::OK, &attach_link(value, &link)),
+                Err(err) => http::error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    &err.to_string(),
+                ),
+            };
         }
-        http::write_head(
-            io,
-            200,
-            &[
-                ("Content-Type", "text/event-stream".into()),
-                ("Cache-Control", "no-store".into()),
-            ],
-        )
-        .await?;
-        let mut last = Value::Null;
-        loop {
-            let (value, wait) = self.snapshot().await?;
-            let value = with_link(value);
-            if value != last {
-                io.write_all(format!("data: {value}\n\n").as_bytes())
-                    .await?;
-                last = value;
-            } else {
-                // Keep idle links alive and notice disconnected readers.
-                io.write_all(b": keepalive\n\n").await?;
+        let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(1);
+        tokio::spawn(async move {
+            let mut last = Value::Null;
+            loop {
+                let sample = tokio::select! {
+                    () = tx.closed() => return,
+                    result = ctx.resources.snapshot() => result,
+                };
+                let (value, wait) = match sample {
+                    Ok(pair) => pair,
+                    Err(err) => {
+                        let _ = tx.send(Err(err)).await;
+                        return;
+                    }
+                };
+                let value = attach_link(value, &link);
+                let frame = if value != last {
+                    let bytes = Bytes::from(format!("data: {value}\n\n"));
+                    last = value;
+                    bytes
+                } else {
+                    // Keep idle links alive and notice disconnected readers.
+                    Bytes::from_static(b": keepalive\n\n")
+                };
+                if tx.send(Ok(frame)).await.is_err() {
+                    return;
+                }
+                tokio::select! {
+                    () = tx.closed() => return,
+                    () = tokio::time::sleep(wait) => {}
+                }
             }
-            io.flush().await?;
-            tokio::time::sleep(wait).await;
-        }
+        });
+        // Use HTTP/1.0 so hyper frames the unknown-length SSE stream as
+        // close-delimited rather than chunked, preserving raw event framing
+        // for tunnel clients.
+        let mut response = http::response_with_body(StatusCode::OK, ResponseBody::stream(rx));
+        *response.version_mut() = Version::HTTP_10;
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/event-stream"),
+        );
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
     }
+}
+
+// Per-viewer route details must never be stored in the machine cache.
+fn attach_link(mut value: Value, link: &LinkKind) -> Value {
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert("link".into(), json!(link));
+    }
+    value
 }
 
 #[cfg(test)]

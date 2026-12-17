@@ -50,14 +50,12 @@ const SKILL_IMPORT_TOKEN_PREFIX = "vm0_skillimport_v2_";
 const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 
 const CONDITIONAL_CAPABILITIES = [
-  ["phone-use:read", FeatureSwitchKey.PhoneUse],
-  ["phone-use:write", FeatureSwitchKey.PhoneUse],
+  ["computer-use:update", FeatureSwitchKey.RemoteComputerUpdates],
   ["banking:read", FeatureSwitchKey.Banking],
   ["lark:write", FeatureSwitchKey.LarkIntegration],
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
   ["wechat:read", FeatureSwitchKey.WechatIntegration],
   ["wechat:write", FeatureSwitchKey.WechatIntegration],
-  ["whatsapp:write", FeatureSwitchKey.WhatsappIntegration],
 ] as const satisfies readonly (readonly [Capability, FeatureSwitchKey])[];
 
 const AGENT_EXCLUDED_CAPABILITIES = [
@@ -67,6 +65,7 @@ const AGENT_EXCLUDED_CAPABILITIES = [
 interface OkouTokenOptions {
   readonly chatThreadId?: string;
   readonly personalExecution?: boolean;
+  readonly nodeAccess?: boolean;
   readonly dataSearchEnabled?: boolean;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
@@ -87,11 +86,13 @@ const runIdentityPayloadSchema = jwtBaseSchema.extend({
 const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
   threadId: uuid().nullable(),
+  threadHidden: boolean().optional(),
   modelBillable: boolean(),
   modelUsageProvider: string().min(1).nullable(),
 });
 
 export interface SandboxTokenBillingClaims {
+  readonly threadHidden?: boolean;
   readonly threadId: string | null;
   readonly modelBillable: boolean;
   readonly modelUsageProvider: string | null;
@@ -129,17 +130,10 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   builtinConnectorSourceIds: record(connectorSlugSchema, uuid()).optional(),
 });
 
-type OkouTokenClaims = Omit<zInfer<typeof okouTokenPayloadSchema>, "scope">;
-
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("cli"),
   orgId: string().min(1),
   tokenId: string().min(1),
-});
-
-const composeJobTokenPayloadSchema = jwtBaseSchema.extend({
-  scope: literal("compose-job"),
-  jobId: string().min(1),
 });
 
 const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
@@ -154,7 +148,6 @@ type JwtPayloadInput =
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
   | input<typeof cliTokenPayloadSchema>
-  | input<typeof composeJobTokenPayloadSchema>
   | input<typeof skillImportTokenPayloadSchema>;
 
 function base64UrlEncode(data: Buffer | string): string {
@@ -227,6 +220,15 @@ function isCapabilityAvailableToAgent(
     AGENT_EXCLUDED_CAPABILITIES.some((excludedCapability) => {
       return excludedCapability === capability;
     })
+  ) {
+    return false;
+  }
+  if (
+    options?.nodeAccess === false &&
+    (capability === "sandbox-node:publish" ||
+      capability === "computer-use:shell:write" ||
+      capability === "computer-use:update" ||
+      capability === "computer-use:write")
   ) {
     return false;
   }
@@ -319,6 +321,7 @@ export function verifySandboxToken(token: string): SandboxAuth | null {
     runId: parsed.data.runId,
     orgId: parsed.data.orgId,
     threadId: parsed.data.threadId,
+    threadHidden: parsed.data.threadHidden,
     modelBillable: parsed.data.modelBillable,
     modelUsageProvider: parsed.data.modelUsageProvider,
   };
@@ -397,6 +400,7 @@ export function generateSandboxToken(
     runId,
     orgId,
     threadId: billing.threadId,
+    threadHidden: billing.threadHidden,
     modelBillable: billing.modelBillable,
     modelUsageProvider: billing.modelUsageProvider,
     iat: nowSeconds,
@@ -432,18 +436,6 @@ export function generateOkouToken(
   featureEnabled: FeatureEnabled,
   options?: OkouTokenOptions,
 ): string {
-  return signOkouToken(
-    buildOkouTokenClaims(userId, runId, orgId, featureEnabled, options),
-  );
-}
-
-function buildOkouTokenClaims(
-  userId: string,
-  runId: string,
-  orgId: string,
-  featureEnabled: FeatureEnabled,
-  options: OkouTokenOptions | undefined,
-): OkouTokenClaims {
   const nowSeconds = Math.floor(now() / 1000);
   const capabilities: Capability[] = [];
   for (const capability of CAPABILITIES) {
@@ -454,7 +446,8 @@ function buildOkouTokenClaims(
       capabilities.push(capability);
     }
   }
-  return {
+  const payload: zInfer<typeof okouTokenPayloadSchema> = {
+    scope: "okou",
     userId,
     runId,
     orgId,
@@ -471,13 +464,6 @@ function buildOkouTokenClaims(
       : {}),
     iat: nowSeconds,
     exp: nowSeconds + 2 * 60 * 60,
-  };
-}
-
-function signOkouToken(claims: OkouTokenClaims): string {
-  const payload: zInfer<typeof okouTokenPayloadSchema> = {
-    scope: "okou",
-    ...claims,
   };
   return SANDBOX_TOKEN_PREFIX + signJwt(payload);
 }

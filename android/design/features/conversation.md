@@ -7,7 +7,17 @@ subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
 the subtitle uses default `labelMedium` (12/16sp, weight 500).
-Keep each to one visible line with full accessible names. In an existing chat,
+Keep each to one visible line with full accessible names. Untitled chats and
+New Chat both use `New chat` (localized `composer_new`) so promoting a new chat
+before its generated title arrives does not flash alternate placeholder copy.
+Keep the top app bar, transcript and composer mounted across `NewChat -> Chat`
+promotion. When the list confirms the same thread, keep the first bubble,
+reply identity and reading position visible without another loading frame.
+When the active
+conversation's title changes in place (first generated title, manual rename, or
+synced rename), run the [200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+while keeping only the active title in heading semantics; switching chats,
+entering share mode, resizing, and zero animation scale settle directly. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
@@ -165,8 +175,9 @@ title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
 weight 600) in regular height, with `bodyMedium` (14/20sp) supporting text
 12dp below. In compact height use start-aligned `titleLarge` (22/28sp,
 weight 600) welcome title without an avatar, 4dp to the body, and 12dp top
-and bottom spacing. Show [input](composer.md#input-layout) independently of
-the transcript's read state.
+and bottom spacing. Hide the greeting as a unit when the composer and
+keyboard leave too little room to display it in full. Show
+[input](composer.md#input-layout) independently of the transcript's read state.
 
 ### Trigger sources
 
@@ -273,8 +284,18 @@ while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
-placeholders (unknown top-level parts such as `voice`, malformed parts, or
-degraded incomplete-file/legacy references).
+placeholders (unknown top-level parts, malformed parts, or degraded
+incomplete-file/legacy references).
+
+Render a valid `voice` part as an inline Material 3 play/pause control with
+a 48dp target. Resolve private access only on play. Play clips in document
+order, advancing once per completed clip, then reset to the first clip.
+Starting a recording stops playback and disables voice playback across
+the conversation until capture ends. Resume only on an explicit tap.
+Stop the previous player when switching clips. Pause on backgrounding
+or leaving the destination. Preserve the surrounding
+text and ordinary attachments. Never display clip IDs or signed URLs.
+Conversation share previews use a static voice label without fetching audio.
 
 For workspace files and directories, show `@` followed by the full path.
 For skills, show `/` followed by the name trimmed as in the public snapshot.
@@ -392,8 +413,9 @@ Recoverable read errors follow ongoing retry while the scope is needed.
 Above the first loaded message request one earlier batch if available,
 keeping the current message and viewport offset through the prepend.
 The [shared history bar](../shared/state-and-feedback.md#refresh-priority)
-appears below the app bar and reserves no transcript height. Confirmed
-access loss uses the appropriate access state.
+appears below the app bar and reserves no transcript height. On confirmed
+access loss, replace the transcript and any waiting header with the access
+message, even if an accepted input is still waiting for history.
 
 Follow new content when already at the end before it arrives. Keep the
 anchor and focus while the user can scroll down, is selecting, or is
@@ -467,17 +489,27 @@ stale cache, only suggestions below a hidden reply, or background content.
 Project the read marker, Unread inclusion and Project count immediately
 for the covered boundary. Preserve a later incoming reply that is still
 unseen. Bind submission, retry, readback and receipts to the original
-boundary. A later manual mark unread takes precedence over an older
-automatic request or snapshot. Keep temporary state in memory and
-use bounded safe retry. Terminal failure or unknown result silently
-removes just that unconfirmed read, using latest confirmed and newer
-user operations. Manual read toggles use list feedback.
+boundary. A manual mark unread takes precedence over older automatic
+requests and snapshots and stops automatic reads for the current visit.
+On the next visit, acknowledge displayed replies normally, even if the
+chat reopened while the manual action was pending.
+
+Keep temporary state in memory and use bounded safe retry. Terminal
+failure or unknown result silently removes just that unconfirmed read,
+using latest confirmed and newer user operations. Manual read toggles
+use list feedback.
 
 Verify by showing reply A, observing optimistic removal, then receiving
 B while A's request is pending and B is offscreen. A's acknowledgement
 and retry leave B in Unread and its Project count. Viewing B marks B
 read. Repeat with a subsequent manual mark unread and with final
 automatic-read failure.
+
+Return to Inbox while A's acknowledgement is pending, mark the chat
+unread and reopen it before the acknowledgement arrives. Verify that
+the manual write follows A's acknowledgement and B stays unread until
+displayed. If B was already displayed on the new visit while the write
+was pending, acknowledge B once the write finishes.
 
 ## Run activity and turn summaries
 
@@ -496,7 +528,8 @@ Use a 48dp-minimum identity row. Place the 32 × 32dp Okou avatar with
 8dp gap and a 14/20sp name. Align the reply's left edge with the avatar
 and leave 4dp below the identity row. In queued, processing and replying
 states start the 8s brand daydream `AnimatedVectorDrawable` before the
-first paragraph. Keep crop, collar and background fixed. Use a normal
+first paragraph. Keep the same animation running as the first reply
+replaces the waiting or working header. Keep crop, collar and background fixed. Use a normal
 front-facing static vector for historical normal replies and completion.
 Use front-facing crossed eyes for failure and a surprised
 expression for stopped. At reduced motion use the matching static state.
@@ -514,7 +547,9 @@ Use `Waiting to start` below an accepted manual message when it is
 waiting for a run. If the input status reports that a run claimed it before
 conversation history catches up, keep the same Okou header and waiting row
 until history can show the run's activity or outcome. When the run is active,
-switch the activity in place. During an active run, show the running activity and
+switch the activity in place. Use the same history snapshot for the
+messages and activity so the header never disappears between waiting and
+working. During an active run, show the running activity and
 Stop below the latest steer while it awaits delivery. Keep the preceding
 reply and work summary above the steer. If the run stops before claiming
 it, keep the message in place and use `Waiting to start` until it is
@@ -539,13 +574,15 @@ for queue. For active work, use an opaque `Primary` four-petal Okou mark
 (`okou_logomark` outer contour, 7.62dp outer radius inside the 16 × 16dp slot)
 with a hollow tilted oval cutout (24.59° clockwise from vertical) running a
 two-beat 1.6s cycle (800ms per beat): each beat rotates the outer contour 90°
-clockwise using `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
-seamless 180° wrap while linearly morphing the inner oval semi-axes between
-`0.475R × 0.320R` and `0.320R × 0.475R` through a pure circle (`0.3975R`) at
-mid-beat. Maintain at least 3:1 contrast against the page background. Pause
-animation outside the foreground and viewport; reduced motion shows the static
-upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at full
-`Primary` opacity.
+clockwise using `e = 0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
+seamless 180° wrap while holding the inner minor semi-axis fixed at `0.320R`
+and linearly contracting the major semi-axis from `0.475R` to a short-axis
+pure circle (`0.320R`) at mid-beat (`e = 0.5`) and back to `0.475R` along the
+same 24.59° axis without swapping orientation
+(`0.320R + (0.475R - 0.320R) · |2e - 1|`). Maintain at least 3:1 contrast
+against the page background. Pause animation outside the foreground and
+viewport; reduced motion shows the static upright mark (`0°` rotation,
+`0.475R × 0.320R` oval cutout at 24.59°) at full `Primary` opacity.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion
@@ -725,28 +762,29 @@ area. For the first read of recovery details, use the
 verification and continuation in progress, and `Error` for confirmed
 recovery-operation failure.
 
-| Confirmed failure                                       | Explanation and available action                                                                                                       |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                          |
-| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                             |
-| Run storage full                                        | This run cannot save further files. Retry.                                                                                             |
-| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                           |
-| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                              |
-| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                         |
-| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                     |
-| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                       |
-| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                              |
-| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                          |
-| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue. |
-| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                        |
-| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                          |
-| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                   |
+| Confirmed failure                                       | Explanation and available action                                                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution timeout                                       | Time limit reached. Keep produced content and offer Continue.                                                                               |
+| Reply length limit                                      | Reply reached the output limit before finishing. Continue.                                                                                  |
+| Run storage full                                        | This run cannot save further files. Retry.                                                                                                  |
+| Run out of memory                                       | Work was interrupted. Keep produced content and offer Retry.                                                                                |
+| Codex temporarily unavailable                           | Explain temporary unavailability. Retry in the same chat.                                                                                   |
+| Model rate limit or busy                                | Explain high requests or load. Retry or select an available replacement model.                                                              |
+| Model response or startup timeout                       | Explain which wait expired. Retry or change model.                                                                                          |
+| Provider temporary failure or request error             | Explain the confirmed provider condition. Retry or change model.                                                                            |
+| Reply interrupted                                       | Explain the disconnect and keep generated content. Retry or change model.                                                                   |
+| Selected model unavailable or restricted                | Select an eligible model. Expose Retry after saving an available replacement.                                                               |
+| Usage limit on model account                            | Show affected account, known renewal time and eligible reset counts. Change model or, if confirmed eligible, Reset usage and continue.      |
+| Provider account out of quota                           | Explain provider quota and open Model accounts.                                                                                             |
+| Model account credential expired                        | Explain reconnection and open Model accounts.                                                                                               |
+| Okou credits insufficient                               | Show known balance and open Credits.                                                                                                        |
 | Claude terms required                                   | Offer `Open Claude` at the existing Claude destination. Follow the [external link rule](../shared/layout-and-navigation.md#external-links). |
-| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                              |
-| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                  |
-| Claude account verification required                    | Explain the required Anthropic verification.                                                                                           |
-| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                              |
-| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                |
+| Conversation or context length limit                    | Explain limit and offer New Chat through the normal flow.                                                                                   |
+| Oversized input or image                                | Explain shrinking the message or replacing the image.                                                                                       |
+| Claude account verification required                    | Explain the required Anthropic verification.                                                                                                |
+| Google account verification required                    | Ask the user to open Antigravity with the same Google account, complete verification and try again. No automatic retry or reconnect action. |
+| Safety refusal                                          | Explain that the model declined the request. The ordinary editor remains available for a revised message.                                   |
+| Internal authorization failure, absent or unknown cause | Use generic run-incomplete explanation.                                                                                                     |
 
 Retry and Continue both send one continuation instruction in the same
 chat through ordinary [send and queue](composer.md#send-and-queue). Keep
@@ -887,6 +925,25 @@ Verify the action order and wrapping in both themes and at 320dp with 200%
 text. Check switching off, Share selection, multiple outputs, a stopped
 turn with a reply, and Back from the event link.
 
+### Selection quote and fork
+
+On completed, non-error assistant replies when the conversation has an editable
+composer outside share mode, extend Android's native system text selection menu
+(`FloatingActionMode`) with `Quote` (when the conversation draft accepts
+feedback) and, when the reply is forkable, `Fork`.
+Preserve all native system selection actions (`Copy`, `Select all`, system
+share/translation, and `PROCESS_TEXT`) without overlaying a custom selection
+toolbar.
+
+Strip inline color-swatch Word Joiner (`\u2060`) placeholders and trim
+ECMAScript whitespace when extracting the selected quote; omit empty selections.
+Pair `eventId` with UTF-16 `range` only when the selected text matches uniquely
+in the rendered reply; omit both when ambiguous. Activating `Quote` clears the
+selection and appends a [quoted passage](composer.md#quoted-passages) to the
+conversation composer with focus in its note editor. Activating `Fork` clears
+the selection and opens the [fork composer](composer.md#reply-forks) prefilled
+with that quote.
+
 ### Credit usage
 
 Show settled usage once per run, at its last eligible display turn, including
@@ -997,6 +1054,8 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
+As a confirmation flow, Share preview remains in the adaptive panel per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing).
 Preview places Who can view first, followed by a concise snapshot summary
 (selected messages, attachments, and linked artifacts; new messages are not
 included) and the selected messages in their conversation order, with sender
@@ -1275,7 +1334,9 @@ Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
 [appropriate preview](artifacts-and-sharing.md#artifact-previews), including
 when a previewable artifact link stays inline inside a table or after an
-earlier occurrence in the same reply. Keep image artifact cards from table
+earlier occurrence in the same reply. Include these links and the appended
+cards in the [reply preview sequence](artifacts-and-sharing.md#continuous-browsing).
+Keep image artifact cards from table
 cells available when an earlier reply collapses. If the latest reply already
 shows the same artifact in a table, omit the duplicate card from earlier replies.
 Use a type icon with missing art. Play media on user action. Recovery cards use
@@ -1312,8 +1373,9 @@ applies once the Mail owner attaches.
 
 ### Conversation action cards
 
-Use the [failure feedback card](#failed-replies-and-recovery) container
-(`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
+Use the shared `ConversationActionCard` container (which
+[failure feedback cards](#failed-replies-and-recovery) also wrap via
+`FailureFeedbackCard`) for inline action cards. Use `Surface`, a 1dp
 `OutlineVariant` border, 12dp corners, and 16dp horizontal and 12dp vertical
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
@@ -1323,45 +1385,31 @@ IDs when available. For banking, built-in connections and permissions, Web
 and Android share the same IDs for the same link in the same assistant event.
 A later event with identical text starts a separate request.
 
-Check the original input receipt before sending and after an uncertain write.
-Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
-or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
-If the chat later records a rejection or revocation of a queued input,
-replace the sent label on that request, including in its open review sheet.
-Match the persisted replacement to the original input in the same chat.
-Keep the confirmed access state and ignore optimistic messages.
-A recorded outcome also settles an uncertain send, even if the status check
-is temporarily unavailable. Replace the pending message and remove follow-up
-controls on the card and in any open sheet. Keep separate access management
-and unconfirmed grant checks available. If the receipt arrives while checking
-the device list, skip both the access grant and the follow-up.
-If the receipt arrives while a permission batch is being applied, keep the
-acknowledged changes and skip any remaining writes for that request.
-A definitive refusal of the send itself also shows `Follow-up rejected`.
-Keep the confirmed grant and stop automatic sends. If another client later
-records that same input, show its persisted status without repeating the
-grant or the send. An older queued input cannot override a recorded
-rejection or revocation. Apply the same decision to the card, the retained
-action state and the chat refresh after a successful send. A receipt
-arriving during a prerequisite check or a send takes precedence over that
-attempt's result. Keep that receipt even if the user switches chats before
-the response arrives. A receipt during retry backoff ends the wait. A queued
-input can be displayed immediately while an in-flight status read finishes.
-Keep its final rejection or revocation if the read returns one.
-If a workspace credential expired, check the
-receipt with an authorized read and resend at most once when missing and
-still allowed. Keep transient failures on the existing backoff and recheck
-prerequisites before retrying.
-Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
-unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
-write failures or rejections and for actionable account or authorization errors.
+Open one card sheet or confirmation at a time, even for repeated links.
+Keep the review and its live status available when the source scrolls out of
+view. On keyboard dismissal, return focus to the initiating action when it
+is still available. Leaving the chat closes its overlays and clears unsent
+form input. A submitted action or protected verification can still finish.
+
+An action-card follow-up belongs to one request in one chat and submits under
+its stable deterministic event ID so a user-initiated retry deduplicates on the
+server. Use passive chat-history projection to recognize follow-ups already
+recorded in the current chat (`Follow-up sent`, `Follow-up rejected`, or
+`Follow-up revoked`) without polling per-input receipt endpoints or running
+automatic background retry loops. When a follow-up send fails, end the local
+attempt, report the failure, preserve the confirmed grant or access state, and
+keep `Continue` available for retry under the same event ID. Normal history
+sync and foreground/event refreshes reflect server truth.
+Use `OnSurfaceVariant` for descriptions, temporary read failures, pending
+outcomes, and expired or stale requests. Use `Error` for write failures or
+rejections and for actionable account or authorization errors.
 Describe the status in text and announce changes politely.
 
 Leave 8dp before the inline action row and 8dp between controls on both axes.
 Place the filled Material 3 `Button` first and the secondary `OutlinedButton`
-(for example, `Cancel`) after it in reading order. A sole primary action,
-including `Continue authorization`, is filled. Retain the native 48dp minimum
-touch targets and allow labels and controls to wrap.
+(for example, `Cancel`) after it in reading order. A sole primary action is
+filled. Retain the native 48dp minimum touch targets and allow labels and
+controls to wrap.
 
 Use the shared adaptive [panel and form
 actions](../shared/components.md#menus-panels-and-confirmation-dialogs) for a
@@ -1372,7 +1420,7 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+`OkouSkeletonBlock` with a localized accessibility label for the pending read.
 The slot stays blank until the delay elapses. The block stays static at every
 animation scale. Keep usable details visible while refreshing.
 
@@ -1439,8 +1487,9 @@ failure and check again on renewed review or foreground demand. A batch
 card with a failed capability read retries when tapped. A batch already
 confirmed unavailable opens its ordinary link on later activations without
 another batch read while the confirmed result is retained.
-Find searches the text visible in the transcript, including ordinary links,
-and omits the hidden URLs of promoted mail cards.
+Find searches the text visible in the transcript, including inline mail links,
+and omits standalone mail action URLs (consistent with other standalone action
+blocks).
 
 Use the [conversation resource card](#conversation-resource-cards) with a
 mail symbol or provider mark and the draft subject or batch title. Show
@@ -1488,13 +1537,53 @@ replace that preview with `All 4 recipients bounced` (using the actual
 count), a shared reason only when identical, and `Show addresses`.
 Expand in place and offer `Show less` to collapse the list.
 
-Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+(as an action-confirmation flow per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing)).
 A batch lists the unique drafts in stored order, with sent progress, the same
-queued summary as the card, and individual statuses. Open and act on one
-draft at a time. Multi-select and bulk sending remain deferred while batch
-sending is in beta. Load draft details for the current page of up to 20 rows.
-Show Previous and Next controls for a multi-page batch. Keep unavailable batch
-members in their original positions as readable rows.
+queued summary as the card, and individual statuses. Offer wrapping Material 3
+`FilterChip` filters (`All`, `Drafts`, `Sent`) with full-batch counts. Bounced
+sent emails remain visible under `All` and `Sent`. Paginate the filtered list
+in pages of up to 20 rows with `Previous` and `Next` controls, loading draft
+details for the current page plus any currently selected drafts so selection
+persists across page turns and filter changes without eagerly loading
+unselected pages. Show `No drafts left` when `Drafts` is empty because every
+member is already sent or deleted, and `No matching emails` for other empty
+filtered views. Keep unavailable batch members in their original positions as
+readable rows under `All`.
+
+Allow selecting idle ready drafts (status `Draft`, details available, no
+reconnection required, no unconfirmed write, and at least one recipient) via an
+independent leading Material 3 checkbox on each eligible row, keeping the row
+itself clickable to open draft detail. Omit the checkbox on `Sent`, `Deleted`,
+and `Unavailable` rows; disable it on loading, queued, sending, reconnect,
+no-recipient, or unconfirmed rows, and while a bulk action is in progress. When
+`Drafts` has at least one member and the active filter is not `Sent`, show a
+`Select all ready` row with a Material 3 `TriStateCheckbox` and selected count
+that toggles all loaded ready drafts in the active filter. Automatically drop
+drafts from selection if they become sent, queued, sending, deleted,
+unavailable, unconfirmed, reconnect-required, or recipientless.
+
+Show a pinned batch footer whenever the batch still has drafts, an active bulk
+action, a bulk outcome notice, or a failed capability check. Present a
+secondary `Discard` text button before a filled `Send` / `Send N` button,
+enabled only when at least one ready draft is selected and idle. Confirm bulk
+Send in `OkouConfirmationDialog` with recipient/subject preview (up to three
+emails plus the remaining count and `Each email will be sent separately.` for
+multiple drafts). On confirmation, re-verify `mailBatchSend` before submitting
+`POST /api/mail/drafts/send`: close without sending if disabled, surface a
+temporary notice if the check fails, or run non-blocking bulk Send and announce
+partial outcomes (`sent`, `queued`, `already deleted`, `failed`, `couldn’t be
+confirmed`, `not sent`, `skipped`, and rate-limit guidance) in a polite live
+region. Keep failed, rate-limited, and not-started drafts selected for retry
+while deselecting sent, queued, deleted, unconfirmed, and skipped items. Do not
+issue reload storms on `queued` or `rate_limited` outcomes. Confirm bulk
+Discard in a destructive `OkouConfirmationDialog` noting that sent emails are
+unaffected, then delete selected drafts sequentially via
+`DELETE /api/mail/drafts/:mailDraftId` with live progress, preserving Outlook
+post-delete readback and stopping early on provider rate limits or auth/session
+failures. Show concise per-row batch outcomes (`Failed` in `Error`, `Outcome
+unknown`, `Rate limited`, and `No recipients` in `OnSurfaceVariant`).
 
 Use a 72dp minimum height, 12dp corners, Material 3 list padding and 12dp
 element spacing for two-line batch and attachment rows. Use `bodyLarge`
@@ -1519,16 +1608,32 @@ Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
 Render selectable text natively with visible links, list markers, quotes and
 heading sizes. Preserve numbering in ordered lists and use visual separators
-between table cells and line breaks between rows. Open HTTP(S) links in the
+between table cells and line breaks between rows. In conversation mail review
+for non-deleted drafts and sent emails, extend the native system text selection
+menu with `Quote` (without `Fork`), attaching the mail source metadata (`draft`
+or `sent` with optional `sentId`) and closing the review overlay into the
+focused composer note when accepted. Open HTTP(S) links in the
 browser, `mailto:` links in the system email app and `tel:` links in the system
 dialer. Render links containing embedded credentials and links with other
 schemes as plain text. Show launch failures in the review panel Snackbar.
 Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
-Distinguish loading from failure.
-Open attachments with the native preview and an explicit viewer handoff
-when applicable. Use the same media type in the attachment row and preview.
+Reserve a bounded placeholder frame while loading without visible loading copy,
+showing a static `SurfaceContainerHigh` skeleton at 250ms with polite accessible
+status (`Loading image…`) when interactive, and distinguish failure with a styled
+`Image unavailable` surface inside the frame.
+Open previewable attachments (images, PDFs, video, audio, and UTF-8 text,
+Markdown, JSON, CSV, TSV, and log files up to `256 KiB` within the attachment
+size limit) in the shared full-screen local viewer above the review modal on
+all window sizes, keeping the full-screen container stable across download
+loading and failure and offering toolbar `Save` and `Share` actions once the
+temporary file is ready. Keep unpreviewable or over-limit attachments
+(`> 256 KiB` text, `> 512 MiB` attachments, HTML, archives, and other binary
+files) in the `SettingsSheet` file preview with `Save` and `Open with`
+handoff (reporting Save and Open-with failures in the sheet Snackbar while
+keeping body `Preview unavailable` strictly for unreadable attachments), and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
+media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
 Use `Sent email` and email-specific details copy for a sent message.
@@ -1624,6 +1729,22 @@ matching realtime change, following the [shared read rules](../shared/state-and-
   long addresses and progress at 320dp and 200% in both themes. Missing
   headers never produce an all-recipient summary. Disabling bounce status
   hides recorded failures and counts while keeping sent review available.
+- Filter a mixed batch by `All`, `Drafts`, and `Sent`, verifying full-batch
+  counts, bounced email visibility under `All` and `Sent`, and `No drafts left`
+  vs `No matching emails` empty states.
+- Select ready drafts individually and via `Select all ready`, verify selection
+  persists across pages and filter changes without eagerly fetching unselected
+  pages, and verify non-ready or newly sent/queued/deleted/reconnect drafts are
+  excluded automatically while tapping a row still opens draft detail.
+- Confirm bulk Send when `mailBatchSend` has been disabled and verify the batch
+  panel closes without calling `POST /api/mail/drafts/send`. Confirm bulk Send
+  with `mailBatchSend` enabled and verify partial `sent` + `queued` outcomes,
+  unconfirmed `sending`/5xx outcomes locking writes without auto-retry, and
+  `rate_limited` / `not_started` items staying selected without a reload storm.
+- Confirm bulk Discard across Gmail and Outlook drafts, verifying sequential
+  progress, Outlook post-delete readback (including `Reconnect required`),
+  early stop on rate limit or auth failure, and wrapping controls at 320dp and
+  200% font scale.
 
 ### Remote device access
 
@@ -1655,44 +1776,25 @@ changes while a card is visible. Evaluate active grants and expiries across
 all unified policies when a device uses unified Mac access, per requested
 service when per-service policies exist, or at the connection level
 otherwise. Use the current grant and expiry to show `Access allowed` or restore
-the approval controls when that grant expires, even while the card stays
-visible; changing a denied policy back to ask or allow on another client
-restores the card on refresh without requiring a reload.
+the approval controls on refresh or before acting when that grant expires;
+changing a denied policy back to ask or allow on another client restores the
+card on refresh without requiring a reload.
 
 Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Keep submitting state active for per-service and unified
-Mac approvals until the authoritative directory refresh settles after
-approval, then show `Access allowed` or send the optional follow-up from
-server truth. When a per-service or unified Mac approval races with an
-external grant or policy change, reconcile against the current directory
-instead of locking an already-allowed request as unavailable.
-Send the optional follow-up in the same chat. When the card finds an existing
-grant and an unsent follow-up, offer `Continue`. Confirm that the matching
-grant is still active before sending. If access expires while checking
-Continue, ask the user to approve again. When access changes during an Allow
-action, finish checking the current directory before approving or continuing.
+Mac approvals until the directory refresh settles after approval, then show
+`Access allowed` or send the optional follow-up. Send the optional follow-up in
+the same chat under the request's stable event ID. When the card finds an
+existing active grant and no recorded follow-up in chat history, offer
+`Continue`.
 
-With a request visible, grant access and send the follow-up on another
-client. Check the original input receipt on a device change and when that
-input appears in the same chat. Whether the receipt or the grant arrives
-first, show `Follow-up sent` without requiring a tap. If the receipt check
-fails, show the check failure and withhold Continue until a successful
-check. If the local approval result is uncertain, check the receipt when
-access is confirmed, including after reopening or when the grant arrives
-before the local approval returns. Keep the approval pending until it
-returns. Refresh alone never grants access or starts a follow-up. Stop
-retrying receipt reads when the last copy of the card leaves the screen.
-Retry a directory read only for visible requests or an approval in
-progress. Check again on return.
-
-Retain the confirmed grant when
-delivery is unconfirmed. Check the original input receipt and resend safely
-under the shared automatic backoff while the card is active. Recheck the
-grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show its delivery outcome.
-Keep the card's outcome when the app reauthorizes the same workspace and
-membership scope. If the grant result itself is uncertain, show
-that it could not be confirmed and ask for a new request. Preserve valid action
+When an approval or follow-up write fails, end the local attempt, show the
+failure status, and keep `Allow` or `Continue` available to retry (preserving
+confirmed access if the approval already succeeded). Refreshing the directory
+on reopening, foreground return, or device access updates restores approval
+controls if a timed grant expired and never grants access or sends a follow-up
+automatically. Show `Follow-up sent` (or a recorded rejection/revocation) when
+chat history already contains that request's follow-up. Preserve valid action
 links as browser links inside tables.
 
 For a trusted Desktop Shell or legacy Computer Use authorization link in an old
@@ -1706,8 +1808,9 @@ retired token or authorization ID.
 ### Connector and permission requests
 
 Show native connect and reconnect [conversation action
-cards](#conversation-action-cards) for builtin connectors. A connect card can
-continue with the healthy default account shown on the card.
+cards](#conversation-action-cards) for builtin and custom connectors. A connect
+card can continue with the healthy default account shown on the card (or the
+managed connection status on an integration-managed custom connector).
 Show `Connected` without a Continue action when the request has no follow-up.
 If a queued input appears before or during the card's status check, show it
 as sent until a final rejection or revocation arrives. A matching receipt
@@ -1716,15 +1819,28 @@ reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
-the existing connector panel. Use its verified receipt and check that the same
-account is still the default before continuing a connect request. If it is
-not the default, explain the change beside the current account and wait for
-another explicit action. When verification needs to be retried, keep the
-originating panel open and keep its Verify action available. Title custom
-handoff cards `Connect account` or `Reauthorize` as appropriate. Open their
-original URLs and parameters using the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-Label the action `Continue authorization`.
+the connector panel (builtin or custom) and use its verified receipt to
+continue a connect request. When verification needs to be retried, keep the
+originating panel open and keep its Verify action available. Coordinate builtin,
+custom, and mail-draft authorization panels exclusively through the shared
+conversation overlay lock so at most one panel owns the overlay at a time.
+
+For custom connector connect (`/_<slug>/connect`) and reconnect
+(`/custom:<uuid>/reconnect/<connectionId>`) cards, load definitions from
+`GET /api/custom-connectors` and support all declared auth modes (`oauth` and
+`automatic` via `POST /api/custom-connectors/:id/oauth2/start`, handling both
+provider browser authorization with OAuth completion polling and immediate
+`connected` receipts; `manual` and `none` via
+`PUT /api/custom-connectors/:id/values` with whitespace-stripped secrets,
+trimmed variables, required/configured indicators, `FLAG_SECURE` when any secret
+field is present, and in-memory field clearing on sheet dismissal). For
+integration-managed custom connectors (`oauthConfig.providerAdapter == "feishu"`),
+render targeted reconnect cards as `Action unavailable` and read connect status
+and completion directly from the connector's managed status fields without
+calling `/api/connector-accounts/connections`. Render custom connector
+`iconDataUrl` (validated PNG data URLs decoded off the main thread, falling back
+to a deterministic FNV-1a circular monogram on absence or decode failure) on
+custom connect, custom reconnect, and custom member-approval cards.
 
 Show the connector name and available brand mark, the account display name and
 a distinct email or username when available, and `Reauthorization required`
@@ -1733,9 +1849,8 @@ member-wide access. Remove the scope explanation once access is confirmed or
 the follow-up is recorded. Read the current account policy and offer continuation
 when it already allows the account. Keep malformed and out-of-scope claims inert.
 Refresh visible member-wide cards after an account access change, a change to
-their builtin connector, realtime catch-up, or foreground return. Read back
-an unconfirmed approval on those same refreshes. A recorded follow-up in this
-chat settles the card even when another client sent it.
+their builtin connector, realtime catch-up, or foreground return. A recorded
+follow-up in this chat settles the card even when another client sent it.
 
 Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
@@ -1753,14 +1868,17 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Keep the chosen duration for a partial or uncertain save,
-including across workspace reauthorization. The duration remains editable
-if the initial preflight fails or the first write is confirmed to have made
-no change. Show the local expiration date and time for each active timed
-grant. When it expires in an open review, update the decision and available
-actions. Refresh a visible review when a targeted connector changes.
-Keep the review open during a policy refresh, with
-confirmation disabled until the current decisions arrive. If a target is
+during retry. Keep the chosen duration for a partial save within the active
+session. On workspace reauthorization, reload canonical permission decisions
+and reconcile any recorded follow-up from chat history. The duration
+remains editable if the first write fails before any group is saved. Show the
+local expiration date and time for each active timed grant. Check timed grant
+expiry on refresh, reentry, and before confirming actions; an expired grant
+falls back to the permission's current default and requires a new decision.
+Refresh a visible review when a targeted connector changes.
+Keep the review open and retain the chosen duration when the window pauses.
+Refresh policies on return. During any policy refresh, keep the review open
+and disable confirmation until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
@@ -1768,24 +1886,18 @@ status and let the user close the review.
 Save a single or batch request without a follow-up. Show `Request saved`
 while all decisions still match. Recheck on permission changes, foreground
 return and reopening. Skip policy read retries while the card is hidden.
-At a timed grant's expiry, use the current default
+Once a timed grant expires, use the current default
 for that permission. If any decision no longer matches, restore `Review`
 and let the user choose a new duration for an allow request. Keep the other
 active grants. Only an explicit confirmation may save new decisions.
 If a partial save is later confirmed by a policy refresh, release its
 duration lock as well. A later revocation starts a new decision.
 
-Refresh the policy before acting. If any permission shown as already
-satisfied now needs a write, show the updated review and wait for another
-Allow or Deny confirmation. Apply the same rule when an account that showed
-Continue now needs approval.
-
 On a failed read, show the status and use ordinary entry, foreground and
 applicable account or policy refresh. After a confirmed connection or policy
-write, send the follow-up under the original chat input ID. If unconfirmed,
-reconcile and resend with shared automatic backoff while active. Recheck the
-original receipt and verify the same connection or current policy on retry
-and after reopening or returning to the foreground.
+write, send the follow-up under the original chat input ID. If the follow-up
+fails, show the failure status and keep `Continue` available for retry under
+the same ID; normal chat sync and foreground refreshes reflect server state.
 Keep ordinary links inside Markdown tables.
 Dismiss the conversation's connector authorization sheet when a system
 share or notification opens another destination.
@@ -1834,40 +1946,30 @@ and local expiry. Changing access preserves the draft on failure. `Revoke` uses
 the shared destructive confirmation dialog explaining the workspace scope.
 After a confirmed `Revoke` from this sheet, clear the account selection,
 including any accounts prefilled by `Change`. Require a new choice before
-allowing access again. Keep the draft if the revocation fails.
-Ambiguous save, connect or revoke results show `Check status` and prevent
-blind write replay. A passive grant read settles an ambiguous save or revoke
-only when it confirms the write. A successful explicit `Check status`
-restores editing against the current grant even when the grant is unchanged.
-Keep the draft open when the check cannot confirm the save. Authentication
-recovery retains only opaque operation IDs and unresolved
-operation flags and irreversible comparison commitments, never account details
-or connection URLs. Reauthorization uses the same before/after proof to settle
-a successful save without replaying it.
+allowing access again. On a failed save, connect, or revoke write, end the
+local attempt, keep the draft and selection editable, and report the write
+failure without secondary post-failure re-read heuristics or locking the card
+behind an unconfirmed write state. Refresh canonical banking status from the
+server on entry, foreground return, realtime access updates, and workspace
+reauthorization.
 
-At the grant deadline, remove the active summary, `Continue` and `Revoke`
-from the visible card and sheet without waiting for an update. This includes
-split-screen windows that are still visible while paused. Dismiss the revoke
-dialog if the grant expires or changes. On confirmation, check that the
-displayed grant still matches the latest known grant and has not reached
-its deadline, even if the dialog is still visible. An open summary returns to
-an empty selection on expiry. Refresh from the server on foreground return.
-Local expiry cannot confirm a pending write.
+Check grant expiry on refresh and before confirming actions (`Change`,
+`Revoke`, and `Continue`); an expired grant returns the card and sheet to
+account selection.
 
 After verified matching access, `Continue` explicitly sends the requested
-follow-up; allowing access never sends it automatically. Recheck access and
-the existing event receipt before sending. The same card reuses its event
-identities across reopening and process recreation. Show the recorded
-outcome or `Check status` for an uncertain send.
+follow-up; allowing access never sends it automatically. The same card reuses
+its deterministic event ID across retries and reopening. If sending the
+follow-up fails, report the failure and keep `Continue` available to retry
+under the same ID.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
-active access/change/revoke, load failure, feature unavailable, response loss,
-repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
-account removal and return, revocation during an edit, expiry without an
-event and taps on `Change` or revoke confirmation at the deadline. Verify
-light/dark, 320dp at 200% font scale, and a compact-height sheet with every
-action reachable. Check the leading account mark and confirm that a failed
-save stays next to the footer actions after scrolling the account list.
+active access/change/revoke, load failure, feature unavailable, write failure
+with preserved draft, failed and retried `Continue`, expired grant on refresh
+and action, and foreground/realtime updates. Verify light/dark, 320dp at 200%
+font scale, and a compact-height sheet with every action reachable. Check the
+leading account mark and confirm that a failed save stays next to the footer
+actions after scrolling the account list.
 
 ### Cloud Browser input requests
 
@@ -1909,26 +2011,24 @@ reveal control. Keep all draft input in memory and clear it on closing,
 cancelling or settling the request. The conversation receives only the
 original success or cancellation follow-up.
 
-When delivery is unknown, offer Check status and reconcile the original
-request before allowing another action. Show Applying while the website is
-processing the request and distinguish applied, cancelled, changed, uncertain,
-expired and unavailable outcomes. Refresh visible requests on return to the
-foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity. Keep a confirmed
-rejection or revocation for that input on foreground and remote refreshes.
-The delivery flag alone cannot turn either outcome into a sent or unconfirmed
-follow-up. A queued input can still be rejected or revoked later. If a local
-send was refused before any input was recorded, check a newly reported
-input from another client without sending again.
+On an apply or cancel write error, report the write failure and keep the
+request usable for retry (handling `409` invalid-value validation, `410`
+expired, and `403`/`404` unavailable directly from the server response). Offer
+`Check status` when the server reports `Applying` in progress. Distinguish
+applied, cancelled, changed, uncertain, expired and unavailable outcomes.
+Refresh visible requests on return to the foreground and on remote changes.
+Keep known request details visible while refreshing and after a temporary read
+failure. A settled request with a missing follow-up offers `Continue` using the
+original event identity; if sending the follow-up fails, report the failure and
+keep `Continue` available to retry. Passive chat-history projection settles
+recorded sent, rejected, or revoked follow-ups without polling receipt
+endpoints.
 
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
-applying, success, cancel, changed target, uncertain delivery and expired
-links. After a queued follow-up is revoked, return to the foreground with the
-receipt service unavailable. Test both a revocation already confirmed by a
-status check and one first seen in the chat history. Verify the card still
-shows `Follow-up revoked` without Continue or Check status. Check keyboard
-focus return, all field types, secure entry, and keep/replace/clear through
-the system picker. Check that
+applying with `Check status`, success, cancel, changed target, write/follow-up
+retry, expired links, and passive transcript settlement (including revoked
+follow-ups). Check keyboard focus return, all field types, secure entry, and
+keep/replace/clear through the system picker. Check that
 an empty required field is quiet until Apply and that the selected color
 remains recognizable against light and dark fills. Verify light and dark
 appearance, 320dp at 200% font scale, and compact height with footer
@@ -1938,11 +2038,22 @@ feedback and actions reachable.
 
 Promote a valid MCP form request from the current conversation to an inline
 [action card](#conversation-action-cards). Keep table links inline. Show Action
-unavailable for invalid, cross-conversation or disabled requests. Show the
-request title, source when supplied, and message.
+unavailable for invalid or cross-conversation requests. Show the request title,
+source when supplied, and message.
 
-For a confirmation without fields, use Submit and Decline on the card. For a
-form with fields, use Answer and Decline. Answer opens a
+When a request requires member confirmation, show Action required and Review.
+Review opens the authenticated form in the browser. The page loads the saved
+request, verifies the member when required and sends the result back to Chat.
+Never offer a local answer based on the contents of that link.
+
+For a regular confirmation without fields, use Submit and Decline on the card. For a
+single required choice with up to four options, show the labeled native radio
+rows directly on the card in server order. Start from the supplied default or
+no selection. Keep Submit disabled until an answer is selected. Changing the
+selection only edits the answer. Submit sends the selected value, including
+when the option itself says “Don't allow”.
+
+For other forms, Answer opens a
 [mixed form sheet](../shared/components.md#mixed-form-sheets) with Cancel and
 Submit. Show field labels, descriptions, required indicators and defaults. Use
 native choice rows or a menu for a single choice, checkboxes for multiple
@@ -1952,16 +2063,19 @@ date and time. A local time skipped by a clock change advances by the gap.
 Manually typed date-time values include an explicit offset.
 
 Show validation beside the affected field after the first submit attempt.
-Keep the draft in memory while the sheet is open. Cancel closes the sheet and
-returns keyboard focus to Answer. Decline answers the request without form
-values. Both responses answer the same original request. Show Response
-submitted after a receipt or matching transcript event, including answers from
-another client. When delivery is unknown, lock both responses and offer Check
-status. An ordinary read failure recovers automatically when the conversation
-is revisited or refreshed. Preserve a known request during refresh.
+Keep the draft in memory while the sheet is open. The sheet's Cancel closes
+the editor and returns keyboard focus to Answer without sending a response.
+On the card, use Decline to answer for forms and Decline for confirmations.
+Offer Cancel request as a separate text button on every pending card.
+Declining explicitly refuses the request. Cancelling dismisses it without
+making a choice. Neither sends any field values. Show `Response submitted` after a successful submission or matching sent transcript
+event, including answers from another client, and show `Follow-up rejected` or `Follow-up revoked` for recorded rejection or revocation. If submission fails, end the
+local attempt, keep the draft and actions usable, and report the failure so the
+user can retry under the same deterministic request ID.
 
-Verify both responses, field validation, a response from another client,
-and an unconfirmed response next to the footer's Check status action. In light
+Verify editing a choice before submission, refusal and cancellation with an
+unfinished draft, local sheet dismissal, field validation, retry after a failed
+submission with preserved draft, and a response from another client. In light
 and dark themes, verify that long labels wrap and that every field and action remains
 reachable at 320dp and 200% font scale and in compact height.
 
@@ -1970,18 +2084,17 @@ reachable at 320dp and 200% font scale and in compact height.
 Use [conversation action cards](#conversation-action-cards) for Cloud Browser
 authorization and Codex usage resets. Check the browser request against the
 source chat before enabling Allow Cloud Browser. Show failed reads in the card.
-Refresh visible requests on reopening, foreground return, or realtime catch-up,
-including after failed approval or unconfirmed follow-up delivery. Cancel is
-available on a ready request awaiting approval and keeps it inert in the
-current workspace session. After authorization, use the request ID to send or
-reconcile the optional follow-up under shared automatic backoff while active.
-Read back an uncertain authorization by the same request ID before offering
-another write. Offer `Check status` for an unconfirmed approval. When the
-request can still be submitted, use Allow Cloud Browser.
-If an already-completed request has no recorded follow-up and no pending
-Android submission, use its original Continue action.
+Refresh visible requests on reopening, foreground return, or realtime catch-up.
+Cancel is available on a ready request awaiting approval and keeps it inert in
+the current workspace session. After authorization, send the optional follow-up
+under the request ID. If approval or follow-up sending fails, end the local
+attempt, report the failure, and keep `Allow Cloud Browser` or `Continue`
+available for retry. If an already-completed request has no recorded follow-up
+in chat history, offer `Continue`.
 
 Show the linked Codex account's usage windows, renewal and reset credits.
+When the server omits both `accountEmail` and `workspaceName`, omit the
+`Model account` fact row rather than displaying the account UUID.
 Keep the account summary visible while checking, applying, or recovering a
 reset and when showing its outcome. Explain that usage resets are unavailable
 for a linked non-Codex account.
@@ -1990,12 +2103,14 @@ foreground. Refresh the account immediately after a confirmed reset and keep
 the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
-Use the shared reset confirmation with the account label and verify the
-account again before submitting. If the workspace reauthorizes while verifying
-the account, reload the card and require another confirmation. Once submission
-starts, `Check original reset` checks an uncertain result with the link's original
-idempotency key, including when the account has since used its last credit. Show
-a distinct outcome when the request was already redeemed.
+Use the shared reset confirmation with the visible account label (falling back
+to `Model account` when identity is hidden, never the account UUID) and guard
+against a changed account before submitting. If the workspace reauthorizes, mounted reset
+cards reload canonical account status from the server and require confirmation
+again. Once submission starts, `Check original reset` checks an uncertain
+result with the link's original idempotency key, including when the account has
+since used its last credit. Show a distinct outcome when the request was already
+redeemed.
 
 ### Billing and Link Wallet handoffs
 
@@ -2024,24 +2139,36 @@ During a refresh of that status, show `Checking request…` and disable the
 provider link until the read settles.
 Label these fallback actions and hosted handoffs `Open Link`. Pending approval
 and `Approved. Waiting to continue.` are distinct statuses. Completion comes
-from the verified status. After verified consent, offer Continue for an explicit
-follow-up in the source chat using the returned authorization ID as its stable
-input ID. Keep Continue visible and disabled with `Checking request…` while
-verifying or sending. A failed or unconfirmed send keeps Continue available if
-the same consent is still authorized.
-On Continue, reopening, foreground return, and a wallet change, check the
-known input receipt before refreshing provider consent. The original receipt
-settles delivery even after consent expires. Retain that input identity and
-any unconfirmed delivery when the same user reauthorizes the same workspace.
-Only an explicit Continue can submit, after verifying the exact authorization
-again. Keep the original follow-up text when retrying the same input.
+from the verified status. After verified consent, offer `Continue` for an
+explicit follow-up in the source chat using the returned authorization ID as
+its stable input ID. Keep `Continue` disabled while sending. If sending fails,
+report the failure and keep `Continue` available to retry under the same ID.
+Passive chat-history projection settles follow-ups already recorded in the
+current chat without polling receipt endpoints.
 
 ### Action card acceptance
+
+- Open browser input, an elicitation form, bank account selection, a permission
+  review and a Codex reset in turn. Move the source off screen. Verify there
+  is still one usable surface and that a changed account or permission cannot
+  be confirmed against stale details. Dismiss and reopen from a repeated link.
+  Route to another chat and verify no overlay or focus follows the navigation.
 
 - Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Test custom connector connect (`/_<slug>/connect`) and reconnect
+  (`/custom:<uuid>/reconnect/<connectionId>`) cards across `oauth` (browser
+  authorization + completion poll), `automatic` (immediate `connected` receipt),
+  `manual` (secret/variable inputs with `FLAG_SECURE`, obfuscation, configured
+  hints on reconnect, and clearing on dismissal), and `none` auth modes. Verify
+  integration-managed (`feishu`) custom reconnect shows `Action unavailable` and
+  connect uses managed status fields without account-list calls. Verify valid
+  PNG `iconDataUrl` rendering and deterministic monogram fallback on custom
+  connect, custom reconnect, and custom member-approval cards, exclusive overlay
+  locking with mail draft reconnect, and layout reachability at 320dp, 200% font
+  scale, and dark theme.
 - Open a reply with retired Desktop Shell and legacy Computer Use authorization
   links (bare relative and labeled absolute with a follow-up). Check that both
   cards show remote device guidance without controls. Verify that table labels
@@ -2060,12 +2187,11 @@ again. Keep the original follow-up text when retrying the same input.
 - Revoke a queued follow-up before its send response returns. The card
   displays the revocation immediately and keeps it on return. The late
   response does not refresh the chat as a successful send would.
-  Repeat while switching chats and during a retry wait. Check that another
-  request in the same chat stays independent.
-- Expire the workspace credential during a follow-up. If the action is still
-  allowed and the receipt confirms it is missing, verify it sends once after
-  renewal with the same input identity. If the receipt records delivery or the
-  prerequisite is gone, verify there is no resend.
+  Repeat while switching chats. Check that another request in the same chat
+  stays independent.
+- Expire the workspace credential during a follow-up. After workspace
+  reauthorization, verify the card reloads canonical state and reconciles any
+  recorded follow-up from chat history without automatic resends.
 - In light and dark themes, compare all action card groups. The containers, body
   text, and primary and secondary action styles match. A failed confirmation
   uses the error role and is announced. A browser launch failure shows the
@@ -2110,10 +2236,15 @@ again. Keep the original follow-up text when retrying the same input.
   Hold mail reconnect verification, stop the app, and verify automatic
   retries resume in the foreground with the same receipt.
 - Replace a Gmail draft attachment with the same name and size. Verify that
-  an open preview reloads. Repeat the replacement just before tapping Send
-  and verify the panel shows the changed draft for review before sending.
-  Open a PNG attachment served as `application/octet-stream` and verify
-  that the review shows an inline image.
+  an open preview reloads in place without stale content. Repeat the
+  replacement just before tapping Send and verify the panel shows the changed
+  draft for review before sending. Open a PNG attachment served as
+  `application/octet-stream` and verify that it opens in the full-screen
+  zoomable image viewer with image Save/Share actions, and verify PDF, video,
+  audio, and Markdown/text mail attachments open in their shared full-screen
+  local viewers while unpreviewable or over-limit attachments (such as `.zip`
+  or `> 256 KiB` text) stay in `SettingsSheet` and a single Back returns to
+  `MailReviewPanel`.
 - Open a styled email with a document head, a link, a list, a quote, a CID
   image and a remote image. Verify that only body content is shown, text can
   be copied, only the CID part loads, and provider handoff uses the correct
@@ -2174,7 +2305,8 @@ original version clears an older thumbnail and keeps the action to open
 the authorized original.
 
 For inline videos and sent video attachments, load local extracted video frames
-(when a readable local attachment file exists) or independent poster art via the
+(when a readable local attachment file exists or retained from upload in the
+shared image cache) or independent poster art via the
 persistent image cache; never fetch original remote video bytes during transcript
 scrolling. Render a centered circular Material 3 Play badge over available poster
 art, or a playable fallback video tile (`videocam` / Play badge, description, and
@@ -2183,7 +2315,9 @@ video tile (without an overriding outer link) or a sent video attachment tile
 opens the shared [video viewer](artifacts-and-sharing.md#video-and-audio-playback)
 and starts playback immediately for that initially opened video. Sent video and
 audio attachments with a readable local file play directly from local storage
-without redundant network transfers.
+without redundant network transfers. Realtime chat artifact catalog updates
+refresh actively visible inline and attachment images in place without flashing
+placeholders when their confirmed version is unchanged.
 
 | Status                      | Frame body and action                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2254,6 +2388,39 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   line included. Append received text even if its fence never closes
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
+- In assistant replies with `markdownHtmlPreview` enabled, reserve a 96dp
+  `SurfaceContainerHigh` placeholder for an open `html-preview` fence while
+  streaming. Do not load partial HTML. Show the native conversation before
+  starting the web engine. Prepare closed blocks individually when visible on
+  the active screen, even if more prose is arriving. During scrolling, start
+  loading a card after 120ms of continuous visibility so brief passes do no
+  work. On entry or as soon as scrolling stops, let visible blocks prepare
+  immediately while the web engine starts. Mount at most one new WebView per
+  frame. A drawable card need not wait for other cards to mount. Keep drawn
+  cards in place during scrolling and retain at most two recently hidden
+  self-contained cards in mounted replies for short reversals.
+  Reserve the last measured height for the same block at the same width, or
+  96dp on first display. During a drag or fling, show drawable content within
+  the reserved height without moving adjacent text. A taller card can show
+  just its top until scrolling stops. Apply natural heights at rest, one per
+  frame, preserving the reading position or bottom follow. Unpainted areas,
+  including the corners of rounded content, show the underlying conversation.
+  Honor explicit HTML colors.
+  The conversation owns vertical scrolling. The view cannot run author scripts,
+  navigate, or request network resources. Only embedded images and authorized
+  inline image data can appear. Keep ordinary `html` examples, disabled previews,
+  interrupted open fences and failed previews readable as code. Turning
+  previews off must show source immediately, even while the previous Markdown
+  layout is still displayed. Verify this also works with an unavailable
+  system WebView provider. Check a closed
+  preview followed by streamed text and width changes. Open
+  a reply with twelve mixed-height blocks in light and dark mode. Check cold
+  entry, sustained slow scrolling, fast scrolling, stopping mid-reply and
+  reversing direction for blank frames, color flashes, redundant loads and
+  jumps. Verify a newly visible card appears before finger-up and finishes
+  expanding at rest. Check the time from the
+  first visible placeholder and from scroll end to the first and last visible
+  cards replacing their placeholders.
 - Keep source until the Mermaid fence closes and its local preview is ready.
   Render supported flowcharts, sequence, state, class, entity-relationship,
   XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.
@@ -2307,16 +2474,18 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 | Source and footer | Monospace 14/20sp weight 400, tabs four columns, 12dp sides and bottom. Footer has 1dp divider, header insets and 48dp minimum. Use supporting `bodySmall` count, default `TextButton` at end, and wrap to separate lines if needed. Diagram error uses 12dp sides and 8dp below.                                                                                                |
 | Code tokens       | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment. Use `OnSurface` fallback to meet 4.5:1 in both themes. Native selection and 2dp inset `OnSurface` focus.                                                                                                                                                                |
 | Diagram           | Centered, aspect fit, 480dp max wide by 240dp max high. Insets 12dp at sides and bottom. At least 48dp touch height, ripple clipped at 8dp. Nodes use `Surface` / `OnSurface`, emphasis `SecondaryContainer` / `OnSecondaryContainer`, edges and labels `OnSurfaceVariant`. Check lines 3:1 and text 4.5:1. Opening source uses 8dp above it and animates affected content size. |
-| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                          |
+| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback. When source is loading, stay blank until 250ms then show static `SurfaceContainerHigh` code-line skeleton blocks with polite accessible status (`Loading code…`). |
 
 ## Find messages
 
-Use the [250ms fade-through](../shared/components.md#motion) when opening
-Find, jumping to a match, returning to results and closing Find. Keep the
-query, result position and existing keyboard behavior across these changes.
-Predictive Back from Find results uses the fixed-position fade in
-[Motion](../shared/components.md#motion). Cancelling keeps the query, selection
-and result position. Back from an open match returns to Find results on release.
+Use the standard [250ms horizontal slide-over](../shared/components.md#motion)
+when opening Find, jumping to a match, returning to results, and closing Find,
+clipped to the detail pane on wide windows. Keep the query, result position,
+and existing keyboard behavior across these changes; keyboard insets can reflow
+the pane during the transition. Predictive Back from Find results uses the same
+slide-over page gesture in [Motion](../shared/components.md#motion). Cancelling
+keeps the query, selection, and result position. Back from an open match
+returns to Find results on release.
 When Workspace Search and Find are both open in a wide layout, system Back
 previews and closes Workspace Search first. Find keeps its results or selected
 match while Search moves. Find's toolbar Back still acts within Find.
@@ -2369,7 +2538,7 @@ Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
 
-Use [horizontal shared-axis motion](../shared/components.md#motion) when
+Use [horizontal slide-over page motion](../shared/components.md#motion) when
 opening Resources, full code, document or video previews, or a contextual
 destination such as a linked conversation, and reverse on Back. Use the
 [200ms centered fade and scale](artifacts-and-sharing.md#gesture-and-component-behavior)
@@ -2420,8 +2589,9 @@ are reached through Find.
 ## Acceptance scenarios
 
 - Open Find, jump to a match, return to results and close it while the keyboard
-  shows or hides. Verify a fixed horizontal position, retained query and anchor,
-  and focus on the active page. Repeat at zero animation scale.
+  shows or hides. Verify horizontal slide-over clipped to the pane (leaving the
+  wide start pane stationary), retained query and anchor, and focus on the
+  active page. Repeat at zero animation scale.
 - Browse and search Find across local midnight and across years. Verify
   separate day headings for older dates in the current year, headings with a
   year for other years, and clock times on older rows in both modes. Open a hit
@@ -2505,40 +2675,36 @@ are reached through Find.
 - Compare recovery facts at a 312dp card width and 1.3 font scale,
   below 312dp at default font scale, and at 312dp above 1.3 font scale.
   Verify the latter two cases put each value below its label.
-- Lose a confirmed authorization's follow-up receipt. Verify the card
-  checks the original input during backoff and on foreground return. If the
-  prerequisite is lost, verify the card stops resending. If another client
-  records the input, verify the card settles without a second authorization.
-  Verify that Link Wallet continues only after tapping Continue, and that
-  Continue stays visible and disabled with checking status during verification
-  and submission.
-- Open a device request with an active grant and no follow-up receipt. Tap
-  Continue and verify that the original follow-up settles without another
-  grant. Let a timed grant expire with its card visible and verify the
-  approval controls return. Refresh the device directory during Allow and
-  verify the action uses the new access state.
+- Fail an action-card approval or follow-up write. Verify the card ends the
+  local attempt, keeps confirmed access and form edits intact, and allows
+  retrying `Allow` or `Continue` under the same deterministic event ID. If
+  another client records the follow-up in chat history, verify the card settles
+  to `Follow-up sent` without another write. Verify Link Wallet continues only
+  after tapping `Continue`.
+- Open a device request with an active grant and no recorded follow-up. Tap
+  `Continue` and verify that the follow-up sends without another grant. Refresh
+  after a timed grant expires and verify approval controls return.
 - Hold connector verification after authorization and check that the same
   panel owns the receipt and can verify it again. Change the default account
   or the permission policy while cards are visible. Verify that the card
   uses the current account and the open permission review updates in place.
-  Let a timed permission expire and check that the sheet updates its decision.
+  Let a timed permission expire and verify refresh, reentry, or confirming the
+  open review updates its decision.
 - Verify member approval shows the connector and account identity as well as
-  a reconnect notice when needed. Lose the approval response, then refresh the
-  target and check that confirmed access offers Continue and hides the scope
-  explanation. Fail the permission preflight and check that the duration can
-  be edited after recovery. Remove a targeted connector and check the review
-  closes without applying any further grants.
-- Lose the Cloud Browser approval response and its first readback. Verify
-  Check status and realtime catch-up recover the original request. Check that
-  catch-up also refreshes ready and failed reads and reconciles pending follow-up
-  delivery. An approval completed elsewhere offers Continue without Cancel. During
-  Codex reset checks, submission and readback, verify the account summary
-  stays visible. Check the unsupported-account notice and verify that billing
-  changes update the current plan name and available plan action.
-- In light and dark themes, compare a confirmed action rejection or account
-  error with a temporary read failure, an unconfirmed outcome with
-  `Check status`, and an expired request. Verify `Error` for the rejection or
-  account error and `OnSurfaceVariant` for the read, reconciliation and expiry
+  a reconnect notice when needed. Fail the first permission write before any
+  group is saved and check that the duration can still be edited. Remove a
+  targeted connector and check the review closes without applying any further
+  grants.
+- Verify Cloud Browser authorization handles read failure, write retry,
+  realtime catch-up, and already-approved requests offering `Continue` without
+  `Cancel`. During Codex reset checks, submission and readback, verify the
+  account summary stays visible. Check the unsupported-account notice and
+  verify that billing changes update the current plan name and available plan
+  action.
+- In light and dark themes, compare an action write failure or account
+  error with a temporary read failure, server-reported `Applying` with
+  `Check status`, and an expired request. Verify `Error` for write failures or
+  account errors and `OnSurfaceVariant` for read, pending, and expiry
   notices. Verify that `Bounced` uses `Error` on a sent email resource card.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue

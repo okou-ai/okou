@@ -6,6 +6,8 @@
 #   CLOUDFLARE_API_TOKEN       Cloudflare API token with Workers Scripts/Routes Write
 #   CLOUDFLARE_ACCOUNT_ID      Cloudflare account ID
 #   SECRETS_ENCRYPTION_KEY     64-character hex master key used to derive okou-pipe-signing-v1
+# Preview requires API_ENV_FILE and CF_WORKERS_SUBDOMAIN plus the pipe-name
+# inputs in api-worker-preview.cjs. Append the relay URL only after readiness.
 # Optional environment:
 #   CF_PIPE_LOGS_DESTINATION   Preconfigured Cloudflare Workers Observability Logs
 #                              destination slug (e.g. okou-pipe-prod-logs for Axiom)
@@ -38,10 +40,14 @@ fi
 umask 077
 pipe_secrets="$(mktemp)"
 pipe_config=""
+health_body=""
 cleanup() {
   rm -f "$pipe_secrets"
   if [[ -n "$pipe_config" ]]; then
     rm -f "$pipe_config"
+  fi
+  if [[ -n "$health_body" ]]; then
+    rm -f "$health_body"
   fi
 }
 trap cleanup EXIT
@@ -120,10 +126,41 @@ deploy_args+=(--secrets-file "$pipe_secrets")
 cd "$repo_root/turbo"
 pnpm "${deploy_args[@]}"
 
+wait_for_preview_pipe() {
+  # A newly deployed workers.dev host can still return 404 after Wrangler exits.
+  local deadline=$((SECONDS + 120)) max_attempts=24 interval=5
+  local attempt remaining status
+  health_body="$(mktemp)"
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+    remaining=$((deadline - SECONDS))
+    ((remaining > 0)) || break
+    if status=$(curl -q -sS --max-time "$((remaining < 10 ? remaining : 10))" \
+      --output "$health_body" --write-out '%{http_code}' "$1"); then
+      if [[ "$status" == 200 ]] && cmp -s "$health_body" <(printf ok); then
+        return 0
+      fi
+      echo "Preview pipe Worker not ready (HTTP $status, attempt $attempt)" >&2
+      case "$status" in
+        404|408|429|5??) ;;
+        *) return 1 ;;
+      esac
+    else
+      # Retry connection and transfer failures, but fail on local errors or bad certificates.
+      case $? in
+        6|7|16|18|28|35|52|55|56|92) ;;
+        *) return 1 ;;
+      esac
+    fi
+    ((attempt < max_attempts && SECONDS + interval < deadline)) || break
+    sleep "$interval"
+  done
+  echo "Preview pipe Worker did not become ready at $1" >&2
+  return 1
+}
+
 if [[ -n "$preview_name" ]]; then
   host="$preview_name.$CF_WORKERS_SUBDOMAIN.workers.dev"
-  curl -fsS --retry 5 --retry-delay 2 --retry-all-errors --max-time 10 \
-    "https://$host/healthz" | grep -qx ok
+  wait_for_preview_pipe "https://$host/healthz"
   echo "OKOU_PIPE_RELAY_URL=wss://$host" >> "$API_ENV_FILE"
   echo "Preview pipe Worker ready at wss://$host"
 fi

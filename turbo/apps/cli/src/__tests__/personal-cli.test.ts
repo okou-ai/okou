@@ -95,7 +95,10 @@ describe("captured personal CLI help and dispatch", () => {
       expect(text).toContain('"authMode": "automatic"');
       expect(text).toContain('"oauthConfig": {');
       expect(text).toContain('"valueTemplate": "Bearer {{secrets.secret}}"');
-      expect(text).toContain("Requires an organization admin");
+      expect(text).toContain(
+        "Members can create private definitions when custom connector sharing is enabled",
+      );
+      expect(text).toContain("Otherwise an organization admin is required");
     }
     if (path[1] === "custom" && path[2] !== "create") {
       const guidance = text.replaceAll(/\s+/g, " ");

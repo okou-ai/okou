@@ -3,10 +3,8 @@
     <string name="chat_search_workspace">Cari di ruang kerja</string>
     <string name="chat_search_chats">Cari chat</string>
     <string name="chat_search_messages_hint">Cari pesan</string>
-    <string name="chat_search_clear">Hapus pencarian</string>
     <string name="chat_search_recent">Chat terbaru</string>
     <string name="chat_search_empty">Tidak ada chat yang cocok</string>
-    <string name="chat_search_all">Semua</string>
     <string name="chat_search_messages">Pesan</string>
     <string name="chat_search_workflows">Workflow</string>
     <string name="chat_search_artifacts">Artefak</string>
@@ -15,7 +13,6 @@
     <string name="chat_search_view_all">Lihat semua</string>
     <string name="chat_search_view_type">Lihat semua: %1$s</string>
     <string name="chat_search_all_types">Cari semua jenis</string>
-    <string name="chat_search_no_results">Tidak ada hasil yang cocok</string>
     <string name="chat_search_no_messages">Tidak ada pesan yang cocok</string>
     <string name="chat_search_unavailable">Sebagian hasil tidak dapat dimuat</string>
     <string name="chat_search_message_unavailable">Pesan ini sudah tidak tersedia</string>
@@ -40,4 +37,5 @@
     <string name="chat_search_connector_match">Konektor</string>
     <string name="chat_search_count">Hasil: %1$s</string>
     <string name="chat_search_count_at_least">Setidaknya %1$s hasil</string>
+    <string name="connector_search">Cari konektor</string>
 </resources>

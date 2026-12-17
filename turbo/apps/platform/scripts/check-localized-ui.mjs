@@ -103,6 +103,10 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
+      "src/lib/desktop/clipboard.ts\u0000clipboard-read",
+      "Permissions API descriptor required by the browser",
+    ],
+    [
       "src/signals/okou-page/account-menu-subscriptions.ts\u0000ChatGPT",
       "subscription provider product name",
     ],
@@ -125,10 +129,6 @@ function getInternalAllowedLiterals() {
     [
       "src/signals/okou-page/chat-feedback.ts\u0000an email draft (mail draft ID: {…})",
       "locale-neutral serialized agent prompt metadata",
-    ],
-    [
-      "src/signals/activity-page/log-detail-utils.ts\u0000null",
-      "JSON null literal in user-visible diagnostic serialization",
     ],
     [
       "src/signals/okou-page/tiptap-workflow-composer.ts\u0000paragraph+",

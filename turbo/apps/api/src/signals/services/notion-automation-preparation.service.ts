@@ -3,12 +3,10 @@ import {
   notionChildPageCreatedEventConfigSchema,
   notionDatabaseItemCreatedEventConfigSchema,
   notionPageContentUpdatedEventConfigSchema,
-  type NotionChildPageCreatedEventConfig,
+  type NotionAutomationEventConfig,
   type NotionChildPageCreatedEventCreateConfig,
-  type NotionDatabaseItemCreatedEventConfig,
   type NotionDatabaseItemCreatedEventCreateConfig,
   type NotionDataSourceReference,
-  type NotionPageContentUpdatedEventConfig,
   type NotionPageContentUpdatedEventCreateConfig,
   type NotionPageReference,
 } from "@okouai/api-contracts/contracts/workflows";
@@ -141,10 +139,6 @@ function parseStandardNotionUrlId(value: string): string | null {
     /([0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/,
   );
   return match ? normalizeNotionUuid(match[1]!) : null;
-}
-
-function parseStandardNotionPageUrl(value: string): string | null {
-  return parseStandardNotionUrlId(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -319,81 +313,71 @@ export async function retrieveNotionDataSource(
   );
 }
 
-async function retrieveNotionDatabase(
-  args: {
-    readonly accessToken: string;
-    readonly databaseId: string;
-  },
-  signal: AbortSignal,
-): Promise<NotionFetchResult<NotionDatabaseResponse>> {
-  return await notionFetchJson(
-    notionDatabaseResponseSchema,
-    args.accessToken,
-    `${NOTION_API_BASE}/databases/${args.databaseId}`,
-    signal,
-  );
+type NotionCreateEventConfig =
+  | NotionChildPageCreatedEventCreateConfig
+  | NotionDatabaseItemCreatedEventCreateConfig
+  | NotionPageContentUpdatedEventCreateConfig;
+
+type NotionPrepareFailure = {
+  readonly kind: "bad-request";
+  readonly message: string;
+};
+
+type NotionOwnerTarget = {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly connectorId: string;
+};
+
+function mapNotionFetchFailure(
+  result: Exclude<NotionFetchResult<unknown>, { readonly kind: "ok" }>,
+  resource: "page" | "database",
+): NotionPrepareFailure {
+  return {
+    kind: "bad-request",
+    message:
+      result.kind === "not_found" || result.kind === "unauthorized"
+        ? `${BRAND_PRESENTATION.assistantName} cannot access this Notion ${resource}`
+        : `Failed to validate Notion ${resource} URL`,
+  };
 }
 
-export const prepareNotionChildPageEventConfigForPersist$ = command(
+const prepareNotionPageReference$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly eventConfig: NotionChildPageCreatedEventCreateConfig;
-    },
+    args: NotionOwnerTarget & { readonly pageUrl: string },
     signal: AbortSignal,
   ): Promise<
     | {
         readonly kind: "ok";
-        readonly eventConfig: NotionChildPageCreatedEventConfig;
+        readonly connectorId: string;
+        readonly page: NotionPageReference;
       }
-    | { readonly kind: "bad-request"; readonly message: string }
+    | NotionPrepareFailure
   > => {
-    const parentPageId = parseStandardNotionPageUrl(
-      args.eventConfig.parentPageUrl,
-    );
-    if (!parentPageId) {
+    const pageId = parseStandardNotionUrlId(args.pageUrl);
+    if (!pageId) {
       return {
         kind: "bad-request",
         message: "Enter a standard notion.so page URL",
       };
     }
-
     const accessResult = await set(
       resolveNotionCredentialAccess$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorId: args.connectorId,
-      },
+      args,
       signal,
     );
     signal.throwIfAborted();
     if (accessResult.kind !== "ok") {
       return { kind: "bad-request", message: accessResult.message };
     }
-
     const pageResult = await retrieveNotionPage(
-      {
-        accessToken: accessResult.access.accessToken,
-        pageId: parentPageId,
-      },
+      { accessToken: accessResult.access.accessToken, pageId },
       signal,
     );
     signal.throwIfAborted();
-    if (pageResult.kind === "not_found" || pageResult.kind === "unauthorized") {
-      return {
-        kind: "bad-request",
-        message: `${BRAND_PRESENTATION.assistantName} cannot access this Notion page`,
-      };
-    }
     if (pageResult.kind !== "ok") {
-      return {
-        kind: "bad-request",
-        message: "Failed to validate Notion page URL",
-      };
+      return mapNotionFetchFailure(pageResult, "page");
     }
     if (!pageIsUsable(pageResult.value)) {
       return {
@@ -401,73 +385,57 @@ export const prepareNotionChildPageEventConfigForPersist$ = command(
         message: "Notion page is archived or in trash",
       };
     }
-
     return {
       kind: "ok",
-      eventConfig: {
-        provider: "notion",
-        event: "child_page_created",
-        connectorId: accessResult.access.connectorId,
-        parentPage: notionPageReference(
-          pageResult.value,
-          args.eventConfig.parentPageUrl,
-        ),
-      },
+      connectorId: accessResult.access.connectorId,
+      page: notionPageReference(pageResult.value, args.pageUrl),
     };
   },
 );
 
-export const prepareNotionDatabaseItemEventConfigForPersist$ = command(
+const prepareNotionDataSourceReference$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly eventConfig: NotionDatabaseItemCreatedEventCreateConfig;
-    },
+    args: NotionOwnerTarget & { readonly databaseUrl: string },
     signal: AbortSignal,
   ): Promise<
     | {
         readonly kind: "ok";
-        readonly eventConfig: NotionDatabaseItemCreatedEventConfig;
+        readonly connectorId: string;
+        readonly dataSource: NotionDataSourceReference;
       }
-    | { readonly kind: "bad-request"; readonly message: string }
+    | NotionPrepareFailure
   > => {
-    const notionId = parseStandardNotionUrlId(args.eventConfig.databaseUrl);
+    const notionId = parseStandardNotionUrlId(args.databaseUrl);
     if (!notionId) {
       return {
         kind: "bad-request",
         message: "Enter a standard notion.so database URL",
       };
     }
-
     const accessResult = await set(
       resolveNotionCredentialAccess$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorId: args.connectorId,
-      },
+      args,
       signal,
     );
     signal.throwIfAborted();
     if (accessResult.kind !== "ok") {
       return { kind: "bad-request", message: accessResult.message };
     }
-    const accessToken = accessResult.access.accessToken;
-    const retrieveDataSource = (dataSourceId: string) => {
-      return retrieveNotionDataSource({ accessToken, dataSourceId }, signal);
-    };
-
-    const databaseResult = await retrieveNotionDatabase(
-      {
-        accessToken,
-        databaseId: notionId,
-      },
+    const { accessToken, connectorId } = accessResult.access;
+    const databaseResult = await notionFetchJson(
+      notionDatabaseResponseSchema,
+      accessToken,
+      `${NOTION_API_BASE}/databases/${notionId}`,
       signal,
     );
     signal.throwIfAborted();
+    if (databaseResult.kind === "transient_error") {
+      return mapNotionFetchFailure(databaseResult, "database");
+    }
+    let dataSourceId = notionId;
+    let firstDataSourceName: string | null = null;
+    let databaseTitle: string | null = null;
     if (databaseResult.kind === "ok") {
       const [firstDataSource] = databaseResult.value.data_sources;
       if (!firstDataSource) {
@@ -476,167 +444,127 @@ export const prepareNotionDatabaseItemEventConfigForPersist$ = command(
           message: "Notion database does not expose a data source",
         };
       }
-      const dataSourceResult = await retrieveDataSource(firstDataSource.id);
-      signal.throwIfAborted();
-      if (
-        dataSourceResult.kind === "not_found" ||
-        dataSourceResult.kind === "unauthorized"
-      ) {
-        return {
-          kind: "bad-request",
-          message: `${BRAND_PRESENTATION.assistantName} cannot access this Notion database`,
-        };
-      }
-      if (dataSourceResult.kind !== "ok") {
-        return {
-          kind: "bad-request",
-          message: "Failed to validate Notion database URL",
-        };
-      }
-      return {
-        kind: "ok",
-        eventConfig: {
-          provider: "notion",
-          event: "database_item_created",
-          connectorId: accessResult.access.connectorId,
-          dataSource: notionDataSourceReference({
-            dataSource: dataSourceResult.value,
-            title:
-              firstDataSource.name ??
-              dataSourceResult.value.name ??
-              notionDatabaseTitle(databaseResult.value),
-            rawUrl: args.eventConfig.databaseUrl,
-          }),
-        },
-      };
+      dataSourceId = firstDataSource.id;
+      firstDataSourceName = firstDataSource.name ?? null;
+      databaseTitle = notionDatabaseTitle(databaseResult.value);
     }
-    if (databaseResult.kind === "transient_error") {
-      return {
-        kind: "bad-request",
-        message: "Failed to validate Notion database URL",
-      };
-    }
-
-    const dataSourceResult = await retrieveDataSource(notionId);
+    const dataSourceResult = await retrieveNotionDataSource(
+      { accessToken, dataSourceId },
+      signal,
+    );
     signal.throwIfAborted();
-    if (
-      dataSourceResult.kind === "not_found" ||
-      dataSourceResult.kind === "unauthorized"
-    ) {
-      return {
-        kind: "bad-request",
-        message: `${BRAND_PRESENTATION.assistantName} cannot access this Notion database`,
-      };
-    }
     if (dataSourceResult.kind !== "ok") {
-      return {
-        kind: "bad-request",
-        message: "Failed to validate Notion database URL",
-      };
+      return mapNotionFetchFailure(dataSourceResult, "database");
     }
-
     return {
       kind: "ok",
-      eventConfig: {
-        provider: "notion",
-        event: "database_item_created",
-        connectorId: accessResult.access.connectorId,
-        dataSource: notionDataSourceReference({
-          dataSource: dataSourceResult.value,
-          title: dataSourceResult.value.name ?? null,
-          rawUrl: args.eventConfig.databaseUrl,
-        }),
-      },
+      connectorId,
+      dataSource: notionDataSourceReference({
+        dataSource: dataSourceResult.value,
+        title:
+          firstDataSourceName ?? dataSourceResult.value.name ?? databaseTitle,
+        rawUrl: args.databaseUrl,
+      }),
     };
   },
 );
 
-export const prepareNotionPageContentUpdatedEventConfigForPersist$ = command(
+export const prepareNotionEventConfigForPersist$ = command(
   async (
     { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly eventConfig: NotionPageContentUpdatedEventCreateConfig;
+    args: NotionOwnerTarget & {
+      readonly eventConfig: NotionCreateEventConfig;
     },
     signal: AbortSignal,
   ): Promise<
     | {
         readonly kind: "ok";
-        readonly eventConfig: NotionPageContentUpdatedEventConfig;
+        readonly eventConfig: NotionAutomationEventConfig;
       }
-    | { readonly kind: "bad-request"; readonly message: string }
+    | NotionPrepareFailure
   > => {
-    if (args.eventConfig.pageUrl !== undefined) {
-      const pageResult = await set(
-        prepareNotionChildPageEventConfigForPersist$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          connectorId: args.connectorId,
-          eventConfig: {
-            provider: "notion",
-            event: "child_page_created",
-            parentPageUrl: args.eventConfig.pageUrl,
-          },
-        },
+    const owner = {
+      orgId: args.orgId,
+      userId: args.userId,
+      connectorId: args.connectorId,
+    };
+    const { eventConfig } = args;
+    if (eventConfig.event === "child_page_created") {
+      const resolved = await set(
+        prepareNotionPageReference$,
+        { ...owner, pageUrl: eventConfig.parentPageUrl },
         signal,
       );
-      signal.throwIfAborted();
-      if (pageResult.kind !== "ok") {
-        return pageResult;
-      }
-      return {
-        kind: "ok",
-        eventConfig: {
-          provider: "notion",
-          event: "page_content_updated",
-          connectorId: pageResult.eventConfig.connectorId,
-          scope: {
-            type: "page",
-            page: pageResult.eventConfig.parentPage,
-          },
-        },
-      };
+      return resolved.kind !== "ok"
+        ? resolved
+        : {
+            kind: "ok",
+            eventConfig: {
+              provider: "notion",
+              event: "child_page_created",
+              connectorId: resolved.connectorId,
+              parentPage: resolved.page,
+            },
+          };
     }
-
-    if (args.eventConfig.databaseUrl === undefined) {
+    if (eventConfig.event === "database_item_created") {
+      const resolved = await set(
+        prepareNotionDataSourceReference$,
+        { ...owner, databaseUrl: eventConfig.databaseUrl },
+        signal,
+      );
+      return resolved.kind !== "ok"
+        ? resolved
+        : {
+            kind: "ok",
+            eventConfig: {
+              provider: "notion",
+              event: "database_item_created",
+              connectorId: resolved.connectorId,
+              dataSource: resolved.dataSource,
+            },
+          };
+    }
+    if (eventConfig.pageUrl !== undefined) {
+      const resolved = await set(
+        prepareNotionPageReference$,
+        { ...owner, pageUrl: eventConfig.pageUrl },
+        signal,
+      );
+      return resolved.kind !== "ok"
+        ? resolved
+        : {
+            kind: "ok",
+            eventConfig: {
+              provider: "notion",
+              event: "page_content_updated",
+              connectorId: resolved.connectorId,
+              scope: { type: "page", page: resolved.page },
+            },
+          };
+    }
+    if (eventConfig.databaseUrl === undefined) {
       return {
         kind: "bad-request",
         message: "Provide exactly one of pageUrl or databaseUrl",
       };
     }
-    const dataSourceResult = await set(
-      prepareNotionDatabaseItemEventConfigForPersist$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorId: args.connectorId,
-        eventConfig: {
-          provider: "notion",
-          event: "database_item_created",
-          databaseUrl: args.eventConfig.databaseUrl,
-        },
-      },
+    const resolved = await set(
+      prepareNotionDataSourceReference$,
+      { ...owner, databaseUrl: eventConfig.databaseUrl },
       signal,
     );
-    signal.throwIfAborted();
-    if (dataSourceResult.kind !== "ok") {
-      return dataSourceResult;
-    }
-    return {
-      kind: "ok",
-      eventConfig: {
-        provider: "notion",
-        event: "page_content_updated",
-        connectorId: dataSourceResult.eventConfig.connectorId,
-        scope: {
-          type: "data_source",
-          dataSource: dataSourceResult.eventConfig.dataSource,
-        },
-      },
-    };
+    return resolved.kind !== "ok"
+      ? resolved
+      : {
+          kind: "ok",
+          eventConfig: {
+            provider: "notion",
+            event: "page_content_updated",
+            connectorId: resolved.connectorId,
+            scope: { type: "data_source", dataSource: resolved.dataSource },
+          },
+        };
   },
 );
 
@@ -669,6 +597,50 @@ async function validateNotionEventPageDataSource(
     : NOTION_WEBHOOK_OUTSIDE_DATA_SOURCE;
 }
 
+function notionValidationResource(
+  eventType: NotionAutomationEventType,
+  eventConfig: unknown,
+  connectorId: string,
+):
+  | { readonly kind: "page"; readonly id: string }
+  | {
+      readonly kind: "data_source";
+      readonly id: string;
+      readonly verifyPageParent: boolean;
+    }
+  | null {
+  if (eventType === "notion-child-page-created") {
+    const parsed =
+      notionChildPageCreatedEventConfigSchema.safeParse(eventConfig);
+    return parsed.success && parsed.data.connectorId === connectorId
+      ? { kind: "page", id: parsed.data.parentPage.id }
+      : null;
+  }
+  if (eventType === "notion-database-item-created") {
+    const parsed =
+      notionDatabaseItemCreatedEventConfigSchema.safeParse(eventConfig);
+    return parsed.success && parsed.data.connectorId === connectorId
+      ? {
+          kind: "data_source",
+          id: parsed.data.dataSource.id,
+          verifyPageParent: false,
+        }
+      : null;
+  }
+  const parsed =
+    notionPageContentUpdatedEventConfigSchema.safeParse(eventConfig);
+  if (!parsed.success || parsed.data.connectorId !== connectorId) {
+    return null;
+  }
+  return parsed.data.scope.type === "page"
+    ? { kind: "page", id: parsed.data.scope.page.id }
+    : {
+        kind: "data_source",
+        id: parsed.data.scope.dataSource.id,
+        verifyPageParent: true,
+      };
+}
+
 export const validateNotionEventConfigForConnector$ = command(
   async (
     { set },
@@ -699,88 +671,44 @@ export const validateNotionEventConfigForConnector$ = command(
         ? { kind: "bad-request", message: accessResult.message }
         : NOTION_WEBHOOK_OUTSIDE_DATA_SOURCE;
     }
-    const { accessToken } = accessResult.access;
-
-    let resourceResult: NotionFetchResult<
-      NotionPageResponse | NotionDataSourceResponse
-    >;
-    if (args.eventType === "notion-child-page-created") {
-      const config = notionChildPageCreatedEventConfigSchema.safeParse(
-        args.eventConfig,
-      );
-      if (!config.success || config.data.connectorId !== connectorId) {
-        return {
-          kind: "bad-request",
-          message: "Notion automation account projection is out of date",
-        };
-      }
-      resourceResult = await retrieveNotionPage(
-        {
-          accessToken,
-          pageId: config.data.parentPage.id,
-        },
-        signal,
-      );
-    } else if (args.eventType === "notion-database-item-created") {
-      const config = notionDatabaseItemCreatedEventConfigSchema.safeParse(
-        args.eventConfig,
-      );
-      if (!config.success || config.data.connectorId !== connectorId) {
-        return {
-          kind: "bad-request",
-          message: "Notion automation account projection is out of date",
-        };
-      }
-      resourceResult = await retrieveNotionDataSource(
-        {
-          accessToken,
-          dataSourceId: config.data.dataSource.id,
-        },
-        signal,
-      );
-    } else {
-      const config = notionPageContentUpdatedEventConfigSchema.safeParse(
-        args.eventConfig,
-      );
-      if (!config.success || config.data.connectorId !== connectorId) {
-        return {
-          kind: "bad-request",
-          message: "Notion automation account projection is out of date",
-        };
-      }
-      if (
-        config.data.scope.type === "data_source" &&
-        args.dataSourcePageId !== undefined
-      ) {
-        const mismatch = await validateNotionEventPageDataSource(
-          {
-            accessToken,
-            pageId: args.dataSourcePageId,
-            dataSourceId: config.data.scope.dataSource.id,
-          },
-          signal,
-        );
-        if (mismatch !== null) {
-          return mismatch;
-        }
-      }
-      resourceResult =
-        config.data.scope.type === "page"
-          ? await retrieveNotionPage(
-              {
-                accessToken,
-                pageId: config.data.scope.page.id,
-              },
-              signal,
-            )
-          : await retrieveNotionDataSource(
-              {
-                accessToken,
-                dataSourceId: config.data.scope.dataSource.id,
-              },
-              signal,
-            );
+    const resource = notionValidationResource(
+      args.eventType,
+      args.eventConfig,
+      connectorId,
+    );
+    if (resource === null) {
+      return {
+        kind: "bad-request",
+        message: "Notion automation account projection is out of date",
+      };
     }
+    const { accessToken } = accessResult.access;
+    if (
+      resource.kind === "data_source" &&
+      resource.verifyPageParent &&
+      args.dataSourcePageId !== undefined
+    ) {
+      const mismatch = await validateNotionEventPageDataSource(
+        {
+          accessToken,
+          pageId: args.dataSourcePageId,
+          dataSourceId: resource.id,
+        },
+        signal,
+      );
+      if (mismatch !== null) {
+        return mismatch;
+      }
+    }
+    const resourceResult: NotionFetchResult<
+      NotionPageResponse | NotionDataSourceResponse
+    > =
+      resource.kind === "page"
+        ? await retrieveNotionPage({ accessToken, pageId: resource.id }, signal)
+        : await retrieveNotionDataSource(
+            { accessToken, dataSourceId: resource.id },
+            signal,
+          );
     signal.throwIfAborted();
     if (
       resourceResult.kind === "ok" &&

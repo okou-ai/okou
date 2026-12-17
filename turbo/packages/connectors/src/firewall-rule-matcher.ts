@@ -612,8 +612,8 @@ function getPermissionRules(permission: unknown): string[] {
   return rules;
 }
 
-function rawObjectHasOwn(value: Record<string, unknown>, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
+function hasOwnPermissions(value: Record<string, unknown>): boolean {
+  return Object.prototype.hasOwnProperty.call(value, "permissions");
 }
 
 function isValidAuthConfigForDecision(
@@ -838,11 +838,8 @@ function isValidAwsPredicate(
   );
 }
 
-function isValidOptionalAwsPredicate(
-  value: unknown,
-  maximumLength: number,
-): boolean {
-  return value === undefined || isValidAwsPredicate(value, maximumLength);
+function isValidOptionalAwsPredicate(value: unknown): boolean {
+  return value === undefined || isValidAwsPredicate(value, 256);
 }
 
 function awsActionQueryMatches(
@@ -897,8 +894,8 @@ function isValidAwsDiagnosticContext(
   const headerNames = value.headerNames;
   if (
     !isValidAwsPredicate(service, 128) ||
-    !isValidOptionalAwsPredicate(action, 256) ||
-    !isValidOptionalAwsPredicate(target, 256) ||
+    !isValidOptionalAwsPredicate(action) ||
+    !isValidOptionalAwsPredicate(target) ||
     (action !== undefined && target !== undefined) ||
     !isValidAwsDiagnosticQuery(query) ||
     !isValidAwsDiagnosticHeaderNames(headerNames)
@@ -1108,7 +1105,7 @@ function compileDecisionApi(
   let hasMalformedRules = nameMalformed;
   const rawPermissions = api.permissions;
   const permissionless =
-    !rawObjectHasOwn(api, "permissions") ||
+    !hasOwnPermissions(api) ||
     (Array.isArray(rawPermissions) && rawPermissions.length === 0);
 
   if (Array.isArray(rawPermissions)) {
@@ -1159,7 +1156,7 @@ function compileDecisionApi(
         rules.push(compiledRule);
       }
     }
-  } else if (rawObjectHasOwn(api, "permissions")) {
+  } else if (hasOwnPermissions(api)) {
     hasMalformedRules = true;
   }
 

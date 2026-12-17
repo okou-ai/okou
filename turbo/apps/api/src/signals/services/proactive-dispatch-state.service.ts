@@ -13,6 +13,7 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import {
   hourlySuggestionsCron,
+  hourlyReflectionCron,
   morningBriefCronExpression,
 } from "./proactive-cadence";
 import { proactiveNightlyCron } from "./proactive-nightly-schedule";
@@ -25,6 +26,7 @@ import { calculateNextRun } from "./time-automation";
 const cadence = Object.freeze({
   "morning-brief": morningBriefCronExpression,
   suggestions: hourlySuggestionsCron,
+  reflection: hourlyReflectionCron,
   learning: proactiveNightlyCron,
 });
 
@@ -34,7 +36,8 @@ export function nextProactiveSlot(
   timezone: string | null,
   from: Date,
 ) {
-  const zone = task === "suggestions" ? "UTC" : timezone;
+  const zone =
+    task === "suggestions" || task === "reflection" ? "UTC" : timezone;
   return zone && isValidTimeZone(zone)
     ? calculateNextRun(cadence[task](owner), zone, from)
     : null;
@@ -67,7 +70,8 @@ function upsertSchedulesSql(
 ) {
   const at = nowDate();
   const entries = tasks.map((task) => {
-    const zone = task === "suggestions" ? "UTC" : timezone;
+    const zone =
+      task === "suggestions" || task === "reflection" ? "UTC" : timezone;
     const next = enabled ? nextProactiveSlot(owner, task, zone, at) : null;
     return sql`(${task}::text,${zone}::text,${next?.toISOString() ?? null}::timestamp)`;
   });

@@ -487,30 +487,6 @@ function memoryVersionReturning() {
     createdAt: memoryVersions.createdAt,
   };
 }
-function memoryCandidateStatement(
-  input: CommitStorageForStorageInput,
-  verification: VerifiedStorageCommit,
-) {
-  // Only an object probe proves the candidate's objects exist. Metadata read
-  // from a registered row reuses that row and cannot recreate it after
-  // retention removed the row together with its objects.
-  return insertSelectedStorageSql(
-    memoryVersions,
-    {
-      id: input.versionId,
-      memoryId: input.storageId,
-      objectPrefix: verification.s3Key,
-      contentSize: totalSize(input.files),
-      archiveSize: verification.archiveSize,
-      fileCount: input.files.length,
-      message: input.message ?? null,
-      createdBy: input.runId ? "agent" : "user",
-    },
-    sql`locked_storage WHERE ${!verification.registered} AND NOT EXISTS (SELECT 1 FROM existing_version)`,
-    { ...memoryVersionReturning(), newlyInserted: sql`xmax=0` },
-    sql`(id) DO UPDATE SET id=excluded.id WHERE ${memoryVersions.memoryId}=excluded.memory_id AND ${memoryVersions.objectPrefix}=excluded.object_prefix AND ${memoryVersions.retiringAt} IS NULL`,
-  );
-}
 function memoryLineageStatement(input: CommitStorageForStorageInput) {
   const auth = input.sandboxAuth,
     parent = input.parentVersionId;
@@ -577,7 +553,22 @@ export function storageCommitPublicationStatement(
   });
   return sql`WITH ${storageCommitAdmission(input, verification)},
     locked_storage AS MATERIALIZED (${locked}),
-    inserted_version AS (${memoryCandidateStatement(input, verification)}),
+    inserted_version AS (${insertSelectedStorageSql(
+      memoryVersions,
+      {
+        id: input.versionId,
+        memoryId: input.storageId,
+        objectPrefix: verification.s3Key,
+        contentSize: totalSize(input.files),
+        archiveSize: verification.archiveSize,
+        fileCount: input.files.length,
+        message: input.message ?? null,
+        createdBy: input.runId ? "agent" : "user",
+      },
+      sql`locked_storage WHERE ${!verification.registered} AND NOT EXISTS (SELECT 1 FROM existing_version)`,
+      { ...memoryVersionReturning(), newlyInserted: sql`xmax=0` },
+      sql`(id) DO UPDATE SET id=excluded.id WHERE ${memoryVersions.memoryId}=excluded.memory_id AND ${memoryVersions.objectPrefix}=excluded.object_prefix AND ${memoryVersions.retiringAt} IS NULL`,
+    )}),
     published_version AS MATERIALIZED (
       SELECT v.*,false AS "newlyInserted" FROM existing_version AS v
       WHERE EXISTS (SELECT 1 FROM admitted_storage WHERE terminal) OR EXISTS (SELECT 1 FROM locked_storage)

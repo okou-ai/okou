@@ -20,6 +20,7 @@ import {
 } from "zod";
 
 import { connectorSlugSchema, privateNameSchema } from "./common";
+import type { HttpFirewall } from "./artifacts";
 import { ConnectorCatalogRelationshipError } from "./relationship-error";
 
 const TEMPLATE_REFERENCE_PATTERN = /\b(secrets|vars)\.([A-Z][A-Z0-9_]*)\b/gu;
@@ -48,7 +49,7 @@ const firewallAwsSigv4AuthSchema = object({
   sessionToken: string().min(1).optional(),
 }).strict();
 
-const firewallAuthSchema = object({
+export const firewallAuthSchema = object({
   headers: record(string().min(1), string()).optional(),
   base: string().min(1).optional(),
   query: record(string().min(1), string()).optional(),
@@ -184,12 +185,6 @@ export const firewallCategoriesSchema = object({
 
 type FirewallApi = zInfer<typeof firewallApiSchema>;
 type FirewallConfig = zInfer<typeof firewallConfigSchema>;
-interface FirewallGeneratorResult {
-  readonly firewall: FirewallConfig;
-  readonly categories: zInfer<typeof firewallCategoriesSchema> | null;
-  readonly defaultAllowed: readonly string[] | null;
-  readonly defaultUnknownPolicy: zInfer<typeof firewallPolicyValueSchema>;
-}
 
 function duplicateStrings(values: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -378,11 +373,12 @@ function validateHostPolicy(connectorSlug: string, api: FirewallApi): void {
   }
 }
 
-export function validateFirewallGeneratorResult(
-  result: FirewallGeneratorResult,
+export function validateHttpFirewall(
+  firewall: FirewallConfig,
+  { categories, defaultAllowed }: HttpFirewall,
 ): void {
-  const connectorSlug = result.firewall.name;
-  for (const api of result.firewall.apis) {
+  const connectorSlug = firewall.name;
+  for (const api of firewall.apis) {
     parseFirewallBaseUrl(api.base, connectorSlug);
     validateBaseUrlHostPolicy({
       base: api.base,
@@ -394,10 +390,10 @@ export function validateFirewallGeneratorResult(
     }
     validateHostPolicy(connectorSlug, api);
   }
-  const permissionNames = validateFirewallPermissions(result.firewall);
+  const permissionNames = validateFirewallPermissions(firewall);
 
-  if (result.categories !== null) {
-    const categorized = new Set(Object.keys(result.categories.byPermission));
+  if (categories !== null) {
+    const categorized = new Set(Object.keys(categories.byPermission));
     const missing = [...permissionNames].filter((name) => {
       return !categorized.has(name);
     });
@@ -410,10 +406,8 @@ export function validateFirewallGeneratorResult(
         `Firewall categories do not match permissions for ${connectorSlug}`,
       );
     }
-    const categoryNames = new Set(
-      Object.values(result.categories.byPermission),
-    );
-    const displayNames = result.categories.displayOrder;
+    const categoryNames = new Set(Object.values(categories.byPermission));
+    const displayNames = categories.displayOrder;
     if (
       duplicateStrings(displayNames).length > 0 ||
       displayNames.some((name) => {
@@ -430,9 +424,9 @@ export function validateFirewallGeneratorResult(
     }
   }
 
-  if (result.defaultAllowed !== null) {
-    const duplicates = duplicateStrings(result.defaultAllowed);
-    const unknown = result.defaultAllowed.filter((name) => {
+  if (defaultAllowed !== null) {
+    const duplicates = duplicateStrings(defaultAllowed);
+    const unknown = defaultAllowed.filter((name) => {
       return !permissionNames.has(name);
     });
     if (duplicates.length > 0 || unknown.length > 0) {

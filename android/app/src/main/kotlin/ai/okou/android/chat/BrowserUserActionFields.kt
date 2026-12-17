@@ -1,13 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouOutlinedSecureTextField
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVariant7Operation as FileOperation
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
-import ai.okou.android.okouFormInputStyle
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
@@ -36,13 +38,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -79,13 +78,16 @@ internal fun BrowserInputField(
     modifier: Modifier = Modifier,
 ) {
     val label =
-        if (field.isRequired) stringResource(R.string.browser_input_required_label, field.label)
+        if (field.isRequired) stringResource(UiR.string.browser_input_required_label, field.label)
         else field.label
     val issue = if (invalid) stringResource(R.string.browser_input_field_invalid) else null
     val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true
-    val inlineIssue = issue.takeIf { text == null && !dropdown }
+    val inlineSupport = text == null && !dropdown
+    val inlineIssue = issue.takeIf { inlineSupport }
     Column(
-        modifier.semantics { inlineIssue?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (field.fieldKind) {
@@ -157,7 +159,6 @@ internal fun BrowserInputField(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowserTextField(
     field: Field,
@@ -172,41 +173,35 @@ private fun BrowserTextField(
             FieldKind.COLOR -> 7
             else -> BrowserInputLengthLimit
         }
-    val supporting: @Composable () -> Unit = {
-        OkouFormFieldSupport(issue, MaterialTheme.colorScheme.error)
-    }
-    val modifier = Modifier.fillMaxWidth().semantics { issue?.let { error(it) } }
     if (field.fieldKind == FieldKind.PASSWORD) {
         var reveal by remember { mutableStateOf(false) }
         LaunchedEffect(enabled) { if (!enabled) reveal = false }
         val shown = enabled && reveal
-        OutlinedSecureTextField(
+        OkouOutlinedSecureTextField(
             state = state,
-            modifier = modifier,
+            label = label,
             enabled = enabled,
-            textStyle = okouFormInputStyle(),
-            labelPosition = TextFieldLabelPosition.Above(),
-            label = { Text(label) },
+            trailingIcon = {
+                IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
+                    Icon(
+                        painterResource(
+                            if (shown) UiR.drawable.okou_ic_visibility_off
+                            else UiR.drawable.okou_ic_visibility,
+                        ),
+                        stringResource(
+                            if (shown) UiR.string.browser_input_hide_password
+                            else UiR.string.browser_input_show_password,
+                        ),
+                    )
+                }
+            },
+            supportingText = issue,
+            isError = issue != null,
             inputTransformation = InputTransformation.maxLengthReject(length),
             textObfuscationMode =
                 if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions =
                 KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-            isError = issue != null,
-            supportingText = supporting,
-            trailingIcon = {
-                IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
-                    Icon(
-                        painterResource(
-                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
-                        ),
-                        stringResource(
-                            if (shown) R.string.browser_input_hide_password
-                            else R.string.browser_input_show_password,
-                        ),
-                    )
-                }
-            },
         )
     } else {
         val otp = field.fieldKind == FieldKind.ONE_TIME_CODE
@@ -232,21 +227,16 @@ private fun BrowserTextField(
                 InputType.WEEK -> stringResource(R.string.browser_input_week_format)
                 else -> null
             }
-        OutlinedTextField(
+        OkouOutlinedTextField(
             state = state,
+            label = label,
             modifier =
-                modifier.then(
-                    if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode }
-                    else Modifier,
-                ),
+                if (otp) Modifier.semantics { contentType = ContentType.SmsOtpCode } else Modifier,
             enabled = enabled,
-            textStyle = okouFormInputStyle(),
-            labelPosition = TextFieldLabelPosition.Above(),
-            label = { Text(label) },
+            placeholder = format?.let { { Text(it) } },
+            supportingText = issue,
+            isError = issue != null,
             inputTransformation = InputTransformation.maxLengthReject(length),
-            lineLimits =
-                if (input == InputType.TEXTAREA) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
-                else TextFieldLineLimits.SingleLine,
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = keyboard,
@@ -254,9 +244,9 @@ private fun BrowserTextField(
                         field.fieldKind == FieldKind.TEXT &&
                             (input == InputType.TEXT || input == InputType.TEXTAREA),
                 ),
-            placeholder = format?.let { { Text(it) } },
-            isError = issue != null,
-            supportingText = supporting,
+            lineLimits =
+                if (input == InputType.TEXTAREA) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
+                else TextFieldLineLimits.SingleLine,
         )
     }
 }
@@ -320,7 +310,12 @@ private fun BrowserSelect(
             BrowserClearButton(enabled) { change(BrowserFieldEdit.Select(emptySet())) }
         }
     }
-    if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
+    if (options.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_options),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 }
 
 @Composable
@@ -350,7 +345,12 @@ private fun BrowserRadio(
             }
         }
     }
-    if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
+    if (options.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_options),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     if (!field.isRequired && current != -1L && options.none { it.selected && it.disabled }) {
         BrowserClearButton(enabled) { change(BrowserFieldEdit.Radio(-1)) }
     }
@@ -442,7 +442,7 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
         if (selected) {
             val luminance = fill.luminance() + 0.05f
             Icon(
-                painterResource(R.drawable.ic_check),
+                painterResource(UiR.drawable.okou_ic_check),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,
@@ -499,9 +499,17 @@ private fun BrowserFileField(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (shown.isEmpty()) Text(stringResource(R.string.browser_input_no_files))
+    if (shown.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_files),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     else for (name in shown) Text(name, style = MaterialTheme.typography.bodyMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedButton(
             onClick = {
                 val types = browserPickerMimeTypes(field.control.accept)

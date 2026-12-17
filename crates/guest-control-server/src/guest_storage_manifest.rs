@@ -1,3 +1,6 @@
+mod concurrency;
+
+use self::concurrency::{BatchConcurrencyMeta, can_execute_concurrently, extract_concurrency_meta};
 use bytes::Bytes;
 use guest_contracts::agent_instructions::InstructionOperation;
 use guest_contracts::storage_files;
@@ -44,11 +47,17 @@ pub(crate) enum GuestStorageManifestSubmitError {
 }
 
 const THREAD_WORKER: &str = "gctl-store";
+const THREAD_CONCURRENT_WORKER: &str = "gctl-store-2";
 const THREAD_STDIN: &str = "gctl-store-in";
 const THREAD_STDOUT: &str = "gctl-store-out";
 const THREAD_STDERR: &str = "gctl-store-err";
+// Run concurrent decoded follow-up batches (`0x2B`) at the minimum Linux cgroup v2
+// `cpu.weight` (1 vs the primary batch's default 100). CFS remains work-conserving so
+// the follow-up still saturates idle vCPUs while yielding immediately whenever the
+// critical-path primary batch needs CPU.
+const CONCURRENT_STORAGE_CPU_WEIGHT: u64 = 1;
 #[cfg(target_os = "linux")]
-const SEALED_STORAGE_MIN_BYTES: usize = 1024 * 1024;
+pub(crate) const SEALED_STORAGE_MIN_BYTES: usize = 256 * 1024;
 // Bound the copy from owned bytes into the helper's sealed stdin.
 #[cfg(target_os = "linux")]
 const SEALED_STORAGE_MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -66,6 +75,11 @@ pub(crate) enum GuestStorageManifestProgram {
 impl GuestStorageManifestProgram {
     pub(crate) fn production() -> Self {
         Self::Production
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_production(&self) -> bool {
+        matches!(self, Self::Production)
     }
 
     pub(crate) fn for_test(path: PathBuf) -> Self {
@@ -116,6 +130,7 @@ impl GuestStorageManifestProgram {
         mode: ProcessContainmentMode,
         run_id: &str,
         collect_resources: bool,
+        cpu_weight: Option<u64>,
     ) -> Result<ExecProcessContainment, ProcessContainmentError> {
         if let Self::TestResources { resource_path, .. } = self {
             return Ok(ExecProcessContainment::for_test_storage_resources(
@@ -124,14 +139,19 @@ impl GuestStorageManifestProgram {
                 seq,
             ));
         }
-        ExecProcessContainment::create(seq, mode, guest_control_proto::ExecProcessRole::Workload)
-            .map(|containment| {
-                if collect_resources {
-                    containment.with_storage_resources(run_id, seq)
-                } else {
-                    containment
-                }
-            })
+        ExecProcessContainment::create_with_cpu_weight(
+            seq,
+            mode,
+            guest_control_proto::ExecProcessRole::Workload,
+            cpu_weight,
+        )
+        .map(|containment| {
+            if collect_resources {
+                containment.with_storage_resources(run_id, seq)
+            } else {
+                containment
+            }
+        })
     }
 }
 
@@ -148,6 +168,7 @@ struct GuestStorageManifestRequest {
     run_id: String,
     runtime_dir: String,
     input: StorageInput,
+    concurrency_meta: Option<Arc<BatchConcurrencyMeta>>,
     request_ownership_us: Option<u64>,
     enqueue_ready: Instant,
     operation_guard: OperationGuard,
@@ -161,8 +182,25 @@ impl GuestStorageManifestRequest {
 
 enum ActiveState {
     Pending(GuestStorageManifestRequest),
-    Running { seq: u32, allow_pipeline: bool },
-    Aborting { seq: u32 },
+    Running {
+        seq: u32,
+        allow_pipeline: bool,
+        concurrency_meta: Option<Arc<BatchConcurrencyMeta>>,
+    },
+    Aborting {
+        seq: u32,
+    },
+}
+
+enum ConcurrentState {
+    Pending(GuestStorageManifestRequest),
+    Running,
+    Aborting,
+}
+
+enum ConcurrentWork {
+    Run(GuestStorageManifestRequest),
+    Abort(GuestStorageManifestRequest),
 }
 
 #[derive(Clone, Copy)]
@@ -175,14 +213,28 @@ struct CompletedSlot {
 struct StoragePipelineState {
     active: Option<ActiveState>,
     queued: Option<GuestStorageManifestRequest>,
+    concurrent: Option<ConcurrentState>,
+    finished_primary: Option<bool>,
+    finished_concurrent: Option<CompletedSlot>,
     last_completed: Option<CompletedSlot>,
     closed: bool,
+}
+
+impl StoragePipelineState {
+    fn has_in_flight_work(&self) -> bool {
+        self.active.is_some()
+            || self.queued.is_some()
+            || self.concurrent.is_some()
+            || self.finished_primary.is_some()
+            || self.finished_concurrent.is_some()
+    }
 }
 
 #[derive(Default)]
 struct StoragePipelineShared {
     state: Mutex<StoragePipelineState>,
     condvar: Condvar,
+    concurrent_condvar: Condvar,
 }
 
 impl StoragePipelineShared {
@@ -198,6 +250,7 @@ impl StoragePipelineShared {
                         state.active = Some(ActiveState::Running {
                             seq: request.seq,
                             allow_pipeline: request.allow_pipeline(),
+                            concurrency_meta: request.concurrency_meta.clone(),
                         });
                         return Some(request);
                     }
@@ -213,21 +266,57 @@ impl StoragePipelineShared {
         }
     }
 
+    fn take_pending_concurrent(&self) -> Option<ConcurrentWork> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        loop {
+            if state.closed {
+                return None;
+            }
+            if let Some(concurrent) = state.concurrent.take() {
+                match concurrent {
+                    ConcurrentState::Pending(request) => {
+                        if state.finished_primary == Some(false) {
+                            state.concurrent = Some(ConcurrentState::Aborting);
+                            return Some(ConcurrentWork::Abort(request));
+                        }
+                        state.concurrent = Some(ConcurrentState::Running);
+                        return Some(ConcurrentWork::Run(request));
+                    }
+                    other => {
+                        state.concurrent = Some(other);
+                    }
+                }
+            }
+            state = self
+                .concurrent_condvar
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+    }
+
     fn close_and_clear(&self) {
-        let (pending_active, pending_queued) = {
+        let (pending_active, pending_queued, pending_concurrent) = {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
             state.closed = true;
             state.last_completed = None;
+            state.finished_primary = None;
+            state.finished_concurrent = None;
             let pending_active = match state.active.take() {
                 Some(ActiveState::Pending(request)) => Some(request),
                 Some(ActiveState::Running { .. } | ActiveState::Aborting { .. }) | None => None,
             };
             let pending_queued = state.queued.take();
+            let pending_concurrent = match state.concurrent.take() {
+                Some(ConcurrentState::Pending(request)) => Some(request),
+                Some(ConcurrentState::Running | ConcurrentState::Aborting) | None => None,
+            };
             self.condvar.notify_all();
-            (pending_active, pending_queued)
+            self.concurrent_condvar.notify_all();
+            (pending_active, pending_queued, pending_concurrent)
         };
         drop(pending_active);
         drop(pending_queued);
+        drop(pending_concurrent);
     }
 }
 
@@ -238,13 +327,14 @@ struct GuestStorageManifestWorkerContext {
     drain_deadline: Duration,
 }
 
-/// Bounded 1-deep storage manifest worker.
+/// Bounded 2-worker storage manifest executor (primary + lazy concurrent decoded worker).
 ///
 /// Lock order is strictly acyclic:
-/// `worker_thread > writer.stream > pipeline.state > operation_state.inner`.
+/// `worker_thread > concurrent_worker_thread > writer.stream > pipeline.state > operation_state.inner`.
 pub(crate) struct GuestStorageManifestWorker {
     shared: Arc<StoragePipelineShared>,
     worker_thread: Mutex<Option<JoinHandle<()>>>,
+    concurrent_worker_thread: Mutex<Option<JoinHandle<()>>>,
     writer: GuestWriter,
     connection_cancel: Arc<AtomicBool>,
     context: GuestStorageManifestWorkerContext,
@@ -261,6 +351,7 @@ impl GuestStorageManifestWorker {
         Self {
             shared: Arc::new(StoragePipelineShared::default()),
             worker_thread: Mutex::new(None),
+            concurrent_worker_thread: Mutex::new(None),
             writer,
             connection_cancel,
             context: GuestStorageManifestWorkerContext {
@@ -286,14 +377,24 @@ impl GuestStorageManifestWorker {
             if state.closed {
                 return Err(GuestStorageManifestSubmitError::Disconnected);
             }
-            if state.active.is_some() || state.queued.is_some() {
+            if state.has_in_flight_work() {
                 return Err(GuestStorageManifestSubmitError::Busy);
             }
         }
 
         let ownership_started = Instant::now();
         self.ensure_worker_started()?;
-        let prepared = prepare_request_fields(submission, retain_manifest, ownership_started);
+        let concurrency_meta = if submission.instruction_operation.is_none() {
+            extract_concurrency_meta(submission.manifest_json, false).map(Arc::new)
+        } else {
+            None
+        };
+        let prepared = prepare_request_fields(
+            submission,
+            retain_manifest,
+            concurrency_meta,
+            ownership_started,
+        );
 
         let mut state = self
             .shared
@@ -303,7 +404,7 @@ impl GuestStorageManifestWorker {
         if state.closed {
             return Err(GuestStorageManifestSubmitError::Disconnected);
         }
-        if state.active.is_some() || state.queued.is_some() {
+        if state.has_in_flight_work() {
             return Err(GuestStorageManifestSubmitError::Busy);
         }
         let operation_guard =
@@ -339,7 +440,14 @@ impl GuestStorageManifestWorker {
 
         let ownership_started = Instant::now();
         self.ensure_worker_started()?;
-        let prepared = prepare_request_fields(submission, retain_manifest, ownership_started);
+        let concurrency_meta =
+            extract_concurrency_meta(submission.manifest_json, false).map(Arc::new);
+        let prepared = prepare_request_fields(
+            submission,
+            retain_manifest,
+            concurrency_meta,
+            ownership_started,
+        );
 
         let mut state = self
             .shared
@@ -355,7 +463,83 @@ impl GuestStorageManifestWorker {
                 })?;
         let request = prepared.into_request(operation_guard);
         match placement {
-            NextPlacement::QueueBehindActive => {
+            NextPlacement::QueueBehindActive { .. } => {
+                state.queued = Some(request);
+            }
+            NextPlacement::StartAfterCompleted => {
+                state.last_completed = None;
+                state.active = Some(ActiveState::Pending(request));
+                self.shared.condvar.notify_one();
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn submit_concurrent(
+        &self,
+        after_seq: u32,
+        submission: GuestStorageManifestSubmission<'_>,
+        retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+        operation_state: &OperationState,
+    ) -> Result<(), GuestStorageManifestSubmitError> {
+        if submission.seq == after_seq {
+            return Err(GuestStorageManifestSubmitError::InvalidPredecessor);
+        }
+        let precheck = {
+            let state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            check_next_admission(&state, after_seq)?
+        };
+
+        let ownership_started = Instant::now();
+        self.ensure_worker_started()?;
+        let followup_meta = extract_concurrency_meta(submission.manifest_json, true).map(Arc::new);
+        let mut concurrent_approved = match &precheck {
+            NextPlacement::QueueBehindActive {
+                primary_meta: Some(primary_meta),
+            } => followup_meta
+                .as_ref()
+                .is_some_and(|followup| can_execute_concurrently(primary_meta, followup)),
+            _ => false,
+        };
+        if concurrent_approved && let Err(error) = self.ensure_concurrent_worker_started() {
+            log(
+                "WARN",
+                &format!(
+                    "failed to start concurrent storage worker; falling back to serial: {error}"
+                ),
+            );
+            concurrent_approved = false;
+        }
+        let prepared = prepare_request_fields(
+            submission,
+            retain_manifest,
+            followup_meta,
+            ownership_started,
+        );
+
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let placement = check_next_admission(&state, after_seq)?;
+        let operation_guard =
+            operation_state
+                .acquire()
+                .map_err(|AcquireOperationError::Quiescing| {
+                    GuestStorageManifestSubmitError::Quiescing
+                })?;
+        let request = prepared.into_request(operation_guard);
+        match placement {
+            NextPlacement::QueueBehindActive { .. } if concurrent_approved => {
+                state.concurrent = Some(ConcurrentState::Pending(request));
+                self.shared.concurrent_condvar.notify_one();
+            }
+            NextPlacement::QueueBehindActive { .. } => {
                 state.queued = Some(request);
             }
             NextPlacement::StartAfterCompleted => {
@@ -386,12 +570,31 @@ impl GuestStorageManifestWorker {
         *worker_slot = Some(handle);
         Ok(())
     }
+
+    fn ensure_concurrent_worker_started(&self) -> io::Result<()> {
+        let mut worker_slot = self
+            .concurrent_worker_thread
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if worker_slot.is_some() {
+            return Ok(());
+        }
+        let shared = Arc::clone(&self.shared);
+        let writer = self.writer.clone();
+        let connection_cancel = Arc::clone(&self.connection_cancel);
+        let context = self.context.clone();
+        let handle = thread::Builder::new()
+            .name(THREAD_CONCURRENT_WORKER.to_string())
+            .spawn(move || concurrent_worker_loop(shared, writer, connection_cancel, context))?;
+        *worker_slot = Some(handle);
+        Ok(())
+    }
 }
 
 impl Drop for GuestStorageManifestWorker {
     fn drop(&mut self) {
         // Signal first so active helper waits can stop before closing the
-        // pipeline and joining the connection-owned worker thread.
+        // pipeline and joining the connection-owned worker threads.
         self.connection_cancel.store(true, Ordering::Release);
         self.shared.close_and_clear();
         let worker_thread = self
@@ -403,11 +606,22 @@ impl Drop for GuestStorageManifestWorker {
         {
             log("ERROR", "guest storage manifest worker panicked");
         }
+        let concurrent_worker_thread = self
+            .concurrent_worker_thread
+            .get_mut()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(handle) = concurrent_worker_thread.take()
+            && handle.join().is_err()
+        {
+            log("ERROR", "guest storage manifest concurrent worker panicked");
+        }
     }
 }
 
 enum NextPlacement {
-    QueueBehindActive,
+    QueueBehindActive {
+        primary_meta: Option<Arc<BatchConcurrencyMeta>>,
+    },
     StartAfterCompleted,
 }
 
@@ -418,13 +632,19 @@ fn check_next_admission(
     if state.closed {
         return Err(GuestStorageManifestSubmitError::Disconnected);
     }
-    if state.queued.is_some() {
+    if state.queued.is_some()
+        || state.concurrent.is_some()
+        || state.finished_primary.is_some()
+        || state.finished_concurrent.is_some()
+    {
         return Err(GuestStorageManifestSubmitError::Busy);
     }
     match &state.active {
         Some(ActiveState::Pending(request)) => {
             if request.allow_pipeline() && request.seq == after_seq {
-                Ok(NextPlacement::QueueBehindActive)
+                Ok(NextPlacement::QueueBehindActive {
+                    primary_meta: request.concurrency_meta.clone(),
+                })
             } else {
                 Err(GuestStorageManifestSubmitError::InvalidPredecessor)
             }
@@ -432,9 +652,12 @@ fn check_next_admission(
         Some(ActiveState::Running {
             seq,
             allow_pipeline,
+            concurrency_meta,
         }) => {
             if *allow_pipeline && *seq == after_seq {
-                Ok(NextPlacement::QueueBehindActive)
+                Ok(NextPlacement::QueueBehindActive {
+                    primary_meta: concurrency_meta.clone(),
+                })
             } else {
                 Err(GuestStorageManifestSubmitError::InvalidPredecessor)
             }
@@ -467,6 +690,7 @@ struct PreparedRequestFields {
     run_id: String,
     runtime_dir: String,
     input: StorageInput,
+    concurrency_meta: Option<Arc<BatchConcurrencyMeta>>,
     request_ownership_us: Option<u64>,
     enqueue_ready: Instant,
 }
@@ -480,6 +704,7 @@ impl PreparedRequestFields {
             run_id: self.run_id,
             runtime_dir: self.runtime_dir,
             input: self.input,
+            concurrency_meta: self.concurrency_meta,
             request_ownership_us: self.request_ownership_us,
             enqueue_ready: self.enqueue_ready,
             operation_guard,
@@ -490,6 +715,7 @@ impl PreparedRequestFields {
 fn prepare_request_fields(
     submission: GuestStorageManifestSubmission<'_>,
     retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+    concurrency_meta: Option<Arc<BatchConcurrencyMeta>>,
     ownership_started: Instant,
 ) -> PreparedRequestFields {
     let run_id = submission.run_id.to_owned();
@@ -506,6 +732,7 @@ fn prepare_request_fields(
         run_id,
         runtime_dir,
         input,
+        concurrency_meta,
         request_ownership_us: microseconds(enqueue_ready - ownership_started),
         enqueue_ready,
     }
@@ -546,6 +773,7 @@ fn worker_loop(
                     "ERROR",
                     &format!("guest storage manifest worker failed: {error}"),
                 );
+                connection_cancel.store(true, Ordering::Release);
                 shared.close_and_clear();
                 break;
             }
@@ -553,13 +781,49 @@ fn worker_loop(
     }
 }
 
-fn execute_and_handoff(
+fn concurrent_worker_loop(
+    shared: Arc<StoragePipelineShared>,
+    writer: GuestWriter,
+    connection_cancel: Arc<AtomicBool>,
+    context: GuestStorageManifestWorkerContext,
+) {
+    let _shutdown_on_exit = ShutdownConnectionOnDrop::new(writer.clone());
+
+    while let Some(work) = shared.take_pending_concurrent() {
+        let result = match work {
+            ConcurrentWork::Run(request) => {
+                execute_concurrent(request, &shared, &writer, &connection_cancel, &context)
+            }
+            ConcurrentWork::Abort(request) => {
+                abort_concurrent_request(request, &shared, &writer, &connection_cancel)
+            }
+        };
+        if let Err(error) = result {
+            log(
+                "ERROR",
+                &format!("guest storage manifest concurrent worker failed: {error}"),
+            );
+            connection_cancel.store(true, Ordering::Release);
+            shared.close_and_clear();
+            break;
+        }
+    }
+}
+
+struct ExecutedRequest {
+    seq: u32,
+    allow_pipeline: bool,
+    succeeded: bool,
+    frame: Vec<u8>,
+    operation_guard: OperationGuard,
+}
+
+fn run_and_encode_request(
     request: GuestStorageManifestRequest,
-    shared: &StoragePipelineShared,
-    writer: &GuestWriter,
     connection_cancel: &AtomicBool,
     context: &GuestStorageManifestWorkerContext,
-) -> io::Result<Option<GuestStorageManifestRequest>> {
+    cpu_weight: Option<u64>,
+) -> io::Result<ExecutedRequest> {
     let worker_wait_us = microseconds(request.enqueue_ready.elapsed());
     let GuestStorageManifestRequest {
         instruction_operation,
@@ -568,6 +832,7 @@ fn execute_and_handoff(
         run_id,
         runtime_dir,
         input,
+        concurrency_meta: _,
         operation_guard,
         request_ownership_us,
         enqueue_ready: _,
@@ -585,6 +850,7 @@ fn execute_and_handoff(
         connection_cancel,
         process_containment_mode: context.process_containment_mode,
         drain_deadline: context.drain_deadline,
+        cpu_weight,
         resources: &mut resources,
     });
     let succeeded = matches!(output.termination, ExecTermination::Exited { exit_code: 0 });
@@ -630,6 +896,29 @@ fn execute_and_handoff(
         )
     }
     .map_err(to_io_error)?;
+    Ok(ExecutedRequest {
+        seq,
+        allow_pipeline,
+        succeeded,
+        frame,
+        operation_guard,
+    })
+}
+
+fn execute_and_handoff(
+    request: GuestStorageManifestRequest,
+    shared: &StoragePipelineShared,
+    writer: &GuestWriter,
+    connection_cancel: &AtomicBool,
+    context: &GuestStorageManifestWorkerContext,
+) -> io::Result<Option<GuestStorageManifestRequest>> {
+    let ExecutedRequest {
+        seq,
+        allow_pipeline,
+        succeeded,
+        frame,
+        operation_guard,
+    } = run_and_encode_request(request, connection_cancel, context, None)?;
 
     let mut next_to_run: Option<GuestStorageManifestRequest> = None;
     let mut aborted_next: Option<GuestStorageManifestRequest> = None;
@@ -648,6 +937,7 @@ fn execute_and_handoff(
                     state.active = Some(ActiveState::Running {
                         seq: queued.seq,
                         allow_pipeline: true,
+                        concurrency_meta: queued.concurrency_meta.clone(),
                     });
                     next_to_run = Some(queued);
                 } else {
@@ -656,6 +946,16 @@ fn execute_and_handoff(
                     state.active = Some(ActiveState::Aborting { seq: queued.seq });
                     aborted_next = Some(queued);
                 }
+            } else if state.concurrent.is_some() {
+                state.active = None;
+                state.last_completed = None;
+                state.finished_primary = Some(effective_succeeded);
+            } else if let Some(concurrent_done) = state.finished_concurrent.take() {
+                state.active = None;
+                state.last_completed = Some(CompletedSlot {
+                    seq: concurrent_done.seq,
+                    succeeded: effective_succeeded && concurrent_done.succeeded,
+                });
             } else {
                 state.last_completed = if allow_pipeline {
                     Some(CompletedSlot {
@@ -672,6 +972,7 @@ fn execute_and_handoff(
     if !written {
         drop(next_to_run);
         drop(aborted_next);
+        connection_cancel.store(true, Ordering::Release);
         shared.close_and_clear();
         return Ok(None);
     }
@@ -682,6 +983,92 @@ fn execute_and_handoff(
     }
 
     Ok(next_to_run)
+}
+
+fn execute_concurrent(
+    request: GuestStorageManifestRequest,
+    shared: &StoragePipelineShared,
+    writer: &GuestWriter,
+    connection_cancel: &AtomicBool,
+    context: &GuestStorageManifestWorkerContext,
+) -> io::Result<()> {
+    let ExecutedRequest {
+        seq,
+        allow_pipeline: _,
+        succeeded,
+        frame,
+        operation_guard,
+    } = run_and_encode_request(
+        request,
+        connection_cancel,
+        context,
+        Some(CONCURRENT_STORAGE_CPU_WEIGHT),
+    )?;
+
+    let written =
+        writer.write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
+            let mut state = shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            operation_guard.release();
+            let effective_succeeded =
+                succeeded && !state.closed && !connection_cancel.load(Ordering::Acquire);
+            state.concurrent = None;
+            if let Some(primary_succeeded) = state.finished_primary.take() {
+                state.last_completed = Some(CompletedSlot {
+                    seq,
+                    succeeded: primary_succeeded && effective_succeeded,
+                });
+            } else {
+                state.finished_concurrent = Some(CompletedSlot {
+                    seq,
+                    succeeded: effective_succeeded,
+                });
+            }
+        })?;
+
+    if !written {
+        connection_cancel.store(true, Ordering::Release);
+        shared.close_and_clear();
+    }
+    Ok(())
+}
+
+fn abort_concurrent_request(
+    aborted: GuestStorageManifestRequest,
+    shared: &StoragePipelineShared,
+    writer: &GuestWriter,
+    connection_cancel: &AtomicBool,
+) -> io::Result<()> {
+    let GuestStorageManifestRequest {
+        seq,
+        input,
+        operation_guard,
+        ..
+    } = aborted;
+    drop(input);
+    let payload = guest_control_proto::encode_error(PREDECESSOR_STORAGE_MANIFEST_FAILED);
+    let frame = guest_control_proto::encode(MSG_ERROR, seq, &payload).map_err(to_io_error)?;
+    let written =
+        writer.write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
+            let mut state = shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            operation_guard.release();
+            state.concurrent = None;
+            state.finished_primary = None;
+            state.last_completed = Some(CompletedSlot {
+                seq,
+                succeeded: false,
+            });
+        })?;
+    if !written {
+        connection_cancel.store(true, Ordering::Release);
+        shared.close_and_clear();
+    }
+    Ok(())
 }
 
 fn abort_queued_request(
@@ -714,6 +1101,7 @@ fn abort_queued_request(
             });
         })?;
     if !written {
+        connection_cancel.store(true, Ordering::Release);
         shared.close_and_clear();
     }
     Ok(())
@@ -763,6 +1151,7 @@ struct RunManifestInput<'a> {
     connection_cancel: &'a AtomicBool,
     process_containment_mode: ProcessContainmentMode,
     drain_deadline: Duration,
+    cpu_weight: Option<u64>,
 }
 
 fn configure_helper_stdin(
@@ -826,6 +1215,7 @@ fn run_manifest(input: RunManifestInput<'_>) -> CapturedHelperOutput {
         connection_cancel,
         process_containment_mode,
         drain_deadline,
+        cpu_weight,
         resources,
     } = input;
     let started = Instant::now();
@@ -844,6 +1234,7 @@ fn run_manifest(input: RunManifestInput<'_>) -> CapturedHelperOutput {
         process_containment_mode,
         run_id,
         instruction_operation.is_none(),
+        cpu_weight,
     ) {
         Ok(process_containment) => process_containment,
         Err(error) => {

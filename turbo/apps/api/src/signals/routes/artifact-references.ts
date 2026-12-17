@@ -2,14 +2,14 @@ import { editableFileArtifactId$ } from "../services/artifact-content-edits.serv
 import {
   resolveInvitedArtifactFile$,
   resolveLiveArtifactFile$,
+  signArtifactFileUrls$,
 } from "../services/artifact-file-share-access.service";
 import { officialStaticTemplatePreview } from "@okouai/core/official-static-template-preview";
 import { inferMimetype } from "../../lib/mimetype";
 import { readableHostedSiteMetadata$ } from "../services/hosted-site-preview.service";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { env } from "../../lib/env";
-import { nowDate } from "../../lib/time";
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import {
   artifactReferencesContract,
   type DownloadFallbackFrom,
@@ -32,9 +32,7 @@ import {
 } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { s3ObjectHead } from "../external/s3";
-import { resolveArtifactPreviewUrl$ } from "../services/artifact-preview-url.service";
 import { appDownloadPaywalled$ } from "../services/artifact-paywall.service";
-import { resolveArtifactDownloadUrl$ } from "../services/artifact-download-url.service";
 
 import { uploadedArtifactPreviewImageUrl$ } from "../services/uploaded-artifact.service";
 import {
@@ -52,6 +50,48 @@ import type { RouteEntry } from "../route-entry";
 import { getOwnedArtifactCatalogFromReference$ } from "../services/artifact-catalog.service";
 
 const log = logger("api:artifact-download");
+
+const artifactUnavailable = () => {
+  return notFound("Artifact unavailable");
+};
+
+const chatReadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  requiredCapability: "chat-event:read",
+} as const;
+
+const withPrivateHeaders = <T>(handler: Command<Promise<T>, [AbortSignal]>) => {
+  return command(async ({ set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    set(setResHeader$, "Referrer-Policy", "no-referrer");
+    return await set(handler, signal);
+  });
+};
+
+function okOrUnavailable<T>(body: T | null) {
+  return body ? { status: 200 as const, body } : artifactUnavailable();
+}
+
+function byUrlPreviewResponse(args: {
+  readonly url: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly size?: number | null;
+  readonly previewImageUrl?: string | null;
+  readonly artifactKind?: string;
+}) {
+  return {
+    status: 200 as const,
+    body: {
+      url: args.url,
+      filename: args.filename,
+      contentType: args.contentType,
+      ...(typeof args.size === "number" ? { size: args.size } : {}),
+      preview: messageArtifactPreview(args),
+    },
+  };
+}
 
 const ownerArtifact$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -89,11 +129,11 @@ const resolveFileReference$ = command(
     if (live) {
       const { file, artifact: activeArtifact } = live;
       if (ownerKind === "html") {
-        return notFound("Artifact unavailable");
+        return artifactUnavailable();
       }
       if (file.userId !== auth.userId || file.orgId !== auth.orgId) {
         if (ownerKind) {
-          return notFound("Artifact unavailable");
+          return artifactUnavailable();
         }
         const invited = await set(
           resolveInvitedArtifactFile$,
@@ -104,12 +144,10 @@ const resolveFileReference$ = command(
           invited ??
           (await set(
             resolveArtifactTargetShare$,
-            { target: { kind: "file", id }, targetId: id, userId: auth.userId },
+            { target: { kind: "file", id }, userId: auth.userId },
             signal,
           ));
-        return shared
-          ? { status: 200 as const, body: shared }
-          : notFound("Artifact unavailable");
+        return okOrUnavailable(shared);
       }
       // Older attachment composers do not call complete after a single PUT.
       // Verify the owned object exists before signing its preview; multipart
@@ -117,14 +155,9 @@ const resolveFileReference$ = command(
       const object = await get(s3ObjectHead(file.bucket, file.key));
       signal.throwIfAborted();
       if (object.kind === "missing") {
-        return notFound("Artifact unavailable");
+        return artifactUnavailable();
       }
-      const preview = await set(
-        resolveArtifactPreviewUrl$,
-        { bucket: file.bucket, key: file.key, signingDate: nowDate() },
-        signal,
-      );
-      const downloadUrl = await set(resolveArtifactDownloadUrl$, file, signal);
+      const signed = await set(signArtifactFileUrls$, file, signal);
       const previewImageUrl =
         activeArtifact?.thumbnail?.url ??
         (await set(
@@ -136,8 +169,7 @@ const resolveFileReference$ = command(
       return {
         status: 200 as const,
         body: {
-          ...preview,
-          downloadUrl,
+          ...signed,
           filename: file.filename,
           contentType: file.contentType,
           ...(previewImageUrl ? { previewImageUrl } : {}),
@@ -167,7 +199,7 @@ const resolveReference$ = command(
     const auth = get(authContext$);
     const parsed = parseArtifactReference(`/artifacts/${reference}`);
     if (!parsed) {
-      return notFound("Artifact unavailable");
+      return artifactUnavailable();
     }
     let id = parsed.id;
     let targetKind: "file" | "html" | undefined;
@@ -178,33 +210,25 @@ const resolveReference$ = command(
           : knownRecord;
       signal.throwIfAborted();
       if (!record) {
-        return notFound("Artifact unavailable");
+        return artifactUnavailable();
       }
-      if (record.version === 3) {
+      if (record.version === 3 || record.version === 1) {
         if (ownerKind) {
-          return notFound("Artifact unavailable");
+          return artifactUnavailable();
         }
-        const shared = await set(
-          resolveSharedThreadArtifactReference$,
-          { ...record, viewerId: auth.userId },
-          signal,
-        );
-        return shared
-          ? { status: 200 as const, body: shared }
-          : notFound("Artifact unavailable");
-      }
-      if (record.version === 1) {
-        if (ownerKind) {
-          return notFound("Artifact unavailable");
-        }
-        const shared = await set(
-          resolveArtifactShare$,
-          { id: record.shareId, userId: auth.userId, allowPrivateOwner: true },
-          signal,
-        );
-        return shared
-          ? { status: 200 as const, body: shared }
-          : notFound("Artifact unavailable");
+        const shared =
+          record.version === 3
+            ? await set(
+                resolveSharedThreadArtifactReference$,
+                { ...record, viewerId: auth.userId },
+                signal,
+              )
+            : await set(
+                resolveArtifactShare$,
+                { id: record.shareId, userId: auth.userId },
+                signal,
+              );
+        return okOrUnavailable(shared);
       }
       id = record.target.id;
       targetKind = record.target.kind;
@@ -215,20 +239,12 @@ const resolveReference$ = command(
         return file;
       }
     }
-    if (targetKind === "file") {
-      return notFound("Artifact unavailable");
-    }
     if (targetKind || ownerKind) {
-      return notFound("Artifact unavailable");
+      return artifactUnavailable();
     }
-    const shared = await set(
-      resolveArtifactShare$,
-      { id, userId: auth.userId, allowPrivateOwner: true },
-      signal,
+    return okOrUnavailable(
+      await set(resolveArtifactShare$, { id, userId: auth.userId }, signal),
     );
-    return shared
-      ? { status: 200 as const, body: shared }
-      : notFound("Artifact unavailable");
   },
 );
 
@@ -237,21 +253,15 @@ const byUrl$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { url } = get(queryOf(artifactReferencesContract.byUrl));
   const address = messageArtifactAddress(url);
   if (!address) {
-    return notFound("Artifact unavailable");
+    return artifactUnavailable();
   }
   const template = officialStaticTemplatePreview(address.url);
   if (template) {
-    const contentType =
-      template.contentType ?? inferMimetype(template.filename);
-    return {
-      status: 200 as const,
-      body: {
-        url,
-        filename: template.filename,
-        contentType,
-        preview: messageArtifactPreview({ ...template, url, contentType }),
-      },
-    };
+    return byUrlPreviewResponse({
+      ...template,
+      url,
+      contentType: template.contentType ?? inferMimetype(template.filename),
+    });
   }
   const owner = get(organizationAuthContext$);
   const record =
@@ -280,23 +290,14 @@ const byUrl$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (result.status === 200) {
-      const { filename, contentType, previewImageUrl } = result.body;
-      return {
-        status: 200 as const,
-        body: {
-          url,
-          filename,
-          contentType,
-          preview: messageArtifactPreview({
-            url,
-            filename,
-            contentType,
-            previewImageUrl,
-            artifactKind:
-              result.body.target.kind === "html" ? "hosted-site" : undefined,
-          }),
-        },
-      };
+      return byUrlPreviewResponse({
+        url,
+        filename: result.body.filename,
+        contentType: result.body.contentType,
+        previewImageUrl: result.body.previewImageUrl,
+        artifactKind:
+          result.body.target.kind === "html" ? "hosted-site" : undefined,
+      });
     }
   }
   if (address.siteSlug) {
@@ -310,26 +311,16 @@ const byUrl$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (site) {
-      const { filename, artifactKind } = site;
-      const contentType = "text/html";
-      return {
-        status: 200 as const,
-        body: {
-          url,
-          filename,
-          contentType,
-          ...(typeof site.size === "number" ? { size: site.size } : {}),
-          preview: messageArtifactPreview({
-            url,
-            filename,
-            contentType,
-            artifactKind,
-          }),
-        },
-      };
+      return byUrlPreviewResponse({
+        url,
+        filename: site.filename,
+        contentType: "text/html",
+        size: site.size,
+        artifactKind: site.artifactKind,
+      });
     }
   }
-  return notFound("Artifact unavailable");
+  return artifactUnavailable();
 });
 
 const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -506,23 +497,12 @@ const authorizedArtifactResolve$ = authRoute(
 export const artifactReferenceRoutes: readonly RouteEntry[] = [
   {
     route: artifactReferencesContract.byUrl,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      byUrl$,
-    ),
+    handler: authRoute(chatReadAuth, byUrl$),
   },
   {
     route: artifactReferencesContract.driveStatus,
     handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
+      chatReadAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setResHeader$, "Cache-Control", "private, no-store");
         const { publicationId } = get(
@@ -531,107 +511,96 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
         const { chatThreadId } = get(
           queryOf(artifactReferencesContract.driveStatus),
         );
-        const status = await set(
-          messageArtifactDriveStatus$,
-          get(organizationAuthContext$),
-          publicationId,
-          chatThreadId,
-          signal,
+        return okOrUnavailable(
+          await set(
+            messageArtifactDriveStatus$,
+            get(organizationAuthContext$),
+            publicationId,
+            chatThreadId,
+            signal,
+          ),
         );
-        return status
-          ? { status: 200 as const, body: status }
-          : notFound("Artifact unavailable");
       }),
     ),
   },
   {
     route: artifactReferencesContract.ownerArtifact,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
-      ownerArtifact$,
-    ),
+    handler: authRoute(chatReadAuth, ownerArtifact$),
   },
   {
     route: artifactReferencesContract.read,
-    handler: command(async ({ set }, signal: AbortSignal) => {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-      set(setResHeader$, "Referrer-Policy", "no-referrer");
-      return await set(authorizedRead$, signal);
-    }),
+    handler: withPrivateHeaders(authorizedRead$),
   },
   {
     route: artifactDownloadsContract.publicFiles,
-    handler: command(async ({ get, set }, signal: AbortSignal) => {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-      set(setResHeader$, "Referrer-Policy", "no-referrer");
-      const { reference } = get(
-        pathParamsOf(artifactDownloadsContract.publicFiles),
-      );
-      const result = await set(resolvePublicReference$, { reference }, signal);
-      return result.status === 200 && "site" in result.body && result.body.site
-        ? { status: 200 as const, body: result.body.site }
-        : notFound("Artifact unavailable");
-    }),
+    handler: withPrivateHeaders(
+      command(async ({ get, set }, signal: AbortSignal) => {
+        const { reference } = get(
+          pathParamsOf(artifactDownloadsContract.publicFiles),
+        );
+        const result = await set(
+          resolvePublicReference$,
+          { reference },
+          signal,
+        );
+        return result.status === 200 &&
+          "site" in result.body &&
+          result.body.site
+          ? { status: 200 as const, body: result.body.site }
+          : artifactUnavailable();
+      }),
+    ),
   },
   {
     route: artifactReferencesContract.publicUrl,
-    handler: command(async ({ get, set }, signal: AbortSignal) => {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-      set(setResHeader$, "Referrer-Policy", "no-referrer");
-      const { reference } = get(
-        pathParamsOf(artifactReferencesContract.publicUrl),
-      );
-      const { downloadFallbackFrom } = get(
-        queryOf(artifactReferencesContract.publicUrl),
-      );
-      return await set(
-        resolvePublicReference$,
-        { reference, downloadFallbackFrom },
-        signal,
-      );
-    }),
+    handler: withPrivateHeaders(
+      command(async ({ get, set }, signal: AbortSignal) => {
+        const { reference } = get(
+          pathParamsOf(artifactReferencesContract.publicUrl),
+        );
+        const { downloadFallbackFrom } = get(
+          queryOf(artifactReferencesContract.publicUrl),
+        );
+        return await set(
+          resolvePublicReference$,
+          { reference, downloadFallbackFrom },
+          signal,
+        );
+      }),
+    ),
   },
   {
     route: artifactReferencesContract.resolve,
-    handler: command(async ({ get, set }, signal: AbortSignal) => {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-      set(setResHeader$, "Referrer-Policy", "no-referrer");
-      const { kind } = get(queryOf(artifactReferencesContract.resolve));
-      if (kind === undefined && !get(authorization$)) {
-        const { reference } = get(
-          pathParamsOf(artifactReferencesContract.resolve),
-        );
-        const parsed = parseArtifactReference(`/artifacts/${reference}`);
-        const record =
-          parsed?.id === null
-            ? await set(artifactReferenceRecord$, parsed.hash, signal)
-            : null;
-        signal.throwIfAborted();
-        if (record?.version === 3) {
-          const shared = await set(
-            resolveSharedThreadArtifactReference$,
-            record,
-            signal,
+    handler: withPrivateHeaders(
+      command(async ({ get, set }, signal: AbortSignal) => {
+        const { kind } = get(queryOf(artifactReferencesContract.resolve));
+        if (kind === undefined && !get(authorization$)) {
+          const { reference } = get(
+            pathParamsOf(artifactReferencesContract.resolve),
           );
-          return shared
-            ? { status: 200 as const, body: shared }
-            : notFound("Artifact unavailable");
+          const parsed = parseArtifactReference(`/artifacts/${reference}`);
+          const record =
+            parsed?.id === null
+              ? await set(artifactReferenceRecord$, parsed.hash, signal)
+              : null;
+          signal.throwIfAborted();
+          if (record?.version === 3) {
+            return okOrUnavailable(
+              await set(resolveSharedThreadArtifactReference$, record, signal),
+            );
+          }
         }
-      }
-      return await set(
-        kind === "file"
-          ? authorizedFileResolve$
-          : kind === "html"
-            ? authorizedHostedResolve$
-            : kind === "artifact" || kind === "editable-file"
-              ? authorizedArtifactResolve$
-              : authorizedResolve$,
-        signal,
-      );
-    }),
+        return await set(
+          kind === "file"
+            ? authorizedFileResolve$
+            : kind === "html"
+              ? authorizedHostedResolve$
+              : kind === "artifact" || kind === "editable-file"
+                ? authorizedArtifactResolve$
+                : authorizedResolve$,
+          signal,
+        );
+      }),
+    ),
   },
 ];

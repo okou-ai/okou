@@ -1,3 +1,4 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
   Button,
@@ -47,10 +48,9 @@ export function ThreadMailLink({
   thread,
   destination,
   disabled = false,
-  onClick,
   className,
   ...props
-}: Omit<ComponentProps<"a">, "href"> & {
+}: Omit<ComponentProps<"a">, "href" | "onClick"> & {
   readonly thread: ChatPanelSignals;
   readonly destination: ThreadMailDestination;
   readonly disabled?: boolean;
@@ -74,7 +74,6 @@ export function ThreadMailLink({
       tabIndex={disabled ? -1 : props.tabIndex}
       className={cn(className, disabled && "pointer-events-none opacity-50")}
       onClick={(event) => {
-        onClick?.(event);
         if (disabled) {
           event.preventDefault();
           return;
@@ -642,6 +641,7 @@ function ThreadMailConfirmation({
                 )}
           </DialogDescription>
         </DialogHeader>
+        {pending?.approval$ && <GmailSendReview review$={pending.approval$} />}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={cancel}>
             {t(($) => {

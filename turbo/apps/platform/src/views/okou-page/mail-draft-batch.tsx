@@ -1,8 +1,11 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
+import { useGoogleRemediation } from "./google-approval.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
 import type {
   MailDraft,
   MailDraftBatchMember,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
   Button,
   buttonVariants,
@@ -50,7 +53,7 @@ import {
   getMailDraftProviderUrl,
   MailBounceNotice,
   MailDraftDetails,
-  STANDALONE_ACTION_CLASS_NAME,
+  mailSendClass,
 } from "./mail-draft-panel.tsx";
 
 /** Focus ring that stays visible on a checked (primary-filled) box. */
@@ -470,7 +473,7 @@ function MailDraftBatchEmailStatus({
  * The collapsed row names its first recipient and counts the rest, like the
  * single email card. A first recipient that is only Cc or Bcc keeps its label.
  */
-function useBatchRecipientSummary(draft: MailDraft | null) {
+function useBatchRecipientSummary(draft: MailReviewDraft | null) {
   const { t } = useTranslation();
   const to = draft?.to ?? [];
   const cc = draft?.cc ?? [];
@@ -628,7 +631,11 @@ function MailDraftBatchEmailActions({
   const refresh = useSet(row.signals.reloadDraft$);
   const signal = useGet(pageSignal$);
   const { draft, unknown, discarded, sent, discardable, ready } = state;
-  const providerUrl = draft ? getMailDraftProviderUrl(draft) : undefined;
+  const detail = useLoadable(row.signals.draft$);
+  const providerUrl =
+    detail.state === "hasData" && detail.data
+      ? getMailDraftProviderUrl(detail.data)
+      : undefined;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {/* The icon, not the button padding, lines up with the text column. */}
@@ -700,7 +707,7 @@ function MailDraftBatchEmailActions({
   );
 }
 
-function BatchRecipientLines({ draft }: { readonly draft: MailDraft }) {
+function BatchRecipientLines({ draft }: { readonly draft: MailReviewDraft }) {
   const { t } = useTranslation();
   return (
     <>
@@ -765,8 +772,14 @@ function MailDraftBatchEmailDetails({
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
 }) {
-  // A discarded row collapses with the content it had, not an unavailable notice.
-  const draft = state.draft ?? (state.discarded ? row.snapshot : null);
+  const detail = useLastLoadable(row.signals.draft$);
+  if (detail.state === "loading") {
+    return <Skeleton className="h-16 w-full rounded" />;
+  }
+  if (detail.state === "hasError") {
+    return <BatchUnavailableDetails draft={state.draft} readFailed />;
+  }
+  const draft = detail.data;
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
@@ -832,7 +845,7 @@ function BatchUnavailableDetails({
   draft,
   readFailed,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
   readonly readFailed: boolean;
 }) {
   const { t } = useTranslation();
@@ -906,6 +919,12 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
   );
 }
 
+function BatchApproval({ signals }: BatchProps) {
+  const pending = useGet(signals.pending$);
+  return pending?.approval$ ? (
+    <GmailSendReview review$={pending.approval$} />
+  ) : null;
+}
 function MailDraftBatchFooter({
   signals,
   standalone,
@@ -920,6 +939,12 @@ function MailDraftBatchFooter({
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
   const count = selected.state === "hasData" ? selected.data.length : null;
+  const google =
+    useGoogleRemediation() &&
+    rows.state === "hasData" &&
+    rows.data.some((row) => {
+      return row.draft?.provider === "gmail";
+    });
   const noDrafts =
     rows.state === "hasData" &&
     rows.data.every((row) => {
@@ -956,36 +981,39 @@ function MailDraftBatchFooter({
     );
   }
   return (
-    <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
-      <div className="mr-auto flex min-w-0 items-center">{status}</div>
-      {noDrafts ? null : (
-        <Button
-          type="button"
-          size="sm"
-          className={standalone ? STANDALONE_ACTION_CLASS_NAME : undefined}
-          disabled={pending !== null || !count}
-          onClick={() => {
-            detach(prepare("send", signal), Reason.DomCallback);
-          }}
-        >
-          {progress ? (
-            <Loader2 size={15} className="motion-safe:animate-spin" />
-          ) : (
-            <Send size={15} />
-          )}
-          {!shownCount
-            ? t(($) => {
-                return $.chat.actions.send;
-              })
-            : t(
-                ($) => {
-                  return $.chat.mail.batch.sendEmails;
-                },
-                { count: shownCount },
-              )}
-        </Button>
-      )}
-    </footer>
+    <>
+      <BatchApproval signals={signals} />
+      <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+        <div className="mr-auto flex min-w-0 items-center">{status}</div>
+        {noDrafts ? null : (
+          <Button
+            type="button"
+            size="sm"
+            className={mailSendClass(google, standalone)}
+            disabled={pending !== null || !count}
+            onClick={() => {
+              detach(prepare("send", signal), Reason.DomCallback);
+            }}
+          >
+            {progress ? (
+              <Loader2 size={15} className="motion-safe:animate-spin" />
+            ) : (
+              <Send size={15} />
+            )}
+            {!shownCount
+              ? t(($) => {
+                  return $.chat.actions.send;
+                })
+              : t(
+                  ($) => {
+                    return $.chat.mail.batch.sendEmails;
+                  },
+                  { count: shownCount },
+                )}
+          </Button>
+        )}
+      </footer>
+    </>
   );
 }
 
@@ -1024,7 +1052,7 @@ function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
 function BatchConfirmationRecipient({
   draft,
 }: {
-  readonly draft: MailDraft | null;
+  readonly draft: MailReviewDraft | null;
 }) {
   const summary = useBatchRecipientSummary(draft);
   return (
@@ -1082,7 +1110,7 @@ function BatchConfirmationHeading({
 }: {
   readonly sending: boolean;
   readonly quantity: number;
-  readonly singleDraft: MailDraft | null | undefined;
+  readonly singleDraft: MailReviewDraft | null | undefined;
 }) {
   const { t } = useTranslation();
   return (

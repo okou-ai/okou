@@ -101,6 +101,7 @@ EOF
     prompt=${prompt//__WORKFLOW_NAME__/$workflow_name}
     prompt=${prompt//__OUTPUT_MARKER__/$output_marker}
 
+    prompt+=$'\n'"$(runner_e2e_codex_session_probe "FIRST_$TEST_ID")"
     run runner_e2e_start_mock_shell_chat_run "$prompt"
     echo "$output"
     assert_success
@@ -111,8 +112,6 @@ EOF
     echo "$output"
     assert_success
 
-    local first_run_response="$output"
-
     run runner_e2e_wait_for_chat_text \
         "$THREAD_ID" \
         "$RUN_ID" \
@@ -121,11 +120,11 @@ EOF
     assert_success
     assert_output --partial "$PERSONAL_INSTRUCTIONS_MARKER"
     assert_output --partial "$workflow_marker"
+    local first_session
+    first_session=$(runner_e2e_read_codex_session "$output" "FIRST_$TEST_ID")
 
     local first_run_id="$RUN_ID"
     local initial_marker="$PERSONAL_INSTRUCTIONS_MARKER"
-    local first_session_id
-    first_session_id=$(jq -er '.sessionId | strings | select(length > 0)' <<<"$first_run_response")
     run runner_api_curl "/api/instructions"
     assert_success
     local next_content="UPDATED_PERSONAL_${TEST_ID}"
@@ -172,6 +171,7 @@ EOF
     continuation_prompt=${continuation_prompt//__WORKFLOW_NAME__/$workflow_name}
     continuation_prompt=${continuation_prompt//__CONTINUATION_MARKER__/$continuation_marker}
 
+    continuation_prompt+=$'\n'"$(runner_e2e_codex_session_probe "SECOND_$TEST_ID")"
     run runner_e2e_continue_chat_run \
         "$THREAD_ID" \
         "$continuation_prompt"
@@ -183,7 +183,6 @@ EOF
     run runner_wait_for_run "$RUN_ID" 180
     echo "$output"
     assert_success
-    [[ "$(jq -er '.sessionId' <<<"$output")" == "$first_session_id" ]]
 
     run runner_e2e_wait_for_chat_text \
         "$THREAD_ID" \
@@ -193,4 +192,5 @@ EOF
     assert_success
     assert_output --partial "$updated_workflow_marker"
     assert_output --partial "added-after-update"
+    assert_equal "$(runner_e2e_read_codex_session "$output" "SECOND_$TEST_ID")" "$first_session"
 }

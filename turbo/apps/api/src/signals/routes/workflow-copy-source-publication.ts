@@ -79,13 +79,12 @@ function copySourceLocks(args: WorkflowCopyPublicationArgs): SQL[] {
   ];
 }
 
-function versionSetMatches(
-  name: string,
+function automationVersionSetMatches(
   expected: readonly { readonly id: string; readonly xmin: string }[],
 ): SQL {
-  return sql`(SELECT ${count()} FROM ${sql.identifier(name)}) = ${expected.length}
+  return sql`(SELECT ${count()} FROM copy_automations_locked) = ${expected.length}
     AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(expected)}::jsonb) AS expected(id uuid, xmin text)
-      WHERE NOT EXISTS (SELECT 1 FROM ${sql.identifier(name)} AS actual WHERE actual.id = expected.id AND actual.xmin = expected.xmin))`;
+      WHERE NOT EXISTS (SELECT 1 FROM copy_automations_locked AS actual WHERE actual.id = expected.id AND actual.xmin = expected.xmin))`;
 }
 
 /** Lock-returned xmin detects permission/source changes even after a row wait. */
@@ -101,7 +100,7 @@ export function copySourcePublicationClauses(
     };
   });
   const valid = sql`(SELECT ${count()} FROM copy_source_locked) = 1
-    AND (${versionSetMatches("copy_automations_locked", observed.automations)})
+    AND (${automationVersionSetMatches(observed.automations)})
     AND (SELECT ${count()} FROM copy_hooks_locked) = ${hooks.length}
     AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(hooks)}::jsonb)
       AS expected(automation_id uuid, encrypted_secret text, secret_last_four text)

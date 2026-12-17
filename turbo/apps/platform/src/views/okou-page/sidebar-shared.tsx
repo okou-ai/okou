@@ -118,22 +118,16 @@ function OkouAvatarInSlot({
   alt,
   className,
   size,
-  motion,
-  "data-testid": testId,
 }: {
   alt: string;
   className: string;
   size?: number;
-  motion?: "animated" | "static";
-  "data-testid"?: string;
 }) {
   return (
     <OkouAvatar
       size={size}
-      motion={motion}
       label={alt === "" ? undefined : alt}
       className={cn(className, "rounded-none")}
-      data-testid={testId}
     />
   );
 }
@@ -152,24 +146,15 @@ export function AvatarFromUrl({
   alt,
   className,
   size,
-  "data-testid": testId,
 }: {
   avatarUrl: string | null | undefined;
   alt: string;
   className: string;
   size?: number;
-  "data-testid"?: string;
 }) {
   const okou = useOkouAvatarFor(avatarUrl);
   if (okou) {
-    return (
-      <OkouAvatarInSlot
-        alt={alt}
-        className={className}
-        size={size}
-        data-testid={testId}
-      />
-    );
+    return <OkouAvatarInSlot alt={alt} className={className} size={size} />;
   }
   const svgConfig = resolveAvatarSvgConfig(avatarUrl);
   if (svgConfig) {
@@ -179,17 +164,14 @@ export function AvatarFromUrl({
         size={size}
         className={className}
         alt={alt}
-        data-testid={testId}
       />
     );
   }
   const src = resolveAvatarUrl(avatarUrl);
   if (src) {
-    return (
-      <img src={src} alt={alt} className={className} data-testid={testId} />
-    );
+    return <img src={src} alt={alt} className={className} />;
   }
   // Transparent placeholder: reserves the avatar's box
   // so layout doesn't shift while the agent (or its avatarUrl) is still loading.
-  return <span className={className} aria-hidden="true" data-testid={testId} />;
+  return <span className={className} aria-hidden="true" />;
 }

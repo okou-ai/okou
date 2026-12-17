@@ -419,3 +419,47 @@ test("Closing the sidebar with an unacknowledged modified hover still waits for 
   expect(cdp.activeConnections()).toBe(0);
   expect(errors.reports).toStrictEqual([]);
 });
+
+test("chat-browser-shutdown-005 fullscreen keeps the live session and consumes Escape before remote input", async () => {
+  const { cdp, close } = await sidebar();
+  const user = userEvent.setup({ delay: null });
+  const view = screen.getByRole("img", { name: "Live browser view" });
+  const enter = await findFastControl("button", "Enter fullscreen");
+  await user.click(enter);
+  await user.click(await findFastControl("button", "Exit fullscreen"));
+  await user.click(enter);
+  const input = screen.getByLabelText("Remote browser input");
+  await user.click(input);
+  await user.keyboard("{Escape}");
+  await expect(findFastControl("button", "Enter fullscreen")).resolves.toBe(
+    enter,
+  );
+  expect(screen.getByRole("img", { name: "Live browser view" })).toBe(view);
+  expect(cdp.activeConnections()).toBe(1);
+  expect(
+    cdp.inputForTarget("example-page").some((event) => {
+      return event.params?.key === "Escape";
+    }),
+  ).toBeFalsy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(cdp.inputForTarget("example-page").at(-1)?.params?.key).toBe(
+      "Escape",
+    );
+  });
+  click(close);
+});
+
+test("Escape cancels a local address edit without leaving browser fullscreen", async () => {
+  const { close } = await sidebar();
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findFastControl("button", "Enter fullscreen"));
+  const address = screen.getByLabelText("Address");
+  await user.click(address);
+  fireEvent.change(address, { target: { value: "unfinished.example" } });
+  expect(address).toHaveValue("unfinished.example");
+  await user.keyboard("{Escape}");
+  expect(address).toHaveValue("https://example.com");
+  await user.click(await findFastControl("button", "Exit fullscreen"));
+  click(close);
+});

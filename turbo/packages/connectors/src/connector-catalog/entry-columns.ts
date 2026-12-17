@@ -1,7 +1,23 @@
-import type { ConnectorCatalogArtifactConnector } from "./artifacts/artifacts";
+import { onlyServiceRoutes, type CatalogMcp } from "./artifacts/mcp-endpoint";
+import type {
+  ConnectorCatalogArtifactConnector,
+  HttpFirewall,
+} from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
+import { eligiblePresets, type ToolPolicy } from "./artifacts/tool-policy";
+
+export type NetworkFirewall = HttpFirewall | { kind: "none" };
+export type CatalogFirewall = NetworkFirewall | ToolPolicy;
+export type CatalogEntry = Omit<
+  ConnectorCatalogArtifactConnector,
+  "firewall"
+> & {
+  mcp: CatalogMcp | null;
+  firewall: CatalogFirewall;
+};
 
 export interface ConnectorCatalogPermissionSummary {
+  readonly hasToolPolicy?: true;
   readonly hasPermissions: boolean;
   readonly permissionCount: number;
   readonly hasCategories: boolean;
@@ -14,28 +30,24 @@ interface ConnectorCatalogDefaultPolicy {
     readonly allow?: string[];
     readonly deny?: string[];
   };
-  readonly unknownPolicy: Extract<
-    ConnectorCatalogArtifactConnector["firewall"],
-    { readonly kind: "generated" }
-  >["defaultUnknownPolicy"];
+  readonly unknownPolicy: HttpFirewall["defaultUnknownPolicy"];
 }
 
 /** The catalog's existing compact policy, shared by summary writes and detail reads. */
-export function compactConnectorCatalogDefaultPolicy(
-  connector: Pick<ConnectorCatalogArtifactConnector, "firewall">,
-): ConnectorCatalogDefaultPolicy {
-  if (connector.firewall.kind === "none") {
-    throw new Error("Connector catalog firewall metadata is unavailable");
-  }
+export function compactConnectorCatalogDefaultPolicy({
+  firewall,
+}: {
+  readonly firewall: HttpFirewall;
+}): ConnectorCatalogDefaultPolicy {
   const permissionNames = deriveConnectorCatalogFirewallPermissions(
-    connector.firewall.config.apis,
+    firewall.config.apis,
   ).map((permission) => {
     return permission.name;
   });
   const allowed =
-    connector.firewall.defaultAllowed === null
+    firewall.defaultAllowed === null
       ? new Set(permissionNames)
-      : new Set(connector.firewall.defaultAllowed);
+      : new Set(firewall.defaultAllowed);
   const allowCount = permissionNames.filter((permission) => {
     return allowed.has(permission);
   }).length;
@@ -50,15 +62,34 @@ export function compactConnectorCatalogDefaultPolicy(
     ...(overrides.length === 0
       ? {}
       : { permissionOverrides: { [overrideValue]: overrides } }),
-    unknownPolicy: connector.firewall.defaultUnknownPolicy,
+    unknownPolicy: firewall.defaultUnknownPolicy,
   };
 }
 
-/** Computed once at preparation time; list readers never load firewall rules. */
-export function connectorCatalogPermissionSummary(
-  connector: Pick<ConnectorCatalogArtifactConnector, "mcp" | "firewall">,
-): ConnectorCatalogPermissionSummary {
-  if (connector.mcp !== undefined || connector.firewall.kind === "none") {
+/** List readers use the prepared summary without materializing permission rules. */
+export function connectorCatalogPermissionSummary({
+  slug,
+  mcp,
+  firewall,
+}: Pick<
+  CatalogEntry,
+  "slug" | "mcp" | "firewall"
+>): ConnectorCatalogPermissionSummary {
+  if (firewall.kind === "mcp") {
+    const presets = eligiblePresets(slug, firewall);
+    return {
+      hasToolPolicy: true,
+      hasPermissions: presets.length > 0,
+      permissionCount: presets.length,
+      hasCategories: presets.some(([, tool]) => {
+        return Boolean(tool.category);
+      }),
+      hasDefaultPolicyOverrides: presets.some(([, tool]) => {
+        return tool.defaultPolicy === "allow";
+      }),
+    };
+  }
+  if (onlyServiceRoutes(mcp) || firewall.kind === "none") {
     return {
       hasPermissions: false,
       permissionCount: 0,
@@ -67,13 +98,13 @@ export function connectorCatalogPermissionSummary(
     };
   }
   const permissionCount = deriveConnectorCatalogFirewallPermissions(
-    connector.firewall.config.apis,
+    firewall.config.apis,
   ).length;
-  const defaultPolicy = compactConnectorCatalogDefaultPolicy(connector);
+  const defaultPolicy = compactConnectorCatalogDefaultPolicy({ firewall });
   return {
     hasPermissions: permissionCount > 0,
     permissionCount,
-    hasCategories: connector.firewall.categories !== null,
+    hasCategories: firewall.categories !== null,
     hasDefaultPolicyOverrides:
       defaultPolicy.permissionDefault !== "allow" ||
       defaultPolicy.unknownPolicy !== "allow" ||
@@ -81,10 +112,8 @@ export function connectorCatalogPermissionSummary(
   };
 }
 
-/** Independent columns written alongside payload during the expand release. */
-export function connectorCatalogEntryColumns(
-  connector: ConnectorCatalogArtifactConnector,
-) {
+/** The transport column contains endpoints and no credential material. */
+export function connectorCatalogEntryColumns(connector: CatalogEntry) {
   return {
     label: connector.label,
     description: connector.description,
@@ -93,7 +122,7 @@ export function connectorCatalogEntryColumns(
     tags: connector.tags,
     generation: connector.generation,
     authMethods: connector.authMethods,
-    mcp: connector.mcp ?? null,
+    mcp: connector.mcp,
     skill: connector.skill,
     firewall: connector.firewall,
     permissionSummary: connectorCatalogPermissionSummary(connector),

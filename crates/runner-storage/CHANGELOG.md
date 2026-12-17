@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.13.50](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.49...runner-storage-v0.13.50) (2026-12-17)
+
+## [0.13.49](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.48...runner-storage-v0.13.49) (2026-12-17)
+
+
+### Performance Improvements
+
+* **runner:** batch storage-cache background-fill telemetry reports ([#57318](https://github.com/okou-ai/okou/issues/57318)) ([94b4ca4](https://github.com/okou-ai/okou/commit/94b4ca4639b74142d84a7853cec8ec471333c2a8))
+
+## [0.13.48](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.47...runner-storage-v0.13.48) (2026-12-17)
+
+## [0.13.47](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.46...runner-storage-v0.13.47) (2026-12-16)
+
+## [0.13.46](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.45...runner-storage-v0.13.46) (2026-12-16)
+
+## [0.13.45](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.44...runner-storage-v0.13.45) (2026-12-16)
+
+## [0.13.44](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.43...runner-storage-v0.13.44) (2026-12-16)
+
+## [0.13.43](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.42...runner-storage-v0.13.43) (2026-12-16)
+
+
+### Performance Improvements
+
+* **runner-storage:** optimize foreground decoded cache batch lookup ([#56886](https://github.com/okou-ai/okou/issues/56886)) ([74b71b7](https://github.com/okou-ai/okou/commit/74b71b75926a964b9846e81ca47c099e8db838e3))
+
+## [0.13.42](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.41...runner-storage-v0.13.42) (2026-12-16)
+
+## [0.13.41](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.40...runner-storage-v0.13.41) (2026-12-15)
+
+## [0.13.40](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.39...runner-storage-v0.13.40) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** parse archive retry-after dates using http rules ([#56717](https://github.com/okou-ai/okou/issues/56717)) ([f322676](https://github.com/okou-ai/okou/commit/f3226760457dfaea929cc0959ca7017c2890672b))
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
+## [0.13.39](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.38...runner-storage-v0.13.39) (2026-12-15)
+
+## [0.13.38](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.37...runner-storage-v0.13.38) (2026-12-15)
+
+## [0.13.37](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.36...runner-storage-v0.13.37) (2026-12-15)
+
+## [0.13.36](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.35...runner-storage-v0.13.36) (2026-12-14)
+
+## [0.13.35](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.34...runner-storage-v0.13.35) (2026-12-14)
+
+## [0.13.34](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.33...runner-storage-v0.13.34) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.13.33](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.32...runner-storage-v0.13.33) (2026-12-13)
 
 

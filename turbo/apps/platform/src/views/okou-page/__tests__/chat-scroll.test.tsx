@@ -1,4 +1,5 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import {
   mockChatEventRows,
   normalizeMockChatEvents,
@@ -245,6 +246,51 @@ test.each([19, 20])(
     await expectTail(pane);
   },
 );
+
+test("A paged conversation follows the growing reply through completion", async () => {
+  const events = pagedTurns(15);
+  const [prompt, reply, completed] = pagedTurn(
+    16,
+    "The shipment arrived at noon.",
+  );
+  events.push(prompt);
+  const pane = await openPagedHistory(events);
+  const transcript = within(pane);
+  await transcript.findByText("Locator question 16");
+  const { runId } = prompt;
+  const channel = sessionOutputChannelName(
+    "test-user-123",
+    "org_default",
+    runId,
+  );
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscriptionOnChannel(channel, runId),
+    ).toBeTruthy();
+  });
+  const chunk = (chunkIndex: number, delta: string) => {
+    context.mocks.ably.triggerOnChannel(channel, runId, {
+      threadId: RUN_THREAD_ID,
+      runId,
+      eventId: reply.id,
+      runEventId: "shipment",
+      createdAt: reply.createdAt,
+      chunkIndex,
+      delta,
+    });
+  };
+
+  chunk(0, "The shipment");
+  await transcript.findByText("The shipment");
+  chunk(1, " arrived");
+  await transcript.findByText("The shipment arrived");
+  await expectTail(pane);
+
+  events.push(reply, completed);
+  publishRunUpdate();
+  await transcript.findByText("The shipment arrived at noon.");
+  await expectTail(pane);
+});
 
 function controlRevealFrames() {
   let nextId = 0;

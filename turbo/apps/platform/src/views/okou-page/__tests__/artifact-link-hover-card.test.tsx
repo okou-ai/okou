@@ -145,7 +145,7 @@ test("artifact-link-hover-card-002 hovering another link keeps the open sidebar 
     },
   );
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares: [] });
+    return respond(200, { shares: [], invitations: [] });
   });
   serveReference(context, first);
   await hoverCardConversation({
@@ -196,7 +196,7 @@ test("artifact-link-hover-card-002 hovering another link keeps the open sidebar 
 
 test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, copy link, and share actions", async () => {
   const user = userEvent.setup();
-  const browser = context.mocks.browser.blobDownload();
+  const clipboard = context.mocks.browser.clipboardWriteText();
   const bundle = attachment("release-bundle.zip", "application/zip");
   serveReference(context, bundle);
   await hoverCardConversation({
@@ -217,13 +217,18 @@ test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, c
     within(card).queryByTestId("artifact-hover-card-thumbnail"),
   ).toBeNull();
 
-  click(await findAction("button", "Download", card));
+  const href =
+    "https://api.okou.ai/api/artifact-references/" +
+    bundle.path.split("/").at(-1) +
+    "/attachment";
+  await expect(findAction("link", "Download", card)).resolves.toHaveAttribute(
+    "href",
+    href,
+  );
+  click(await findAction("button", "Copy link", card));
   await waitFor(() => {
-    expect(browser.downloads).toStrictEqual([
-      { url: bundle.url, filename: bundle.filename, blob: null },
-    ]);
+    expect(clipboard.writes).toContain(href);
   });
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
 
 test("artifact-link-hover-card-005 names the card with the link text until metadata arrives", async () => {

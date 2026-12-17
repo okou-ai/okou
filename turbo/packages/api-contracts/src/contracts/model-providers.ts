@@ -105,9 +105,18 @@ export const modelProviderSubscriptionUsageWindowSchema = object({
   windowSeconds: number().nullable(),
 });
 
+export const modelProviderSubscriptionModelUsageWindowSchema =
+  modelProviderSubscriptionUsageWindowSchema.extend({
+    key: string().min(1),
+    label: string().min(1),
+  });
+
 export const modelProviderSubscriptionUsageSchema = object({
   fiveHour: modelProviderSubscriptionUsageWindowSchema.nullable(),
   weekly: modelProviderSubscriptionUsageWindowSchema.nullable(),
+  modelWindows: array(
+    modelProviderSubscriptionModelUsageWindowSchema,
+  ).optional(),
 });
 
 export const modelProviderSubscriptionCreditsSchema = object({
@@ -181,11 +190,12 @@ export type ModelProviderListResponse = zInfer<
 /**
  * Connect or update a personal subscription.
  *
- * Claude Code sends its OAuth token as `secret`. Codex sends
- * `authMethod: "auth_json"` with `secrets.CODEX_AUTH_JSON`.
+ * Claude Code sends its OAuth token as `secret`. Antigravity sends its OAuth
+ * refresh token as `secret`. Codex sends `authMethod: "auth_json"` with
+ * `secrets.CODEX_AUTH_JSON`.
  */
 export const upsertModelProviderRequestSchema = object({
-  type: zEnum(["claude-code-oauth-token", "codex-oauth-token"]),
+  type: zEnum(["claude-code-oauth-token", "codex-oauth-token", "antigravity"]),
   secret: string().min(1).optional(),
   authMethod: string().optional(),
   secrets: record(string(), string()).optional(),

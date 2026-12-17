@@ -43,7 +43,6 @@ import {
 import {
   mcpConnectorOAuthReauthorizationResponseSchema,
   type McpConnectorOAuthReauthorizationResponse,
-  mcpConnectorListResponseSchema,
   mcpConnectorsContract,
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -300,15 +299,17 @@ export async function listCustomConnectors(): Promise<
   handleManagementError(result, "Failed to list custom connectors");
 }
 
-export async function listRunMcpConnectors(): Promise<McpConnector[]> {
+export async function listRunMcpConnectors(
+  signal?: AbortSignal,
+): Promise<McpConnector[]> {
   const config = await getClientConfig();
   const client = initClient(mcpConnectorsContract, {
     ...config,
     validateResponse: true,
   });
-  const result = await client.list({ headers: {} });
+  const result = await client.list({ headers: {}, fetchOptions: { signal } });
   if (result.status === 200) {
-    return mcpConnectorListResponseSchema.parse(result.body).connectors;
+    return result.body.connectors;
   }
   handleError(result, "Failed to list MCP connectors for this run");
 }
@@ -401,4 +402,21 @@ export async function deleteCustomConnector(id: string): Promise<void> {
   if (result.status !== 204) {
     handleManagementError(result, "Failed to delete custom connector");
   }
+}
+
+export async function shareCustomConnector(
+  id: string,
+  mode: NonNullable<CustomConnectorResponse["access"]>["mode"],
+): Promise<void> {
+  const client = initClient(
+    customConnectorByIdContract,
+    await getConnectorManagementConfig(),
+  );
+  const result = await client.share({
+    params: { id },
+    headers: {},
+    body: { mode },
+  });
+  if (result.status !== 204)
+    handleManagementError(result, "Failed to change custom connector access");
 }

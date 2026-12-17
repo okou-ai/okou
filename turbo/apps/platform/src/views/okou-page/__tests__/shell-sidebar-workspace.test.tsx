@@ -47,6 +47,37 @@ async function search() {
   click(await screen.findByLabelText("Search workspace"));
   return screen.findByRole("dialog");
 }
+test("Search omits a hidden chat and its message even when the server returns both", async () => {
+  const hidden = chatListThread(1, "Deployment brief", { hidden: true });
+  const visible = chatListThread(2, "Incident report");
+  installChatListStream(context, { caseId: 65, snapshot: [hidden, visible] });
+  context.mocks.api(chatSearchContract.search, ({ respond }) => {
+    return respond(200, {
+      results: [hidden, visible].map((thread) => {
+        return {
+          chatThreadId: thread.id,
+          matchedMessage: {
+            chatThreadId: thread.id,
+            role: "user" as const,
+            content:
+              thread.id === hidden.id ? "deploy internal" : "deploy update",
+            createdAt: thread.updatedAt,
+            seqId: 1,
+            runId: null,
+          },
+          matchedRanges: [{ start: 0, end: 6 }],
+        };
+      }),
+    });
+  });
+  const dialog = within(await search());
+  await fill(dialog.getByRole("combobox"), "deploy");
+  await dialog.findByLabelText("deploy update");
+  expect(dialog.getAllByRole("option")).toHaveLength(1);
+  expect(dialog.queryByText(hidden.title!)).toBeNull();
+  expect(dialog.queryByLabelText("deploy internal")).toBeNull();
+});
+
 test("Selecting the title in a mixed search opens its chat while the message match remains available", async () => {
   const [notes, incident] = history([
     ["Deployment notes", 3],

@@ -1,8 +1,19 @@
-import { standaloneDesktopId$ } from "../../signals/remote-desktop.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { ComputersDirectory } from "./computers-directory.tsx";
+import { NotFoundPage } from "../not-found-page.tsx";
+import { activeRoute$ } from "../../signals/active-route.ts";
+import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
+import { SplitPane } from "./page-frame.tsx";
 import {
-  terminalConnection$,
-  terminalEnabled$,
-} from "../../signals/remote-terminal.ts";
+  directoryNode,
+  dashboardConnection$,
+} from "../../signals/remote-node.ts";
+import {
+  remoteSidebar$,
+  closeRemotePanel$,
+  standaloneDesktopId$,
+} from "../../signals/remote-desktop.ts";
+import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -13,9 +24,8 @@ import {
   useBuiltinConnectorConnectHandlers,
 } from "./builtin-connector-account-dialogs.tsx";
 import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
-// TODO(#8609): split large components to comply with max-lines-per-function (128)
-// oxlint-disable max-lines-per-function
 import type { ReactNode } from "react";
+import type { Computed } from "ccstate";
 import {
   useGet,
   useSet,
@@ -27,7 +37,6 @@ import {
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Filter } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import {
@@ -37,7 +46,6 @@ import {
   type DirectoryCatalogItem,
 } from "../../signals/okou-page/settings/connector-directory-page.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   CustomConnectorDirectoryDialogs,
   CustomConnectorGrid,
@@ -49,6 +57,7 @@ import {
 } from "./connectors-directory-content.tsx";
 import {
   connectorDirectoryCustomScope$,
+  revealRemoteScope$,
   connectorsScope$,
   isRemoteAccessScope,
   setConnectorsScope$,
@@ -90,10 +99,12 @@ import {
 import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 
 import { managedConnectorAccessSlug$ } from "../../signals/okou-page/settings/connector-access-management.ts";
-import { noConnectorImg } from "./platform-assets.ts";
+import {
+  ConnectorCardSkeletons,
+  ConnectorsConnectedPanel,
+} from "./connected-connectors-panel.tsx";
 import {
   DialogFlow,
-  surfaceVariants,
   Button,
   DropdownMenu,
   DropdownMenuTrigger,
@@ -115,54 +126,25 @@ import { PageScrollArea } from "../components/page-scroll-area.tsx";
 
 const ALL_CONNECTORS_FILTER_VALUE = "__all__";
 
-/** The custom connectors the page needs: all of them, and the connected ones. */
-function directoryCustomConnectors(
-  loadable: Loadable<readonly CustomConnectorResponse[]>,
-  connectedTargets: Loadable<ReadonlySet<string>>,
-): {
-  readonly all: readonly CustomConnectorResponse[];
-  readonly connected: readonly CustomConnectorResponse[];
-} {
-  const all = loadable.state === "hasData" ? loadable.data : [];
-  return {
-    all,
-    connected: all.filter((connector) => {
-      return (
-        connectedTargets.state === "hasData" &&
-        connectedTargets.data.has(`custom:${connector.id}`)
-      );
-    }),
-  };
-}
-
-function ConnectedScopeCount() {
-  const count = useLastLoadable(connectorDirectoryPageSignals.connectedCount$);
-  return (
-    <ConnectorsScopeCount value={count.state === "hasData" ? count.data : 0} />
-  );
-}
-
-function CustomScopeCount() {
-  const count = useLastLoadable(connectorDirectoryPageSignals.customCount$);
-  return (
-    <ConnectorsScopeCount value={count.state === "hasData" ? count.data : 0} />
-  );
-}
-
 /**
  * What a segment says about the list behind it. A count that has not arrived
  * shows nothing rather than a zero it would have to take back.
  */
-function ConnectorsScopeCount({ value }: { readonly value: number }) {
+function ConnectorsScopeCount({
+  count$,
+}: {
+  readonly count$: Computed<Promise<number>>;
+}) {
+  const count = useLastLoadable(count$);
   const numberFormat = useGet(numberFormat$);
-  if (value <= 0) {
+  if (count.state !== "hasData" || count.data <= 0) {
     return null;
   }
   // The count pairs its own line height: an arbitrary font size carries none,
   // and the segment must not take its box from an ancestor.
   return (
     <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
-      {numberFormat.format(value)}
+      {numberFormat.format(count.data)}
     </span>
   );
 }
@@ -176,9 +158,12 @@ function ConnectorsScopeCount({ value }: { readonly value: number }) {
 function ConnectorsScopeSegment() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
+  const computers = useLastResolved(computersEnabled$);
   const setScope = useSet(setConnectorsScope$);
+  const reveal = useSet(revealRemoteScope$);
   return (
     <SegmentControl
+      className="@max-md:min-w-full @max-md:[&_[role=radio]]:grow @max-md:[&_[role=radio]]:px-1.5 @max-md:[&_[role=radio]]:text-xs @max-xs:[&_[role=radio]]:px-1"
       aria-label={t(($) => {
         return $.connectors.catalog.scope.aria;
       })}
@@ -200,22 +185,29 @@ function ConnectorsScopeSegment() {
         {t(($) => {
           return $.connectors.catalog.scope.connected;
         })}
-        <ConnectedScopeCount />
+        <ConnectorsScopeCount
+          count$={connectorDirectoryPageSignals.connectedCount$}
+        />
       </SegmentControlItem>
       <SegmentControlItem value="custom" data-testid="connectors-scope-custom">
         {t(($) => {
           return $.connectors.catalog.scope.custom;
         })}
-        <CustomScopeCount />
+        <ConnectorsScopeCount
+          count$={connectorDirectoryPageSignals.customCount$}
+        />
       </SegmentControlItem>
-      <SegmentControlItem
-        value="remote-control"
-        data-testid="connectors-scope-remote-access"
-      >
-        {t(($) => {
-          return $.connectors.catalog.remoteAccess;
-        })}
-      </SegmentControlItem>
+      {!computers && (
+        <SegmentControlItem
+          value="remote-control"
+          ref={isRemoteAccessScope(scope) ? reveal : undefined}
+          data-testid="connectors-scope-remote-access"
+        >
+          {t(($) => {
+            return $.connectors.catalog.remoteAccess;
+          })}
+        </SegmentControlItem>
+      )}
     </SegmentControl>
   );
 }
@@ -226,6 +218,7 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
+  const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
     // than being pinned inside it: nothing scrolls beneath them, so they paint
@@ -233,19 +226,131 @@ function ConnectorsDirectoryToolbar() {
     // leaves its top edge. The 24px above the segment is the top-edge
     // clearance; below `md` the header hides and this padding owns all of it.
     <div className="shrink-0 px-4 pt-6 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
-        <div className="min-w-0 overflow-x-auto">
-          <ConnectorsScopeSegment />
+      <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 overflow-x-auto @max-md:w-full">
+            <ConnectorsScopeSegment />
+          </div>
         </div>
-        <DirectoryControlsPresence />
+        {!remote && <DirectoryControls />}
       </div>
     </div>
   );
 }
 
-function DirectoryControlsPresence() {
-  const scope = useGet(connectorsScope$);
-  return isRemoteAccessScope(scope) ? null : <DirectoryControls />;
+function DirectoryCategoryFilterMenu({
+  categories,
+  categoryCounts,
+  categoryFilter,
+  activeMenuLabel,
+  customScope,
+  onSelect,
+}: {
+  readonly categories: readonly ConnectorCategorySection<PlatformConnectorCatalogStatusItem>[];
+  readonly categoryCounts: Readonly<Record<string, number>> | undefined;
+  readonly categoryFilter: string | null;
+  readonly activeMenuLabel: string | undefined;
+  readonly customScope: boolean;
+  readonly onSelect: (category: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 self-end gap-1.5"
+            aria-label={t(($) => {
+              return $.connectors.catalog.filters.aria;
+            })}
+          />
+        }
+      >
+        <Filter size={14} aria-hidden="true" />
+        <span className="max-w-[160px] truncate">
+          {t(
+            ($) => {
+              return $.connectors.catalog.filterWith;
+            },
+            {
+              category:
+                (customScope
+                  ? t(($) => {
+                      return $.connectors.catalog.directory.custom;
+                    })
+                  : activeMenuLabel) ??
+                t(($) => {
+                  return $.connectors.catalog.filters.all;
+                }),
+            },
+          )}
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="max-h-[min(420px,var(--available-height))] w-64 overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={
+            customScope ? null : (categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE)
+          }
+          onValueChange={(next: string) => {
+            onSelect(next === ALL_CONNECTORS_FILTER_VALUE ? null : next);
+          }}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              {t(($) => {
+                return $.connectors.catalog.directory.browse;
+              })}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioItem
+              value={ALL_CONNECTORS_FILTER_VALUE}
+              closeOnClick
+            >
+              {t(($) => {
+                return $.connectors.catalog.filters.all;
+              })}
+              <DropdownMenuRadioItemIndicator />
+            </DropdownMenuRadioItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              {t(($) => {
+                return $.connectors.catalog.filterCategory;
+              })}
+            </DropdownMenuLabel>
+            {categories.map((section) => {
+              const total = categoryCounts?.[section.category];
+              return (
+                <DropdownMenuRadioItem
+                  key={section.category}
+                  value={section.category}
+                  closeOnClick
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 truncate">
+                      {section.menuLabel}
+                    </span>
+                    {total !== undefined && (
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
+                        {total}
+                      </span>
+                    )}
+                  </span>
+                  <DropdownMenuRadioItemIndicator />
+                </DropdownMenuRadioItem>
+              );
+            })}
+          </DropdownMenuGroup>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function DirectoryControls() {
@@ -278,7 +383,6 @@ function DirectoryControls() {
       )}
       <div className="flex min-w-0 items-center gap-2 [&>button]:max-w-1/2">
         <ConnectorDirectorySearch
-          id="connector-directory-search"
           label={t(($) => {
             return scope === "connected"
               ? $.connectors.catalog.scope.searchConnected
@@ -290,120 +394,20 @@ function DirectoryControls() {
           onChange={setSearch}
         />
         {scope === "connected" ? null : scope === "custom" ? (
-          <AdminNewCustomConnectorButton />
+          <NewCustomConnectorButton />
         ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 shrink-0 self-end gap-1.5"
-                  aria-label={t(($) => {
-                    return $.connectors.catalog.filters.aria;
-                  })}
-                />
-              }
-            >
-              <Filter size={14} aria-hidden="true" />
-              <span className="max-w-[160px] truncate">
-                {t(
-                  ($) => {
-                    return $.connectors.catalog.filterWith;
-                  },
-                  {
-                    category:
-                      (customScope
-                        ? t(($) => {
-                            return $.connectors.catalog.directory.custom;
-                          })
-                        : active?.menuLabel) ??
-                      t(($) => {
-                        return $.connectors.catalog.filters.all;
-                      }),
-                  },
-                )}
-              </span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="max-h-[min(420px,var(--available-height))] w-64 overflow-y-auto"
-            >
-              <DropdownMenuRadioGroup
-                value={
-                  customScope
-                    ? null
-                    : (categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE)
-                }
-                onValueChange={(
-                  next:
-                    | (typeof categories)[number]["category"]
-                    | typeof ALL_CONNECTORS_FILTER_VALUE,
-                ) => {
-                  setCategoryFilter(
-                    next === ALL_CONNECTORS_FILTER_VALUE ? null : next,
-                  );
-                }}
-              >
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>
-                    {t(($) => {
-                      return $.connectors.catalog.directory.browse;
-                    })}
-                  </DropdownMenuLabel>
-                  <DropdownMenuRadioItem
-                    value={ALL_CONNECTORS_FILTER_VALUE}
-                    closeOnClick
-                  >
-                    {t(($) => {
-                      return $.connectors.catalog.filters.all;
-                    })}
-                    <DropdownMenuRadioItemIndicator />
-                  </DropdownMenuRadioItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>
-                    {t(($) => {
-                      return $.connectors.catalog.filterCategory;
-                    })}
-                  </DropdownMenuLabel>
-                  {categories.map((section) => {
-                    const total = categoryCounts?.[section.category];
-                    return (
-                      <DropdownMenuRadioItem
-                        key={section.category}
-                        value={section.category}
-                        closeOnClick
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="min-w-0 truncate">
-                            {section.menuLabel}
-                          </span>
-                          {total !== undefined && (
-                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">
-                              {total}
-                            </span>
-                          )}
-                        </span>
-                        <DropdownMenuRadioItemIndicator />
-                      </DropdownMenuRadioItem>
-                    );
-                  })}
-                </DropdownMenuGroup>
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <DirectoryCategoryFilterMenu
+            categories={categories}
+            categoryCounts={categoryCounts}
+            categoryFilter={categoryFilter}
+            activeMenuLabel={active?.menuLabel}
+            customScope={customScope}
+            onSelect={setCategoryFilter}
+          />
         )}
       </div>
     </>
   );
-}
-
-function AdminNewCustomConnectorButton() {
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
-  return isAdmin ? <NewCustomConnectorButton /> : null;
 }
 
 /**
@@ -446,16 +450,17 @@ function ConnectorCategoryGroupSection({
   group: ConnectorCategoryGroup<DirectoryCatalogItem>;
   renderCard: (connector: DirectoryCatalogItem) => ReactNode;
 }) {
-  if (group.kind === "group") {
-    return (
-      <section
-        key={group.id}
-        className="flex flex-col gap-4"
-        data-testid={`connector-category-${group.id}`}
-      >
-        <h2 className="text-sm font-medium text-muted-foreground">
-          {group.label}
-        </h2>
+  const isGroup = group.kind === "group";
+  const single = group.sections[0];
+  return (
+    <section
+      className={isGroup ? "flex flex-col gap-4" : "flex flex-col gap-3"}
+      data-testid={`connector-category-${isGroup ? group.id : single.category}`}
+    >
+      <h2 className="text-sm font-medium text-muted-foreground">
+        {isGroup ? group.label : single.label}
+      </h2>
+      {isGroup ? (
         <div className="flex flex-col gap-5">
           {group.sections.map((section) => {
             return (
@@ -474,23 +479,11 @@ function ConnectorCategoryGroupSection({
             );
           })}
         </div>
-      </section>
-    );
-  }
-
-  const section = group.sections[0];
-  return (
-    <section
-      key={section.category}
-      className="flex flex-col gap-3"
-      data-testid={`connector-category-${section.category}`}
-    >
-      <h2 className="text-sm font-medium text-muted-foreground">
-        {section.label}
-      </h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {section.connectors.map(renderCard)}
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {single.connectors.map(renderCard)}
+        </div>
+      )}
     </section>
   );
 }
@@ -616,8 +609,6 @@ function categoryFilterSections(
 }
 
 interface ConnectorsBrowseModel {
-  /** Whether the catalog response has arrived; an empty list is not an answer. */
-  readonly ready: boolean;
   readonly showShelves: boolean;
   /**
    * The chosen category's connectors, or null when no category is open. The
@@ -643,7 +634,6 @@ function buildConnectorsBrowseModel({
   headLabel,
   search,
   categoryFilter,
-  ready,
 }: {
   readonly catalogItems: readonly DirectoryCatalogItem[];
   readonly categoryMetadata: ConnectorCategoryLabels;
@@ -652,7 +642,6 @@ function buildConnectorsBrowseModel({
   readonly headLabel: string;
   readonly search: string;
   readonly categoryFilter: string | null;
-  readonly ready: boolean;
 }): ConnectorsBrowseModel {
   const filtered = search.trim().length > 0 || categoryFilter !== null;
   const sectionsOf = (
@@ -670,221 +659,26 @@ function buildConnectorsBrowseModel({
   // result away. Inside a category that discarded pass groups and shelves the
   // whole category -- the largest holds over a thousand connectors -- on every
   // render of the page.
-  const layout =
-    !ready || filtered
-      ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
-      : buildConnectorShelves({
-          // Shelves cover the whole catalog, connected included: a connector this
-          // workspace already has is still the answer to "what talks to Slack",
-          // and its card says so by showing the account instead of an add button.
-          sections: sectionsOf(catalogItems),
-          categoryCounts,
-          headLabel,
-          // The page's card grid is three wide, so six is two whole rows.
-          previewSize: 6,
-        });
+  const layout = filtered
+    ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
+    : buildConnectorShelves({
+        // Shelves cover the whole catalog, connected included: a connector this
+        // workspace already has is still the answer to "what talks to Slack",
+        // and its card says so by showing the account instead of an add button.
+        sections: sectionsOf(catalogItems),
+        categoryCounts,
+        headLabel,
+        // The page's card grid is three wide, so six is two whole rows.
+        previewSize: 6,
+      });
   return {
-    ready,
     // Shelves need something to shelve: a catalog too small for any category to
     // fill one falls through to the plain list.
-    showShelves: ready && !filtered && layout.shelves.length > 0,
+    showShelves: !filtered && layout.shelves.length > 0,
     categoryConnectors:
-      ready && categoryFilter !== null && catalogItems.length > 0
-        ? catalogItems
-        : null,
+      categoryFilter !== null && catalogItems.length > 0 ? catalogItems : null,
     layout,
   };
-}
-
-/**
- * The built-in catalog: the shelves, the open category, or, once the reader has
- * searched, the plain result list.
- */
-function ConnectorsBuiltinPanel({
-  browse,
-  renderCard,
-  fallback,
-}: {
-  readonly browse: ConnectorsBrowseModel;
-  readonly renderCard: (connector: DirectoryCatalogItem) => ReactNode;
-  readonly fallback: ReactNode;
-}) {
-  if (browse.showShelves) {
-    return (
-      <ConnectorShelfBrowse layout={browse.layout} renderCard={renderCard} />
-    );
-  }
-  if (browse.categoryConnectors) {
-    return (
-      <ConnectorCategoryGrid
-        connectors={browse.categoryConnectors}
-        renderCard={renderCard}
-      />
-    );
-  }
-  return fallback;
-}
-
-function ConnectorAccessButton(props: {
-  readonly connectorSlug: ConnectorSlug;
-  readonly connectorLabel: string;
-  readonly hasPermissions: boolean;
-  readonly allowAccessIncrease: boolean;
-  readonly onClick: () => void;
-}) {
-  const { t } = useTranslation();
-  return props.allowAccessIncrease && props.hasPermissions ? (
-    <Button
-      variant="quiet"
-      size="xs"
-      className="px-2 text-xs font-normal"
-      onClick={props.onClick}
-    >
-      {t(($) => {
-        return $.connectorChatAccess.permissions;
-      })}
-    </Button>
-  ) : null;
-}
-
-/**
- * The catalog grouped under its categories. An empty result says nothing here:
- * the directory content owns the empty state for the sources it shows.
- */
-function renderBuiltinList({
-  loadingState,
-  grouped,
-  renderCard,
-}: {
-  loadingState: "loading" | "hasData" | "hasError";
-  grouped: ConnectorCategoryGroup<DirectoryCatalogItem>[];
-  renderCard: (connector: DirectoryCatalogItem) => ReactNode;
-}): ReactNode {
-  if (loadingState !== "hasData") {
-    return <ConnectorCardSkeletons />;
-  }
-  return grouped.map((group) => {
-    return (
-      <ConnectorCategoryGroupSection
-        key={group.id}
-        group={group}
-        renderCard={renderCard}
-      />
-    );
-  });
-}
-
-/** The card grid before the catalog answers. */
-function ConnectorCardSkeletons() {
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-      {Array.from({ length: 6 }, (_, index) => {
-        return (
-          <div
-            key={index}
-            data-testid="connector-skeleton"
-            className={surfaceVariants({
-              className: "flex flex-col animate-pulse",
-            })}
-          >
-            <div className="flex h-14 items-center gap-2.5 px-5">
-              <span className="h-5 w-5 shrink-0 rounded-lg bg-muted/50" />
-              <span className="h-4 w-24 rounded bg-muted/50" />
-            </div>
-            <div className="flex h-11 items-center border-t border-border/30 px-5">
-              <span className="h-3 w-16 rounded bg-muted/30" />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** What a list says when it has nothing to show and knows why. */
-function ConnectorEmptyState({ message }: { readonly message: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-col items-center gap-3 py-12">
-      <img
-        src={noConnectorImg}
-        alt={t(($) => {
-          return $.connectors.catalog.noConnectorsAlt;
-        })}
-        className="h-20 w-30 object-contain"
-      />
-      <p className="text-center text-sm text-muted-foreground">{message}</p>
-    </div>
-  );
-}
-
-/**
- * Connected built-in and custom connector accounts.
- */
-function ConnectorsConnectedPanel({
-  connected,
-  ready,
-  renderCard,
-  extras,
-  extraCount,
-  accountsUnavailable = false,
-}: {
-  readonly connected: readonly DirectoryCatalogItem[];
-  readonly ready: boolean;
-  readonly renderCard: (connector: DirectoryCatalogItem) => ReactNode;
-  readonly extras: ReactNode;
-  readonly extraCount: number;
-  readonly accountsUnavailable?: boolean;
-}) {
-  const { t } = useTranslation();
-  if (accountsUnavailable) {
-    return (
-      <ConnectorEmptyState
-        message={t(($) => {
-          return $.connectors.accounts.accountsUnavailable;
-        })}
-      />
-    );
-  }
-  if (!ready) {
-    return <ConnectorCardSkeletons />;
-  }
-  if (connected.length + extraCount === 0) {
-    return (
-      <ConnectorEmptyState
-        message={t(($) => {
-          return $.connectors.catalog.empty.connected;
-        })}
-      />
-    );
-  }
-  return (
-    <div
-      data-testid="connectors-connected-grid"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-    >
-      {connected.map(renderCard)}
-      {extras}
-    </div>
-  );
-}
-
-function connectorLabelForSlug(
-  connectors: readonly PlatformConnectorCatalogStatusItem[],
-  connectorSlug: ConnectorSlug | null,
-): string | null {
-  if (!connectorSlug) {
-    return null;
-  }
-  return (
-    connectors.find((connector) => {
-      return connector.slug === connectorSlug;
-    })?.label ?? connectorSlug
-  );
-}
-
-interface SettingsConnectorCardProps {
-  readonly signals: DirectoryCardSignals;
 }
 
 function ConnectorCatalogHeader() {
@@ -939,7 +733,12 @@ function ConnectorCatalogHeader() {
   );
 }
 
-function SettingsConnectorCard({ signals }: SettingsConnectorCardProps) {
+function SettingsConnectorCard({
+  signals,
+}: {
+  readonly signals: DirectoryCardSignals;
+}) {
+  const { t } = useTranslation();
   const connector = signals.connector;
   const targets = useLastLoadable(signals.targets$);
   const hasAccounts =
@@ -949,25 +748,30 @@ function SettingsConnectorCard({ signals }: SettingsConnectorCardProps) {
   const polling = useGet(signals.polling$);
   const { connecting, accountConnectHandlers } =
     useBuiltinConnectorConnectHandlers();
-  const busy = polling || connecting;
   const openAccountManager = useSet(signals.openAccountManager$);
   const manageAccess = useSet(signals.manageAccess$);
-  const accessButton = (
-    <ConnectorAccessButton
-      connectorSlug={connector.slug}
-      connectorLabel={connector.label}
-      hasPermissions={connector.permissionSummary.hasPermissions}
-      allowAccessIncrease={inventoryStatus === "ready" && hasAccounts}
-      onClick={manageAccess}
-    />
-  );
+  const accessButton =
+    inventoryStatus === "ready" &&
+    hasAccounts &&
+    connector.permissionSummary.hasPermissions ? (
+      <Button
+        variant="quiet"
+        size="xs"
+        className="px-2 text-xs font-normal"
+        onClick={manageAccess}
+      >
+        {t(($) => {
+          return $.connectorChatAccess.permissions;
+        })}
+      </Button>
+    ) : null;
   return (
     <ConnectorCard
       variant="accounts"
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}
-      busy={busy}
+      busy={polling || connecting}
       connect={accountConnectHandlers(connector)}
       onManage={openAccountManager}
       manageAccess={accessButton}
@@ -991,13 +795,10 @@ function ManagedConnectorAccessDialogBody({
   if (catalogItemsLoadable.state !== "hasData") {
     return null;
   }
-  const connectorLabel = connectorLabelForSlug(
-    catalogItemsLoadable.data,
-    connectorSlug,
-  );
-  if (!connectorLabel) {
-    return null;
-  }
+  const connectorLabel =
+    catalogItemsLoadable.data.find((connector) => {
+      return connector.slug === connectorSlug;
+    })?.label ?? connectorSlug;
   return (
     <ConnectorAccessManagementDialog
       connectorSlug={connectorSlug}
@@ -1018,17 +819,17 @@ function renderDirectoryCard(connector: DirectoryCatalogItem) {
 /** Only the discovery content builds shelves and category groups. */
 function BuiltinDirectoryPanel() {
   const { t } = useTranslation();
-  const filteredCatalogItemsLoadable = useLoadable(directoryCatalogItems$);
-  const catalogStatusLoadable = useLastLoadable(connectorCatalogDiscovery$);
+  const catalog = useLoadable(directoryCatalogItems$);
+  const discovery = useLastLoadable(connectorCatalogDiscovery$);
   const search = useGet(connectorsSearch$);
   const categoryFilter = useGet(connectorsCategoryFilter$);
-  const filteredConnectors =
-    filteredCatalogItemsLoadable.state === "hasData"
-      ? filteredCatalogItemsLoadable.data
-      : [];
+  if (catalog.state !== "hasData") {
+    return <ConnectorCardSkeletons />;
+  }
+  const categoryCounts = discoveryCategoryCounts(discovery);
   const categoryMetadata = connectorCategoryLabels([
-    ...Object.keys(discoveryCategoryCounts(catalogStatusLoadable) ?? {}),
-    ...filteredConnectors.map((connector) => {
+    ...Object.keys(categoryCounts ?? {}),
+    ...catalog.data.map((connector) => {
       return connector.category;
     }),
   ]);
@@ -1036,88 +837,80 @@ function BuiltinDirectoryPanel() {
     return $.connectors.catalog.otherCategory;
   });
   const browse = buildConnectorsBrowseModel({
-    catalogItems: filteredConnectors,
+    catalogItems: catalog.data,
     categoryMetadata,
-    categoryCounts: discoveryCategoryCounts(catalogStatusLoadable),
+    categoryCounts,
     otherCategoryLabel,
     headLabel: t(($) => {
       return $.connectors.catalog.shelf.top;
     }),
     search,
     categoryFilter,
-    ready: filteredCatalogItemsLoadable.state === "hasData",
   });
 
-  return (
-    <ConnectorsBuiltinPanel
-      browse={browse}
-      renderCard={renderDirectoryCard}
-      fallback={<BuiltinDirectoryFallback />}
-    />
-  );
-}
-
-function BuiltinDirectoryFallback() {
-  const { t } = useTranslation();
-  const catalog = useLoadable(directoryCatalogItems$);
-  const discovery = useLastLoadable(connectorCatalogDiscovery$);
-  if (catalog.state !== "hasData") {
-    return <ConnectorCardSkeletons />;
+  if (browse.showShelves) {
+    return (
+      <ConnectorShelfBrowse
+        layout={browse.layout}
+        renderCard={renderDirectoryCard}
+      />
+    );
   }
-  const metadata = connectorCategoryLabels([
-    ...Object.keys(discoveryCategoryCounts(discovery) ?? {}),
-    ...catalog.data.map((connector) => {
-      return connector.category;
-    }),
-  ]);
-  return renderBuiltinList({
-    loadingState: catalog.state,
-    grouped: groupConnectorsByCategory(
-      catalog.data,
-      metadata,
-      t(($) => {
-        return $.connectors.catalog.otherCategory;
-      }),
-    ),
-    renderCard: renderDirectoryCard,
+  if (browse.categoryConnectors) {
+    return (
+      <ConnectorCategoryGrid
+        connectors={browse.categoryConnectors}
+        renderCard={renderDirectoryCard}
+      />
+    );
+  }
+  return groupConnectorsByCategory(
+    catalog.data,
+    categoryMetadata,
+    otherCategoryLabel,
+  ).map((group) => {
+    return (
+      <ConnectorCategoryGroupSection
+        key={group.id}
+        group={group}
+        renderCard={renderDirectoryCard}
+      />
+    );
   });
 }
 
 function ConnectedDirectoryPanel() {
   const catalog = useLoadable(directoryCatalogItems$);
   const targets = useLastLoadable(connectedConnectorTargetKeys$);
+  const customLoadable = useLastLoadable(filteredDirectoryCustomConnectors$);
   const inventoryStatus = connectorInventoryStatus(targets.state);
-  const custom = directoryCustomConnectors(
-    useLastLoadable(filteredDirectoryCustomConnectors$),
-    targets,
-  );
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
+  const targetKeys = targets.state === "hasData" ? targets.data : null;
   const connected =
-    catalog.state === "hasData"
+    catalog.state === "hasData" && targetKeys
       ? catalog.data.filter((connector) => {
-          return (
-            targets.state === "hasData" &&
-            targets.data.has(`builtin:${connector.slug}`)
-          );
+          return targetKeys.has(`builtin:${connector.slug}`);
+        })
+      : [];
+  const connectedCustom =
+    customLoadable.state === "hasData" && targetKeys
+      ? customLoadable.data.filter((connector) => {
+          return targetKeys.has(`custom:${connector.id}`);
         })
       : [];
   return (
     <ConnectorsConnectedPanel
-      connected={connected}
       ready={catalog.state === "hasData" && inventoryStatus !== "loading"}
       accountsUnavailable={inventoryStatus === "unavailable"}
-      renderCard={renderDirectoryCard}
-      extraCount={custom.connected.length}
-      extras={
-        custom.connected.length > 0 ? (
-          <CustomConnectorGrid
-            connectors={custom.connected}
-            isAdmin={isAdmin}
-            className="contents"
-          />
-        ) : null
-      }
-    />
+      empty={connected.length + connectedCustom.length === 0}
+    >
+      {connected.map(renderDirectoryCard)}
+      {connectedCustom.length > 0 && (
+        <CustomConnectorGrid
+          connectors={connectedCustom}
+          className="contents"
+        />
+      )}
+    </ConnectorsConnectedPanel>
   );
 }
 
@@ -1159,18 +952,102 @@ function RemoteAccessDialogs() {
 }
 
 export function ConnectorsPage() {
+  const scope = useGet(connectorsScope$);
+  const computers = useLoadable(computersEnabled$);
+  const onComputers = useGet(activeRoute$) === "computers";
+  if (onComputers && (computers.state !== "hasData" || !computers.data)) {
+    return computers.state === "loading" ? null : <NotFoundPage />;
+  }
+  const directory =
+    computers.state === "hasData" &&
+    computers.data &&
+    isRemoteAccessScope(scope) ? (
+      <ComputersDirectory />
+    ) : (
+      <ConnectorsDirectoryPage />
+    );
+  return <DevicePanels directory={directory} />;
+}
+
+function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const terminalEnabled = useLastResolved(terminalEnabled$);
-  if (terminalEnabled && terminalId) {
-    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+  const sidebar = useGet(remoteSidebar$);
+  const enabled = useLastResolved(computersEnabled$);
+  const dashboard = useGet(dashboardConnection$);
+  const close = useSet(closeRemotePanel$);
+  const scope = useGet(connectorsScope$);
+  // Do not start standalone sessions while resolving a sidebar link.
+  if (sidebar && enabled === undefined) {
+    return null;
   }
-  if (desktopId) {
-    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
+  if (
+    enabled &&
+    isRemoteAccessScope(scope) &&
+    (sidebar || (!desktopId && !terminalId))
+  ) {
+    const id = terminalId ?? desktopId ?? dashboard;
+    const initial = terminalId
+      ? "terminal"
+      : desktopId
+        ? "desktop"
+        : "dashboard";
+    return (
+      <>
+        <SplitPane
+          pwaNavigation={false}
+          header={null}
+          footer={null}
+          rightSidebar={{
+            widthKey: "remote-node",
+            open: !!id,
+            content: id ? (
+              <RemoteNodeSidebar
+                key={initial + id}
+                initial={initial}
+                connectionId={id}
+                slot={directoryNode}
+                onClose={close}
+              />
+            ) : null,
+          }}
+        >
+          {directory}
+        </SplitPane>
+        <RemoteAccessDialogs />
+      </>
+    );
+  }
+  const panel = terminalId ? (
+    <StandaloneTerminal
+      key={terminalId}
+      connectionId={terminalId}
+      popout={sidebar}
+    />
+  ) : desktopId ? (
+    <StandaloneDesktop
+      key={desktopId}
+      connectionId={desktopId}
+      popout={sidebar}
+    />
+  ) : null;
+  if (panel) {
+    if (!sidebar) {
+      return panel;
+    }
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="hidden min-w-0 flex-1 lg:flex">{directory}</div>
+        <aside className="flex min-h-0 min-w-0 flex-1 border-l border-border/60 lg:basis-1/3">
+          {panel}
+        </aside>
+        <RemoteAccessDialogs />
+      </div>
+    );
   }
   return (
     <>
-      <ConnectorsDirectoryPage />
+      {directory}
       <RemoteAccessDialogs />
     </>
   );
@@ -1194,13 +1071,9 @@ function ConnectorsDirectoryPage() {
       </main>
 
       <BuiltinConnectorAccountDialogs />
-      <DirectoryCustomDialogs />
+      <CustomConnectorDirectoryDialogs />
       <ConnectorAccountNameDialog />
       <ManagedConnectorAccessDialog />
     </div>
   );
-}
-
-function DirectoryCustomDialogs() {
-  return <CustomConnectorDirectoryDialogs />;
 }

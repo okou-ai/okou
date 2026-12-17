@@ -1,7 +1,3 @@
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import type { ChatSlackMessageAssets } from "@okouai/db/jsonb-contracts/chat-slack-context";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
@@ -15,8 +11,6 @@ import {
   eq,
   gte,
   lt,
-  lte,
-  or,
   sql,
   type InferColumnsDataTypes,
 } from "drizzle-orm";
@@ -38,7 +32,6 @@ import {
 } from "../../lib/slack-webhook-context";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import {
   createSlackClient,
   isOptionalSlackConversationContextFailure,
@@ -46,7 +39,6 @@ import {
   type SlackClient,
 } from "../external/slack-message-client";
 import { settle, tapError } from "../utils";
-import { waitUntil } from "../context/wait-until";
 import {
   canonicalInputMessageFiles,
   materializeCanonicalSlackInputAssets$,
@@ -57,19 +49,19 @@ import {
   clearCanonicalSlackThreadStatusIfIdle$,
 } from "./canonical-slack-thread-status.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
-import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
-import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
-import {
-  pickEnqueuedChatThread$,
-  enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
+import {
+  CANONICAL_INGRESS_MAX_ATTEMPTS,
+  CANONICAL_INGRESS_STALE_AFTER_MS,
+  CANONICAL_INGRESS_SWEEP_LIMIT,
+  claimableRetryableIngressCondition,
+  createEnqueuedChannelChatScheduler,
+  drainCanonicalIngressRows,
+  isRetryableIngressSystemErrorCode,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
   isSlackDirectMessageSessionThreadTs,
@@ -77,32 +69,12 @@ import {
 } from "./slack-chat-ingress.service";
 
 const L = logger("CanonicalSlackIngressProcessor");
-const PROCESSING_STALE_AFTER_MS = 5 * 60 * 1000;
-const MAX_PROCESSING_ATTEMPTS = 5;
 const RETRY_DELAYS_MS = [
   60 * 1000,
   5 * 60 * 1000,
   30 * 60 * 1000,
   2 * 60 * 60 * 1000,
 ] as const;
-const SWEEP_LIMIT = 20;
-
-function isRetryableSystemErrorCode(code: string): boolean {
-  return (
-    code.startsWith("08") ||
-    code === "40001" ||
-    code === "40P01" ||
-    code === "53300" ||
-    code === "57P01" ||
-    code === "57P03" ||
-    code === "EAI_AGAIN" ||
-    code === "ECONNREFUSED" ||
-    code === "ECONNRESET" ||
-    code === "EPIPE" ||
-    code === "ETIMEDOUT" ||
-    code === "UND_ERR_CONNECT_TIMEOUT"
-  );
-}
 
 const slackAgentEventSchema = union([
   object({
@@ -155,24 +127,14 @@ function slackPhysicalThreadTs(event: SlackAgentEvent): string {
 }
 
 function claimableIngress(currentTime: Date) {
-  const staleBefore = new Date(
-    currentTime.getTime() - PROCESSING_STALE_AFTER_MS,
-  );
-  return or(
-    and(
-      eq(slackChatIngress.status, "pending"),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
-    and(
-      eq(slackChatIngress.status, "retryable"),
-      lte(slackChatIngress.retryAt, currentTime),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
-    and(
-      eq(slackChatIngress.status, "processing"),
-      lt(slackChatIngress.updatedAt, staleBefore),
-      lt(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
-    ),
+  return claimableRetryableIngressCondition(
+    {
+      status: slackChatIngress.status,
+      processingAttemptCount: slackChatIngress.processingAttemptCount,
+      retryAt: slackChatIngress.retryAt,
+      staleTimestamp: slackChatIngress.updatedAt,
+    },
+    currentTime,
   );
 }
 
@@ -286,7 +248,7 @@ function classifyIngressFailure(error: unknown): IngressFailureClassification {
     };
   }
   const code = errorCode(error);
-  if (code && isRetryableSystemErrorCode(code)) {
+  if (code && isRetryableIngressSystemErrorCode(code)) {
     return {
       errorClass: `system:${code}`,
       retryable: true,
@@ -323,7 +285,8 @@ function ingressFailureWritePlan(args: {
 }) {
   const classification = classifyIngressFailure(args.error);
   const canRetry =
-    classification.retryable && args.attemptCount < MAX_PROCESSING_ATTEMPTS;
+    classification.retryable &&
+    args.attemptCount < CANONICAL_INGRESS_MAX_ATTEMPTS;
   const status: IngressFailureOutcome["status"] = canRetry
     ? "retryable"
     : "terminal";
@@ -395,27 +358,6 @@ function persistedCanonicalSlackIngress(
   };
 }
 
-async function setCanonicalSlackThinkingStatus(args: {
-  readonly client: SlackClient;
-  readonly ingressId: string;
-  readonly channelId: string;
-  readonly threadTs: string;
-}): Promise<void> {
-  await tapError(
-    args.client.setThreadStatus(
-      args.channelId,
-      args.threadTs,
-      "is thinking...",
-    ),
-    (error) => {
-      L.warn("Failed to set canonical Slack thinking status", {
-        ingressId: args.ingressId,
-        error,
-      });
-    },
-  );
-}
-
 /**
  * The input waits for an org slot, not for the agent: replace the admission
  * "is thinking..." status with the wait notice. The launched run's progress
@@ -462,11 +404,10 @@ const settleCanonicalSlackStatusAfterPick$ = command(
     args: {
       readonly ingress: PersistedCanonicalSlackIngress;
       readonly ingressId: string;
-      readonly reason: ChatQueueWaitReason;
     },
+    notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
-    const notice = chatQueueWaitNotice(args.reason);
     if (notice) {
       await postCanonicalSlackWaitNotice(args.ingress, args.ingressId, notice);
       signal.throwIfAborted();
@@ -576,38 +517,27 @@ const enqueueCanonicalSlackMessage$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const enqueuedId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: args.chatThreadId,
         orgId: args.orgId,
         userId: args.ingress.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: args.ingress.ingressId,
-      chatThreadId: args.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      userMessage: createUserMessageDocument({
-        text: args.displayContent,
-        files: canonicalInputMessageFiles(args.canonicalAssets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "slack",
-          messagePermalink: args.messagePermalink,
-        }),
-      }),
-      runId: null,
-      slackContext: args.slackContext,
-      createdAt: args.ingress.createdAt,
-    } as const;
-    const enqueuedId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: args.ingress.ingressId,
+          chatThreadId: args.chatThreadId,
+          eventType: "input.prompt",
+          userMessage: createUserMessageDocument({
+            text: args.displayContent,
+            files: canonicalInputMessageFiles(args.canonicalAssets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "slack",
+              messagePermalink: args.messagePermalink,
+            }),
+          }),
+          runId: null,
+          slackContext: args.slackContext,
+          createdAt: args.ingress.createdAt,
+        },
         ingress: { kind: "slack", ingressId: args.ingress.ingressId },
       },
       signal,
@@ -677,7 +607,6 @@ async function loadCanonicalSlackEnrichment(
     (async () => {
       const read = enrichMessageContent({
         messageContent,
-        files: undefined,
         client,
         userId: event.user,
         userInfoResolver,
@@ -716,26 +645,22 @@ const persistClaimedCanonicalSlackIngress$ = command(
     ingressId: string,
     signal: AbortSignal,
   ): Promise<PersistedCanonicalSlackIngress | undefined> => {
-    const db = set(writeDb$);
-    const ingress = await (async () => {
-      const plan = claimedSlackIngressReadPlan(ingressId);
-      const [row] = await db
-        .select(plan.columns)
-        .from(slackChatIngress)
-        .innerJoin(slackChatThreadRoutes, plan.routeJoin)
-        .innerJoin(
-          chatThreads,
-          and(
-            eq(chatThreads.id, slackChatThreadRoutes.chatThreadId),
-            eq(chatThreads.userId, slackChatThreadRoutes.userId),
-          ),
-        )
-        .innerJoin(slackOrgConnections, plan.connectionJoin)
-        .innerJoin(slackOrgInstallations, plan.installationJoin)
-        .where(plan.condition)
-        .limit(plan.limit);
-      return row;
-    })();
+    const plan = claimedSlackIngressReadPlan(ingressId);
+    const [ingress] = await set(writeDb$)
+      .select(plan.columns)
+      .from(slackChatIngress)
+      .innerJoin(slackChatThreadRoutes, plan.routeJoin)
+      .innerJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, slackChatThreadRoutes.chatThreadId),
+          eq(chatThreads.userId, slackChatThreadRoutes.userId),
+        ),
+      )
+      .innerJoin(slackOrgConnections, plan.connectionJoin)
+      .innerJoin(slackOrgInstallations, plan.installationJoin)
+      .where(plan.condition)
+      .limit(plan.limit);
     signal.throwIfAborted();
     if (!ingress) {
       return undefined;
@@ -760,12 +685,15 @@ const persistClaimedCanonicalSlackIngress$ = command(
     );
     signal.throwIfAborted();
     const client = createSlackClient(botToken);
-    await setCanonicalSlackThinkingStatus({
-      client,
-      ingressId,
-      channelId: ingress.channelId,
-      threadTs,
-    });
+    await tapError(
+      client.setThreadStatus(ingress.channelId, threadTs, "is thinking..."),
+      (error) => {
+        L.warn("Failed to set canonical Slack thinking status", {
+          ingressId,
+          error,
+        });
+      },
+    );
     signal.throwIfAborted();
     const userInfoResolver = client.createUserInfoResolver();
     const messageContent = event.text.trim();
@@ -835,89 +763,21 @@ const persistClaimedCanonicalSlackIngress$ = command(
   },
 );
 
-const finishCanonicalSlackEnqueue$ = command(
-  async (
-    { set },
-    ingress: PersistedCanonicalSlackIngress,
-    ingressId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const picked = await settle(
-      set(
-        pickEnqueuedChatThread$,
-        {
-          orgId: ingress.orgId,
-          chatThreadId: ingress.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    await set(
-      touchNativeChatThread$,
-      {
-        chatThreadId: ingress.chatThreadId,
-        createdAt: ingress.createdAt,
-        eventId: ingressId,
-      },
-      signal,
-    );
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: ingress.userId,
-          orgId: ingress.orgId,
-          threadId: ingress.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: ingress.userId,
-        orgId: ingress.orgId,
-        threadId: ingress.chatThreadId,
-      },
+const scheduleSlackChannelChat$ = createEnqueuedChannelChatScheduler(
+  settleCanonicalSlackStatusAfterPick$,
+);
+
+const clearCanonicalSlackIngressStatusIfIdle$ = command(
+  async ({ set }, ingressId: string, signal: AbortSignal): Promise<void> => {
+    const target = await set(
+      canonicalSlackThreadStatusTargetForIngress$,
+      ingressId,
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadListChangedSafely({
-      userId: ingress.userId,
-      orgId: ingress.orgId,
-    });
-    signal.throwIfAborted();
-    const noticed = await settle(
-      (async () => {
-        const pick = await set(
-          enqueuedChatQueueWaitReason$,
-          {
-            orgId: ingress.orgId,
-            chatThreadId: ingress.chatThreadId,
-            eventId: ingressId,
-          },
-          signal,
-        );
-        await set(
-          settleCanonicalSlackStatusAfterPick$,
-          { ingress, ingressId, reason: pick.reason },
-          signal,
-        );
-      })(),
-    );
-    signal.throwIfAborted();
-    if (!picked.ok && !noticed.ok) {
-      throw new AggregateError(
-        [picked.error, noticed.error],
-        "Enqueued chat thread pick and wait notice failed",
-      );
-    }
-    if (!picked.ok) {
-      throw picked.error;
-    }
-    if (!noticed.ok) {
-      throw noticed.error;
+    if (target) {
+      await set(clearCanonicalSlackThreadStatusIfIdle$, target, signal);
+      signal.throwIfAborted();
     }
   },
 );
@@ -927,100 +787,64 @@ export const processCanonicalSlackIngress$ = command(
     { set },
     args: { readonly ingressId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
-    const claimIngressId = args.ingressId;
-    const claimTime = nowDate();
-    const claimed = await (async () => {
-      const plan = ingressClaimWritePlan(claimIngressId, claimTime);
-      const [claimed] = await db
-        .update(slackChatIngress)
-        .set(plan.values)
-        .where(plan.condition)
-        .returning({
-          id: slackChatIngress.id,
-          attemptCount: slackChatIngress.processingAttemptCount,
-        });
-      return claimed;
-    })();
+    const claimPlan = ingressClaimWritePlan(args.ingressId, nowDate());
+    const [claimed] = await db
+      .update(slackChatIngress)
+      .set(claimPlan.values)
+      .where(claimPlan.condition)
+      .returning({
+        attemptCount: slackChatIngress.processingAttemptCount,
+      });
     signal.throwIfAborted();
     if (!claimed) {
-      return false;
+      return;
     }
 
     const result = await settle(
-      (async () => {
-        const ingress = await set(
-          persistClaimedCanonicalSlackIngress$,
-          args.ingressId,
-          signal,
-        );
-        signal.throwIfAborted();
-        if (!ingress) {
-          const target = await set(
-            canonicalSlackThreadStatusTargetForIngress$,
-            args.ingressId,
-            signal,
-          );
-          signal.throwIfAborted();
-          if (target) {
-            await set(clearCanonicalSlackThreadStatusIfIdle$, target, signal);
-            signal.throwIfAborted();
-          }
-          return false;
-        }
-        waitUntil(
-          set(finishCanonicalSlackEnqueue$, ingress, args.ingressId, signal),
-        );
-        waitUntil(
-          set(
-            notifyRunningChatRunOfPendingInput$,
-            ingress.chatThreadId,
-            signal,
-          ),
-        );
-        return true;
-      })(),
+      set(persistClaimedCanonicalSlackIngress$, args.ingressId, signal),
       signal,
     );
     signal.throwIfAborted();
     if (result.ok) {
-      return result.value;
+      const ingress = result.value;
+      if (!ingress) {
+        await set(
+          clearCanonicalSlackIngressStatusIfIdle$,
+          args.ingressId,
+          signal,
+        );
+        return;
+      }
+      set(
+        scheduleSlackChannelChat$,
+        {
+          orgId: ingress.orgId,
+          userId: ingress.userId,
+          chatThreadId: ingress.chatThreadId,
+          createdAt: ingress.createdAt,
+          eventId: args.ingressId,
+          waitPayload: { ingress, ingressId: args.ingressId },
+        },
+        signal,
+      );
+      return;
     }
 
-    const failureArgs = {
+    const failurePlan = ingressFailureWritePlan({
       ingressId: args.ingressId,
       attemptCount: claimed.attemptCount,
       error: result.error,
       currentTime: nowDate(),
-    };
-    const failure = await (async (): Promise<IngressFailureOutcome> => {
-      const plan = ingressFailureWritePlan(failureArgs);
-      const [updated] = await db
-        .update(slackChatIngress)
-        .set(plan.values)
-        .where(plan.condition)
-        .returning({ id: slackChatIngress.id });
-      return {
-        status: plan.status,
-        errorClass: plan.errorClass,
-        retryAt: plan.retryAt,
-        applied: updated !== undefined,
-      };
-    })();
+    });
+    const updated = await db
+      .update(slackChatIngress)
+      .set(failurePlan.values)
+      .where(failurePlan.condition);
     signal.throwIfAborted();
     await tapError(
-      (async () => {
-        const target = await set(
-          canonicalSlackThreadStatusTargetForIngress$,
-          args.ingressId,
-          signal,
-        );
-        signal.throwIfAborted();
-        if (target) {
-          await set(clearCanonicalSlackThreadStatusIfIdle$, target, signal);
-        }
-      })(),
+      set(clearCanonicalSlackIngressStatusIfIdle$, args.ingressId, signal),
       (error) => {
         L.warn("Failed to clear canonical Slack status after ingress failure", {
           ingressId: args.ingressId,
@@ -1029,18 +853,18 @@ export const processCanonicalSlackIngress$ = command(
       },
     );
     signal.throwIfAborted();
-    if (failure.applied && failure.status === "retryable") {
+    if (updated.rowCount && failurePlan.status === "retryable") {
       L.warn("Canonical Slack ingress will retry after transient failure", {
         ingressId: args.ingressId,
         attemptCount: claimed.attemptCount,
-        errorClass: failure.errorClass,
-        retryAt: failure.retryAt,
+        errorClass: failurePlan.errorClass,
+        retryAt: failurePlan.retryAt,
       });
-    } else if (failure.applied) {
+    } else if (updated) {
       L.error("Canonical Slack ingress reached a terminal failure", {
         ingressId: args.ingressId,
         attemptCount: claimed.attemptCount,
-        errorClass: failure.errorClass,
+        errorClass: failurePlan.errorClass,
         error: result.error,
       });
     }
@@ -1049,11 +873,11 @@ export const processCanonicalSlackIngress$ = command(
 );
 
 export const drainStaleCanonicalSlackIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const currentTime = nowDate();
     const staleBefore = new Date(
-      currentTime.getTime() - PROCESSING_STALE_AFTER_MS,
+      currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS,
     );
     await db
       .update(slackChatIngress)
@@ -1068,7 +892,10 @@ export const drainStaleCanonicalSlackIngress$ = command(
         and(
           eq(slackChatIngress.status, "processing"),
           lt(slackChatIngress.updatedAt, staleBefore),
-          gte(slackChatIngress.processingAttemptCount, MAX_PROCESSING_ATTEMPTS),
+          gte(
+            slackChatIngress.processingAttemptCount,
+            CANONICAL_INGRESS_MAX_ATTEMPTS,
+          ),
         ),
       );
     signal.throwIfAborted();
@@ -1081,20 +908,15 @@ export const drainStaleCanonicalSlackIngress$ = command(
         asc(slackChatIngress.createdAt),
         asc(slackChatIngress.id),
       )
-      .limit(SWEEP_LIMIT);
+      .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    let processed = 0;
-    for (const row of rows) {
-      const result = await settle(
-        set(processCanonicalSlackIngress$, { ingressId: row.id }, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.ok && result.value) {
-        processed++;
-      }
-    }
-    return processed;
+    await drainCanonicalIngressRows(
+      rows,
+      (ingressId) => {
+        return set(processCanonicalSlackIngress$, { ingressId }, signal);
+      },
+      signal,
+    );
   },
 );

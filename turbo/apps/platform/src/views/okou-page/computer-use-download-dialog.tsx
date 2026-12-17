@@ -1,20 +1,25 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import { computerAllowance$ } from "../../signals/remote-devices.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { LinuxInstall } from "./linux-install.tsx";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps } from "react";
-import {
-  RemoteBackButton,
-  RemoteCancelButton,
-  RemoteDialogFooter,
-} from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Download } from "lucide-react";
+import { AlertTriangle, Download, Laptop, Plus } from "lucide-react";
 import {
   Button,
   Dialog,
   DialogBody,
+  DialogTrigger,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -23,7 +28,10 @@ import {
   computerUseSetupStep$,
   setComputerUseSetupStep$,
 } from "../../signals/computer-use-setup.ts";
-import { desktopDownloadSupportStatus$ } from "../../signals/okou-page/computer-use-hosts.ts";
+import {
+  OKOU_DESKTOP_DOWNLOAD_URL,
+  desktopDownloadSupportStatus$,
+} from "../../signals/okou-page/computer-use-hosts.ts";
 import { ComputerUseChatIllustration } from "./computer-use-chat-illustration.tsx";
 import {
   computerUseInstallIllustrationImg,
@@ -38,11 +46,23 @@ function ChatSetupVisual() {
   );
 }
 
-function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
+function DesktopDownload({
+  downloadUrl,
+  compact,
+}: {
+  readonly downloadUrl: string;
+  readonly compact?: boolean;
+}) {
   const { t } = useTranslation();
   const support = useLoadable(desktopDownloadSupportStatus$);
   return (
-    <div className="grid w-full min-w-0 justify-items-start gap-3 sm:flex-1">
+    <div
+      className={
+        compact
+          ? "ml-auto min-w-0"
+          : "grid w-full min-w-0 justify-items-start gap-3 sm:flex-1"
+      }
+    >
       {support.state !== "hasData" ? (
         <Button disabled>
           {t(($) => {
@@ -61,7 +81,10 @@ function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
           href={downloadUrl}
           target="_blank"
           rel="noreferrer"
-          className={buttonVariants({ variant: "neutral" })}
+          className={buttonVariants({
+            variant: "neutral",
+            size: compact ? "sm" : "default",
+          })}
         >
           <Download size={16} />
           {t(($) => {
@@ -69,11 +92,13 @@ function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
           })}
         </a>
       )}
-      <p className="text-xs leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.computerUse.macosRequirement;
-        })}
-      </p>
+      {!compact && (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t(($) => {
+            return $.chat.computerUse.macosRequirement;
+          })}
+        </p>
+      )}
     </div>
   );
 }
@@ -128,19 +153,184 @@ function SetupProgress({ currentStep }: { readonly currentStep: number }) {
   );
 }
 
+function ComputerLimitNotice({
+  limit,
+  admin,
+  upgrade: next,
+}: {
+  readonly limit: number;
+  readonly admin: boolean;
+  readonly upgrade: OrgResponse["computerUpgrade"];
+}) {
+  const { t } = useTranslation();
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  const pageSignal = useGet(pageSignal$);
+  const upgrade = next && admin;
+  const plan =
+    next?.tier === "pro"
+      ? t(($) => {
+          return $.billing.plans.pro.name;
+        })
+      : t(($) => {
+          return $.billing.plans.team.name;
+        });
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.computers.fullTitle;
+          })}
+        </DialogTitle>
+        <DialogDescription>
+          {next
+            ? t(
+                ($) => {
+                  return $.computers.fullUpgrade;
+                },
+                {
+                  limit,
+                  plan,
+                  next: next.limit,
+                },
+              )
+            : t(
+                ($) => {
+                  return $.computers.fullRemove;
+                },
+                { limit },
+              )}
+          {next && !admin && (
+            <span className="mt-2 block">
+              {t(($) => {
+                return $.computers.fullAdmin;
+              })}
+            </span>
+          )}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <DialogClose
+          render={<Button variant={upgrade ? "outline" : "default"} />}
+        >
+          {upgrade
+            ? t(($) => {
+                return $.remoteDevices.cancel;
+              })
+            : t(($) => {
+                return $.actions.close;
+              })}
+        </DialogClose>
+        {upgrade && (
+          <DialogClose
+            render={<Button />}
+            onClick={() => {
+              detach(
+                openPlans("computer_limit", pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {t(
+              ($) => {
+                return $.billing.plans.upgradeTo;
+              },
+              { plan },
+            )}
+          </DialogClose>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
+  const { t } = useTranslation();
+  const allowance = useLastResolved(computerAllowance$);
+  if (allowance && allowance.used >= allowance.limit) {
+    return (
+      <ComputerLimitNotice
+        limit={allowance.limit}
+        upgrade={allowance.upgrade}
+        admin={allowance.admin}
+      />
+    );
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.remoteDevices.addNode;
+          })}
+        </DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <div className="grid min-w-0 gap-4">
+          <figure className="flex justify-center rounded-xl bg-muted p-4">
+            <img
+              src={computerUseInstallIllustrationImg}
+              alt=""
+              width={216}
+              height={132}
+              className="h-32 w-auto object-contain"
+            />
+          </figure>
+          <div className="flex flex-wrap items-center gap-2">
+            <Laptop size={18} aria-hidden />
+            <h3 className="text-sm font-medium">
+              {t(($) => {
+                return $.remoteDevices.mac;
+              })}
+            </h3>
+            <DesktopDownload downloadUrl={downloadUrl} compact />
+          </div>
+          <div className="border-t border-divider pt-4">
+            <LinuxInstall />
+          </div>
+        </div>
+      </DialogBody>
+    </>
+  );
+}
+
+export function AddNodeDialog() {
+  const { t } = useTranslation();
+  return (
+    <Dialog>
+      <DialogTrigger
+        render={
+          <Button
+            id="remote-directory-add"
+            variant="neutral"
+            className="ml-auto"
+          />
+        }
+      >
+        <Plus size={16} aria-hidden />
+        {t(($) => {
+          return $.computers.connect;
+        })}
+      </DialogTrigger>
+      <DialogContent maxWidth={560}>
+        <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ComputerUseDownloadDialog({
   open,
   onOpenChange,
-  onBack,
   downloadUrl,
   finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onBack?: () => void;
   downloadUrl: string;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) {
+  const sidebar = useLastResolved(computersEnabled$);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -149,7 +339,11 @@ export function ComputerUseDownloadDialog({
         contentClassName="flex flex-col"
         finalFocus={finalFocus}
       >
-        <ComputerUseGuideContent downloadUrl={downloadUrl} onBack={onBack} />
+        {sidebar ? (
+          <InstallNode downloadUrl={downloadUrl} />
+        ) : (
+          <ComputerUseGuideContent downloadUrl={downloadUrl} />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -157,10 +351,8 @@ export function ComputerUseDownloadDialog({
 
 function ComputerUseGuideContent({
   downloadUrl,
-  onBack,
 }: {
   readonly downloadUrl: string;
-  readonly onBack?: () => void;
 }) {
   const { t } = useTranslation();
   const productName = useGet(computerUseProductName$);
@@ -226,9 +418,7 @@ function ComputerUseGuideContent({
         )}
       </DialogBody>
       <RemoteDialogFooter>
-        {step === "install" ? (
-          onBack && <RemoteCancelButton onClick={onBack} />
-        ) : (
+        {step !== "install" && (
           <RemoteBackButton
             onClick={() => {
               return setStep(step === "chat" ? "permissions" : "install");

@@ -4,8 +4,7 @@ import {
   type SecretConnectorMetadata,
 } from "@okouai/api-contracts/contracts/runners";
 import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
-import { expandVariablesInString } from "@okouai/core/variable-expander";
-import { computed, type Computed } from "ccstate";
+import { computed } from "ccstate";
 import { badRequestMessage } from "../../lib/error";
 import { now } from "../../lib/time";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
@@ -19,12 +18,9 @@ import { DEFAULT_FIREWALL_SECRET_PLACEHOLDER } from "./connector-server-firewall
 import { buildConnectorPermissionManifest } from "./permission-manifest.service";
 import type { Environment } from "./run-environment";
 import type {
-  BuiltinConnectorRuntimeContext,
   ConnectorEnvBindingSet,
   ConnectedAccountsError,
-  RunConnectorCatalogSelection,
   StoredConnectorMaterializationSnapshot,
-  StoredConnectorSecretRow,
 } from "./thread-connected-accounts.signals";
 import type { ThreadContext } from "./thread-context.signals";
 import type { ThreadModelError } from "./thread-model.signals";
@@ -41,7 +37,6 @@ function isConnectorRuntimeError(
 }
 
 interface ConnectorEnvironmentSources {
-  readonly runVariables$: Computed<Promise<Record<string, string> | undefined>>;
   readonly permissionPolicies$: AgentRunContextSignals["permissionPolicies$"];
   readonly catalog$: AgentRunContextSignals["catalog$"];
   readonly permissionGrants$: AgentRunContextSignals["permissionGrants$"];
@@ -62,7 +57,18 @@ export function createConnectorAdmissionSignals(
       "api_dispatch_prepare_context_build_permission_manifest",
       "nested",
       () => {
-        return buildPreparedPermissionManifest(input);
+        return buildConnectorPermissionManifest({
+          storedConnectorSnapshot: input.storedConnectorSnapshot,
+          permissionPolicies: input.permissionPolicies,
+          customConnectorFirewalls: input.customConnectorContext.firewalls,
+          customConnectorPermissionPolicies:
+            input.customConnectorContext.permissionPolicies,
+          customConnectorIdByFirewallName:
+            input.customConnectorContext.customConnectorIdByFirewallName,
+          customConnectorSourceIdByFirewallName:
+            input.customConnectorContext.customConnectorSourceIdByFirewallName,
+          timing: input.timing,
+        });
       },
     );
     const finalizeStartedAt = performance.now();
@@ -114,33 +120,22 @@ export function createConnectorAdmissionSignals(
 
 function createConnectorRuntimeInputSignals(
   execution: ConnectorEnvironmentSources,
-  threadContext: Pick<
-    ThreadContext,
-    "connectorSelection$" | "connectorSnapshot$" | "dispatchTiming$"
-  >,
+  threadContext: Pick<ThreadContext, "connectorSnapshot$" | "dispatchTiming$">,
 ) {
-  const { connectorSelection$, connectorSnapshot$, dispatchTiming$ } =
-    threadContext;
+  const { connectorSnapshot$, dispatchTiming$ } = threadContext;
   const inputs$ = computed(
     async (
       get,
     ): Promise<RunPreparedConnectorInputs | ConnectorRuntimeError> => {
-      const [selection, snapshot, vars, policies] = await Promise.all([
-        get(connectorSelection$),
+      const [snapshot, policies] = await Promise.all([
         get(connectorSnapshot$),
-        get(execution.runVariables$),
         get(execution.permissionPolicies$),
       ]);
-      if (isConnectorRuntimeError(selection)) {
-        return selection;
-      }
       if (isConnectorRuntimeError(snapshot)) {
         return snapshot;
       }
       return {
         timing: get(dispatchTiming$),
-        connectorCatalogSelection: selection.connectorCatalogSelection,
-        vars,
         permissionPolicies: policies ?? undefined,
         ...snapshot,
       };
@@ -154,40 +149,14 @@ function connectorEnvironmentFromSnapshot(
   input: RunPreparedConnectorInputs,
   manifest: PermissionManifest | undefined,
 ): Environment {
-  const admittedSlugs = new Set(
-    manifest?.builtinRuntimeTargets?.map((target) => {
-      return target.connectorSlug;
-    }),
-  );
-  const catalog =
-    input.connectorCatalogSelection.kind === "scoped"
-      ? input.connectorCatalogSelection.selection
-      : null;
-  const snapshot = input.storedConnectorSnapshot;
   const builtin = storedConnectorEnvironmentFromSnapshot(
-    snapshot
-      ? {
-          ...snapshot,
-          bindingSets: snapshot.bindingSets.filter((bindingSet) => {
-            // Valid identity/environment-only Connectors need no firewall target.
-            return (
-              admittedSlugs.has(bindingSet.connectorSlug) ||
-              (catalog !== null &&
-                !catalog.serverFirewalls.has(bindingSet.connectorSlug))
-            );
-          }),
-        }
-      : null,
+    input.storedConnectorSnapshot,
     manifest?.environmentSecretPlaceholders,
   );
   const custom = input.customConnectorContext;
   return {
     vars: builtin.vars,
-    environment: expandStoredConnectorEnvironment({
-      environment: builtin.storedEnvironment,
-      vars: builtin.vars,
-      environmentSecretPlaceholders: builtin.environmentSecretPlaceholders,
-    }),
+    environment: builtin.storedEnvironment,
     platformEnvironment: undefined,
     secretConnectorMap: builtin.secretConnectorMap,
     secretConnectorMetadataMap: builtin.secretConnectorMetadataMap,
@@ -201,42 +170,6 @@ function connectorEnvironmentFromSnapshot(
     ],
     reservedSecretAliases: Object.keys(custom.reservedSecretAliases ?? {}),
   };
-}
-
-const CONNECTOR_SECRET_REF_PREFIX = "$secrets.";
-
-const CONNECTOR_VAR_REF_PREFIX = "$vars.";
-
-function connectorEnvironmentTemplate(
-  envName: string,
-  valueRef: string,
-): string {
-  if (valueRef.startsWith(CONNECTOR_SECRET_REF_PREFIX)) {
-    return `\${{ secrets.${envName} }}`;
-  }
-  if (valueRef.startsWith(CONNECTOR_VAR_REF_PREFIX)) {
-    return `\${{ vars.${envName} }}`;
-  }
-  return valueRef;
-}
-
-function addConnectorEnvironmentTemplate(
-  environment: Record<string, string>,
-  envName: string,
-  valueRef: string,
-): void {
-  if (envName in environment) {
-    return;
-  }
-  environment[envName] = connectorEnvironmentTemplate(envName, valueRef);
-}
-
-interface ResolvedStoredConnectorMetadata {
-  readonly vars: Record<string, string>;
-  readonly secretConnectorMap: Record<string, string>;
-  readonly secretConnectorMetadataMap: Record<string, SecretConnectorMetadata>;
-  readonly environment: Record<string, string>;
-  readonly environmentSecretPlaceholders: Record<string, string>;
 }
 
 function storedConnectorPlaceholdersBySource(
@@ -257,12 +190,10 @@ function storedConnectorPlaceholdersBySource(
   return placeholders;
 }
 
-function resolveStoredConnectorMetadata(
-  bindingSets: readonly ConnectorEnvBindingSet[],
-  connectorVariables: Record<string, string>,
-  availableSecretNames: ReadonlySet<string>,
+function storedConnectorEnvironmentFromSnapshot(
+  snapshot: StoredConnectorMaterializationSnapshot | null,
   declaredPlaceholders: Readonly<Record<string, string>> | undefined,
-): ResolvedStoredConnectorMetadata {
+) {
   const vars: Record<string, string> = {};
   const secretConnectorMap: Record<string, string> = {};
   const secretConnectorMetadataMap: Record<string, SecretConnectorMetadata> =
@@ -270,8 +201,15 @@ function resolveStoredConnectorMetadata(
   const environment: Record<string, string> = {};
   const environmentSecretPlaceholders = { ...declaredPlaceholders };
 
-  for (const { access, connectorSlug, runtimeBindings, isMcp } of bindingSets) {
-    if (isMcp) {
+  for (const {
+    account,
+    vars: accountVars,
+    secretNames,
+    connectorSlug,
+    runtimeBindings,
+    mcpOnly,
+  } of snapshot?.bindingSets ?? []) {
+    if (mcpOnly) {
       // Resolve MCP bindings from the matched account at the firewall boundary.
       // Global aliases could otherwise collide with another connector or a
       // caller-owned sandbox secret.
@@ -281,32 +219,22 @@ function resolveStoredConnectorMetadata(
       runtimeBindings,
       declaredPlaceholders,
     );
-    for (const { envName, valueRef, optional, source } of runtimeBindings) {
-      switch (source.kind) {
-        case "connector-secret": {
-          if (availableSecretNames.has(source.name) || !optional) {
-            addConnectorEnvironmentTemplate(environment, envName, valueRef);
-            // A placeholder carries no authority. Unusable connector auth stays
-            // a request-time failure, never a reason to decrypt at Run startup.
-            environmentSecretPlaceholders[envName] =
-              declaredPlaceholders?.[envName] ??
-              placeholdersBySource.get(source.name) ??
-              DEFAULT_FIREWALL_SECRET_PLACEHOLDER;
-          }
-          break;
-        }
-        case "connector-variable": {
-          const variableValue = connectorVariables[source.name];
-          if (variableValue !== undefined) {
-            vars[envName] = variableValue;
-          }
-          if (variableValue !== undefined || !optional) {
-            addConnectorEnvironmentTemplate(environment, envName, valueRef);
-          }
-          break;
-        }
-        case "platform-secret": {
-          break;
+    for (const { envName, source, optional } of runtimeBindings) {
+      if (
+        source.kind === "connector-secret" &&
+        (!optional || secretNames.includes(source.name))
+      ) {
+        const placeholder =
+          declaredPlaceholders?.[envName] ??
+          placeholdersBySource.get(source.name) ??
+          DEFAULT_FIREWALL_SECRET_PLACEHOLDER;
+        environmentSecretPlaceholders[envName] = placeholder;
+        environment[envName] ??= placeholder;
+      } else if (source.kind === "connector-variable") {
+        const value = accountVars[envName];
+        if (value !== undefined) {
+          vars[envName] = value;
+          environment[envName] ??= value;
         }
       }
     }
@@ -319,7 +247,7 @@ function resolveStoredConnectorMetadata(
         secretConnectorMap[envName] = connectorSlug;
         secretConnectorMetadataMap[envName] = {
           sourceType: "connector",
-          sourceId: access.connectorId,
+          sourceId: account.connectorId,
         };
       } else if (source.kind === "platform-secret") {
         secretConnectorMap[envName] = connectorSlug;
@@ -329,133 +257,17 @@ function resolveStoredConnectorMetadata(
   }
 
   return {
-    vars,
-    secretConnectorMap,
-    secretConnectorMetadataMap,
-    environment,
-    environmentSecretPlaceholders,
-  };
-}
-
-function availableStoredConnectorSecretNames(
-  rows: readonly StoredConnectorSecretRow[],
-): ReadonlySet<string> {
-  return new Set(
-    rows.map((row) => {
-      return row.name;
-    }),
-  );
-}
-
-function storedConnectorEnvironmentFromSnapshot(
-  snapshot: StoredConnectorMaterializationSnapshot | null,
-  declaredPlaceholders: Readonly<Record<string, string>> | undefined,
-): Pick<
-  BuiltinConnectorRuntimeContext,
-  | "vars"
-  | "storedEnvironment"
-  | "secretConnectorMap"
-  | "secretConnectorMetadataMap"
-> & {
-  readonly environmentSecretPlaceholders: Record<string, string> | undefined;
-} {
-  if (!snapshot) {
-    return {
-      vars: undefined,
-      storedEnvironment: undefined,
-      secretConnectorMap: undefined,
-      secretConnectorMetadataMap: undefined,
-      environmentSecretPlaceholders: compactRecord({ ...declaredPlaceholders }),
-    };
-  }
-  const resolved = resolveStoredConnectorMetadata(
-    snapshot.bindingSets,
-    snapshot.variableValues,
-    availableStoredConnectorSecretNames(snapshot.secretRows),
-    declaredPlaceholders,
-  );
-  return {
-    vars: compactRecord(resolved.vars),
-    secretConnectorMap: compactRecord(resolved.secretConnectorMap),
-    secretConnectorMetadataMap: compactRecord(
-      resolved.secretConnectorMetadataMap,
-    ),
-    storedEnvironment: compactRecord(resolved.environment),
-    environmentSecretPlaceholders: compactRecord(
-      resolved.environmentSecretPlaceholders,
-    ),
+    vars: compactRecord(vars),
+    secretConnectorMap: compactRecord(secretConnectorMap),
+    secretConnectorMetadataMap: compactRecord(secretConnectorMetadataMap),
+    storedEnvironment: compactRecord(environment),
+    environmentSecretPlaceholders: compactRecord(environmentSecretPlaceholders),
   };
 }
 
 interface RunPreparedConnectorInputs {
-  readonly connectorCatalogSelection: RunConnectorCatalogSelection;
-  readonly vars: Record<string, string> | undefined;
   readonly permissionPolicies: FirewallPolicies | undefined;
   readonly storedConnectorSnapshot: StoredConnectorMaterializationSnapshot | null;
-  readonly storedConnectorMetadataContext: BuiltinConnectorRuntimeContext;
   readonly customConnectorContext: CustomConnectorRuntimeContext;
   readonly timing: ApiDispatchTimingCollector;
-}
-
-function buildPreparedPermissionManifest(args: {
-  readonly connectorCatalogSelection: RunConnectorCatalogSelection;
-  readonly vars: Record<string, string> | undefined;
-  readonly permissionPolicies: FirewallPolicies | undefined;
-  readonly storedConnectorMetadataContext: BuiltinConnectorRuntimeContext;
-  readonly customConnectorContext: CustomConnectorRuntimeContext;
-  readonly timing: ApiDispatchTimingCollector;
-}): PermissionManifest | undefined {
-  return buildConnectorPermissionManifest({
-    connectorCatalogSelection: args.connectorCatalogSelection,
-    permissionPolicies: args.permissionPolicies,
-    vars: args.vars,
-    connectorVars: args.storedConnectorMetadataContext.vars,
-    connectorSlugs: args.storedConnectorMetadataContext.connectorSlugs,
-    connectorSourceIdBySlug:
-      args.storedConnectorMetadataContext.connectorSourceIdBySlug,
-    customConnectorFirewalls: args.customConnectorContext.firewalls,
-    customConnectorPermissionPolicies:
-      args.customConnectorContext.permissionPolicies,
-    customConnectorIdByFirewallName:
-      args.customConnectorContext.customConnectorIdByFirewallName,
-    customConnectorSourceIdByFirewallName:
-      args.customConnectorContext.customConnectorSourceIdByFirewallName,
-    timing: args.timing,
-  });
-}
-
-function expandStoredConnectorEnvironment(args: {
-  readonly environment: Record<string, string> | undefined;
-  readonly vars: Record<string, string> | undefined;
-  readonly environmentSecretPlaceholders:
-    Readonly<Record<string, string>> | undefined;
-}): Record<string, string> | undefined {
-  if (!args.environment) {
-    return undefined;
-  }
-
-  const expanded: Record<string, string> = {};
-  for (const [key, value] of Object.entries(args.environment)) {
-    const expansion = expandVariablesInString(value, {
-      vars: args.vars,
-      secrets: args.environmentSecretPlaceholders,
-    });
-    if (expansion.missingVars.length > 0) {
-      throw new Error(
-        `Stored connector environment is missing required values: ${formatMissingReferences(expansion.missingVars)}`,
-      );
-    }
-    expanded[key] = expansion.result;
-  }
-  return compactRecord(expanded);
-}
-
-function formatMissingReferences(
-  refs: readonly { readonly source: string; readonly name: string }[],
-): string {
-  return refs
-    .map((ref) => {
-      return `${ref.source}.${ref.name}`;
-    })
-    .join(", ");
 }

@@ -1,4 +1,4 @@
-import { liveArtifactFile$ } from "./artifact-file-share-access.service";
+import { readLiveArtifactFiles$ } from "./artifact-file-share-access.service";
 import type { SharedThreadAttachmentCopy } from "./shared-thread-attachments.service";
 import type { PublicShareSegment } from "./chat-user-message.service";
 import { randomUUID } from "node:crypto";
@@ -40,11 +40,11 @@ import {
 } from "../../lib/artifact-text-references";
 import {
   artifactFileReference,
-  privateArtifactRecord$,
+  privateArtifactRecords$,
   privateArtifactsBucket,
   type PrivateArtifactRecord,
 } from "./private-artifact-storage.service";
-import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
+import { uploadedArtifactPreviewImageUrls$ } from "./uploaded-artifact.service";
 import {
   ArtifactDeliveryAliasConflict,
   registerArtifactDelivery$,
@@ -67,7 +67,6 @@ type SnapshotTarget = SharedThreadArtifactPolicy["resources"][string];
 interface SnapshotCopy {
   readonly bucket: string;
   readonly sourceKey: string;
-  readonly sourceEtag?: string;
   readonly crossBucketSource?: {
     readonly bucket: string;
     readonly maxBytes: number;
@@ -174,7 +173,7 @@ const resourceReference$ = command(
     }
     const file = artifactFileReference(value);
     if (file) {
-      return { id: file.id, suffix: "" };
+      return { id: file.id.toLowerCase(), suffix: "" };
     }
     const apiOrigin = apiBackendUrl();
     if (!URL.canParse(value)) {
@@ -297,12 +296,150 @@ const allocateSnapshotReference$ = command(
   },
 );
 
+const buildFileSnapshotResource$ = command(
+  async (
+    { set },
+    args: SnapshotOwner & {
+      readonly reservedTokens: Set<string>;
+      readonly id: string;
+      readonly filename: string;
+      readonly contentType: string;
+      readonly sourceKey?: string;
+      readonly previewImageUrl: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { token, reference, url } = await set(
+      allocateSnapshotReference$,
+      { ...args, kind: "file" },
+      signal,
+    );
+    const target = {
+      kind: "file" as const,
+      id: args.id,
+      key: `private-artifacts/${args.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(args.filename)}`,
+      filename: args.filename,
+      contentType: args.contentType,
+    };
+    return {
+      token,
+      reference,
+      url,
+      target,
+      ...(args.sourceKey ? { sourceKey: args.sourceKey } : {}),
+      previewImageUrl: args.previewImageUrl,
+      deliveryUrl: resourceUrl(token, target),
+    };
+  },
+);
+
+const discoverSnapshotSources$ = command(
+  async (
+    { set },
+    args: SnapshotOwner & SharedThreadArtifactInput,
+    signal: AbortSignal,
+  ) => {
+    const legacy = legacyAttachmentReferences(args);
+    const values = new Set<string>();
+    for (const message of args.messages) {
+      const texts: SnapshotText[] = [
+        ...(message.attachments ?? []).map((attachment) => {
+          return attachment.url;
+        }),
+        args.segmentsByMessage.get(message.messageIndex) ?? message.content,
+      ];
+      for (const text of texts) {
+        for (const value of snapshotTextReferences(text)) {
+          values.add(value);
+        }
+      }
+    }
+    const sources = new Map(
+      await mapConcurrent([...values], 10, async (value) => {
+        const source = value.replaceAll("&amp;", "&");
+        const attachmentId = legacy.get(source);
+        const reference: SnapshotSource | null = attachmentId
+          ? { id: attachmentId, suffix: "" }
+          : await set(resourceReference$, source, signal);
+        return [value, reference] as const;
+      }),
+    );
+    signal.throwIfAborted();
+    return sources;
+  },
+);
+
+interface SnapshotFile {
+  readonly original: PrivateArtifactRecord;
+  readonly file: PrivateArtifactRecord;
+  readonly previewImageUrl: string | null;
+}
+
+const snapshotFiles$ = command(
+  async (
+    { set },
+    args: SnapshotOwner & SharedThreadArtifactInput,
+    ids: ReadonlySet<string>,
+    signal: AbortSignal,
+  ) => {
+    if (ids.size > MAX_RESOURCES) {
+      throw new SharedThreadArtifactUnavailable();
+    }
+    const originals = new Map<string, PrivateArtifactRecord>();
+    const missing: string[] = [];
+    for (const id of ids) {
+      const copy = args.attachmentCopies.get(id);
+      if (copy?.privateRecord?.isReady) {
+        originals.set(id, copy.privateRecord);
+      } else if (!copy || copy.privateRecord || args.audience === undefined) {
+        missing.push(id);
+      }
+    }
+    const loaded = await set(privateArtifactRecords$, missing, signal);
+    for (const [id, file] of loaded) {
+      originals.set(id, file);
+    }
+    const live = await set(
+      readLiveArtifactFiles$,
+      [...originals.values()],
+      signal,
+    );
+    const videos: string[] = [];
+    for (const { file } of live.values()) {
+      if (
+        !file.isReady ||
+        file.userId !== args.userId ||
+        file.orgId !== args.orgId
+      ) {
+        throw new SharedThreadArtifactUnavailable();
+      }
+      if (file.contentType.startsWith("video/")) {
+        videos.push(file.id);
+      }
+    }
+    const covers = await set(
+      uploadedArtifactPreviewImageUrls$,
+      { ids: videos, userId: args.userId, orgId: args.orgId },
+      signal,
+    );
+    const files = new Map<string, SnapshotFile>();
+    for (const [id, { file }] of live) {
+      files.set(id, {
+        file,
+        original: originals.get(id)!,
+        previewImageUrl: covers.get(id) ?? null,
+      });
+    }
+    return files;
+  },
+);
+
 const privateFileSnapshot$ = command(
   async (
     { set },
     args: SnapshotOwner & {
       readonly reservedTokens: Set<string>;
-      readonly preparedFile?: PrivateArtifactRecord;
+      readonly files: ReadonlyMap<string, SnapshotFile>;
     },
     reference: ResourceReference,
     signal: AbortSignal,
@@ -310,60 +447,36 @@ const privateFileSnapshot$ = command(
     if (reference.kind === "html") {
       return null;
     }
-    const original =
-      args.preparedFile ??
-      (await set(privateArtifactRecord$, reference.id, signal));
-    signal.throwIfAborted();
-    if (original) {
-      const file = await set(liveArtifactFile$, original, signal);
-      if (
-        !file ||
-        file.userId !== args.userId ||
-        file.orgId !== args.orgId ||
-        !file.isReady ||
-        (reference.key !== undefined && reference.key !== original.key)
-      ) {
-        throw new SharedThreadArtifactUnavailable();
-      }
-      const {
-        token,
-        reference: snapshotReference,
-        url,
-      } = await set(
-        allocateSnapshotReference$,
-        { ...args, id: file.id, kind: "file", filename: file.filename },
-        signal,
-      );
-      const target: SnapshotTarget = {
-        kind: "file",
+    const source = args.files.get(reference.id);
+    if (!source) {
+      return null;
+    }
+    const { file, original, previewImageUrl } = source;
+    if (reference.key !== undefined && reference.key !== original.key) {
+      throw new SharedThreadArtifactUnavailable();
+    }
+    const resource = await set(
+      buildFileSnapshotResource$,
+      {
+        ...args,
         id: file.id,
-        key: `private-artifacts/${file.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(file.filename)}`,
         filename: file.filename,
         contentType: file.contentType,
-      };
-      const resource = {
-        token,
-        reference: snapshotReference,
-        target,
-        url,
         sourceKey: file.key,
-        previewImageUrl: await set(
-          privateFileSnapshotPreviewImage$,
-          file,
-          signal,
-        ),
-        deliveryUrl: resourceUrl(token, target),
-      };
-      signal.throwIfAborted();
-      const copy: SnapshotCopy = {
+        previewImageUrl,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return {
+      resource,
+      copy: {
         bucket: file.bucket,
         sourceKey: file.key,
-        targetKey: target.key,
+        targetKey: resource.target.key,
         hosted: false,
-      };
-      return { resource, copy };
-    }
-    return null;
+      } satisfies SnapshotCopy,
+    };
   },
 );
 
@@ -379,31 +492,18 @@ const legacyAttachmentSnapshot$ = command(
     attachment: SharedThreadAttachmentCopy,
     signal: AbortSignal,
   ) => {
-    const { token, reference, url } = await set(
-      allocateSnapshotReference$,
+    const resource = await set(
+      buildFileSnapshotResource$,
       {
         ...args,
-        kind: "file",
         filename: attachment.attachment.filename,
+        contentType: attachment.attachment.contentType,
+        previewImageUrl: null,
       },
       signal,
     );
-    const target: SnapshotTarget = {
-      kind: "file",
-      id: args.id,
-      key: `private-artifacts/${args.id}/thread-shares/${args.threadId}/${token}/${encodeURIComponent(attachment.attachment.filename)}`,
-      filename: attachment.attachment.filename,
-      contentType: attachment.attachment.contentType,
-    };
     return {
-      resource: {
-        token,
-        reference,
-        url,
-        target,
-        deliveryUrl: resourceUrl(token, target),
-        previewImageUrl: null,
-      },
+      resource,
       copy: {
         bucket: privateArtifactsBucket(),
         crossBucketSource: {
@@ -411,31 +511,11 @@ const legacyAttachmentSnapshot$ = command(
           maxBytes: attachment.attachment.size,
         },
         sourceKey: attachment.sourceKey,
-        targetKey: target.key,
+        targetKey: resource.target.key,
         contentType: attachment.attachment.contentType,
         hosted: false,
-      },
+      } satisfies SnapshotCopy,
     };
-  },
-);
-
-const privateFileSnapshotPreviewImage$ = command(
-  async (
-    { set },
-    file: Pick<
-      PrivateArtifactRecord,
-      "id" | "userId" | "orgId" | "contentType"
-    >,
-    signal: AbortSignal,
-  ) => {
-    if (!file.contentType.startsWith("video/")) {
-      return null;
-    }
-    return await set(
-      uploadedArtifactPreviewImageUrl$,
-      { id: file.id, userId: file.userId, orgId: file.orgId },
-      signal,
-    );
   },
 );
 
@@ -526,15 +606,18 @@ function snapshotReferenceUrl(
 const prepareSharedThreadPreviews$ = command(
   async (
     { set },
-    args: SnapshotOwner & {
-      readonly resources: Map<string, SnapshotResource>;
-      readonly copies: SnapshotCopy[];
-      readonly reservedTokens: Set<string>;
-    },
+    args: SnapshotOwner &
+      SharedThreadArtifactInput & {
+        readonly resources: Map<string, SnapshotResource>;
+        readonly copies: SnapshotCopy[];
+        readonly reservedTokens: Set<string>;
+      },
     signal: AbortSignal,
   ) => {
     const { resources, copies } = args;
     const previews: NonNullable<SharedThreadArtifactPolicy["previews"]> = {};
+    const references = new Map<string, ResourceReference>();
+    const missing = new Set<string>();
     for (const resource of resources.values()) {
       if (!resource.previewImageUrl) {
         continue;
@@ -544,18 +627,24 @@ const prepareSharedThreadPreviews$ = command(
         resource.previewImageUrl,
         signal,
       );
-      signal.throwIfAborted();
       if (!reference || reference.kind === "snapshot") {
         throw new SharedThreadArtifactUnavailable();
       }
+      references.set(resource.token, reference);
+      if (!resources.has(reference.id)) {
+        missing.add(reference.id);
+      }
+    }
+    if (resources.size + missing.size > MAX_RESOURCES) {
+      throw new SharedThreadArtifactUnavailable();
+    }
+    const files = await set(snapshotFiles$, args, missing, signal);
+    for (const [token, reference] of references) {
       let preview = resources.get(reference.id);
       if (!preview) {
-        if (resources.size >= MAX_RESOURCES) {
-          throw new SharedThreadArtifactUnavailable();
-        }
         const snapshot = await set(
           privateFileSnapshot$,
-          args,
+          { ...args, files },
           reference,
           signal,
         );
@@ -576,7 +665,7 @@ const prepareSharedThreadPreviews$ = command(
       ) {
         throw new SharedThreadArtifactUnavailable();
       }
-      previews[resource.token] = {
+      previews[token] = {
         token: preview.token,
         reference: preview.reference,
       };
@@ -618,18 +707,25 @@ export const prepareSharedThreadArtifacts$ = command(
     plan: SharedThreadArtifactPlan | null;
   }> => {
     const resources = new Map<string, SnapshotResource>();
-    const pendingResources = new Map<string, Promise<SnapshotResource>>();
     const reservedTokens = new Set<string>();
     const copies: SnapshotCopy[] = [];
     const privateAttachmentIds = new Set<string>();
-    const legacyAttachmentIds = legacyAttachmentReferences(args);
-
-    async function allocate(reference: ResourceReference) {
+    const sources = await set(discoverSnapshotSources$, args, signal);
+    const references = new Map<string, ResourceReference>();
+    for (const source of sources.values()) {
+      if (source && source.kind !== "snapshot" && !references.has(source.id)) {
+        references.set(source.id, source);
+      }
+    }
+    const files = await set(
+      snapshotFiles$,
+      args,
+      new Set(references.keys()),
+      signal,
+    );
+    // Allocate one R2 alias per distinct resource after the database reads.
+    await mapConcurrent([...references.values()], 10, async (reference) => {
       const attachment = args.attachmentCopies.get(reference.id);
-      const preparedFile =
-        attachment?.privateRecord?.isReady === true
-          ? attachment.privateRecord
-          : undefined;
       const file =
         args.audience !== undefined && attachment && !attachment.privateRecord
           ? await set(
@@ -640,7 +736,7 @@ export const prepareSharedThreadArtifacts$ = command(
             )
           : await set(
               privateFileSnapshot$,
-              { ...args, reservedTokens, preparedFile },
+              { ...args, reservedTokens, files },
               reference,
               signal,
             );
@@ -648,81 +744,44 @@ export const prepareSharedThreadArtifacts$ = command(
       if (!file) {
         throw new SharedThreadArtifactUnavailable();
       }
-      if (preparedFile) {
-        privateAttachmentIds.add(preparedFile.id);
+      if (attachment?.privateRecord?.isReady) {
+        privateAttachmentIds.add(reference.id);
       }
       resources.set(reference.id, file.resource);
       copies.push(file.copy);
-      return file.resource;
-    }
-
-    async function resolve(
-      reference: ResourceReference,
-    ): Promise<SnapshotResource> {
-      let pending = pendingResources.get(reference.id);
-      if (!pending) {
-        if (pendingResources.size >= MAX_RESOURCES) {
-          throw new SharedThreadArtifactUnavailable();
-        }
-        pending = allocate(reference);
-        pendingResources.set(reference.id, pending);
+    });
+    signal.throwIfAborted();
+    const replacements = new Map<string, string>();
+    for (const [value, source] of sources) {
+      if (!source) {
+        continue;
       }
-      const resource = await pending;
-      signal.throwIfAborted();
-      if (reference.key && reference.key !== resource.sourceKey) {
+      if (source.kind === "snapshot") {
+        replacements.set(value, source.url);
+        continue;
+      }
+      const resource = resources.get(source.id);
+      if (!resource || (source.key && source.key !== resource.sourceKey)) {
         throw new SharedThreadArtifactUnavailable();
       }
-      return resource;
+      replacements.set(value, snapshotReferenceUrl(source, resource));
     }
-
-    // Resolution stays inside the owning action; no reactive capability is
-    // passed through a command argument or escaping callback.
-    async function rewrite(content: SnapshotText): Promise<string> {
-      const replacements = new Map(
-        await mapConcurrent(
-          snapshotTextReferences(content),
-          10,
-          async (value) => {
-            const source = value.replaceAll("&amp;", "&");
-            const attachmentId = legacyAttachmentIds.get(source);
-            const reference = attachmentId
-              ? { id: attachmentId, suffix: "" }
-              : await set(resourceReference$, source, signal);
-            signal.throwIfAborted();
-            if (!reference) {
-              return [value, value] as const;
-            }
-            if (reference.kind === "snapshot") {
-              return [value, reference.url] as const;
-            }
-            const resource = await resolve(reference);
-            signal.throwIfAborted();
-            return [value, snapshotReferenceUrl(reference, resource)] as const;
-          },
-        ),
-      );
-      signal.throwIfAborted();
-      return replaceSnapshotReferences(content, replacements);
-    }
-    const messages: SharedMessage[] = [];
-    for (const message of args.messages) {
-      const attachments:
-        NonNullable<SharedMessage["attachments"]>[number][] | undefined =
-        message.attachments === undefined ? undefined : [];
-      for (const attachment of message.attachments ?? []) {
-        attachments?.push({
+    const messages = args.messages.map((message) => {
+      const attachments = message.attachments?.map((attachment) => {
+        return {
           ...attachment,
-          url: await rewrite(attachment.url),
-        });
-      }
-      messages.push({
+          url: replaceSnapshotReferences(attachment.url, replacements),
+        };
+      });
+      return {
         ...message,
-        content: await rewrite(
+        content: replaceSnapshotReferences(
           args.segmentsByMessage.get(message.messageIndex) ?? message.content,
+          replacements,
         ),
         ...(attachments === undefined ? {} : { attachments }),
-      });
-    }
+      };
+    });
     if (resources.size === 0 && args.audience === undefined) {
       return { messages, plan: null };
     }

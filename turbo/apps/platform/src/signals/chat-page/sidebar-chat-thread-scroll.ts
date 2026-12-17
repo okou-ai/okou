@@ -120,12 +120,8 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
     return get(internalScrollMetrics$).scrollTop > 0;
   });
 
-  const measureScrollViewport$ = command(
-    ({ get, set }, viewport: HTMLElement) => {
-      const metrics = {
-        scrollTop: viewport.scrollTop,
-        clientHeight: viewport.clientHeight,
-      };
+  const setScrollMetrics$ = command(
+    ({ get, set }, metrics: SidebarChatThreadScrollMetrics) => {
       const previous = get(internalScrollMetrics$);
       if (
         previous.scrollTop === metrics.scrollTop &&
@@ -136,6 +132,12 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
       set(internalScrollMetrics$, metrics);
     },
   );
+  const measureScrollViewport$ = command(({ set }, viewport: HTMLElement) => {
+    set(setScrollMetrics$, {
+      scrollTop: viewport.scrollTop,
+      clientHeight: viewport.clientHeight,
+    });
+  });
   const scheduleViewportMeasurement$ = command(
     ({ get, set }, viewport: HTMLElement, signal: AbortSignal) => {
       if (get(resizeScheduled$)) {
@@ -167,7 +169,7 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
       set(internalViewport$, null);
       set(resizeScheduled$, false);
       if (!restoreScrollPosition) {
-        set(internalScrollMetrics$, emptyScrollMetrics());
+        set(setScrollMetrics$, emptyScrollMetrics());
       }
     },
   );
@@ -195,12 +197,6 @@ function createSidebarChatThreadDomSignals(restoreScrollPosition: boolean) {
       );
     }),
   );
-  const setScrollMetrics$ = command(
-    ({ set }, metrics: SidebarChatThreadScrollMetrics) => {
-      set(internalScrollMetrics$, metrics);
-    },
-  );
-
   return {
     isScrolled$,
     scrollViewport$,
@@ -446,11 +442,9 @@ function createScrollListToIndexCommand(
 }
 
 export function createSidebarChatThreadScrollSignals({
-  source$ = currentChatThreadList$,
   rowHeight = CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
   restoreScrollPosition = false,
 }: {
-  source$?: Computed<Promise<ChatThreadListSignals>>;
   rowHeight?: number;
   restoreScrollPosition?: boolean;
 } = {}): SidebarChatThreadScrollSignals {
@@ -459,7 +453,7 @@ export function createSidebarChatThreadScrollSignals({
   // Share the list projection while each viewport owns its scroll and fold state.
   const list$ = computed(async (get): Promise<SidebarChatThreadListSignals> => {
     const filter = get(chatThreadFilter$);
-    const list = await get(source$);
+    const list = await get(currentChatThreadList$);
     const showAllChatsRow = filter !== "all" && filter !== "unarchived";
     return createSidebarChatThreadViewportSignals(
       domSignals,
@@ -583,13 +577,12 @@ export const scrollToChatListRow$ = command(
     { set },
     request: ScrollToRowRequest,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    const scrolled = await set(
+  ): Promise<void> => {
+    await set(
       threeColumnSidebarChatThreadScrollSignals.scrollToRow$,
       request,
       signal,
     );
     signal.throwIfAborted();
-    return scrolled;
   },
 );

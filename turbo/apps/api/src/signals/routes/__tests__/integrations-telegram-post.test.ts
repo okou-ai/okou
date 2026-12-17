@@ -12,6 +12,7 @@ import { array, number, object, optional, string, union } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -730,8 +731,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     async function completeRun(
       execution: RunnerExecutionInput,
       replyText?: string,
-      cliAgentSessionId = `bdd-cli-${execution.runId}`,
-    ): Promise<string> {
+    ): Promise<void> {
       const headers = { authorization: `Bearer ${execution.sandboxToken}` };
       if (replyText !== undefined) {
         await webhooksApi.requestAgentEvents(
@@ -749,20 +749,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           [200],
         );
       }
-      const cliAgentType = execution.cliAgentType ?? "claude-code";
-      const sessionId =
-        cliAgentType === "pi"
-          ? threadIdFromExecution(execution)
-          : cliAgentSessionId;
       await webhooksApi.requestAgentComplete(
         {
           runId: execution.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
           ...(replyText === undefined ? {} : { lastEventSequence: 1 }),
         },
         headers,
@@ -770,7 +761,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       await flushWaitUntilForTest();
       activeRuns.delete(execution.runId);
-      return sessionId;
     }
 
     return {
@@ -799,10 +789,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "Main DM answer",
-      );
+      await envActor.completeRun(firstExecution, "Main DM answer");
       expect(envActor.sent).toHaveLength(1);
       expect(envActor.sent[0]?.replyToMessageId).toBe(3501);
 
@@ -818,7 +805,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
       expect(envActor.sent).toHaveLength(2);
       expect(envActor.sent[1]?.replyToMessageId).toBe(3502);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
       const metadata = await chatApi.readThreadMetadata(
         envActor.actor,
@@ -846,7 +833,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         }),
       );
       const execution = await envActor.nextExecution();
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -858,8 +845,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         "Message thread ID: 9201",
       ].join("\n");
 
-      expect(execution.prompt).toBe(promptText);
-      expect(systemPrompt).toContain(integrationBlock);
+      expect(execution.prompt.endsWith(promptText)).toBeTruthy();
+      expect(runContext).toContain(integrationBlock);
 
       await envActor.completeRun(execution, "Forum topic completed");
       expect(envActor.sent).toHaveLength(1);
@@ -911,9 +898,12 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     },
   ])(
     "stops a multipart Telegram reply after a $name and does not replay on duplicate completion",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    // The Bot API sender waits 1.1 seconds before attempting the second chunk.
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ respond }) => {
-      const actor = await setupLinkedTelegramRunActor();
+      const actor = await setupLinkedTelegramRunActor(700, {
+        skipPersonalModel: true,
+      });
       await postOfficialTelegramWebhook(
         privateTelegramMessage({
           senderId: actor.senderId,
@@ -925,7 +915,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       const first = "a".repeat(4096);
       const second = "b".repeat(4096);
       const requests: string[] = [];
-      context.mocks.signalTimers.delay.mockResolvedValue(undefined);
       server.use(
         http.post(
           "https://api.telegram.org/:bot/sendMessage",
@@ -1103,7 +1092,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           event.eventType === "input.prompt" && event.runId === execution.runId
         );
       });
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -1115,7 +1104,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       ].join("\n");
 
       expect(run.status).toBe("running");
-      expect(execution.prompt).toBe("@official_okou_bot");
+      expect(execution.prompt.endsWith("@official_okou_bot")).toBeTruthy();
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
       }
@@ -1124,11 +1113,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         kind: "telegram",
         href: "https://t.me/c/99002/101",
       });
-      expect(systemPrompt).toContain("https://example.com/broken-article");
-      expect(systemPrompt).toContain(integrationBlock);
-      expect(systemPrompt).toContain("Telegram username: @alice");
-      expect(systemPrompt).not.toContain("Root message ID:");
-      expect(systemPrompt).not.toContain("Message thread ID:");
+      expect(execution.prompt).toContain("https://example.com/broken-article");
+      expect(runContext).toContain(integrationBlock);
+      expect(runContext).toContain("Telegram username: @alice");
+      expect(runContext).not.toContain("Root message ID:");
+      expect(runContext).not.toContain("Message thread ID:");
     },
   );
 
@@ -1158,7 +1147,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           event.eventType === "input.prompt" && event.runId === execution.runId
         );
       });
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -1170,7 +1159,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         "Root message ID: direct-message:main",
       ].join("\n");
 
-      expect(execution.prompt).toBe("run through official bot");
+      expect(
+        execution.prompt.endsWith("run through official bot"),
+      ).toBeTruthy();
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
       }
@@ -1179,11 +1170,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         kind: "telegram",
         href: "https://t.me/official_okou_bot",
       });
-      expect(systemPrompt).toContain(integrationBlock);
-      expect(systemPrompt).toContain("Telegram display name: Bob");
-      expect(systemPrompt).toContain("Telegram username: @bob");
-      expect(systemPrompt).toContain(`Telegram user ID: ${envActor.senderId}`);
-      expect(systemPrompt).toContain("Telegram language: en");
+      expect(runContext).toContain(integrationBlock);
+      expect(runContext).toContain("Telegram display name: Bob");
+      expect(runContext).toContain("Telegram username: @bob");
+      expect(runContext).toContain(`Telegram user ID: ${envActor.senderId}`);
+      expect(runContext).toContain("Telegram language: en");
 
       await expect(
         runsApi.readThreadRunOutcome(envActor.actor, threadId, execution.runId),
@@ -1209,8 +1200,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const execution = await envActor.nextExecution();
 
-      expect(execution.prompt).toBe(promptText);
-      expect(execution.appendSystemPrompt ?? "").toContain(
+      expect(execution.prompt.endsWith(promptText)).toBeTruthy();
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "").toContain(
         "Bot username: @official_okou_bot",
       );
     },
@@ -1330,10 +1321,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "First bot reply",
-      );
+      await envActor.completeRun(firstExecution, "First bot reply");
       expect(envActor.sent).toHaveLength(1);
 
       const replyUpdate = groupTelegramMessage({
@@ -1357,19 +1345,20 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       });
       await postOfficialTelegramWebhook(replyUpdate);
       const secondExecution = await envActor.nextExecution();
-      const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
+      const secondRunContext =
+        secondExecution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
 
       expect(secondExecution.prompt).toContain(
         "[Replying to @provider_renamed_bot]",
       );
       expect(secondExecution.prompt).toContain("First bot reply");
       expect(secondExecution.prompt).toContain("follow up on the reply chain");
-      expect(secondSystemPrompt).toContain("Message ID: 2202");
-      expect(secondSystemPrompt).toContain("Root message ID: 700");
-      expect(secondSystemPrompt).toContain("Message thread ID: 9201");
-      expect(secondSystemPrompt).toContain("start canonical chain");
+      expect(secondRunContext).toContain("Message ID: 2202");
+      expect(secondRunContext).toContain("Root message ID: 700");
+      expect(secondRunContext).toContain("Message thread ID: 9201");
+      expect(secondExecution.prompt).toContain("start canonical chain");
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
 
       await envActor.completeRun(secondExecution, "Second bot reply");
       expect(envActor.sent).toHaveLength(2);
@@ -1443,7 +1432,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         envActor.nextExecution(),
         envActor.nextExecution(),
       ]);
-      const freshExecution = runA.prompt.includes("start another chain")
+      const freshExecution = runA.prompt.endsWith("start another chain")
         ? runA
         : runB;
       const continuedExecution = freshExecution === runA ? runB : runA;

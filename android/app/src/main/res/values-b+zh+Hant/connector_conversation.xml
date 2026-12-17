@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">連接器</string>
     <string name="chat_connector_member_approval">核准連接器帳號</string>
     <string name="chat_connector_member_scope">授權適用於此工作區中使用該帳號的所有聊天。</string>
     <string name="chat_connector_review_permissions">審查連接器權限</string>
     <string name="chat_connector_permission_count">權限請求數：%1$d</string>
     <string name="chat_connector_review">審查</string>
-    <string name="chat_connector_continue">繼續</string>
     <string name="chat_connector_allow">允許</string>
     <string name="chat_connector_deny">拒絕</string>
     <string name="chat_connector_currently_allowed">目前允許</string>
@@ -19,11 +17,9 @@
     <string name="chat_connector_apply_failed">無法儲存此請求。</string>
     <string name="chat_connector_saved">請求已儲存</string>
     <string name="chat_connector_saving">正在儲存請求…</string>
-    <string name="chat_connector_sending">正在傳送後續訊息…</string>
-    <string name="chat_connector_followup_failed">無法確認後續訊息是否送達。</string>
+    <string name="chat_connector_followup_failed">無法傳送後續訊息。</string>
     <string name="chat_connector_access_duration">授權時長</string>
     <string name="chat_connector_already_allowed">已允許</string>
     <string name="chat_connector_already_denied">已拒絕</string>
     <string name="chat_connector_grant_expires">存取權限於 %1$s 到期</string>
-    <string name="chat_connector_default_account_changed">已授權的帳號不是預設帳號。請查看目前的預設帳號後再繼續。</string>
 </resources>

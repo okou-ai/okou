@@ -48,10 +48,14 @@ function apiSiblingOriginForAppUrl(appUrl: URL): string | null {
  * backend that is not a first-party API host (a localhost server or a
  * development tunnel) still registers callbacks on the App's API sibling.
  */
-export function getOAuthApiOrigin(_request: Request): string {
+export function getApiCallbackOrigin(): string {
   const backendOrigin = new URL(apiBackendUrl()).origin;
   if (isTrustedHostedApiOrigin(backendOrigin)) {
     return backendOrigin;
   }
   return apiSiblingOriginForAppUrl(new URL(env("APP_URL"))) ?? backendOrigin;
+}
+
+export function getOAuthApiOrigin(_request: Request): string {
+  return getApiCallbackOrigin();
 }

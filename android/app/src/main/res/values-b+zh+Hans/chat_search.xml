@@ -3,10 +3,8 @@
     <string name="chat_search_workspace">搜索工作区</string>
     <string name="chat_search_chats">搜索聊天</string>
     <string name="chat_search_messages_hint">搜索消息</string>
-    <string name="chat_search_clear">清除搜索</string>
     <string name="chat_search_recent">最近聊天</string>
     <string name="chat_search_empty">没有匹配的聊天</string>
-    <string name="chat_search_all">全部</string>
     <string name="chat_search_messages">消息</string>
     <string name="chat_search_workflows">工作流</string>
     <string name="chat_search_artifacts">成果</string>
@@ -15,7 +13,6 @@
     <string name="chat_search_view_all">查看全部</string>
     <string name="chat_search_view_type">查看全部%1$s</string>
     <string name="chat_search_all_types">搜索全部类型</string>
-    <string name="chat_search_no_results">没有匹配的结果</string>
     <string name="chat_search_no_messages">没有匹配的消息</string>
     <string name="chat_search_unavailable">部分搜索结果暂时不可用</string>
     <string name="chat_search_message_unavailable">此消息已不可用</string>
@@ -40,4 +37,5 @@
     <string name="chat_search_connector_match">连接器</string>
     <string name="chat_search_count">%1$s 条结果</string>
     <string name="chat_search_count_at_least">至少 %1$s 条结果</string>
+    <string name="connector_search">搜索连接器</string>
 </resources>

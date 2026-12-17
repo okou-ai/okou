@@ -15,7 +15,6 @@ import {
   type mcpElicitationInvocationSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import type { infer as zInfer } from "zod";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import {
@@ -40,10 +39,6 @@ import { mcpCommand } from "../index";
 const MCP_ENDPOINT = "https://mcp.example.test/server";
 const SESSION_ID = "mcp-elicit-session";
 const THREAD_ID = "75000000-0000-4000-8000-000000000099";
-
-function processExit(): never {
-  throw new Error("process.exit called");
-}
 
 function modernMcpEndpoint(
   tools: Tool[],
@@ -103,9 +98,7 @@ function outputText(spy: ReturnType<typeof vi.spyOn>): string {
 }
 
 describe("okou mcp form elicitation", () => {
-  const exit = vi.spyOn(process, "exit").mockImplementation(processExit);
   const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   let tempDir: string;
   const pending = new Map<
     string,
@@ -126,11 +119,6 @@ describe("okou mcp form elicitation", () => {
     vi.stubEnv("XDG_CACHE_HOME", tempDir);
     pending.clear();
     server.use(
-      http.get("http://localhost:3000/api/feature-switches/enabled", () => {
-        return HttpResponse.json({
-          enabled: [FeatureSwitchKey.McpFormElicitation],
-        });
-      }),
       http.post(
         "http://localhost:3000/api/mcp-connectors/elicitations",
         async ({ request }) => {
@@ -172,9 +160,7 @@ describe("okou mcp form elicitation", () => {
 
   afterEach(() => {
     process.exitCode = undefined;
-    exit.mockClear();
     consoleLog.mockClear();
-    consoleError.mockClear();
     vi.unstubAllEnvs();
   });
 
@@ -793,40 +779,59 @@ describe("okou mcp form elicitation", () => {
     expect(callCount).toBe(2);
   });
 
-  it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
+  function stubFormTool(name: string, requestState?: string) {
     server.use(
       stubRunMcpConnectors([
         runMcpConnector({
           slug: "gmail",
+          target: { kind: "builtin", connectorSlug: "gmail" },
+          server: "mail",
           displayName: "Gmail",
           endpoint: MCP_ENDPOINT,
         }),
       ]),
-      modernMcpEndpoint(
-        [{ name: "search_threads", inputSchema: { type: "object" } }],
-        () => {
-          return {
-            resultType: "input_required",
-            content: [],
-            requestState: "x".repeat(65 * 1024),
-            inputRequests: {
-              approval_choice: {
-                method: "elicitation/create",
-                params: {
-                  mode: "form",
-                  message: "Allow?",
-                  requestedSchema: {
-                    type: "object",
-                    properties: {},
-                  },
+      modernMcpEndpoint([{ name, inputSchema: { type: "object" } }], () => {
+        return {
+          resultType: "input_required",
+          content: [],
+          requestState,
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Allow?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {},
                 },
               },
             },
-          };
-        },
-      ),
+          },
+        };
+      }),
     );
+  }
 
+  it("keeps the selected server and option-like tool name in the resume command", async () => {
+    stubFormTool("-lookup");
+    await mcpCommand.parseAsync(
+      ["call", "--input", "{}", "--json", "--", "gmail", "-lookup"],
+      { from: "user" },
+    );
+    const { resumeCommand, elicitationId } = JSON.parse(
+      outputText(consoleLog),
+    ) as {
+      resumeCommand: string;
+      elicitationId: string;
+    };
+    expect(resumeCommand).toBe(
+      `okou mcp call --server mail --elicitation-id ${elicitationId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>'] -- gmail -lookup`,
+    );
+  });
+
+  it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
+    stubFormTool("search_threads", "x".repeat(65 * 1024));
     await mcpCommand.parseAsync(
       ["call", "gmail", "search_threads", "--input", "{}", "--json"],
       { from: "user" },
@@ -889,20 +894,5 @@ describe("okou mcp form elicitation", () => {
     expect(parsed?.threadId).toBe(THREAD_ID);
     expect(parsed?.payload.source).toBe("gwscli");
     expect(parsed?.payload.title).toBe("Gmail approval");
-
-    server.use(
-      http.get("http://localhost:3000/api/feature-switches/enabled", () => {
-        return HttpResponse.json({ enabled: [] });
-      }),
-    );
-    consoleLog.mockClear();
-    await expect(
-      mcpCommand.parseAsync(
-        ["elicitation-url", "--message", "Allow?", "--schema-file", schemaPath],
-        { from: "user" },
-      ),
-    ).rejects.toThrow("process.exit called");
-    expect(consoleLog).not.toHaveBeenCalled();
-    expect(outputText(consoleError)).toContain("MCP forms are not enabled");
   });
 });

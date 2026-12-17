@@ -1,3 +1,5 @@
+import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeRequest } from "../services/pipe-grant";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
@@ -10,24 +12,17 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseAccessChangedEvent,
+  computerUseUpdateRequestedEvent,
   computerUseAccessRevokedEvent,
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
-  workspaceSkillsChangedEvent,
-  type RealtimeSubscription,
   type BrowserSessionChangedPayload,
   type SessionOutputDelta,
   type UserPreferenceChangedPayload,
 } from "@okouai/api-contracts/contracts/realtime";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
-import {
-  phoneUseChannel,
-  phoneUseResultChannel,
-  phoneUseResultChangedEvent,
-  phoneUseDevicesChangedEvent,
-} from "@okouai/api-contracts/contracts/phone-use";
 
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -89,6 +84,49 @@ function readLatency(data: unknown, timestamp: number): number | undefined {
     : undefined;
 }
 
+interface ComputerUseHostTarget {
+  readonly supportedCapabilities?: readonly string[];
+  readonly userId: string;
+  readonly orgId: string;
+  readonly hostId: string;
+  readonly connectionGeneration: number;
+}
+
+async function queryChannelPresenceWithTimeout(
+  channelName: string,
+  clientId: string,
+  unavailableMessage: string,
+  signal: AbortSignal,
+  onUnavailable?: () => void,
+) {
+  signal.throwIfAborted();
+  const result = await settleIncludingAbort(
+    awaitWithSignal(
+      ablyClient()
+        .channels.get(channelName)
+        .presence.get({ clientId, limit: 1 }),
+      AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+    ),
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    onUnavailable?.();
+    throw new HTTPException(503, {
+      res: Response.json(
+        {
+          error: {
+            code: "PROVIDER_UNAVAILABLE",
+            message: unavailableMessage,
+          },
+        },
+        { status: 503 },
+      ),
+      cause: result.error,
+    });
+  }
+  return result.value.items;
+}
+
 /** Presence is scoped to one registered Desktop connection, never a user-wide socket. */
 export async function computerUseHostPresence(
   target: {
@@ -99,61 +137,46 @@ export async function computerUseHostPresence(
   },
   signal: AbortSignal,
 ): Promise<HostAvailability> {
-  signal.throwIfAborted();
   const started = performance.now();
-  const request = async () => {
-    const members = await ablyClient()
-      .channels.get(
-        computerUseHostChannelName(
-          target.userId,
-          target.orgId,
-          target.id,
-          target.connectionGeneration,
-        ),
-      )
-      .presence.get({ clientId: target.userId, limit: 1 });
-    const present = members.items.length > 0;
-    L.debug("Computer-use presence queried", {
-      hostId: target.id,
-      connectionGeneration: target.connectionGeneration,
-      outcome: "ok",
-      present,
-      durationMs: performance.now() - started,
-    });
-    const member = members.items[0];
-    const ablyLatencyMs = member && readLatency(member.data, member.timestamp);
-    return ablyLatencyMs === undefined
-      ? { online: present }
-      : { online: present, ablyLatencyMs };
-  };
-  const result = await settleIncludingAbort(
-    awaitWithSignal(
-      request(),
-      AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+  const items = await queryChannelPresenceWithTimeout(
+    computerUseHostChannelName(
+      target.userId,
+      target.orgId,
+      target.id,
+      target.connectionGeneration,
     ),
+    target.userId,
+    "Computer-use presence is temporarily unavailable",
+    signal,
+    () => {
+      L.warn("Computer-use presence unavailable", {
+        hostId: target.id,
+        connectionGeneration: target.connectionGeneration,
+        outcome: "unavailable",
+        durationMs: performance.now() - started,
+      });
+    },
   );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    L.warn("Computer-use presence unavailable", {
-      hostId: target.id,
-      connectionGeneration: target.connectionGeneration,
-      outcome: "unavailable",
-      durationMs: performance.now() - started,
-    });
-    throw new HTTPException(503, {
-      res: Response.json(
-        {
-          error: {
-            code: "PROVIDER_UNAVAILABLE",
-            message: "Computer-use presence is temporarily unavailable",
-          },
-        },
-        { status: 503 },
-      ),
-      cause: result.error,
-    });
-  }
-  return result.value;
+  const present = items.length > 0;
+  L.debug("Computer-use presence queried", {
+    hostId: target.id,
+    connectionGeneration: target.connectionGeneration,
+    outcome: "ok",
+    present,
+    durationMs: performance.now() - started,
+  });
+  const member = items[0];
+  const ablyLatencyMs = member && readLatency(member.data, member.timestamp);
+  return ablyLatencyMs === undefined
+    ? { online: present }
+    : { online: present, ablyLatencyMs };
+}
+
+function rtcHostPrefix(hostId: string, generation: number) {
+  return `rtc-host:${hostId}:${generation}`;
+}
+function rtcClientPrefix(orgId: string, userId: string, session: string) {
+  return `rtc-client:${orgId}:${userId}:${session}`;
 }
 
 export async function createComputerUseHostRealtimeToken(
@@ -173,7 +196,13 @@ export async function createComputerUseHostRealtimeToken(
     target.connectionGeneration,
   );
   const token = await ablyClient().auth.createTokenRequest({
-    capability: { [channelName]: ["subscribe", "presence"] },
+    capability: {
+      [channelName]: ["subscribe", "presence"],
+      [`${rtcHostPrefix(target.hostId, target.connectionGeneration)}:*`]: [
+        "subscribe",
+        "history",
+      ],
+    },
     ttl: 60 * 60 * 1000,
     clientId: target.userId,
   });
@@ -193,7 +222,7 @@ function getUserOrgChannelName(userId: string, orgId: string): string {
   return `user-org:${userId}:${orgId}`;
 }
 
-function getBuiltInGenerationEventName(generationId: string): string {
+export function getBuiltInGenerationEventName(generationId: string): string {
   return `built-in-generation:${generationId}`;
 }
 
@@ -270,7 +299,6 @@ function platformRealtimeCapability(
     capability[getOrgChannelName(orgId)] = ["subscribe"];
     capability[getUserOrgChannelName(userId, orgId)] = ["subscribe"];
     capability[sessionOutputChannelName(userId, orgId, "*")] = ["subscribe"];
-    capability[`phone-use:${orgId}:${userId}:*`] = ["subscribe"];
     capability[`${computerUseHostChannelScope(userId, orgId)}:*`] = [
       "subscribe",
     ];
@@ -281,12 +309,19 @@ function platformRealtimeCapability(
 export async function createPlatformRealtimeJwt(
   userId: string,
   orgId: string | undefined,
+  rtcSession: string | undefined,
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const capability = platformRealtimeCapability(userId, orgId);
+  if (orgId && rtcSession) {
+    capability[`${rtcClientPrefix(orgId, userId, rtcSession)}:*`] = [
+      "subscribe",
+      "history",
+    ];
+  }
   const token = await new SignJWT({
     "x-ably-capability": JSON.stringify(capability),
     "x-ably-clientId": userId,
@@ -324,105 +359,131 @@ export async function createPlatformRealtimeToken(
   return tokenRequest;
 }
 
-/** Notify an online host immediately when its active workspaces change. */
-export function publishComputerUseWorkspacesChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly hostId: string;
-  readonly connectionGeneration: number;
-}): void {
-  const channelName = computerUseHostChannelName(
+function publishChannelEventSafely(
+  channelName: string,
+  event: string,
+  payload: unknown,
+  warningMessage: string,
+): void {
+  waitUntil(
+    tapError(
+      ablyClient().channels.get(channelName).publish(event, payload),
+      (error) => {
+        L.warn(warningMessage, { error, channelName });
+      },
+    ),
+  );
+}
+
+function publishComputerUseHostEventSafely(
+  target: ComputerUseHostTarget,
+  event: string,
+  payload: unknown,
+  warningMessage: string,
+): void {
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    waitUntil(
+      tapError(
+        nodeRequest(target, undefined, { name: event, data: payload }),
+        () => {
+          L.warn(warningMessage, { hostId: target.hostId });
+        },
+      ),
+    );
+    return;
+  }
+  publishChannelEventSafely(
+    computerUseHostChannelName(
+      target.userId,
+      target.orgId,
+      target.hostId,
+      target.connectionGeneration,
+    ),
+    event,
+    payload,
+    warningMessage,
+  );
+}
+
+// Only the server can publish to the current host generation. Never send
+// an executable, URL or installer arguments from the browser.
+export async function requestComputerUpdate(
+  target: ComputerUseHostTarget,
+  signal: AbortSignal,
+) {
+  const event = computerUseUpdateRequestedEvent;
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    return nodeRequest(target, signal, { name: event, data: null });
+  }
+  const channel = computerUseHostChannelName(
     target.userId,
     target.orgId,
     target.hostId,
     target.connectionGeneration,
   );
-  waitUntil(
-    tapError(
-      ablyClient()
-        .channels.get(channelName)
-        .publish(computerUseWorkspacesChangedEvent, null),
-      (error) => {
-        L.warn("Unable to publish computer-use workspaces change", {
-          error,
-          channelName,
-        });
-      },
-    ),
+  await ablyClient().channels.get(channel).publish(event, null);
+  return true;
+}
+
+/** Notify an online host immediately when its active workspaces change. */
+export function publishComputerUseWorkspacesChangedSafely(
+  target: ComputerUseHostTarget,
+): void {
+  publishComputerUseHostEventSafely(
+    target,
+    computerUseWorkspacesChangedEvent,
+    null,
+    "Unable to publish computer-use workspaces change",
   );
 }
 
 /** Notify an online host immediately when its remote device access changes. */
-export function publishComputerUseAccessChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly hostId: string;
-  readonly connectionGeneration: number;
-}): void {
-  const channelName = computerUseHostChannelName(
-    target.userId,
-    target.orgId,
-    target.hostId,
-    target.connectionGeneration,
-  );
-  waitUntil(
-    tapError(
-      ablyClient()
-        .channels.get(channelName)
-        .publish(computerUseAccessChangedEvent, null),
-      (error) => {
-        L.warn("Unable to publish computer-use access change", {
-          error,
-          channelName,
-        });
-      },
-    ),
+export function publishComputerUseAccessChangedSafely(
+  target: ComputerUseHostTarget,
+): void {
+  publishComputerUseHostEventSafely(
+    target,
+    computerUseAccessChangedEvent,
+    null,
+    "Unable to publish computer-use access change",
   );
 }
 
 /** Notify an online host immediately when its access or credential is revoked. */
-export function publishComputerUseAccessRevokedSafely(target: {
-  readonly agentsOnly?: boolean;
-  readonly userId: string;
-  readonly orgId: string;
-  readonly hostId: string;
-  readonly connectionGeneration: number;
-}): void {
-  const channelName = computerUseHostChannelName(
-    target.userId,
-    target.orgId,
-    target.hostId,
-    target.connectionGeneration,
-  );
-  waitUntil(
-    tapError(
-      ablyClient()
-        .channels.get(channelName)
-        .publish(
-          computerUseAccessRevokedEvent,
-          target.agentsOnly ? "agents" : null,
-        ),
-      (error) => {
-        L.warn("Unable to publish computer-use access revocation", {
-          error,
-          channelName,
-        });
-      },
-    ),
+export function publishComputerUseAccessRevokedSafely(
+  target: ComputerUseHostTarget & {
+    readonly agentsOnly?: boolean;
+    readonly service?: "control" | "network";
+  },
+): void {
+  publishComputerUseHostEventSafely(
+    target,
+    computerUseAccessRevokedEvent,
+    target.agentsOnly ? (target.service ?? "agents") : null,
+    "Unable to publish computer-use access revocation",
   );
 }
 
-// Each peer can write only its own SDP and read only its counterpart.
+// Each peer can publish only to the other peer's realtime channel.
 // No access to wake channels, other grants, or subsequent connections.
-export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
+export async function createNodeWebRtcTokens(
+  pipeId: string,
+  exp: number,
+  realtime: {
+    hostId: string;
+    generation: number;
+    orgId: string;
+    userId: string;
+    session: string;
+  },
+) {
   const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
   const issuedAt = Math.floor(now() / 1000);
   const key = new TextEncoder().encode(keySecret);
-  const sign = (publish: string, read: string) => {
+  const sign = (publish: string) => {
     return new SignJWT({
       "x-ably-capability": JSON.stringify({
         [publish]: ["publish"],
-        [read]: ["history"],
       }),
     })
       .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
@@ -430,17 +491,15 @@ export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
       .setExpirationTime(Math.min(exp, issuedAt + 30))
       .sign(key);
   };
-  const offer = `okou-rtc-${pipeId}-offer`;
-  const answer = `okou-rtc-${pipeId}-answer`;
-  const [client, host] = await Promise.all([
-    sign(offer, answer),
-    sign(answer, offer),
-  ]);
-  return { client, host };
+  const offer = `${rtcHostPrefix(realtime.hostId, realtime.generation)}:${pipeId}`;
+  const answer = `${rtcClientPrefix(realtime.orgId, realtime.userId, realtime.session)}:${pipeId}`;
+  const [client, host] = await Promise.all([sign(offer), sign(answer)]);
+  return { client, host, rtcChannels: { offer, answer } };
 }
 
 export interface ComputerUsePipeWakePayload {
   readonly webRtcToken?: string;
+  readonly rtcChannels?: { offer: string; answer: string };
   readonly pipeId: string;
   readonly sub: string;
   readonly port: number;
@@ -457,12 +516,7 @@ export interface ComputerUsePipeWakePayload {
  * Retries once on transient publish failure and never logs `hostSig`.
  */
 export async function publishComputerUsePipeWake(
-  target: {
-    readonly userId: string;
-    readonly orgId: string;
-    readonly hostId: string;
-    readonly connectionGeneration: number;
-  },
+  target: ComputerUseHostTarget,
   payload: ComputerUsePipeWakePayload,
 ): Promise<boolean> {
   const channelName = computerUseHostChannelName(
@@ -471,27 +525,23 @@ export async function publishComputerUsePipeWake(
     target.hostId,
     target.connectionGeneration,
   );
-  const first = await settle(
-    ablyClient()
-      .channels.get(channelName)
-      .publish(computerUsePipeWakeEvent, payload),
-  );
-  if (first.ok) {
-    return true;
-  }
-  const second = await settle(
-    ablyClient()
-      .channels.get(channelName)
-      .publish(computerUsePipeWakeEvent, payload),
-  );
-  if (second.ok) {
-    return true;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await settle(
+      ablyClient()
+        .channels.get(channelName)
+        .publish(computerUsePipeWakeEvent, payload),
+    );
+    if (result.ok) {
+      return true;
+    }
+    lastError = result.error;
   }
   L.warn("Unable to publish computer-use direct pipe wakeup", {
     hostId: target.hostId,
     channelName,
     mode: payload.mode,
-    error: second.error,
+    error: lastError,
   });
   return false;
 }
@@ -504,35 +554,6 @@ export async function createBuiltInGenerationRealtimeSubscription(
     channelName: getUserChannelName(userId),
     eventName: getBuiltInGenerationEventName(generationId),
     tokenRequest: await createPlatformUserRealtimeToken(userId),
-  };
-}
-
-async function createResultSubscription(
-  channelName: string,
-  eventName: string,
-  userId: string,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<RealtimeSubscription | undefined> {
-  const request = (async () => {
-    return await ablyClient().auth.createTokenRequest({
-      capability: { [channelName]: ["subscribe"] },
-      clientId: userId,
-      ttl: timeoutMs + 60_000,
-    });
-  })();
-  const token = await settle(awaitWithSignal(request, signal), signal);
-  if (!token.ok) {
-    // #38733: notification delivery is optional; the created operation remains readable.
-    L.warn("Unable to issue result subscription", {
-      channelName,
-    });
-    return undefined;
-  }
-  return {
-    channelName,
-    eventName,
-    tokenRequest: token.value,
   };
 }
 
@@ -587,7 +608,7 @@ export async function publishSessionOutputDelta(
   await ablyClient().channels.get(channelName).publish(delta.runId, delta);
 }
 
-function publishChatDatabaseSignal(
+export function publishChatDatabaseSignal(
   target: { readonly userId: string; readonly orgId: string },
   topic: string,
   payload: unknown = null,
@@ -622,20 +643,6 @@ export function publishWorkspacesChangedSafely(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, workspacesChangedEvent);
-}
-
-export function publishWorkspaceSkillsChangedSafely(
-  target: {
-    readonly userId: string;
-    readonly orgId: string;
-  },
-  workspaceId?: string,
-): Promise<void> {
-  return publishChatDatabaseSignal(
-    target,
-    workspaceSkillsChangedEvent,
-    workspaceId ? { workspaceId } : null,
-  );
 }
 
 /**
@@ -678,12 +685,22 @@ export function publishOnboardingRecommendationChangedSafely(
   return publishUserSignal([userId], "onboardingRecommendationChanged");
 }
 
+function publishOrgSignalSafely(orgId: string, topic: string): Promise<void> {
+  waitUntil(bestEffort(publishOrgSignal(orgId, topic)));
+  return Promise.resolve();
+}
+
+export function publishComputerAccessLimitChangedSafely(
+  orgId: string,
+): Promise<void> {
+  return publishOrgSignalSafely(orgId, "computerAccessLimitChanged");
+}
+
 /** Invalidate the aggregate Run capacity view after a committed state change. */
 export function publishRunQueueChangedForOrgSafely(
   orgId: string,
 ): Promise<void> {
-  waitUntil(bestEffort(publishOrgSignal(orgId, "runQueueChanged")));
-  return Promise.resolve();
+  return publishOrgSignalSafely(orgId, "runQueueChanged");
 }
 
 /**
@@ -691,18 +708,11 @@ export function publishRunQueueChangedForOrgSafely(
  * this topic to catch up its local thread-event view and reload derived thread
  * state. The payload is intentionally empty because the server is authoritative.
  */
-export async function publishThreadListChanged(target: {
+export function publishThreadListChanged(target: {
   readonly userId: string;
   readonly orgId: string;
 }): Promise<void> {
-  await publishChatDatabaseSignal(target, "threadListChanged");
-}
-
-export async function publishThreadListChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishThreadListChanged(target);
+  return publishChatDatabaseSignal(target, "threadListChanged");
 }
 
 /**
@@ -714,11 +724,11 @@ export async function publishThreadListChangedSafely(target: {
  * does not refetch them. Publish only after the change commits; the payload is
  * empty because the server is authoritative.
  */
-export async function publishChatIndicatorsChangedSafely(target: {
+export function publishChatIndicatorsChangedSafely(target: {
   readonly userId: string;
   readonly orgId: string;
 }): Promise<void> {
-  await publishChatDatabaseSignal(target, "chatIndicatorsChanged");
+  return publishChatDatabaseSignal(target, "chatIndicatorsChanged");
 }
 
 interface ChatThreadReadCursorUpdatedPayload {
@@ -731,11 +741,11 @@ interface ChatThreadReadCursorUpdatedPayload {
  * Tabs consume the payload to refresh their indicator snapshots and clear
  * matching optimistic read marks.
  */
-export async function publishChatThreadReadCursorUpdatedSafely(
+export function publishChatThreadReadCursorUpdatedSafely(
   target: { readonly userId: string; readonly orgId: string },
   payload: ChatThreadReadCursorUpdatedPayload,
 ): Promise<void> {
-  await publishChatDatabaseSignal(
+  return publishChatDatabaseSignal(
     target,
     "chatThreadReadCursorUpdated",
     payload,
@@ -747,96 +757,34 @@ export async function publishChatThreadReadCursorUpdatedSafely(
  * The catalog is server-owned, so every open client re-fetches it instead of
  * trying to reconstruct the new entry from the notification payload.
  */
-export async function publishPresentationTemplatesChangedForUserSafely(
+export function publishPresentationTemplatesChangedForUserSafely(
   userId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], "presentationTemplatesChanged");
+  return publishUserSignal([userId], "presentationTemplatesChanged");
 }
 
 export function publishPresentationTemplatesChangedForOrgSafely(
   orgId: string,
 ): Promise<void> {
-  waitUntil(
-    bestEffort(publishOrgSignal(orgId, "presentationTemplatesChanged")),
-  );
-  return Promise.resolve();
+  return publishOrgSignalSafely(orgId, "presentationTemplatesChanged");
 }
 
 /** Re-read authorization card eligibility after a committed thread/run change. */
-export async function publishDesktopShellAuthorizationChangedSafely(
+export function publishDesktopShellAuthorizationChangedSafely(
   userId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], "desktopShellAuthorizationChanged");
+  return publishUserSignal([userId], "desktopShellAuthorizationChanged");
 }
 
 /**
  * Notify an open chat thread that server-owned detail fields changed without a
  * request from that client. The client re-fetches the authoritative detail.
  */
-export async function publishChatThreadDetailChangedSafely(
+export function publishChatThreadDetailChangedSafely(
   userId: string,
   threadId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], `chatThreadDetailChanged:${threadId}`);
-}
-
-/**
- * Notify the chat message background sync that a new row was appended. It
- * refreshes IndexedDB and forwards newly fetched rows into visible threads, so
- * derived UI state (e.g. rendered chat messages) updates live.
- *
- * `syncThroughSeqId` is an optional watermark for the last row appended by the
- * publishing mutation. Clients that have already cached that sequence can
- * skip a delayed duplicate notification. Omit it when the batch boundary is
- * not known; payload-less events retain the unconditional catch-up behavior.
- *
- * Best-effort: a failed publish must not fail the mutation that triggered it.
- */
-export async function publishChatThreadMessageCreatedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly syncThroughSeqId?: number;
-}): Promise<void> {
-  await publishChatDatabaseSignal(
-    args,
-    `chatThreadMessageCreated:${args.threadId}`,
-    args.syncThroughSeqId === undefined
-      ? null
-      : { syncThroughSeqId: args.syncThroughSeqId },
-  );
-}
-
-/**
- * Notify open clients that settled usage for a chat thread changed (after run
- * completion or late usage settlement). Payload is intentionally empty — the
- * client re-fetches authoritative usage via `POST /api/chat-threads/:id/usage`.
- */
-export async function publishChatThreadUsageChangedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-}): Promise<void> {
-  await publishChatDatabaseSignal(
-    args,
-    `chatThreadUsageChanged:${args.threadId}`,
-  );
-}
-
-/**
- * Notify a chat thread's UI that its linked automation set changed (created,
- * deleted, enabled, or disabled). The chat-thread header automation menu
- * subscribes to this topic and refetches its thread-scoped list.
- *
- * Best-effort: a failed publish must not fail the automation mutation that
- * triggers it. Payload is intentionally empty — the client re-fetches the
- * authoritative list on any delivery.
- */
-export async function publishChatThreadAutomationsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  await publishUserSignal([userId], `chatThreadAutomationsChanged:${threadId}`);
+  return publishUserSignal([userId], `chatThreadDetailChanged:${threadId}`);
 }
 
 /**
@@ -850,10 +798,10 @@ export async function publishChatThreadAutomationsChangedSafely(
  * Best-effort: a failed publish must not fail the grant mutation that
  * triggers it.
  */
-export async function publishConnectorPermissionUpdatedSafely(
+export function publishConnectorPermissionUpdatedSafely(
   userId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], "connectorPermissionUpdated");
+  return publishUserSignal([userId], "connectorPermissionUpdated");
 }
 
 /**
@@ -861,21 +809,21 @@ export async function publishConnectorPermissionUpdatedSafely(
  * policy changed (approved or updated in any client). Payload is intentionally
  * empty so subscribers reload their authoritative policies.
  */
-export async function publishConnectorAccountAccessChangedSafely(
+export function publishConnectorAccountAccessChangedSafely(
   userId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], "connectorAccountAccessChanged");
+  return publishUserSignal([userId], "connectorAccountAccessChanged");
 }
 
 /**
  * Notify a chat thread that a Browser user-action request changed. The card
  * re-fetches the persisted request state after this best-effort signal.
  */
-export async function publishBrowserUserActionChangedSafely(
+export function publishBrowserUserActionChangedSafely(
   userId: string,
   threadId: string,
 ): Promise<void> {
-  await publishUserSignal([userId], `browserUserActionChanged:${threadId}`);
+  return publishUserSignal([userId], `browserUserActionChanged:${threadId}`);
 }
 
 /**
@@ -885,7 +833,7 @@ export async function publishBrowserUserActionChangedSafely(
  *
  * Best-effort: a failed publish must not fail browser resume or reclamation.
  */
-export async function publishBrowserSessionChangedSafely(
+export function publishBrowserSessionChangedSafely(
   userId: string,
   browser: {
     readonly threadId: string;
@@ -893,34 +841,7 @@ export async function publishBrowserSessionChangedSafely(
   },
 ): Promise<void> {
   const payload: BrowserSessionChangedPayload = browser;
-  await publishUserSignal([userId], "browserSessionChanged", payload);
-}
-
-/**
- * Notify a chat thread's UI that its visible workflow set changed. The slash
- * workflow composer subscribes to this topic and refetches the authoritative
- * agent-scoped workflow list.
- *
- * Best-effort: a failed publish must not fail the workflow mutation that
- * triggers it.
- */
-export async function publishChatThreadWorkflowsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  await publishUserSignal([userId], `chatThreadWorkflowsChanged:${threadId}`);
-}
-
-export async function publishBuiltInGenerationChanged(
-  userId: string,
-  generationId: string,
-  payload: unknown,
-): Promise<void> {
-  await publishUserSignal(
-    [userId],
-    getBuiltInGenerationEventName(generationId),
-    payload,
-  );
+  return publishUserSignal([userId], "browserSessionChanged", payload);
 }
 
 /** Bound the provider operation itself; the durable job owns retries and cancellation. */
@@ -974,11 +895,10 @@ export async function publishGetStartedProgressChanged(
 export async function publishOrgSignal(
   orgId: string,
   topic: string,
-  payload: unknown = null,
 ): Promise<void> {
   const client = ablyClient();
   const channel = client.channels.get(getOrgChannelName(orgId));
-  await channel.publish(topic, payload);
+  await channel.publish(topic, null);
   L.debug(`Published "${topic}" to org:${orgId}`);
 }
 
@@ -1037,119 +957,6 @@ export async function publishActiveInputToRunnerGroup(
   const channel = ablyClient().channels.get(`runner-group:${group}`);
   await channel.publish("active-input", { runId });
   L.debug(`Published active input ${runId} to runner-group:${group}`);
-}
-
-export async function createPhoneUseToken(
-  channel: string,
-  userId: string,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const result = await ablyClient().auth.createTokenRequest({
-    capability: { [channel]: ["subscribe", "presence"] },
-    ttl: 300_000,
-    clientId: userId,
-  });
-  signal.throwIfAborted();
-  return result;
-}
-export async function phoneUseDeviceIsPresent(
-  target: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly id: string;
-    readonly generation: number;
-  },
-  signal: AbortSignal,
-): Promise<boolean> {
-  signal.throwIfAborted();
-  const channel = phoneUseChannel(
-    target.orgId,
-    target.userId,
-    target.id,
-    target.generation,
-  );
-  const result = await settleIncludingAbort(
-    awaitWithSignal(
-      ablyClient()
-        .channels.get(channel)
-        .presence.get({ clientId: target.userId, limit: 1 }),
-      AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-    ),
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    throw new HTTPException(503, {
-      res: Response.json(
-        {
-          error: {
-            code: "PROVIDER_UNAVAILABLE",
-            message: "Phone presence is temporarily unavailable",
-          },
-        },
-        { status: 503 },
-      ),
-      cause: result.error,
-    });
-  }
-  return result.value.items.length > 0;
-}
-export function publishPhoneUseHint(
-  channel: string,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  waitUntil(
-    tapError(
-      ablyClient().channels.get(channel).publish("commands.changed", {}),
-      (error) => {
-        L.warn("Unable to publish phone command change", { channel, error });
-      },
-    ),
-  );
-  return Promise.resolve();
-}
-
-export function createPhoneUseResultSubscription(
-  target: { orgId: string; userId: string; id: string },
-  signal: AbortSignal,
-) {
-  return createResultSubscription(
-    phoneUseResultChannel(target.orgId, target.userId, target.id),
-    phoneUseResultChangedEvent,
-    target.userId,
-    300_000,
-    signal,
-  );
-}
-
-export function publishPhoneUseResultChanged(target: {
-  orgId: string;
-  userId: string;
-  id: string;
-}): void {
-  const channelName = phoneUseResultChannel(
-    target.orgId,
-    target.userId,
-    target.id,
-  );
-  waitUntil(
-    tapError(
-      ablyClient()
-        .channels.get(channelName)
-        .publish(phoneUseResultChangedEvent, null),
-      (error) => {
-        L.warn("Unable to publish phone result change", { channelName, error });
-      },
-    ),
-  );
-}
-
-export function publishPhoneUseDevicesChanged(target: {
-  orgId: string;
-  userId: string;
-}): Promise<void> {
-  return publishChatDatabaseSignal(target, phoneUseDevicesChangedEvent);
 }
 
 /** Invalidate the task read model after Stripe commits an offer, withdrawal or payment. */

@@ -1,40 +1,54 @@
+import { checkReverification$ } from "../auth/reverification";
+import { sql } from "drizzle-orm";
+import { writeDb$ } from "../external/db";
+import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import {
-  nodeWebRtcEnabled$,
-  webTerminalEnabled$,
-} from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
   NODE_DELEGATE_CAPABILITY,
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import {
   createNodeWebRtcTokens,
   publishComputerUsePipeWake,
 } from "../external/realtime";
+import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
 import {
   resolveBrowserNodeAccess$,
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
+import {
+  isTunnelV3Enabled,
+  resolveIrohRelaySession,
+  resolveTargetRelayUrls,
+} from "../services/iroh-transport";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 import {
   NODE_TICKET_TTL_SECONDS,
   nodeTicketPublicKeys,
   signNodeTicket,
 } from "../services/node-ticket";
-import { createPipeGrant, pipeRelayUrl } from "../services/pipe-grant";
+import {
+  createPipeGrant,
+  pipeRelayUrl,
+  nodeRequest,
+  nodeSignalUrl,
+} from "../services/pipe-grant";
 import type { RouteEntry } from "../route-entry";
 
 /** Browser relay pipes match the directory-pipe lifetime. */
@@ -98,9 +112,14 @@ type NodeAccess =
       readonly managed: boolean;
       readonly services: readonly RemoteService[];
       readonly webRtc: boolean;
-      readonly localPort: number | null;
+      readonly rendezvous: boolean;
+      readonly trickle: boolean;
+      readonly v3: boolean;
+      readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
+      readonly serviceSessions: boolean;
+      readonly service?: "control" | "network";
       readonly browser: boolean;
       readonly terminal: boolean;
       readonly ownerSession?: boolean;
@@ -115,118 +134,115 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
+function selectedService(
+  purpose?: "terminal" | "delegate" | "control" | "network",
+) {
+  return purpose === "control" || purpose === "network" ? purpose : undefined;
+}
+
 const resolveNodeAccess$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
     services: readonly RemoteService[] = [],
-    purpose?: "terminal" | "delegate",
+    purpose?: "terminal" | "delegate" | "control" | "network",
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     const terminal = purpose === "terminal";
+    const service = selectedService(purpose);
     const requiredCapability =
       purpose === "delegate"
         ? NODE_DELEGATE_CAPABILITY
         : NODE_TUNNEL_CAPABILITY;
-    if (
+    const isBrowserSession =
       auth.tokenType === "session" &&
-      requiredCapability !== NODE_DELEGATE_CAPABILITY
+      requiredCapability !== NODE_DELEGATE_CAPABILITY;
+    if (
+      !isBrowserSession &&
+      auth.tokenType !== "agent" &&
+      auth.tokenType !== "session"
     ) {
-      const access = await set(
-        resolveBrowserNodeAccess$,
-        {
-          orgId: auth.orgId,
-          userId: auth.userId,
-          targetHostId: connectionId,
-          terminal,
-          requiredCapability: NODE_TUNNEL_CAPABILITY,
-          remoteDesktop: services.includes("desktop"),
-          services: services.length ? services : ["fs"],
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      switch (access.status) {
-        case "not_found": {
-          return {
-            status: "denied",
-            response: notFound("Remote Device connection not found"),
-          };
-        }
-        case "device_access_required": {
-          return { status: "denied", response: deviceAccessRequired };
-        }
-        case "host_offline": {
-          return { status: "denied", response: hostOffline };
-        }
-        case "host_unsupported": {
-          return { status: "denied", response: hostUnsupported };
-        }
-        case "allowed": {
-          return {
-            status: "allowed",
-            hostId: access.hostId,
-            connectionGeneration: access.connectionGeneration,
-            ownerId: access.ownerId,
-            managed: access.managed,
-            services: services.length ? services : ["fs"],
-            webRtc: access.webRtc,
-            localPort: access.localPort,
-            maxTtlSeconds: access.maxTtlSeconds,
-            accessDeadline: access.accessDeadline,
-            browser: true,
-            terminal,
-            ownerSession: access.ownerSession,
-            runId: null,
-          };
-        }
-      }
-    }
-
-    if (auth.tokenType !== "agent" && auth.tokenType !== "session") {
       return { status: "denied", response: deviceAccessRequired };
     }
-    const runId = auth.tokenType === "agent" ? auth.runId : null;
-    const targetHostId = connectionId.toLowerCase();
-    const access = await set(
-      resolveGrantedNodeAccess$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        runId,
-        terminal,
-        services,
-        targetHostId,
-        requiredCapability,
-      },
-      signal,
-    );
+    const effectiveServices =
+      isBrowserSession && services.length === 0 ? (["fs"] as const) : services;
+    const runId =
+      !isBrowserSession && auth.tokenType === "agent" ? auth.runId : null;
+    const access = isBrowserSession
+      ? await set(
+          resolveBrowserNodeAccess$,
+          {
+            orgId: auth.orgId,
+            userId: auth.userId,
+            targetHostId: connectionId,
+            terminal,
+            requiredCapability: NODE_TUNNEL_CAPABILITY,
+            services: effectiveServices,
+          },
+          signal,
+        )
+      : await set(
+          resolveGrantedNodeAccess$,
+          {
+            orgId: auth.orgId,
+            userId: auth.userId,
+            runId,
+            service,
+            terminal,
+            services: effectiveServices,
+            targetHostId: connectionId.toLowerCase(),
+            requiredCapability,
+          },
+          signal,
+        );
     signal.throwIfAborted();
-    switch (access.status) {
-      case "not_authorized": {
-        return { status: "denied", response: deviceAccessRequired };
-      }
-      case "host_offline": {
-        return { status: "denied", response: hostOffline };
-      }
-      case "host_unsupported": {
-        return { status: "denied", response: hostUnsupported };
-      }
-      case "allowed": {
-        return {
-          ...access,
-          services,
-          maxTtlSeconds: access.maxTtlSeconds,
-          accessDeadline: access.accessDeadline,
-          browser: false,
-          runId,
-          terminal,
-        };
-      }
+    if (access.status === "not_found") {
+      return {
+        status: "denied",
+        response: notFound("Remote Device connection not found"),
+      };
     }
+    if (access.status === "not_authorized") {
+      return { status: "denied", response: deviceAccessRequired };
+    }
+    if (access.status === "host_offline") {
+      return { status: "denied", response: hostOffline };
+    }
+    if (access.status === "host_unsupported") {
+      return { status: "denied", response: hostUnsupported };
+    }
+    return {
+      status: "allowed",
+      hostId: access.hostId,
+      connectionGeneration: access.connectionGeneration,
+      ownerId: access.ownerId,
+      managed: access.managed,
+      services: effectiveServices,
+      webRtc: access.webRtc,
+      rendezvous: access.rendezvous,
+      trickle: access.trickle,
+      v3: access.v3,
+      irohTransport: access.irohTransport,
+      maxTtlSeconds:
+        "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
+      accessDeadline:
+        "accessDeadline" in access ? access.accessDeadline : undefined,
+      serviceSessions: access.serviceSessions,
+      service,
+      browser: isBrowserSession,
+      terminal,
+      ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
+      runId,
+    };
   },
 );
+
+const relayCityInner$ = command(({ get, set }, _signal: AbortSignal) => {
+  const { colo, locale } = get(queryOf(nodeTunnelContract.relayCity));
+  set(setResHeader$, "Cache-Control", "private, max-age=86400");
+  return { status: 200 as const, body: { city: relayCity(colo, locale) } };
+});
 
 const keysInner$ = command(({ set }, _signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "public, max-age=300");
@@ -256,6 +272,51 @@ function managedPort(access: NodeAccess) {
   );
 }
 
+function mapNodeTunnelServices(
+  services: readonly NodeTunnelService[] | undefined,
+): RemoteService[] {
+  return (
+    services?.map((service) => {
+      return serviceForScope[service];
+    }) ?? []
+  );
+}
+
+function hasDisallowedBrowserServices(
+  tokenType: string,
+  services: readonly NodeTunnelService[] | undefined,
+): boolean {
+  return (
+    tokenType !== "agent" &&
+    (services?.some((service) => {
+      return !isBrowserService(service);
+    }) ??
+      false)
+  );
+}
+
+function matchesService(
+  operations: readonly NodeTunnelService[] | undefined,
+  service: "control" | "network" | undefined,
+) {
+  if (!service) {
+    return true;
+  }
+  return (
+    operations?.length &&
+    operations.every((op) => {
+      return (op === "tcp") === (service === "network");
+    })
+  );
+}
+
+function canBundleWake(
+  services: readonly NodeTunnelService[],
+  control: boolean,
+) {
+  return control || (services.length === 1 && services[0] === "svc:resources");
+}
+
 const createTicketBody$ = bodyResultOf(nodeTunnelContract.createTicket);
 
 const createTicketInner$ = command(
@@ -268,12 +329,12 @@ const createTicketInner$ = command(
     }
 
     const auth = get(organizationAuthContext$);
-    if (
-      auth.tokenType !== "agent" &&
-      body.data.services.some((service) => {
-        return !isBrowserService(service);
-      })
-    ) {
+    const query = get(queryOf(nodeTunnelContract.createTicket));
+    const service = query.service;
+    if (!matchesService(body.data.services, service)) {
+      return deviceAccessRequired;
+    }
+    if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
       return servicesNotAllowed;
     }
 
@@ -281,21 +342,23 @@ const createTicketInner$ = command(
       resolveNodeAccess$,
       body.data.connectionId,
       signal,
-      body.data.services.map((scope) => {
-        return serviceForScope[scope];
-      }),
+      mapNodeTunnelServices(body.data.services),
+      service,
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
       return access.response;
     }
 
-    const runId = access.status === "allowed" ? access.runId : null;
+    if (service && !access.serviceSessions) {
+      return hostUnsupported;
+    }
+    const port = managedPort(access);
     const thread =
-      runId && !managedPort(access)
+      access.runId && !port
         ? await set(
             resolveRunThreadContext$,
-            { orgId: auth.orgId, userId: auth.userId, runId },
+            { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
             signal,
           )
         : null;
@@ -305,19 +368,38 @@ const createTicketInner$ = command(
       orgId: auth.orgId,
       userId: auth.userId,
       scope: body.data.services,
-      managedPort: managedPort(access),
+      service,
+      managedPort: port,
       ownerSession: access.ownerSession === true,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
+
+    const pipe =
+      access.browser &&
+      canBundleWake(body.data.services, access.service === "control") &&
+      query.wake === "resources"
+        ? await set(
+            wakePipe$,
+            access,
+            { rtcSession: query.rtcSession, rtcSocket: query.rtcSocket },
+            signal,
+          )
+        : undefined;
+    signal.throwIfAborted();
+    if (pipe && pipe.status !== 200) {
+      return pipe;
+    }
     return {
       status: 200 as const,
       body: {
+        ...(service ? { service } : {}),
+        ...(pipe ? { grant: pipe.body } : {}),
         ticket,
         ticketExp,
         nodeId: access.hostId,
-        localPort: access.localPort,
-        ...(managedPort(access) ? { managed: true as const } : {}),
+        localPort: null,
+        ...(port ? { managed: true as const } : {}),
         ...(thread ? { threadId: thread.threadId } : {}),
         ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
       },
@@ -327,6 +409,153 @@ const createTicketInner$ = command(
 
 const createPipeBody$ = bodyResultOf(nodeTunnelContract.createPipe);
 
+const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
+
+function v3HostUnsupported() {
+  return {
+    status: 409 as const,
+    body: {
+      error: {
+        code: "HOST_UNSUPPORTED",
+        message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
+      },
+    },
+  };
+}
+
+function v3IrohTransportUnavailable() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_TRANSPORT_UNAVAILABLE",
+        message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
+      },
+    },
+  };
+}
+
+function v3IrohRelayUnavailable() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_RELAY_UNAVAILABLE",
+        message:
+          "Unable to resolve Okou iroh relays or issue a relay auth token.",
+      },
+    },
+  };
+}
+
+const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(connectV3Body$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+
+  const auth = get(organizationAuthContext$);
+  const { service } = get(queryOf(nodeTunnelContract.connectV3));
+  if (!matchesService(body.data.services, service)) {
+    return deviceAccessRequired;
+  }
+  if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
+    return servicesNotAllowed;
+  }
+
+  const access = await set(
+    resolveNodeAccess$,
+    body.data.connectionId,
+    signal,
+    mapNodeTunnelServices(body.data.services),
+    service,
+  );
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    return access.response;
+  }
+  if (service && !access.serviceSessions) {
+    return hostUnsupported;
+  }
+  const featureFlags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!isTunnelV3Enabled(featureFlags) || !access.v3) {
+    return v3HostUnsupported();
+  }
+  if (!access.irohTransport?.endpointId) {
+    return v3IrohTransportUnavailable();
+  }
+
+  const targetEndpointId = access.irohTransport.endpointId;
+  const relaySession = await resolveIrohRelaySession(
+    { userId: auth.userId, orgId: auth.orgId },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!relaySession) {
+    return v3IrohRelayUnavailable();
+  }
+  const relayUrls = resolveTargetRelayUrls(
+    access.irohTransport.relayUrls,
+    relaySession.relayUrls,
+  );
+  if (relayUrls.length === 0) {
+    return v3IrohRelayUnavailable();
+  }
+  const { relayToken } = relaySession;
+  const directAddrs = [...access.irohTransport.directAddrs];
+  const managed = access.managed === true;
+  const thread =
+    access.runId && !managed
+      ? await set(
+          resolveRunThreadContext$,
+          { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
+          signal,
+        )
+      : null;
+  signal.throwIfAborted();
+
+  // Tunnel v3 binds tickets to the target iroh Ed25519 EndpointId (`eid`) rather
+  // than a legacy V2 relay port, so omit `managedPort` (`link: relay:...`).
+  const { ticket, ticketExp } = signNodeTicket({
+    nodeId: access.hostId,
+    orgId: auth.orgId,
+    userId: auth.userId,
+    scope: body.data.services,
+    service,
+    ownerSession: access.ownerSession === true,
+    maxTtlSeconds: access.maxTtlSeconds,
+    accessDeadline: access.accessDeadline,
+    endpointId: targetEndpointId,
+  });
+
+  return {
+    status: 200 as const,
+    body: {
+      ...(service ? { service } : {}),
+      ticket,
+      ticketExp,
+      target: {
+        nodeId: access.hostId,
+        endpointId: targetEndpointId,
+        relayUrls: [...relayUrls],
+        relayToken,
+        directAddrs,
+      },
+      ...(managed ? { managed: true as const } : {}),
+      ...(thread ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
+    },
+  };
+});
+
 const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(createPipeBody$);
@@ -335,23 +564,26 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
 
-  const requested =
-    body.data.services?.map((service) => {
-      return serviceForScope[service];
-    }) ?? [];
   if (
-    get(organizationAuthContext$).tokenType !== "agent" &&
-    body.data.services?.some((service) => {
-      return !isBrowserService(service);
-    })
+    hasDisallowedBrowserServices(
+      get(organizationAuthContext$).tokenType,
+      body.data.services,
+    )
   ) {
     return servicesNotAllowed;
+  }
+  const { rtcSession, rtcSocket, service } = get(
+    queryOf(nodeTunnelContract.createPipe),
+  );
+  if (!matchesService(body.data.services, service)) {
+    return deviceAccessRequired;
   }
   const access = await set(
     resolveNodeAccess$,
     body.data.connectionId,
     signal,
-    requested,
+    mapNodeTunnelServices(body.data.services),
+    service,
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -362,50 +594,181 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return deviceAccessRequired;
   }
 
-  return set(wakePipe$, access, undefined, signal);
+  if (service && !access.serviceSessions) {
+    return hostUnsupported;
+  }
+  return set(wakePipe$, access, { rtcSession, rtcSocket }, signal);
 });
 
 const desktopBody$ = bodyResultOf(nodeTunnelContract.openDesktop);
 
-const terminalBody$ = bodyResultOf(nodeTunnelContract.openTerminal);
-function pairedService(terminal: boolean) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    if (terminal && !(await get(webTerminalEnabled$))) {
-      return deviceAccessRequired;
-    }
-    const body = await get(terminal ? terminalBody$ : desktopBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
+const authorizeInteractive$ = command(
+  async (
+    { get, set },
+    connectionId: string,
+    terminal: boolean,
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    // The API observes pairing issuance, not subsequent RTC or relay activity.
+    const recordAccess = async (status: number) => {
+      if (auth.tokenType !== "session") {
+        return;
+      }
+      const event = auditEventSql({
+        orgId: auth.orgId,
+        userId: auth.userId,
+        type: "remote_device",
+        action: "connection.accessed",
+        outcome:
+          status === 200
+            ? "success"
+            : status === 403 || status === 404
+              ? "denied"
+              : "failure",
+        deviceId: connectionId,
+        connectionId: connectionId,
+        connectionKind: "desktop",
+        details: auditDetailsSql({
+          operation: terminal ? "terminal" : "remote_desktop",
+          status,
+        }),
+      });
+      await set(writeDb$).execute(sql`SELECT ${event}`);
+      signal.throwIfAborted();
+    };
+    if (auth.tokenType === "session") {
+      const denied = await set(
+        checkReverification$,
+        terminal ? "terminal" : "remoteDesktop",
+      );
+      signal.throwIfAborted();
+      if (denied) {
+        await recordAccess(denied.status);
+        signal.throwIfAborted();
+        return { error: denied };
+      }
     }
     const access = await set(
       resolveNodeAccess$,
-      body.data.connectionId,
+      connectionId,
       signal,
       [terminal ? "exec" : "desktop"],
       terminal ? "terminal" : undefined,
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
-      return access.response;
+      await recordAccess(access.response.status);
+      signal.throwIfAborted();
+      return { error: access.response };
     }
 
-    const auth = get(organizationAuthContext$);
+    return { access, auth, recordAccess };
+  },
+);
+const pairBody$ = bodyResultOf(nodeTunnelContract.pairStream);
+const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(pairBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const terminal = body.data.operation === "terminal";
+  const result = await set(
+    authorizeInteractive$,
+    body.data.connectionId,
+    terminal,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (result.error) {
+    return result.error;
+  }
+  const { auth, access, recordAccess } = result;
+  if (!access.serviceSessions || !access.ownerSession) {
+    return hostUnsupported;
+  }
+  const pairId = randomUUID();
+  const pairingKey = randomBytes(32).toString("base64url");
+  const target = terminal ? "svc:terminal" : "svc:screen";
+  // Only the authenticated host receives the secret. Bind each one-shot
+  // pairing to the user, live session, operation and request.
+  const published = await nodeRequest(
+    {
+      hostId: access.hostId,
+      connectionGeneration: access.connectionGeneration,
+    },
+    signal,
+    {
+      name: "pairStream",
+      data: {
+        ticketId: `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`,
+        pairingKey,
+      },
+    },
+  );
+  signal.throwIfAborted();
+  await recordAccess(published ? 200 : 503);
+  signal.throwIfAborted();
+  if (!published) {
+    return {
+      status: 503 as const,
+      body: {
+        error: { code: "PAIRING_FAILED", message: "Could not notify the node" },
+      },
+    };
+  }
+  return { status: 200 as const, body: { pairId, pairingKey } };
+});
+const terminalBody$ = bodyResultOf(nodeTunnelContract.openTerminal);
+function pairedService(terminal: boolean) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const body = await get(terminal ? terminalBody$ : desktopBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const result = await set(
+      authorizeInteractive$,
+      body.data.connectionId,
+      terminal,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.error) {
+      return result.error;
+    }
+    const { auth, access, recordAccess } = result;
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
     const ticket = signNodeTicket({
       nodeId: access.hostId,
       orgId: auth.orgId,
       userId: auth.userId,
-      scope: terminal ? ["svc:terminal"] : ["svc:vnc"],
+      scope: terminal ? ["svc:terminal"] : ["svc:screen"],
       managedPort: managedPort(access),
       ownerSession: access.ownerSession === true,
       ticketId,
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
-    const pipe = await set(wakePipe$, access, { ticketId, pairingKey }, signal);
+    const { rtcSession, rtcSocket } = get(
+      queryOf(
+        terminal
+          ? nodeTunnelContract.openTerminal
+          : nodeTunnelContract.openDesktop,
+      ),
+    );
+    const pipe = await set(
+      wakePipe$,
+      access,
+      { desktop: { ticketId, pairingKey }, rtcSession, rtcSocket },
+      signal,
+    );
+    signal.throwIfAborted();
+    await recordAccess(pipe.status);
     signal.throwIfAborted();
     if (pipe.status !== 200) {
       return pipe;
@@ -416,9 +779,10 @@ function pairedService(terminal: boolean) {
         authorization: {
           ...ticket,
           nodeId: access.hostId,
-          localPort: access.localPort,
+          localPort: null,
         },
         grant: pipe.body,
+        ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
       },
     };
@@ -437,28 +801,19 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (!(await get(nodeWebRtcEnabled$))) {
-    return notFound("Node delegation unavailable");
-  }
-  signal.throwIfAborted();
   const { connectionId, services } = body.data;
   const access = await set(
     resolveNodeAccess$,
     connectionId,
     signal,
-    services.map((scope) => {
-      return serviceForScope[scope];
-    }),
+    mapNodeTunnelServices(services),
     "delegate",
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
     return access.response;
   }
-  if (access.status !== "allowed") {
-    return deviceAccessRequired;
-  }
-  const pipe = await set(wakePipe$, access, undefined, signal, true);
+  const pipe = await set(wakePipe$, access, { delegated: true }, signal);
   signal.throwIfAborted();
   if (pipe.status !== 200) {
     return pipe;
@@ -506,13 +861,68 @@ function invalidGrant(
   );
 }
 
+function supportsTrickle(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  delegated?: boolean,
+) {
+  return access.browser && access.webRtc && access.trickle && !delegated;
+}
+
+// Remove legacy Ably and old viewer negotiation once the replacement
+// clients are live, enforced floors exclude older builds and old hosts drain.
+async function signaling(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  grant: ReturnType<typeof createPipeGrant>,
+  auth: { orgId: string; userId: string },
+  {
+    enabled,
+    socket,
+    session,
+  }: { enabled: boolean; socket?: string; session?: string },
+) {
+  const host = {
+    hostId: access.hostId,
+    connectionGeneration: access.connectionGeneration,
+  };
+  if (enabled && access.rendezvous && socket) {
+    // Older viewers expect a waiting relay. A grouped browser requests
+    // a fresh relay wake only if the prepared offer fails.
+    return {
+      directSocket: nodeSignalUrl(host, grant.pipeId, grant.exp),
+      directOnly:
+        access.service === "control" ? { directOnly: true as const } : {},
+    };
+  }
+  if (enabled && !access.rendezvous && session) {
+    return {
+      rtc: await createNodeWebRtcTokens(grant.pipeId, grant.exp, {
+        hostId: access.hostId,
+        generation: access.connectionGeneration,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        session,
+      }),
+    };
+  }
+  return {};
+}
+
 const wakePipe$ = command(
   async (
     { get, set },
     access: Extract<NodeAccess, { status: "allowed" }>,
-    desktop: { ticketId: string; pairingKey: string } | undefined,
+    {
+      desktop,
+      delegated,
+      rtcSocket,
+      rtcSession,
+    }: {
+      desktop?: { ticketId: string; pairingKey: string };
+      delegated?: boolean;
+      rtcSocket?: "1";
+      rtcSession?: string;
+    },
     signal: AbortSignal,
-    delegated?: boolean,
   ) => {
     const auth = get(organizationAuthContext$);
     const grant = createPipeGrant({
@@ -532,7 +942,11 @@ const wakePipe$ = command(
           pipeId: grant.pipeId,
           // Owner pipes are still tracked for unbinding and membership changes.
           // Agent service revocations only match pipes carrying grant names.
-          services: access.ownerSession ? [] : [...new Set(access.services)],
+          services: access.browser
+            ? []
+            : access.service === "control"
+              ? ["exec", "fs", "desktop", "resources"]
+              : [...new Set(access.services)],
           expiresAt: new Date(grant.exp * 1000),
         },
         signal,
@@ -542,41 +956,52 @@ const wakePipe$ = command(
         access.hostId,
         signal,
         access.services,
-        access.terminal ? "terminal" : delegated ? "delegate" : undefined,
+        access.terminal ? "terminal" : delegated ? "delegate" : access.service,
       );
       signal.throwIfAborted();
       if (invalidGrant(access, fresh, grant.exp)) {
         return deviceAccessRequired;
       }
     }
-    const useWebRtc = access.webRtc && (await get(nodeWebRtcEnabled$));
+    const target = {
+      hostId: access.hostId,
+      connectionGeneration: access.connectionGeneration,
+    };
     signal.throwIfAborted();
-    const rtc = useWebRtc
-      ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
-      : undefined;
-    signal.throwIfAborted();
-    const relayUrl = pipeRelayUrl();
-    const published = await publishComputerUsePipeWake(
+    const { directSocket, rtc, directOnly } = await signaling(
+      access,
+      grant,
+      auth,
       {
-        userId: access.ownerId,
-        orgId: auth.orgId,
-        hostId: access.hostId,
-        connectionGeneration: access.connectionGeneration,
-      },
-      {
-        pipeId: grant.pipeId,
-        sub: grant.sub,
-        port: grant.port,
-        exp: grant.exp,
-        hostSig: grant.hostSig,
-        ...(rtc ? { webRtcToken: rtc.host } : {}),
-        ...(desktop ? { desktop } : {}),
-        mode: "tunnel",
-        relayUrl,
+        enabled: supportsTrickle(access, delegated),
+        socket: rtcSocket,
+        session: rtcSession,
       },
     );
     signal.throwIfAborted();
-    if ((desktop || delegated) && !published) {
+    const relayUrl = pipeRelayUrl();
+    const wake = {
+      pipeId: grant.pipeId,
+      sub: grant.sub,
+      port: grant.port,
+      exp: grant.exp,
+      hostSig: grant.hostSig,
+      ...(rtc ? { webRtcToken: rtc.host, rtcChannels: rtc.rtcChannels } : {}),
+      ...(desktop ? { desktop } : {}),
+      mode: "tunnel" as const,
+      relayUrl,
+    };
+    const published = access.rendezvous
+      ? await nodeRequest(target, signal, {
+          name: "pipeWake",
+          data: { ...wake, ...directOnly, direct: !!directSocket },
+        })
+      : await publishComputerUsePipeWake(
+          { ...target, userId: access.ownerId, orgId: auth.orgId },
+          wake,
+        );
+    signal.throwIfAborted();
+    if ((access.rendezvous || desktop || delegated) && !published) {
       return {
         status: 503 as const,
         body: {
@@ -598,7 +1023,11 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         clientSig: grant.clientSig,
-        ...(rtc ? { webRtcToken: rtc.client } : {}),
+        ...directOnly,
+        ...(directSocket ? { rtcSocket: directSocket } : {}),
+        ...(rtc
+          ? { webRtcToken: rtc.client, rtcChannels: rtc.rtcChannels }
+          : {}),
         relayUrl,
       },
     };
@@ -615,6 +1044,12 @@ const nodeTunnelAuth = {
   requiredCapability: "computer-use:shell:write",
 } as const;
 
+const sessionTunnelAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
+
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
   {
@@ -623,8 +1058,16 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   },
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
+    route: nodeTunnelContract.relayCity,
+    handler: authRoute(sessionTunnelAuth, relayCityInner$),
+  },
+  {
     route: nodeTunnelContract.createTicket,
     handler: authRoute(nodeTunnelAuth, createTicketInner$),
+  },
+  {
+    route: nodeTunnelContract.pairStream,
+    handler: authRoute(sessionTunnelAuth, pairStream$),
   },
   {
     route: nodeTunnelContract.openTerminal,
@@ -632,17 +1075,14 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   },
   {
     route: nodeTunnelContract.openDesktop,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        accept: ["session"],
-      },
-      openDesktopInner$,
-    ),
+    handler: authRoute(sessionTunnelAuth, openDesktopInner$),
   },
   {
     route: nodeTunnelContract.createPipe,
     handler: authRoute(nodeTunnelAuth, createPipeInner$),
+  },
+  {
+    route: nodeTunnelContract.connectV3,
+    handler: authRoute(nodeTunnelAuth, connectV3Inner$),
   },
 ];

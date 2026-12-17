@@ -1,3 +1,7 @@
+import {
+  customConnectorVisibleTo,
+  connectorAccess,
+} from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
   isIntegrationManagedCustomConnector,
@@ -10,12 +14,11 @@ import { and, eq } from "drizzle-orm";
 import { db$ } from "../external/db";
 import {
   normaliseCustomConnectorRow,
-  serialiseCustomConnector,
+  serialiseCustomConnectorWithManagedStatus,
 } from "./custom-connector.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import {
   createCustomConnectorConnectedConnections,
-  customConnectorDefinitionConnectedAccount,
   createCustomConnectorValueMarkers,
 } from "./custom-connector-credential-access.service";
 
@@ -55,7 +58,12 @@ export function createCustomConnectorList(
           eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
         ),
       )
-      .where(eq(orgCustomConnectors.orgId, args.orgId))
+      .where(
+        and(
+          eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
+        ),
+      )
       .orderBy(orgCustomConnectors.displayName);
     return connectorRows.map((row) => {
       return normaliseCustomConnectorRow(row.connector, row.oauthConfig);
@@ -78,27 +86,21 @@ export function createCustomConnectorList(
   const connectedConnections$ =
     createCustomConnectorConnectedConnections(managedOwner$);
   return computed(async (get): Promise<readonly CustomConnectorResponse[]> => {
+    const scope = get(scope$);
     const [definitions, markers, connectedConnections] = await Promise.all([
       get(definitions$),
       get(markers$),
       get(connectedConnections$),
     ]);
     return definitions.map((definition) => {
-      if (!isIntegrationManagedCustomConnector(definition)) {
-        return serialiseCustomConnector({ row: definition });
-      }
-      const connectedAccount = customConnectorDefinitionConnectedAccount({
-        connectedConnections,
+      const response = serialiseCustomConnectorWithManagedStatus({
         definition,
+        valueMarkers: markers,
+        connectedConnections,
       });
-      return serialiseCustomConnector({
-        row: definition,
-        managedStatus: {
-          valueMarkers: markers,
-          connectedAccountId: connectedAccount?.id ?? null,
-          connectedAccountUpdatedAt: connectedAccount?.updatedAt,
-        },
-      });
+      return !isIntegrationManagedCustomConnector(definition)
+        ? { ...response, ...connectorAccess(definition, scope.userId) }
+        : response;
     });
   });
 }

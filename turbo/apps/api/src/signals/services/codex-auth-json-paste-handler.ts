@@ -13,13 +13,23 @@ import {
   isCodexAuthJsonShapeError,
   isCodexAuthJsonFreePlanError,
 } from "./codex-auth-json-parser";
-import { fetchCodexUsageMetadata } from "./codex-usage.service";
+import {
+  fetchCodexUsageMetadata,
+  isCodexUsageRequestError,
+} from "./codex-usage.service";
 import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
 import { logger } from "../../lib/log";
-import { settle, tapError, throwIfAbort } from "../utils";
+import { now } from "../../lib/time";
+import { settle, throwIfAbort } from "../utils";
+
+const L = logger("api:personal-model-providers");
 
 interface CodexImport {
   readonly orgId: string;
@@ -33,7 +43,6 @@ interface CodexImport {
 // Paste and device sign-in store the four derived secrets, never the raw auth.json.
 export const importCodexAuthJson$ = command(
   async ({ set }, args: CodexImport, signal: AbortSignal) => {
-    const log = logger("api:personal-model-providers");
     const logContext = { orgId: args.orgId, userId: args.userId };
 
     const pasteResult = await settle(
@@ -45,26 +54,38 @@ export const importCodexAuthJson$ = command(
           });
         };
         invalidateExpiry();
-        const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-          logContext,
-          "connect",
-        );
-        const usageMetadata =
-          (await tapError(
-            fetchCodexUsageMetadata(
-              {
-                accessToken: parsed.accessToken,
-                accountId: parsed.accountId,
-                idToken: parsed.idToken,
-                readResetCreditExpiry,
-              },
-              signal,
-            ),
-            () => {
-              signal.throwIfAborted();
-              return undefined;
+        const usageResult = await settle(
+          fetchCodexUsageMetadata(
+            {
+              accessToken: parsed.accessToken,
+              accountId: parsed.accountId,
+              idToken: parsed.idToken,
+              readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
+                logContext,
+                "connect",
+              ),
             },
-          )) ?? null;
+            signal,
+          ),
+          signal,
+        );
+        signal.throwIfAborted();
+        const usageMetadata = usageResult.ok ? usageResult.value : null;
+        const usageAuthRejected =
+          !usageResult.ok &&
+          isCodexUsageRequestError(usageResult.error) &&
+          usageResult.error.status === 401;
+        const usageRetryAfterMs =
+          !usageResult.ok && isCodexUsageRequestError(usageResult.error)
+            ? usageResult.error.status === 401
+              ? usageAuthRetryAfterMs(now())
+              : usageResult.error.status === 429
+                ? usageRateLimitRetryAfterMs(
+                    usageResult.error.retryAfter,
+                    now(),
+                  )
+                : undefined
+            : undefined;
 
         const upserted = await set(
           upsertPersonalModelProviderAccount$,
@@ -87,7 +108,7 @@ export const importCodexAuthJson$ = command(
               accountEmail:
                 usageMetadata?.accountEmail ??
                 extractCodexAccountEmailFromIdToken(parsed.idToken),
-              tokenExpiresAt: parsed.tokenExpiresAt,
+              tokenExpiresAt: usageAuthRejected ? null : parsed.tokenExpiresAt,
               workspaceName:
                 usageMetadata?.workspaceName ?? parsed.workspaceName,
               planType: usageMetadata?.planType ?? parsed.planType,
@@ -98,11 +119,18 @@ export const importCodexAuthJson$ = command(
                     subscriptionNextResetAt:
                       usageMetadata.subscriptionNextResetAt,
                   }
-                : {}),
+                : usageRetryAfterMs !== undefined
+                  ? {
+                      subscriptionUsageCache: {
+                        usageRetryAfterMs,
+                      },
+                    }
+                  : {}),
             },
           },
           signal,
         ).finally(invalidateExpiry);
+        signal.throwIfAborted();
         if ("status" in upserted && !args.authSession) {
           throw new Error(upserted.body.error.message);
         }
@@ -118,17 +146,14 @@ export const importCodexAuthJson$ = command(
     const { error } = pasteResult;
     throwIfAbort(error);
     if (isCodexAuthJsonFreePlanError(error)) {
-      log.debug(
-        "rejected personal codex auth_json paste: free plan",
-        logContext,
-      );
+      L.debug("rejected personal codex auth_json paste: free plan", logContext);
       return createErrorResponse(
         "CODEX_FREE_PLAN_REJECTED",
         "ChatGPT free plan is not supported — upgrade to Plus or higher.",
       );
     }
     if (isCodexAuthJsonShapeError(error)) {
-      log.warn("rejected personal codex auth_json paste: shape", {
+      L.warn("rejected personal codex auth_json paste: shape", {
         ...logContext,
         errorMessage: error.message,
       });

@@ -13,6 +13,11 @@ on:
         type: string
         default: warm
   workflow_call:
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
     inputs:
       mode:
         type: string
@@ -31,8 +36,11 @@ env:
 jobs:
   measure:
     name: ${{ inputs.label }}
+    concurrency:
+      group: ${{ inputs.mode == 'seed' && github.ref == 'refs/heads/main' && 'ios-archive-cache-main' || format('ios-measure-{0}-{1}', github.run_id, inputs.label) }}
+      cancel-in-progress: false
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.mode == 'seed' && 30 || 15 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
@@ -43,15 +51,36 @@ jobs:
       GIT_CONFIG_KEY_0: http.version
       GIT_CONFIG_VALUE_0: HTTP/1.1
     steps:
+      - name: Require main for shared Release cache measurements
+        if: inputs.mode != 'baseline' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run the persistent cache experiment on main"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Pin archive inputs and start measurement
         run: python3 ops/ios-archive-cache/measure.py prepare
+      - name: Seed Release archive caches
+        id: seed
+        if: inputs.mode == 'seed'
+        uses: ./.github/actions/setup-ios-build-cache/seed-archive
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+        with:
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          build-log: ${{ env.IOS_ARCHIVE_MEASUREMENT_DIR }}/build.log
       - name: Restore persistent Release archive caches
         id: cache
-        if: inputs.mode != 'baseline'
+        if: inputs.mode == 'warm'
         uses: ./.github/actions/setup-ios-build-cache
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         with:
           target: archive
       - name: Require exact warm cache reuse
@@ -61,28 +90,15 @@ jobs:
           COMPILATION_HIT: ${{ steps.cache.outputs.compilation-hit }}
         run: test "$DEPENDENCIES_HIT" = true && test "$COMPILATION_HIT" = true
       - name: Build and validate a fresh device Release archive
+        if: inputs.mode != 'seed'
         shell: bash
         run: |
           set -euo pipefail
           bash ios/scripts/build-archive.sh 2>&1 | tee "$IOS_ARCHIVE_MEASUREMENT_DIR/build.log"
-      # Diagnostic writes are scoped to this dispatch ref by GitHub's cache service.
-      # Normal shared-cache writers remain restricted to main in ios-build-cache.yml.
-      - name: Save Release dependency cache
-        if: inputs.mode == 'seed' && steps.cache.outputs.dependencies-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache.outputs.dependencies-path }}
-          key: ${{ steps.cache.outputs.dependencies-key }}
-      - name: Save Release compiler cache
-        if: inputs.mode == 'seed' && steps.cache.outputs.compilation-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache.outputs.compilation-path }}
-          key: ${{ steps.cache.outputs.compilation-key }}
       - name: Record measurements including cache saves
         env:
-          IOS_CACHE_DEPENDENCIES_HIT: ${{ steps.cache.outputs.dependencies-hit }}
-          IOS_CACHE_COMPILATION_HIT: ${{ steps.cache.outputs.compilation-hit }}
+          IOS_CACHE_DEPENDENCIES_HIT: ${{ steps.seed.outputs.dependencies-hit || steps.cache.outputs.dependencies-hit }}
+          IOS_CACHE_COMPILATION_HIT: ${{ steps.seed.outputs.compilation-hit || steps.cache.outputs.compilation-hit }}
         run: python3 ops/ios-archive-cache/measure.py report
       - name: Retain archive measurements
         if: always()

@@ -1,12 +1,9 @@
 import { cardCallbackIds } from "./card-callback-ids.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
-import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
+import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
-import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { isConnectorChangedPayloadFor } from "../connector-change.ts";
-import { setAblyPayloadLoop$ } from "../realtime.ts";
 import {
   connectorSlugSchema,
   type ConnectorSlug,
@@ -21,10 +18,7 @@ import type {
   CustomConnectorResponse,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
-import {
-  connectorCatalogItemBySlug,
-  withMemberAccount,
-} from "../external/connectors.ts";
+import { withMemberAccount } from "../external/connectors.ts";
 import {
   connectBuiltinConnectorNoAuth$,
   connectBuiltinConnectorOAuthAuthCode$,
@@ -101,7 +95,6 @@ interface ConnectorSignalState {
 
 export type CatalogConnectorSignals = CatalogConnectorActionDescriptor &
   ConnectorSignalState & {
-    readonly subscribe$: Command<void, [AbortSignal]>;
     readonly catalogItem$: Computed<
       Promise<PlatformConnectorCatalogStatusItem | null>
     >;
@@ -123,7 +116,6 @@ export type ExactReconnectConnectorSignals =
       Promise<ReconnectConnectorStatus<PlatformConnectorCatalogStatusItem>>
     >;
     readonly activate$: Command<Promise<void>, [AbortSignal]>;
-    readonly subscribe$: Command<void, [AbortSignal]>;
   };
 
 export type CustomReconnectConnectorSignals =
@@ -497,11 +489,12 @@ function requireCompletedCatalogAccount(
 
 function createCatalogConnectorActivation(
   descriptor: CatalogConnectorActionDescriptor,
+  catalogItem$: CatalogConnectorSignals["catalogItem$"],
   readAccount$: ReadCatalogAccountCommand,
   finishConnection$: FinishConnection,
 ): CatalogConnectorSignals["activate$"] {
-  return command(async ({ set }, signal: AbortSignal) => {
-    const connector = await set(readAccount$, undefined, signal);
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const connector = await get(catalogItem$);
     signal.throwIfAborted();
     if (!connector) {
       return;
@@ -575,29 +568,11 @@ function createCatalogConnectorActivation(
 
 function createCatalogConnectorSignals(
   descriptor: CatalogConnectorActionDescriptor,
+  shared: ThreadConnectorSignals,
 ): CatalogConnectorSignals {
-  const definition$ = connectorCatalogItemBySlug(descriptor.connectorSlug);
-  const accountChanges = createBuiltinConnectorAccountInvalidation(
-    descriptor.connectorSlug,
-  );
-  const catalogItem$ = computed(async (get) => {
-    get(accountChanges.revision$);
-    const definition = await get(definition$);
-    if (!definition) {
-      return null;
-    }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connections({
-        query: {
-          kind: "builtin",
-          connectorSlug: descriptor.connectorSlug,
-          limit: 1,
-          includeScopeMismatch: "true",
-        },
-      }),
-      [200],
-    );
-    return withMemberAccount(definition, result.body.defaultConnection);
+  const { definition$, catalogItem$ } = shared.target({
+    kind: "builtin",
+    connectorSlug: descriptor.connectorSlug,
   });
   const readAccount$ = command(
     async (
@@ -605,7 +580,7 @@ function createCatalogConnectorSignals(
       expectedAction: ActiveCatalogConnectorAction | undefined,
       signal: AbortSignal,
     ) => {
-      const definition = await get(definition$);
+      const definition = definition$ && (await get(definition$));
       signal.throwIfAborted();
       if (!definition) {
         return null;
@@ -636,6 +611,7 @@ function createCatalogConnectorSignals(
   );
   const activate$ = createCatalogConnectorActivation(
     descriptor,
+    catalogItem$,
     readAccount$,
     finishConnection$,
   );
@@ -646,67 +622,26 @@ function createCatalogConnectorSignals(
     connected$,
     complete$,
     activate$,
-    subscribe$: accountChanges.subscribe$,
   };
-}
-
-function createBuiltinConnectorAccountInvalidation(
-  connectorSlug: ConnectorSlug,
-) {
-  const revision$ = state(0);
-  const invalidate$ = command(({ set }) => {
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
-    return false;
-  });
-  const receive$ = command(({ set }, payload: unknown): boolean => {
-    if (isConnectorChangedPayloadFor(payload, connectorSlug)) {
-      set(invalidate$);
-    }
-    return false;
-  });
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyPayloadLoop$,
-      {
-        topic: "connector:changed",
-        loopCommand$: receive$,
-      },
-      signal,
-    );
-  });
-  return { revision$, invalidate$, subscribe$ };
 }
 
 function createExactReconnectConnectorSignals(
   descriptor: ExactReconnectConnectorActionDescriptor,
+  shared: ThreadConnectorSignals,
 ): ExactReconnectConnectorSignals {
-  const catalogItem$ = connectorCatalogItemBySlug(descriptor.connectorSlug);
-  const accountChanges = createBuiltinConnectorAccountInvalidation(
-    descriptor.connectorSlug,
-  );
+  const { definition$, connection } = shared.target({
+    kind: "builtin",
+    connectorSlug: descriptor.connectorSlug,
+  });
+  const { connection$ } = connection(descriptor.connectionId);
   const status$ = computed(async (get) => {
-    get(accountChanges.revision$);
-    const catalogItem = await get(catalogItem$);
+    const catalogItem = definition$ && (await get(definition$));
     if (!catalogItem) {
       return { kind: "unavailable" as const };
     }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connection({
-        params: { connectionId: descriptor.connectionId },
-        query: { kind: "builtin", connectorSlug: descriptor.connectorSlug },
-      }),
-      [200, 404],
-    );
-    if (result.status === 404) {
-      return { kind: "unavailable" as const };
-    }
-    const account = result.body;
+    const account = await get(connection$);
     if (
-      account.id.toLowerCase() !== descriptor.connectionId.toLowerCase() ||
-      account.target.kind !== "builtin" ||
-      account.target.connectorSlug !== descriptor.connectorSlug ||
+      !account ||
       !catalogItem.authMethods.some((method) => {
         return (
           method.id === account.authMethod && method.grantKind !== "managed"
@@ -723,7 +658,6 @@ function createExactReconnectConnectorSignals(
   });
 
   const activate$ = command(async ({ get, set }, signal: AbortSignal) => {
-    set(accountChanges.invalidate$);
     const status = await get(status$);
     signal.throwIfAborted();
     if (status.kind !== "ready") {
@@ -746,6 +680,7 @@ function createExactReconnectConnectorSignals(
             account: { intent: "reconnect", connectionId: status.account.id },
             connectorLabel: status.connector.label,
             connectorIcon: status.connector.icon,
+            displayAccount: status.account,
           },
         },
         signal,
@@ -771,46 +706,31 @@ function createExactReconnectConnectorSignals(
     ...descriptor,
     status$,
     activate$,
-    subscribe$: accountChanges.subscribe$,
   };
 }
 
 /** The inline card and its standalone link verify the same account and authorization attempt. */
 export function createCustomReconnectConnectorSignals(
   descriptor: CustomReconnectConnectorActionDescriptor,
+  shared: ThreadConnectorSignals,
 ): CustomReconnectConnectorSignals {
-  const revision$ = state(0);
+  const { connection$ } = shared
+    .target({ kind: "custom", customConnectorId: descriptor.customConnectorId })
+    .connection(descriptor.connectionId);
   const status$ = computed(async (get) => {
-    get(revision$);
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.id.toLowerCase() === descriptor.customConnectorId;
     });
     if (!connector || isIntegrationManagedCustomConnector(connector)) {
       return { kind: "unavailable" as const };
     }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connection({
-        params: { connectionId: descriptor.connectionId },
-        query: { kind: "custom", customConnectorId: connector.id },
-      }),
-      [200, 404],
-    );
-    if (
-      result.status === 404 ||
-      result.body.id.toLowerCase() !== descriptor.connectionId ||
-      result.body.target.kind !== "custom" ||
-      result.body.target.customConnectorId.toLowerCase() !==
-        descriptor.customConnectorId
-    ) {
-      return { kind: "unavailable" as const };
-    }
-    return { kind: "ready" as const, account: result.body, connector };
+    const account = await get(connection$);
+    return account
+      ? { kind: "ready" as const, account, connector }
+      : { kind: "unavailable" as const };
   });
   const { finishConnection$ } = createConnectorContinuation(descriptor);
   const activate$ = command(async ({ get, set }, signal: AbortSignal) => {
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
     const status = await get(status$);
     signal.throwIfAborted();
     if (status.kind !== "ready") {
@@ -823,6 +743,7 @@ export function createCustomReconnectConnectorSignals(
         {
           id: connector.id,
           account: { intent: "reconnect", connectionId: account.id },
+          displayAccount: account,
         },
         signal,
       );
@@ -981,16 +902,17 @@ function createCustomConnectorSignals(
 
 function createConnectorSignals(
   descriptor: ConnectorActionDescriptor,
+  shared: ThreadConnectorSignals,
 ): ConnectorSignals {
   switch (descriptor.kind) {
     case "catalog": {
-      return createCatalogConnectorSignals(descriptor);
+      return createCatalogConnectorSignals(descriptor, shared);
     }
     case "catalog-reconnect": {
-      return createExactReconnectConnectorSignals(descriptor);
+      return createExactReconnectConnectorSignals(descriptor, shared);
     }
     case "custom-reconnect": {
-      return createCustomReconnectConnectorSignals(descriptor);
+      return createCustomReconnectConnectorSignals(descriptor, shared);
     }
     case "custom": {
       return createCustomConnectorSignals(descriptor);
@@ -999,20 +921,18 @@ function createConnectorSignals(
 }
 
 export function createConnectorCardSignalsRegistry(
+  shared: ThreadConnectorSignals,
   receipts$: CardInputReceipts,
 ): ConnectorCardSignalsRegistry {
-  const subscribeCustom$ = command(() => {
-    return undefined;
-  });
   return createCardSignalsRegistry(
     (descriptor: ConnectorActionDescriptor) => {
       return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
     },
     (descriptor) => {
-      return createConnectorSignals(withCardReceipt(descriptor, receipts$));
-    },
-    (signals) => {
-      return "subscribe$" in signals ? signals.subscribe$ : subscribeCustom$;
+      return createConnectorSignals(
+        withCardReceipt(descriptor, receipts$),
+        shared,
+      );
     },
   );
 }

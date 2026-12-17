@@ -118,6 +118,63 @@ runner_e2e_connect_manual_connector() {
     printf '%s\n' "$response"
 }
 
+runner_e2e_connect_no_auth_connector() {
+    local connector_slug="$1"
+    local auth_method="$2"
+    local existing_connection_id="${3:-}"
+    local account payload response returned_connection_id
+    if [[ -n "$existing_connection_id" ]]; then
+        account=$(jq -nc \
+            --arg connectionId "$existing_connection_id" \
+            '{intent: "reconnect", connectionId: $connectionId}')
+    else
+        account='{"intent":"add"}'
+    fi
+    payload=$(jq -nc \
+        --arg authMethod "$auth_method" \
+        --argjson account "$account" \
+        '{authMethod: $authMethod, account: $account}')
+    local grant_status=0
+    response=$(runner_api_curl "/api/connectors/${connector_slug}/no-auth" \
+        -X POST \
+        -d "$payload") || grant_status=$?
+    if ((grant_status != 0)); then
+        # Report only fixed API error codes, never raw response bodies.
+        local diagnostic
+        diagnostic=$(jq -er '
+            .error as $error |
+            ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
+             "PROVIDER_UNAVAILABLE", "INTERNAL_SERVER_ERROR"] as $codes |
+            if ($codes | index($error.code)) != null then $error.code else "REQUEST_FAILED" end
+        ' <<<"$response" 2>/dev/null) || diagnostic="REQUEST_FAILED"
+        printf 'No-auth connector grant failed: %s\n' "$diagnostic" >&2
+        return "$grant_status"
+    fi
+    returned_connection_id=$(jq -er \
+        '.connectionId | select(type == "string" and length > 0)' \
+        <<<"$response") || return
+
+    if [[ -n "$existing_connection_id" ]]; then
+        [[ "$returned_connection_id" == "$existing_connection_id" ]] || return
+    else
+        local default_payload default_response
+        default_payload=$(jq -nc \
+            --arg connectorSlug "$connector_slug" \
+            '{target: {kind: "builtin", connectorSlug: $connectorSlug}}')
+        default_response=$(runner_api_curl \
+            "/api/connector-accounts/${returned_connection_id}/default" \
+            -X POST \
+            -d "$default_payload") || return
+        jq -e \
+            --arg connectionId "$returned_connection_id" \
+            '.id == $connectionId and .isDefault == true' \
+            <<<"$default_response" \
+            >/dev/null || return
+    fi
+
+    printf '%s\n' "$response"
+}
+
 runner_e2e_delete_connector_account() {
     local connector_slug="$1"
     local connection_id="$2"
@@ -427,7 +484,7 @@ runner_e2e_network_logs() {
     dataset="$(_runner_axiom_dataset_name "sandbox-telemetry-network")"
     start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
     apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time asc | limit 500"
-    _runner_axiom_query "$apl"
+    _runner_axiom_query "$apl" "${2:-}"
 }
 
 runner_e2e_wait_for_chat_text() {
@@ -510,52 +567,68 @@ runner_e2e_wait_for_firewall_log() {
     local expected_secrets="$4"
     local expected_url_rewrite="${5:-ignore}"
     local timeout_seconds="${6:-90}"
+    local method="${7:-}" url="${8:-}"
     local started_at=$SECONDS
-    local last_logs='[]'
-    local failed_logs='[]'
+    local deadline=$((started_at + timeout_seconds))
+    local remaining logs outcome
+    local attempts=0 read_errors=0 timeouts=0 last_read_exit=0 empty=0 nonmatching=0
+    local reason="no matching event"
 
-    while ((SECONDS - started_at < timeout_seconds)); do
-        if last_logs=$(runner_e2e_network_logs "$run_id" 2>&1); then
-            if jq -e \
+    while true; do
+        remaining=$((deadline - SECONDS))
+        ((remaining > 0)) || break
+        ((attempts += 1))
+        if logs=$(runner_e2e_network_logs "$run_id" "$remaining" 2>/dev/null); then
+            outcome=$(jq -er \
                 --arg firewallName "$firewall_name" \
                 --arg host "$host" \
+                --arg method "$method" --arg url "$url" \
                 --arg expectedUrlRewrite "$expected_url_rewrite" \
-                --argjson expectedSecrets "$expected_secrets" \
-                'any(.[];
-                    .firewall_name == $firewallName and
-                    .host == $host and
-                    .action == "ALLOW" and
-                    (.firewall_error // null) == null and
-                    (((.auth_resolved_secrets // []) | sort) == ($expectedSecrets | sort)) and
-                    ($expectedUrlRewrite == "ignore" or
-                        .auth_url_rewrite == ($expectedUrlRewrite == "true")))' \
-                <<<"$last_logs" >/dev/null; then
-                printf '%s\n' "$last_logs"
-                return 0
-            fi
-
-            if failed_logs=$(jq -ce \
-                --arg firewallName "$firewall_name" \
-                --arg host "$host" '
-                    [ .[]
-                    | select(
+                --argjson expectedSecrets "$expected_secrets" '
+                    def requested:
                         .firewall_name == $firewallName and
                         .host == $host and
-                        (.firewall_error // null) != null
-                    ) ]
-                    | select(length > 0)' \
-                <<<"$last_logs"); then
-                echo "Firewall ${firewall_name@Q} on ${host@Q} reported an error for run ${run_id}" >&2
-                echo "Matching network telemetry: ${failed_logs}" >&2
-                echo "Last network telemetry: ${last_logs}" >&2
-                return 1
+                        ($method == "" or .method == $method) and
+                        ($url == "" or .url == $url);
+                    def authorized:
+                        .action == "ALLOW" and .firewall_error == null and
+                        (.auth_resolved_secrets | type == "array" and
+                            sort == ($expectedSecrets | sort)) and
+                        ($expectedUrlRewrite == "ignore" or
+                            .auth_url_rewrite == ($expectedUrlRewrite == "true"));
+                    if length == 0 then "empty"
+                    elif any(.[]; requested and authorized) then "match"
+                    elif any(.[]; requested and .firewall_error != null) then "firewall_error"
+                    else "nonmatching"
+                    end' <<<"$logs") || return 1
+            case "$outcome" in
+                match)
+                    # Other assertions inspect the full batch for credential leaks and wrong hosts.
+                    printf '%s\n' "$logs"
+                    return 0
+                    ;;
+                firewall_error) reason="firewall error"; break ;;
+                empty) ((empty += 1)) ;;
+                nonmatching) ((nonmatching += 1)) ;;
+            esac
+        else
+            last_read_exit=$?
+            ((read_errors += 1))
+            if ((last_read_exit == 28)); then
+                ((timeouts += 1))
             fi
         fi
-        sleep 2
+        remaining=$((deadline - SECONDS))
+        ((remaining > 0)) || break
+        sleep "$((remaining < 2 ? remaining : 2))"
     done
 
-    echo "Timed out waiting for firewall ${firewall_name@Q} on ${host@Q} for run ${run_id}" >&2
-    echo "Last network telemetry: ${last_logs}" >&2
+    if ((read_errors > 0 && read_errors == attempts)); then
+        reason="Axiom read failed"
+    fi
+    echo "Firewall ${firewall_name@Q} on ${host@Q} for run ${run_id}: ${reason}" \
+        "elapsed=$((SECONDS - started_at))s attempts=$attempts read_errors=$read_errors" \
+        "timeouts=$timeouts last_read_exit=$last_read_exit empty=$empty nonmatching=$nonmatching" >&2
     return 1
 }
 
@@ -605,5 +678,44 @@ runner_e2e_wait_for_firewall_transition() {
 
     echo "Timed out waiting for firewall transition ${firewall_name@Q} on ${url@Q} for run ${run_id}" >&2
     echo "Last network telemetry: ${last_logs}" >&2
+    return 1
+}
+
+# The mock persists the input before running the shell command. Read the
+# native rollout containing this turn, even if Home has other sessions.
+runner_e2e_codex_session_probe() {
+    local marker="$1"
+    printf "python3 - '%s' <<'PY'\n" "$marker"
+    cat <<'SCRIPT'
+import json, os, pathlib, sys
+home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
+marker = sys.argv[1]
+matches = []
+for path in (home / "sessions").rglob("*.jsonl"):
+    with path.open() as stream:
+        header = json.loads(next(stream))
+        if any(marker in line for line in stream):
+            matches.append(header["payload"]["id"])
+session, = matches
+print(f"{marker}={session}")
+PY
+SCRIPT
+}
+
+runner_e2e_codex_session_from_output() {
+    local response
+    response="$(_wait_for_runner_chat_completion "$1" "$2" 30)" || return 1
+    runner_e2e_read_codex_session "$response" "$3"
+}
+
+runner_e2e_read_codex_session() {
+    local line
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^$2=([0-9a-f-]{36})$ ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+    done <<<"$1"
+    echo "# Missing Codex session for $2" >&2
     return 1
 }

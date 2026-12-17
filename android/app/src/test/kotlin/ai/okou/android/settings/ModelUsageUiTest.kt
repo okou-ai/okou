@@ -4,6 +4,9 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.UserPreferences
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import androidx.compose.ui.input.key.Key
@@ -12,17 +15,22 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,7 +74,7 @@ class ModelUsageUiTest {
         InstrumentationRegistry.getInstrumentation().resetInTouchMode()
     }
 
-    private fun openModelUsage(keyboard: Boolean = false) {
+    private fun openModelUsage(keyboard: Boolean = false, beforeOpen: () -> Unit = {}) {
         if (keyboard) {
             InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
             compose.activityRule.scenario.recreate()
@@ -74,6 +82,7 @@ class ModelUsageUiTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText("Model usage"), 10_000)
+        beforeOpen()
         val row = compose.onNodeWithText("Model usage").performScrollTo()
         if (keyboard) {
             row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
@@ -114,6 +123,74 @@ class ModelUsageUiTest {
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Model usage") and isFocused(), 10_000)
+    }
+
+    @Test
+    fun rejectedTimezoneKeepsTodaysTokyoUsageWithoutReloading() {
+        openUsageDuringTimezoneSave { throw ApiFailure.Http(400, "BAD_REQUEST", null, null) }
+
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(SettingsR.string.settings_timezone_save_failed)),
+            10_000,
+        )
+        compose.onNodeWithText("170K").assertIsDisplayed()
+        assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
+    }
+
+    @Test
+    fun savedTimezoneReloadsTodayOnceForLosAngeles() {
+        openUsageDuringTimezoneSave { save -> save() }
+        assertLosAngelesReload()
+    }
+
+    @Test
+    fun savedTimezoneReloadsTodayWhileMorningBriefRepairIsPending() {
+        openUsageDuringTimezoneSave { save ->
+            val _ = save()
+            throw ApiFailure.Http(409, "CONFLICT", null, null)
+        }
+        assertLosAngelesReload()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed)),
+            10_000,
+        )
+    }
+
+    private fun openUsageDuringTimezoneSave(respond: (() -> UserPreferences) -> UserPreferences) {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        app.preferenceWrite = { update, save ->
+            if (update.timezone == "America/Los_Angeles") started.complete(Unit)
+            release.await()
+            respond(save)
+        }
+        try {
+            openModelUsage {
+                val row = hasText("Time zone") and isEnabled()
+                compose.waitUntilExactlyOneExists(row, 10_000)
+                compose.onNode(row).performScrollTo().performClick()
+                compose.onNode(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
+                val losAngeles = hasText("Los Angeles", substring = true)
+                compose.onNode(losAngeles and isSelectable()).performClick()
+                compose.onNode(row and losAngeles).assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.runOnIdle { started.isCompleted } }
+            }
+            assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    private fun assertLosAngelesReload() {
+        compose.waitForIdle()
+        compose.waitUntil(10_000) { app.fixture.modelUsageReads.size >= 2 }
+        compose.waitUntilExactlyOneExists(hasText("170K"), 10_000)
+        assertEquals(
+            listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles"),
+            app.fixture.modelUsageReads.toList(),
+        )
     }
 
     @Test

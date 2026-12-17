@@ -15,7 +15,7 @@ test("debug-connector-catalog-001 the debug catalog identifies its release and s
     return respond(200, {
       catalog: {
         catalogVersion: "3.21.0",
-        schemaVersion: 4,
+        schemaVersion: 5,
         catalogDigest: digest,
       },
     });
@@ -40,7 +40,7 @@ test("debug-connector-catalog-001 the debug catalog identifies its release and s
   for (const [label, value] of [
     ["Version", "3.21.0"],
     ["Catalog hash", digest],
-    ["Schema version", "4"],
+    ["Schema version", "5"],
   ] as const) {
     expect(
       catalog.getByText(label, { selector: "dt" }).nextElementSibling

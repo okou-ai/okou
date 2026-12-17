@@ -1,24 +1,20 @@
+import { object, string, number, literal } from "zod";
+import { resolvePurchasePromotion } from "../services/stripe-billing-helpers";
+import { settle } from "../utils";
 import { command } from "ccstate";
-import { billingConcurrencyCheckoutContract } from "@okouai/api-contracts/contracts/billing";
-
-import { optionalEnv } from "../../lib/env";
-import { billingRedirectAllowed } from "../../lib/billing-redirect";
-import { nowDate } from "../../lib/time";
 import {
-  badRequestMessage,
-  conflict,
-  providerUnavailable,
-} from "../../lib/error";
-import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
-import { bodyResultOf } from "../context/request";
+  type ConcurrencySubscriptionChangePreviewResponse,
+  billingConcurrencyCheckoutContract,
+} from "@okouai/api-contracts/contracts/billing";
+
+import { billingRedirectAllowed } from "../../lib/billing-redirect";
+import { badRequestMessage, conflict } from "../../lib/error";
+import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
-import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
-import { asc } from "drizzle-orm";
 import {
   activeConcurrencyPriceId,
-  activeConcurrencySubscriptionPredicate,
+  selectActiveConcurrencySubscriptions,
   type ActiveConcurrencySubscription,
 } from "../services/org-concurrency-entitlements.service";
 import {
@@ -26,25 +22,26 @@ import {
   orgPlanSubscriptionId$,
   startConcurrencyPurchase$,
 } from "../services/billing-checkout.service";
-import { previewConcurrencySubscriptionChange$ } from "../services/billing-concurrency-subscription.service";
-import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
 import {
-  revalidateBillingPurchase,
+  previewStripeConcurrencySubscriptionChange$,
+  previewConcurrencySubscriptionChange$,
+} from "../services/billing-concurrency-subscription.service";
+import {
+  createBillingPreviewToken,
+  parseBillingPreviewToken,
+  parseBillingPaymentMethodPreviewToken,
+} from "../services/billing-purchase-preview-token.service";
+import {
+  revalidateBillingPaymentMethodPreview,
   routeBillingPurchasePreview,
   type BillingPurchasePaymentMethod,
 } from "../services/billing-payment-method.service";
-import { getStripeClient } from "../external/stripe-client";
+import { getStripeClient, stripeErrorInfo } from "../external/stripe-client";
 import type { RouteEntry } from "../route-entry";
-
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can buy concurrency",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+import {
+  billingPreviewReturnUrlError,
+  stripeBillingAdminJsonRoute,
+} from "./billing-clerk-rate-limit";
 
 type ConcurrencyPurchaseTarget =
   | {
@@ -65,28 +62,19 @@ const loadConcurrencyPurchaseTarget$ = command(
     if (capabilities?.canBuyConcurrency !== true) {
       return {
         ok: false,
-        message: "Additional concurrency is only available for Team workspaces",
+        message:
+          "Additional cloud computers are only available for Team workspaces",
       };
     }
     const priceId = activeConcurrencyPriceId();
     if (!priceId) {
-      return { ok: false, message: "Concurrency price not configured" };
+      return { ok: false, message: "Cloud computer price not configured" };
     }
-    const rows = await get(db$)
-      .select({
-        id: orgConcurrencySubscriptions.stripeSubscriptionId,
-        quantity: orgConcurrencySubscriptions.slots,
-        currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
-        cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
-        scheduledQuantity: orgConcurrencySubscriptions.scheduledSlots,
-        scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
-      })
-      .from(orgConcurrencySubscriptions)
-      .where(activeConcurrencySubscriptionPredicate(orgId, nowDate()))
-      .orderBy(
-        asc(orgConcurrencySubscriptions.createdAt),
-        asc(orgConcurrencySubscriptions.stripeSubscriptionId),
-      );
+    const rows = await selectActiveConcurrencySubscriptions(
+      get(db$),
+      orgId,
+      nowDate(),
+    );
     signal.throwIfAborted();
     const subscriptions = rows.filter((row) => {
       return row.quantity > 0;
@@ -98,7 +86,7 @@ const loadConcurrencyPurchaseTarget$ = command(
       return {
         ok: false,
         message:
-          "Restore the existing concurrency subscription before buying more slots",
+          "Restore the existing cloud computer subscription before adding more cloud computers",
       };
     }
     return { ok: true, priceId, existingSubscription };
@@ -162,6 +150,47 @@ const loadConcurrencyPaymentPreview$ = command(
   },
 );
 
+function concurrencyCheckoutErrorResponse(
+  reason:
+    | "invalid_quantity"
+    | "missing_plan_subscription"
+    | "not_found"
+    | "canceling"
+    | "no_change"
+    | "pending_update"
+    | "plan_ending",
+) {
+  switch (reason) {
+    case "invalid_quantity": {
+      return badRequestMessage("You can add up to 1000 cloud computers");
+    }
+    case "missing_plan_subscription":
+    case "not_found": {
+      return badRequestMessage(
+        "An active Plan subscription is required to add cloud computers",
+      );
+    }
+    case "canceling": {
+      return badRequestMessage(
+        "Restore the cloud computer subscription before adding more cloud computers",
+      );
+    }
+    case "no_change": {
+      return badRequestMessage("Choose a different number of cloud computers");
+    }
+    case "pending_update": {
+      return conflict(
+        "Complete the pending cloud computer update before adding cloud computers",
+      );
+    }
+    case "plan_ending": {
+      return conflict(
+        "Your Plan is scheduled to end before this cloud computer change can take effect. Restore your Plan first, then try again.",
+      );
+    }
+  }
+}
+
 const revalidateConcurrencyPaymentPreview$ = command(
   async (
     { set },
@@ -172,168 +201,167 @@ const revalidateConcurrencyPaymentPreview$ = command(
       readonly paymentMethodPreviewToken: string;
     },
     signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "continue";
-        readonly paymentMethod?: BillingPurchasePaymentMethod;
-      }
-    | { readonly kind: "invalid_preview" }
-  > => {
+  ) => {
     const subscriptionId =
       args.target.existingSubscription?.id ??
       (await set(orgPlanSubscriptionId$, args.orgId, signal));
     signal.throwIfAborted();
+    if (!subscriptionId) {
+      return { kind: "invalid_preview" as const };
+    }
     const targetQuantity = args.target.existingSubscription
       ? args.target.existingSubscription.quantity + args.quantity
       : args.quantity;
-    const preview = parseBillingPaymentMethodPreviewToken(
-      args.paymentMethodPreviewToken,
-    );
-    if (
-      !subscriptionId ||
-      !preview ||
-      preview.operation !== "concurrency" ||
-      preview.operationId !== `${subscriptionId}:${targetQuantity}` ||
-      preview.orgId !== args.orgId ||
-      preview.subscriptionId !== subscriptionId ||
-      new Date(preview.expiresAt) <= nowDate()
-    ) {
-      return { kind: "invalid_preview" };
-    }
-    const revalidated = await revalidateBillingPurchase(
+    return await revalidateBillingPaymentMethodPreview(
       {
         stripe: getStripeClient(),
         orgId: args.orgId,
-        customerId: preview.customerId,
+        operation: "concurrency",
+        operationId: `${subscriptionId}:${targetQuantity}`,
         subscriptionId,
-        paymentMethodId: preview.paymentMethodId,
-        operation: preview.operation,
-        operationId: preview.operationId,
-        returnUrl: preview.returnUrl,
+        token: args.paymentMethodPreviewToken,
       },
       signal,
     );
-    if (revalidated.kind === "invalid_preview") {
-      return { kind: "invalid_preview" };
-    }
-    return revalidated.kind === "hosted_invoice"
-      ? { kind: "continue" }
-      : { kind: "continue", paymentMethod: revalidated };
   },
 );
 
-const concurrencyCheckoutPreviewAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
-    signal.throwIfAborted();
+// Wrap the saved-card proof so older servers reject a discounted checkout.
+// The original proof still binds org, customer, card, subscription, target and expiry.
+const quoteSchema = object({
+  version: literal(2),
+  baseToken: string(),
+  priceId: string(),
+  quantity: number(),
+  prorationTimestamp: number(),
+  code: string().optional(),
+  promotionId: string().optional(),
+  subtotalCents: number().optional(),
+  discountCents: number(),
+  currency: string(),
+  immediateAmountCents: number(),
+  nextRecurringAmountCents: number(),
+});
 
-    const bodyResult = await get(
-      bodyResultOf(billingConcurrencyCheckoutContract.preview),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
+function slotDiscount(preview: ConcurrencySubscriptionChangePreviewResponse) {
+  return (
+    preview.appliedDiscounts?.reduce((sum, discount) => {
+      return sum + discount.amountCents;
+    }, 0) ?? 0
+  );
+}
+function applicableSlotDiscount(
+  preview: ConcurrencySubscriptionChangePreviewResponse,
+  discountCents: number,
+) {
+  return (
+    preview.promotionCodesEnabled &&
+    discountCents > 0 &&
+    preview.subtotalCents !== undefined
+  );
+}
+function hasScheduledChange(target: ReadyConcurrencyPurchaseTarget) {
+  const scheduled = target.existingSubscription?.scheduledQuantity;
+  return scheduled !== undefined && scheduled !== null;
+}
+const quoteConcurrency$ = command(
+  async (
+    { set },
+    args: {
+      readonly target: ReadyConcurrencyPurchaseTarget;
+      readonly baseToken: string;
+      readonly quantity: number;
+      readonly prorationTimestamp: number;
+      readonly code?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const payment = parseBillingPaymentMethodPreviewToken(args.baseToken);
+    if (!payment || hasScheduledChange(args.target)) {
+      return null;
     }
-    const { supportsInAppPreview, returnUrl } = bodyResult.data;
-    const previewEnabled = supportsInAppPreview === true;
-    if (previewEnabled && (!returnUrl || !billingRedirectAllowed(returnUrl))) {
-      return badRequestMessage(
-        "returnUrl must match the platform origin for in-app billing",
-      );
-    }
-
-    const target = await set(
-      loadConcurrencyPurchaseTarget$,
-      auth.orgId,
-      signal,
-    );
-    if (!target.ok) {
-      return badRequestMessage(target.message);
-    }
-
-    const paymentPreview = await set(
-      loadConcurrencyPaymentPreview$,
-      {
-        orgId: auth.orgId,
-        target,
-        quantity: bodyResult.data.quantity,
-        supportsInAppPreview: previewEnabled,
-        returnUrl,
-      },
-      signal,
-    );
-    if (paymentPreview.kind === "missing_subscription") {
-      return badRequestMessage(
-        "An active Plan subscription is required to buy concurrency",
-      );
-    }
-
-    const result = target.existingSubscription
-      ? await set(
-          previewConcurrencySubscriptionChange$,
-          {
-            orgId: auth.orgId,
-            subscriptionId: target.existingSubscription.id,
-            quantity:
-              target.existingSubscription.quantity + bodyResult.data.quantity,
-          },
-          signal,
+    const promotion = args.code
+      ? await resolvePurchasePromotion(
+          getStripeClient(),
+          payment.customerId,
+          args.code,
         )
-      : await set(
-          previewInitialConcurrencyPurchase$,
-          {
-            orgId: auth.orgId,
-            priceId: target.priceId,
-            quantity: bodyResult.data.quantity,
-          },
-          signal,
-        );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      switch (result.reason) {
-        case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity cannot exceed 1000 slots",
-          );
-        }
-        case "missing_plan_subscription":
-        case "not_found": {
-          return badRequestMessage(
-            "An active Plan subscription is required to buy concurrency",
-          );
-        }
-        case "canceling": {
-          return badRequestMessage(
-            "Restore the concurrency subscription before buying more slots",
-          );
-        }
-        case "no_change": {
-          return badRequestMessage("Concurrency quantity must change");
-        }
-        case "pending_update": {
-          return conflict(
-            "Complete the pending concurrency update before adding slots",
-          );
-        }
-        case "plan_ending": {
-          return conflict(
-            "Your Plan is scheduled to end before this concurrency change can take effect. Restore your Plan first, then try again.",
-          );
-        }
-      }
+      : null;
+    if (args.code && !promotion) {
+      return null;
     }
-
+    const currentQuantity = args.target.existingSubscription?.quantity ?? 0;
+    const quote = {
+      subscriptionId: payment.subscriptionId,
+      currentQuantity,
+      prorationTimestamp: args.prorationTimestamp,
+      promotionId: promotion?.id,
+    };
+    const result = await settle(
+      set(
+        previewStripeConcurrencySubscriptionChange$,
+        {
+          orgId: payment.orgId,
+          subscriptionId: payment.subscriptionId,
+          priceId: args.target.priceId,
+          quantity: currentQuantity + args.quantity,
+          hasScheduledConcurrencyChange: false,
+          quote,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!result.ok) {
+      if (
+        promotion &&
+        stripeErrorInfo(result.error)?.type === "StripeInvalidRequestError"
+      ) {
+        return null;
+      }
+      throw result.error;
+    }
+    if (!result.value.ok) {
+      return null;
+    }
+    const preview = result.value.preview;
+    const { currency, immediateAmountCents, nextRecurringAmountCents } =
+      preview;
+    const discountCents = slotDiscount(preview);
+    const subtotalCents = preview.subtotalCents;
+    if (promotion && !applicableSlotDiscount(preview, discountCents)) {
+      return null;
+    }
+    const paymentMethodPreviewToken = createBillingPreviewToken({
+      version: 2,
+      baseToken: args.baseToken,
+      priceId: args.target.priceId,
+      quantity: args.quantity,
+      prorationTimestamp: args.prorationTimestamp,
+      code: promotion?.code,
+      promotionId: quote.promotionId,
+      subtotalCents,
+      discountCents,
+      currency,
+      immediateAmountCents,
+      nextRecurringAmountCents,
+    });
     return {
-      status: 200 as const,
+      quote,
       body: {
-        ...result.preview,
-        ...(paymentPreview.paymentMethodPreviewToken
+        ...preview,
+        paymentMethodPreviewToken,
+        ...(promotion && subtotalCents !== undefined
           ? {
-              paymentMethodPreviewToken:
-                paymentPreview.paymentMethodPreviewToken,
+              appliedDiscounts: undefined,
+              promotion: {
+                code: promotion.code,
+                percentOff: promotion.percentOff,
+                duration: promotion.duration,
+                months: promotion.months,
+                subtotalCents,
+                discountCents,
+              },
             }
           : {}),
       },
@@ -341,148 +369,227 @@ const concurrencyCheckoutPreviewAuthed$ = command(
   },
 );
 
-const concurrencyCheckoutPreview$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        {
-          requireOrganization: true,
-          missingOrganizationStatus: 401,
-          requiredCapability: "billing:write",
-        },
-        concurrencyCheckoutPreviewAuthed$,
-      ),
-      signal,
-    );
-  },
-);
+const concurrencyCheckoutRouteOptions = {
+  requiredCapability: "billing:write",
+  adminMessage: "Only org admins can add cloud computers",
+} as const;
 
-const concurrencyCheckoutAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired;
-    }
-    signal.throwIfAborted();
-
-    const bodyResult = await get(
-      bodyResultOf(billingConcurrencyCheckoutContract.create),
-    );
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { quantity, paymentMethodPreviewToken, successUrl, cancelUrl } =
-      bodyResult.data;
-
-    if (
-      !billingRedirectAllowed(successUrl) ||
-      !billingRedirectAllowed(cancelUrl)
-    ) {
-      return badRequestMessage(
-        "successUrl and cancelUrl must match the platform origin",
-      );
-    }
-
-    const target = await set(
-      loadConcurrencyPurchaseTarget$,
-      auth.orgId,
-      signal,
-    );
-    if (!target.ok) {
-      return badRequestMessage(target.message);
-    }
-
+const verifySlotPurchase$ = command(
+  async (
+    { set },
+    {
+      orgId,
+      target,
+      quantity,
+      paymentMethodPreviewToken,
+    }: {
+      readonly orgId: string;
+      readonly target: ReadyConcurrencyPurchaseTarget;
+      readonly quantity: number;
+      readonly paymentMethodPreviewToken?: string;
+    },
+    signal: AbortSignal,
+  ) => {
     let paymentMethod: BillingPurchasePaymentMethod | undefined;
+    const signed = paymentMethodPreviewToken
+      ? parseBillingPreviewToken(paymentMethodPreviewToken, quoteSchema)
+      : null;
     if (paymentMethodPreviewToken) {
       const revalidated = await set(
         revalidateConcurrencyPaymentPreview$,
         {
-          orgId: auth.orgId,
+          orgId,
           target,
           quantity,
-          paymentMethodPreviewToken,
+          paymentMethodPreviewToken:
+            signed?.baseToken ?? paymentMethodPreviewToken,
         },
         signal,
       );
       if (revalidated.kind === "invalid_preview") {
-        return conflict("Concurrency purchase preview is no longer valid");
+        return null;
       }
       paymentMethod = revalidated.paymentMethod;
     }
 
-    const purchase = await set(
-      startConcurrencyPurchase$,
-      {
-        orgId: auth.orgId,
-        quantity,
-        priceId: target.priceId,
-        hasScheduledConcurrencyChange:
-          target.existingSubscription?.scheduledQuantity !== null &&
-          target.existingSubscription?.scheduledQuantity !== undefined,
-        successUrl,
-        paymentMethod,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!purchase.ok) {
-      switch (purchase.reason) {
-        case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity cannot exceed 1000 slots",
-          );
-        }
-        case "missing_plan_subscription": {
-          return badRequestMessage(
-            "An active Plan subscription is required to buy concurrency",
-          );
-        }
-        case "pending_update": {
-          return conflict(
-            "Complete the pending concurrency update before adding slots",
-          );
-        }
-        case "plan_ending": {
-          return conflict(
-            "Your Plan is scheduled to end before this concurrency change can take effect. Restore your Plan first, then try again.",
-          );
-        }
-      }
+    const priced =
+      signed && paymentMethod
+        ? await set(
+            quoteConcurrency$,
+            {
+              target,
+              quantity,
+              baseToken: signed.baseToken,
+              prorationTimestamp: signed.prorationTimestamp,
+              code: signed.code,
+            },
+            signal,
+          )
+        : null;
+    if (
+      signed &&
+      (!priced ||
+        priced.body.paymentMethodPreviewToken !== paymentMethodPreviewToken)
+    ) {
+      return null;
     }
-
-    return { status: 200 as const, body: { url: purchase.url } };
+    return { priced, paymentMethod };
   },
 );
 
-const concurrencyCheckout$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(
-    authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "billing:write",
-      },
-      concurrencyCheckoutAuthed$,
-    ),
-    signal,
-  );
-});
-
 export const billingConcurrencyCheckoutRoutes: readonly RouteEntry[] = [
-  {
-    route: billingConcurrencyCheckoutContract.preview,
-    handler: concurrencyCheckoutPreview$,
-  },
-  {
-    route: billingConcurrencyCheckoutContract.create,
-    handler: concurrencyCheckout$,
-  },
+  stripeBillingAdminJsonRoute(
+    billingConcurrencyCheckoutContract.preview,
+    command(async ({ set }, { auth, body }, signal) => {
+      const previewEnabled = body.supportsInAppPreview === true;
+      const returnUrlError = billingPreviewReturnUrlError(
+        previewEnabled,
+        body.returnUrl,
+      );
+      if (returnUrlError) {
+        return returnUrlError;
+      }
+
+      const target = await set(
+        loadConcurrencyPurchaseTarget$,
+        auth.orgId,
+        signal,
+      );
+      if (!target.ok) {
+        return badRequestMessage(target.message);
+      }
+
+      const paymentPreview = await set(
+        loadConcurrencyPaymentPreview$,
+        {
+          orgId: auth.orgId,
+          target,
+          quantity: body.quantity,
+          supportsInAppPreview: previewEnabled,
+          returnUrl: body.returnUrl,
+        },
+        signal,
+      );
+      if (paymentPreview.kind === "missing_subscription") {
+        return badRequestMessage(
+          "An active Plan subscription is required to add cloud computers",
+        );
+      }
+
+      if (
+        paymentPreview.paymentMethodPreviewToken &&
+        !hasScheduledChange(target)
+      ) {
+        const priced = await set(
+          quoteConcurrency$,
+          {
+            target,
+            baseToken: paymentPreview.paymentMethodPreviewToken,
+            quantity: body.quantity,
+            prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
+            code: body.promotionCode,
+          },
+          signal,
+        );
+        if (priced) {
+          return { status: 200 as const, body: priced.body };
+        }
+      }
+      if (body.promotionCode) {
+        return badRequestMessage(
+          "Promotion code does not apply to these cloud computers",
+        );
+      }
+      const result = target.existingSubscription
+        ? await set(
+            previewConcurrencySubscriptionChange$,
+            {
+              orgId: auth.orgId,
+              subscriptionId: target.existingSubscription.id,
+              quantity: target.existingSubscription.quantity + body.quantity,
+            },
+            signal,
+          )
+        : await set(
+            previewInitialConcurrencyPurchase$,
+            {
+              orgId: auth.orgId,
+              priceId: target.priceId,
+              quantity: body.quantity,
+            },
+            signal,
+          );
+      signal.throwIfAborted();
+      if (!result.ok) {
+        return concurrencyCheckoutErrorResponse(result.reason);
+      }
+
+      return {
+        status: 200 as const,
+        body: {
+          ...result.preview,
+          ...(paymentPreview.paymentMethodPreviewToken
+            ? {
+                paymentMethodPreviewToken:
+                  paymentPreview.paymentMethodPreviewToken,
+              }
+            : {}),
+        },
+      };
+    }),
+    concurrencyCheckoutRouteOptions,
+  ),
+  stripeBillingAdminJsonRoute(
+    billingConcurrencyCheckoutContract.create,
+    command(async ({ set }, { auth, body }, signal) => {
+      const { quantity, paymentMethodPreviewToken, successUrl, cancelUrl } =
+        body;
+      if (
+        !billingRedirectAllowed(successUrl) ||
+        !billingRedirectAllowed(cancelUrl)
+      ) {
+        return badRequestMessage(
+          "successUrl and cancelUrl must match the platform origin",
+        );
+      }
+
+      const target = await set(
+        loadConcurrencyPurchaseTarget$,
+        auth.orgId,
+        signal,
+      );
+      if (!target.ok) {
+        return badRequestMessage(target.message);
+      }
+
+      const verified = await set(
+        verifySlotPurchase$,
+        { orgId: auth.orgId, target, quantity, paymentMethodPreviewToken },
+        signal,
+      );
+      if (!verified) {
+        return conflict("Cloud computer purchase preview is no longer valid");
+      }
+      const { priced, paymentMethod } = verified;
+      const purchase = await set(
+        startConcurrencyPurchase$,
+        {
+          orgId: auth.orgId,
+          quantity: priced?.body.targetQuantity ?? quantity,
+          quote: priced?.quote,
+          priceId: target.priceId,
+          successUrl,
+          paymentMethod,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!purchase.ok) {
+        return concurrencyCheckoutErrorResponse(purchase.reason);
+      }
+
+      return { status: 200 as const, body: { url: purchase.url } };
+    }),
+    concurrencyCheckoutRouteOptions,
+  ),
 ];

@@ -2,19 +2,11 @@ import { tokenConnectionWalletClauses } from "./connector-publication-wallet";
 import { isOneClickConnectorGrantKind } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import { env } from "../../lib/env";
-import { marketingRewardOAuthEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskOAuthEventInsert } from "./get-started-event-publication";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
-import {
-  and,
-  count,
-  eq,
-  exists,
-  getTableColumns,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, count, exists, sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import {
@@ -24,7 +16,10 @@ import {
 import { builtinTokenCredentialWrites } from "./connector-credential-storage-write.service";
 import {
   tokenConnectionMetadataClauses,
-  tokenPublicationFields,
+  tokenPublicationChainedDeletionClauses,
+  tokenPublicationConditionalInsert,
+  tokenPublicationConflictTargetSql,
+  tokenPublicationUpdateSet,
   type TokenConnectionMetadataPublication,
 } from "./builtin-token-connection-metadata";
 import {
@@ -33,7 +28,7 @@ import {
 } from "./builtin-token-connection-projection";
 
 interface TokenConnectionPublication extends TokenConnectionMetadataPublication {
-  readonly marketingRewardEventId: string;
+  readonly getStartedTaskEventId: string;
   readonly orgId: string;
   readonly grantKind: ConnectorAuthMethodRuntimeConfig["grant"]["kind"];
   readonly credentials: Parameters<typeof builtinTokenCredentialWrites>[1];
@@ -68,14 +63,7 @@ function tokenReconciliationClauses(args: TokenConnectionPublication): SQL[] {
           })
         : dialect.buildUpdateQuery({
             table: write.table,
-            set: Object.fromEntries(
-              tokenPublicationFields(
-                getTableColumns(write.table),
-                write.values,
-              ).map(({ key, value }) => {
-                return [key, value];
-              }),
-            ),
+            set: tokenPublicationUpdateSet(write.table, write.values),
             joins: [],
             where: and(write.where, admitted),
           });
@@ -86,45 +74,21 @@ function tokenReconciliationClauses(args: TokenConnectionPublication): SQL[] {
   return clauses;
 }
 
-function tokenCredentialRemovalClauses(): SQL[] {
-  const dialect = new PgDialect();
-  const secretRemoval = dialect.buildDeleteQuery({
-    table: secrets,
-    where: eq(secrets.connectorId, accountId),
-    returning: [{ path: ["id"], field: secrets.id }],
-  });
-  const variableRemoval = dialect.buildDeleteQuery({
-    table: variables,
-    where: and(
-      eq(variables.connectorId, accountId),
-      sql`(SELECT ${count()} FROM token_removed_secrets) >= 0`,
-    ),
-    returning: [{ path: ["id"], field: variables.id }],
-  });
-  const bindingRemoval = dialect.buildDeleteQuery({
-    table: builtinConnectorAccountOauthBindings,
-    where: and(
-      eq(builtinConnectorAccountOauthBindings.connectorAccountId, accountId),
-      sql`(SELECT ${count()} FROM token_removed_variables) >= 0`,
-    ),
-    returning: [
+function tokenCredentialPublication(args: TokenConnectionPublication) {
+  const { clauses, lastName } = tokenPublicationChainedDeletionClauses({
+    prefix: "token_removed",
+    connectionCteName: "token_connection",
+    deletions: [
+      { table: secrets, parent: secrets.connectorId },
+      { table: variables, parent: variables.connectorId },
       {
-        path: ["id"],
-        field: builtinConnectorAccountOauthBindings.connectorAccountId,
+        table: builtinConnectorAccountOauthBindings,
+        parent: builtinConnectorAccountOauthBindings.connectorAccountId,
       },
     ],
   });
-  return [
-    sql`token_removed_secrets AS (${secretRemoval})`,
-    sql`token_removed_variables AS (${variableRemoval})`,
-    sql`token_removed_binding AS (${bindingRemoval})`,
-  ];
-}
-
-function tokenCredentialPublication(args: TokenConnectionPublication) {
-  const clauses = tokenCredentialRemovalClauses();
   const checks: SQL[] = [];
-  let previous = "token_removed_binding";
+  let previous = lastName ?? "token_connection";
   const dialect = new PgDialect();
   const writes = [
     ...builtinTokenCredentialWrites(
@@ -140,43 +104,24 @@ function tokenCredentialPublication(args: TokenConnectionPublication) {
   }
   // The actual returned account replaces this DB-free descriptor's placeholder.
   for (const [index, write] of [...latest.values()].entries()) {
-    const fields = tokenPublicationFields(getTableColumns(write.table), {
-      ...write.values,
-      connectorId: accountId,
-    });
     const update = dialect.buildUpdateSet(
       write.table,
-      Object.fromEntries(
-        tokenPublicationFields(
-          getTableColumns(write.table),
-          write.conflict.set,
-        ).map(({ key, value }) => {
-          return [key, value];
-        }),
-      ),
+      tokenPublicationUpdateSet(write.table, write.conflict.set),
     );
+    const conflict = sql`ON CONFLICT ${tokenPublicationConflictTargetSql({
+      target: write.conflict.target,
+      where: write.conflict.targetWhere,
+    })} DO UPDATE SET ${update}`;
     const name = "token_credential_" + index;
-    clauses.push(sql`${sql.identifier(name)} AS (INSERT INTO ${write.table} (${sql.join(
-      fields.map(({ column }) => {
-        return sql.identifier(column.name);
-      }),
-      sql`, `,
-    )})
-      SELECT ${sql.join(
-        fields.map(({ value }) => {
-          return value;
-        }),
-        sql`, `,
-      )} WHERE ${admitted}
-        AND (SELECT ${count()} FROM ${sql.identifier(previous)}) >= 0
-      ON CONFLICT (${sql.join(
-        write.conflict.target.map((column) => {
-          return sql.identifier(column.name);
-        }),
-        sql`, `,
-      )})
-        WHERE ${write.conflict.targetWhere} DO UPDATE SET ${update}
-      RETURNING id)`);
+    clauses.push(
+      sql`${sql.identifier(name)} AS (${tokenPublicationConditionalInsert(
+        write.table,
+        { ...write.values, connectorId: accountId },
+        sql`${admitted} AND (SELECT ${count()} FROM ${sql.identifier(previous)}) >= 0`,
+        conflict,
+        sql`id`,
+      )})`,
+    );
     checks.push(sql`(SELECT ${count()} FROM ${sql.identifier(name)}) = 1`);
     previous = name;
   }
@@ -199,9 +144,9 @@ export function builtinTokenConnectionPublicationClauses(
   ];
   if (isOneClickConnectorGrantKind(args.grantKind)) {
     clauses.push(
-      sql`reward_source_event AS (${marketingRewardOAuthEventInsert(
+      sql`reward_source_event AS (${getStartedTaskOAuthEventInsert(
         {
-          id: args.marketingRewardEventId,
+          id: args.getStartedTaskEventId,
           environment: env("ENV"),
           occurredAt: nowDate().toISOString(),
           orgId: args.orgId,

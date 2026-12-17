@@ -1,6 +1,10 @@
+import { getActiveToken } from "../api/config";
+import { getBaseUrl } from "../api/core/client-factory";
+import { createHash, randomUUID } from "node:crypto";
+import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+import { serveTunnelForward } from "./tunnel-forward";
 import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -30,7 +34,15 @@ import {
   ensurePrivateDir,
 } from "./paths";
 
+export type DaemonService = "control" | "shared-control" | "network";
 export type DaemonRequest =
+  | { readonly type: "resources"; readonly reason: string }
+  | {
+      readonly type: "forward";
+      readonly address: string;
+      readonly port: number;
+      readonly reason: string;
+    }
   | { readonly type: "ping" }
   | {
       readonly type: "exec";
@@ -39,6 +51,7 @@ export type DaemonRequest =
       readonly cwd?: string;
       readonly reason?: string;
       readonly maxTransferBytes: number;
+      readonly previewBytes?: number;
       readonly outFile?: string;
     }
   | {
@@ -128,6 +141,68 @@ function parseFirstLine(
   });
 }
 
+async function daemonKey(id: string, service?: DaemonService) {
+  if (!service) return id;
+  const token = await getActiveToken();
+  if (!token) throw new Error("Not authenticated");
+  return createHash("sha256")
+    .update(JSON.stringify([await getBaseUrl(), token, id, service]))
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
+  const response = await nodeTunnelFetch(tunnel.session, "svc:resources", {
+    method: "GET",
+    path: "/v1/resources",
+    ticket: tunnel.ticket(),
+    reason,
+    ...tunnel.thread,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (response.status !== 200)
+    throw new Error(
+      "Node resources unavailable (HTTP " + response.status + ").",
+    );
+  return await response.json();
+}
+
+async function listenForForward(
+  socket: Socket,
+  tunnel: CliTunnel,
+  req: Extract<DaemonRequest, { type: "forward" }>,
+  log: (message: string) => void,
+) {
+  const lifetime = new AbortController();
+  const stop = () => {
+    lifetime.abort();
+    socket.destroy();
+  };
+  socket.once("end", stop);
+  socket.once("close", stop);
+  socket.once("error", stop);
+  const server = await serveTunnelForward(
+    tunnel,
+    req.port,
+    req.address,
+    log,
+    req.reason,
+    lifetime.signal,
+  );
+  if (lifetime.signal.aborted || socket.destroyed) {
+    server.close();
+    return;
+  }
+  lifetime.signal.addEventListener(
+    "abort",
+    () => {
+      server.close();
+    },
+    { once: true },
+  );
+  writeLine(socket, { ok: true });
+}
+
 export interface RemoteDaemonHandle {
   readonly socketPath: string;
   readonly close: () => Promise<void>;
@@ -140,13 +215,15 @@ export interface RemoteDaemonHandle {
 export async function serveRemoteDaemon(
   connectionId: string,
   tunnel: CliTunnel,
+  service?: DaemonService,
 ): Promise<RemoteDaemonHandle> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
-  const dir = connectionDir(connectionId);
+  const key = await daemonKey(connectionId, service);
+  const dir = connectionDir(key);
   ensurePrivateDir(dir);
-  const sockPath = daemonSocketPath(connectionId);
+  const sockPath = daemonSocketPath(key);
   rmSync(sockPath, { force: true });
 
   const activeSockets = new Set<Socket>();
@@ -170,6 +247,22 @@ export async function serveRemoteDaemon(
           socket.end();
           return;
         }
+        if (service === "network") {
+          if (req.type !== "forward" || req.address === "svc:agent") {
+            socket.destroy();
+            return;
+          }
+          await listenForForward(socket, tunnel, req, log);
+          return;
+        }
+        if (req.type === "resources" && service === "control") {
+          writeLine(socket, {
+            ok: true,
+            snapshot: await resourceSnapshot(tunnel, req.reason),
+          });
+          socket.end();
+          return;
+        }
         if (req.type === "exec") {
           await handleTunnelExecRequest(
             tunnel,
@@ -183,13 +276,14 @@ export async function serveRemoteDaemon(
         if (req.type === "rsync") {
           // Keep the transfer independent of the command-only pipe. Revoking
           // file access must not tear down unrelated commands on this host.
-          const transfer = tunnel.managed
-            ? await openCliTunnel({
-                connectionId,
-                services: ["svc:exec", "svc:fs"],
-                log,
-              })
-            : tunnel;
+          const transfer =
+            tunnel.managed && !service
+              ? await openCliTunnel({
+                  connectionId,
+                  services: ["svc:exec", "svc:fs"],
+                  log,
+                })
+              : tunnel;
           try {
             await handleTunnelRsyncRequest(transfer, req, socket, rest, log);
           } finally {
@@ -200,8 +294,12 @@ export async function serveRemoteDaemon(
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
         socket.end();
       })
-      .catch(() => {
-        socket.destroy();
+      .catch((err: unknown) => {
+        writeLine(socket, {
+          ok: false,
+          error: err instanceof Error ? err.message : "Daemon request failed",
+        });
+        socket.end();
       });
   });
 
@@ -247,16 +345,34 @@ export async function serveRemoteDaemon(
 /** Runs the long-lived daemon process for `okou remote __daemon <connection-id>`. */
 export async function runRemoteDaemonProcess(
   connectionId: string,
+  service?: string,
 ): Promise<void> {
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
+
+  if (
+    service !== undefined &&
+    service !== "control" &&
+    service !== "shared-control" &&
+    service !== "network"
+  )
+    throw new Error("Invalid daemon service");
   const tunnel = await openCliTunnel({
     connectionId,
-    services: ["svc:exec"],
+    service:
+      service === "network" ? "network" : service ? "control" : undefined,
+    services:
+      service === "network"
+        ? ["tcp"]
+        : service === "control"
+          ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
+          : service === "shared-control"
+            ? ["svc:exec", "svc:fs", "svc:meta"]
+            : ["svc:exec"],
     log,
   });
-  const handle = await serveRemoteDaemon(connectionId, tunnel);
+  const handle = await serveRemoteDaemon(connectionId, tunnel, service);
   const stopTunnel = () => {
     tunnel.close("Remote daemon terminated");
   };
@@ -303,12 +419,21 @@ export async function pingDaemon(sockPath: string): Promise<boolean> {
   });
 }
 
-function daemonEntryArgs(connectionId: string): string[] {
+function daemonEntryArgs(
+  connectionId: string,
+  service?: DaemonService,
+): string[] {
   const entry = process.argv[1];
   if (!entry) {
     throw new Error("Cannot locate okou CLI entrypoint to spawn remote daemon");
   }
-  return [entry, "remote", "__daemon", connectionId];
+  return [
+    entry,
+    "remote",
+    "__daemon",
+    connectionId,
+    ...(service ? [service] : []),
+  ];
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -398,15 +523,17 @@ function formatDaemonStartupError(
  */
 export async function ensureRemoteDaemon(
   connectionId: string,
+  service?: DaemonService,
 ): Promise<string> {
-  const sockPath = daemonSocketPath(connectionId);
+  const key = await daemonKey(connectionId, service);
+  const sockPath = daemonSocketPath(key);
   if (await pingDaemon(sockPath)) {
     return sockPath;
   }
 
-  const dir = connectionDir(connectionId);
+  const dir = connectionDir(key);
   ensurePrivateDir(dir);
-  const lockPath = daemonLockPath(connectionId);
+  const lockPath = daemonLockPath(key);
   const deadline = Date.now() + DAEMON_START_TIMEOUT_MS;
 
   while (Date.now() < deadline) {
@@ -423,14 +550,18 @@ export async function ensureRemoteDaemon(
       }
       rmSync(sockPath, { force: true });
 
-      const logFd = openSync(daemonLogPath(connectionId), "a", 0o600);
+      const logFd = openSync(daemonLogPath(key), "a", 0o600);
       let child: ReturnType<typeof spawn>;
       try {
-        child = spawn(process.execPath, daemonEntryArgs(connectionId), {
-          detached: true,
-          stdio: ["ignore", logFd, logFd],
-          env: process.env,
-        });
+        child = spawn(
+          process.execPath,
+          daemonEntryArgs(connectionId, service),
+          {
+            detached: true,
+            stdio: ["ignore", logFd, logFd],
+            env: process.env,
+          },
+        );
       } finally {
         closeSync(logFd);
       }
@@ -452,7 +583,7 @@ export async function ensureRemoteDaemon(
           throw new Error(
             formatDaemonStartupError(
               `Remote daemon exited during startup (code ${earlyExitCode}).`,
-              daemonLogPath(connectionId),
+              daemonLogPath(key),
             ),
           );
         }
@@ -468,7 +599,48 @@ export async function ensureRemoteDaemon(
   throw new Error(
     formatDaemonStartupError(
       `Timed out waiting for remote daemon on connection ${connectionId}.`,
-      daemonLogPath(connectionId),
+      daemonLogPath(key),
     ),
   );
+}
+
+export async function requestDaemon(
+  id: string,
+  req: Extract<DaemonRequest, { type: "resources" | "forward" }>,
+  onReady?: () => void,
+): Promise<unknown> {
+  const path = await ensureRemoteDaemon(
+    id,
+    req.type === "resources" ? "control" : "network",
+  );
+  const socket = createConnection({ path });
+  const stop = () => {
+    socket.destroy();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    socket.write(JSON.stringify(req) + "\n");
+    const { line } = await parseFirstLine(socket);
+    const reply = JSON.parse(line) as {
+      ok: boolean;
+      error?: string;
+      snapshot?: unknown;
+    };
+    if (!reply.ok) throw new Error(reply.error ?? "Daemon request refused");
+    if (req.type === "resources") return reply.snapshot;
+    onReady?.();
+    await new Promise<void>((resolve, reject) => {
+      socket.once("error", reject);
+      socket.once("close", () => {
+        resolve();
+      });
+      if (socket.destroyed) resolve();
+    });
+    return;
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    socket.destroy();
+  }
 }

@@ -81,7 +81,7 @@ function matchingThread(
     readonly parentId: string;
     readonly guildId: string;
   },
-): DiscordChannel {
+): void {
   if (
     channel.id !== args.channelId ||
     channel.parent_id !== args.parentId ||
@@ -90,7 +90,6 @@ function matchingThread(
   ) {
     throw new Error("Discord thread does not match its starter message");
   }
-  return channel;
 }
 
 const recordDiscordOutputDestination$ = command(
@@ -104,7 +103,7 @@ const recordDiscordOutputDestination$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const [published] = await set(writeDb$)
+    const published = await set(writeDb$)
       .update(discordChatThreadRoutes)
       .set({ destinationChannelId: args.channelId })
       .where(
@@ -117,10 +116,9 @@ const recordDiscordOutputDestination$ = command(
             eq(discordChatThreadRoutes.destinationChannelId, args.channelId),
           ),
         ),
-      )
-      .returning({ id: discordChatThreadRoutes.id });
+      );
     signal.throwIfAborted();
-    return published !== undefined;
+    return Boolean(published.rowCount);
   },
 );
 

@@ -1370,7 +1370,7 @@ assertNoClerkSecrets(authenticatedWithoutOrganization);
 
 const prefetchPagePath =
   "/settings/profile?x-vercel-protection-bypass=query-secret&keep=value";
-const orgBody = Promise.withResolvers();
+const bootstrapResponse = Promise.withResolvers();
 const featureSwitchesBody = Promise.withResolvers();
 const observedApiRequests = [];
 const apiRequestsStarted = Promise.withResolvers();
@@ -1394,14 +1394,14 @@ const prefetchWorker = workerModule.createWorker(
       method: init?.method,
       url,
     });
-    if (observedApiRequests.length === 8) {
+    if (observedApiRequests.length === 4) {
       apiRequestsStarted.resolve();
     }
-    if (url.pathname === "/api/org") {
+    if (url.pathname === "/api/bootstrap") {
       return {
         ok: true,
         json() {
-          return orgBody.promise;
+          return bootstrapResponse.promise;
         },
       };
     }
@@ -1433,22 +1433,15 @@ assert.deepEqual(
     })
     .sort(),
   [
-    "/api/feature-guides/current",
+    "/api/bootstrap",
     "/api/feature-switches/enabled",
-    "/api/feed/summary?creditExpiry=1",
-    "/api/onboarding/status",
-    "/api/org",
     "/api/realtime/token",
-    "/api/user-preferences",
     "/api/v2/models",
   ],
 );
 for (const { headers, method, url } of observedApiRequests) {
   assert.equal(url.origin, previewOrigin);
-  assert.equal(
-    url.search,
-    url.pathname === "/api/feed/summary" ? "?creditExpiry=1" : "",
-  );
+  assert.equal(url.search, "");
   assert.equal(method, "GET");
   assert.equal(headers.get("Origin"), edgePreviewOrigin);
   assert.equal(
@@ -1472,13 +1465,39 @@ assert.doesNotMatch(prefixHtml, /data-okou-api-bootstrap/u);
 assert.doesNotMatch(prefixHtml, /<\/body>/u);
 
 const prefetchedOrg = { orgId: "org_prefetch" };
-orgBody.resolve(prefetchedOrg);
-const orgChunk = await prefetchedReader.read();
-assert.equal(orgChunk.done, false);
-const orgHtml = prefetchedDecoder.decode(orgChunk.value, { stream: true });
-assert.deepEqual(prefetchedApiPaths(orgHtml), ["/api/org"]);
-assert.deepEqual(prefetchedApiJson(orgHtml, "/api/org"), prefetchedOrg);
-assert.doesNotMatch(orgHtml, /api%2Ffeature-switches%2Fenabled/u);
+const bootstrapBody = {
+  org: prefetchedOrg,
+  onboarding: { needsOnboarding: true },
+  preferences: {
+    status: 409,
+    body: { error: { code: "USER_PREFERENCES_UNINITIALIZED" } },
+  },
+  featureGuide: { edition: null },
+};
+bootstrapResponse.resolve(bootstrapBody);
+const bootstrapChunk = await prefetchedReader.read();
+assert.equal(bootstrapChunk.done, false);
+const bootstrapHtml = prefetchedDecoder.decode(bootstrapChunk.value, {
+  stream: true,
+});
+assert.deepEqual(
+  prefetchedApiJson(bootstrapHtml, "/api/onboarding/status"),
+  bootstrapBody.onboarding,
+);
+assert.deepEqual(
+  prefetchedApiJson(bootstrapHtml, "/api/user-preferences"),
+  bootstrapBody.preferences.body,
+);
+assert.match(
+  bootstrapHtml,
+  /data-path="%2Fapi%2Fuser-preferences"[^>]*data-status="409"/u,
+);
+assert.deepEqual(
+  prefetchedApiJson(bootstrapHtml, "/api/feature-guides/current"),
+  bootstrapBody.featureGuide,
+);
+assert.deepEqual(prefetchedApiJson(bootstrapHtml, "/api/org"), prefetchedOrg);
+assert.doesNotMatch(bootstrapHtml, /api%2Ffeature-switches%2Fenabled/u);
 
 featureSwitchesBody.resolve({
   enabled: [escapedScript],
@@ -1508,10 +1527,13 @@ while (true) {
   suffixHtml += prefetchedDecoder.decode(suffixChunk.value, { stream: true });
 }
 suffixHtml += prefetchedDecoder.decode();
-const prefetchedHtml = `${prefixHtml}${orgHtml}${featureSwitchesHtml}${suffixHtml}`;
+const prefetchedHtml = `${prefixHtml}${bootstrapHtml}${featureSwitchesHtml}${suffixHtml}`;
 assert.match(suffixHtml, /<\/body>/u);
 assert.deepEqual(prefetchedApiPaths(prefetchedHtml), [
   "/api/org",
+  "/api/onboarding/status",
+  "/api/user-preferences",
+  "/api/feature-guides/current",
   "/api/feature-switches/enabled",
 ]);
 assert.doesNotMatch(prefetchedHtml, /api%2Fmember%2Fpreferences/u);
@@ -1520,6 +1542,38 @@ assert.ok(
   prefetchedHtml.indexOf('id="app-bootstrap-skeleton"') <
     prefetchedHtml.indexOf("data-okou-api-bootstrap"),
 );
+
+const incompleteBootstrap = await responseSnapshot(
+  workerModule.createWorker(
+    embeddedShell,
+    clerkClientReturning({
+      headers: new Headers(),
+      isAuthenticated: true,
+      toAuth() {
+        return {
+          userId: "user_partial",
+          sessionId: "sess_partial",
+          orgId: "org_partial",
+        };
+      },
+    }),
+    (input) => {
+      return Promise.resolve(
+        new URL(input).pathname === "/api/bootstrap"
+          ? Response.json({ org: null })
+          : Response.json({}),
+      );
+    },
+  ),
+  edgePreviewUrl,
+  edgePreviewEnvironment,
+);
+assert.match(incompleteBootstrap.body, /<\/body>/u);
+assert.deepEqual(prefetchedApiPaths(incompleteBootstrap.body).sort(), [
+  "/api/feature-switches/enabled",
+  "/api/realtime/token",
+  "/api/v2/models",
+]);
 
 const timedOutPrefetch = await responseSnapshot(
   workerModule.createWorker(
@@ -1537,18 +1591,19 @@ const timedOutPrefetch = await responseSnapshot(
     }),
     (input, init) => {
       const path = new URL(input).pathname;
-      if (path === "/api/feature-guides/current") {
-        return Promise.resolve(Response.json({ edition: null }));
-      }
       if (path === "/api/feature-switches/enabled") {
         return Promise.resolve(Response.json({ enabled: [] }));
       }
-      if (path === "/api/feed/summary") {
+      if (path === "/api/bootstrap") {
         return Promise.resolve(
-          Response.json({ hasUnread: false, firstItem: null }),
+          Response.json({
+            ...bootstrapBody,
+            org: null,
+            preferences: { status: 200, body: { theme: "dark" } },
+          }),
         );
       }
-      if (path !== "/api/org") {
+      if (path !== "/api/v2/models") {
         return Promise.resolve(new Response(null, { status: 402 }));
       }
       return new Promise((_resolve, reject) => {
@@ -1569,18 +1624,16 @@ assert.match(timedOutPrefetch.body, /id="app-bootstrap-skeleton"/u);
 assert.deepEqual(prefetchedApiPaths(timedOutPrefetch.body).sort(), [
   "/api/feature-guides/current",
   "/api/feature-switches/enabled",
-  "/api/feed/summary?creditExpiry=1",
+  "/api/onboarding/status",
+  "/api/user-preferences",
 ]);
 assert.deepEqual(
   prefetchedApiJson(timedOutPrefetch.body, "/api/feature-guides/current"),
   { edition: null },
 );
 assert.deepEqual(
-  prefetchedApiJson(timedOutPrefetch.body, "/api/feed/summary?creditExpiry=1"),
-  {
-    hasUnread: false,
-    firstItem: null,
-  },
+  prefetchedApiJson(timedOutPrefetch.body, "/api/user-preferences"),
+  { theme: "dark" },
 );
 assert.deepEqual(
   prefetchedApiJson(timedOutPrefetch.body, "/api/feature-switches/enabled"),
@@ -2172,7 +2225,13 @@ for (const identity of ["pr-25304", "staging"]) {
       },
       (url, options) => {
         apiRequests.push({ url: new URL(url), headers: options.headers });
-        return Promise.resolve(Response.json({ publicPreview: true }));
+        return Promise.resolve(
+          Response.json(
+            new URL(url).pathname === "/api/bootstrap"
+              ? { ...bootstrapBody, org: { publicPreview: true } }
+              : { publicPreview: true },
+          ),
+        );
       },
     ),
     diagnosticHtml,
@@ -2201,7 +2260,7 @@ for (const identity of ["pr-25304", "staging"]) {
       userId: "user_public_preview",
       sessionId: "sess_public_preview",
     });
-    assert.equal(apiRequests.length, 8);
+    assert.equal(apiRequests.length, 4);
     for (const { url, headers } of apiRequests) {
       assert.equal(url.origin, `https://${identity}-api.vm6.ai`);
       assert.equal(headers.get("Origin"), publicOrigin);

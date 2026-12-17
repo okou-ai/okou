@@ -25,6 +25,7 @@ import {
   type MemberConnectorFacts,
 } from "../member-status";
 import {
+  shareCustomConnectorCommand,
   showCustomConnectorCommand,
   deleteCustomConnectorCommand,
 } from "./manage";
@@ -293,6 +294,7 @@ export const customConnectorCommand = new Command()
   .description("Create, update, and inspect org custom connectors")
   .addCommand(createCustomConnectorCommand)
   .addCommand(updateCustomConnectorCommand)
+  .addCommand(shareCustomConnectorCommand)
   .addCommand(showCustomConnectorCommand)
   .addCommand(deleteCustomConnectorCommand)
   .addCommand(listCommand)
@@ -305,6 +307,9 @@ Types and authentication
   supports automatic authentication. Each definition declares authMode.
 
 Definitions and access
+  Members create private definitions. Use show to check access. Only creators
+  can delete or share with the workspace. Editors can update definitions.
+  Share only on explicit request. Each member connects their own account.
   create/update manage workspace definitions. list/status show saved accounts
   and current Chat allowance. Use connector list/status for Run account identity.
   Connect a member account and allow it for the Chat. Review shared HTTP

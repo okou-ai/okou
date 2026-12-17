@@ -1,70 +1,67 @@
-import { command } from "ccstate";
+import { command, type Computed } from "ccstate";
 import { integrationsTelegramUploadInitContract } from "@okouai/api-contracts/contracts/integrations";
 
-import { sanitizeArtifactFilename } from "../../lib/file-url";
-import { authContext$ } from "../auth/auth-context";
+import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { generatePresignedPutUrl, s3MetadataHeaders } from "../external/s3";
-import { allocateUploadedArtifact$ } from "../services/uploaded-artifact.service";
+import { preparePresignedUploadedArtifact$ } from "../services/uploaded-artifact.service";
 import type { RouteEntry } from "../route-entry";
 
-const initInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(authContext$);
+interface PresignedUploadInitBody {
+  readonly filename: string;
+  readonly contentType: string;
+  readonly length: number;
+}
 
-  const bodyResult = await get(
-    bodyResultOf(integrationsTelegramUploadInitContract.init),
-  );
-  signal.throwIfAborted();
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-
-  const { filename, contentType, length } = bodyResult.data;
-  const sanitized = sanitizeArtifactFilename(filename);
-  const artifact = await set(
-    allocateUploadedArtifact$,
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      contentType: contentType,
-      size: length,
-      filename,
-    },
-    signal,
-  );
-  const uploadHeaders = s3MetadataHeaders(artifact.metadata);
-  const uploadUrl = await get(
-    generatePresignedPutUrl(
-      artifact.bucket,
-      artifact.key,
-      contentType,
+export function presignedUploadInitHandler<TError>(
+  body$: Computed<
+    Promise<
+      | { readonly ok: true; readonly data: PresignedUploadInitBody }
+      | { readonly ok: false; readonly response: TError }
+    >
+  >,
+  options?: {
+    readonly requireOrganization?: boolean;
+    readonly resolveContentType?: (
+      filename: string,
+      contentType: string,
+    ) => string;
+  },
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const auth = options?.requireOrganization
+      ? get(organizationAuthContext$)
+      : get(authContext$);
+    const bodyResult = await get(body$);
+    signal.throwIfAborted();
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const { filename, contentType, length } = bodyResult.data;
+    return await set(
+      preparePresignedUploadedArtifact$,
       {
-        usePublicEndpoint: true,
-        metadata: artifact.metadata,
+        userId: auth.userId,
+        orgId: auth.orgId,
+        contentType: options?.resolveContentType
+          ? options.resolveContentType(filename, contentType)
+          : contentType,
+        size: length,
+        filename,
       },
       signal,
-    ),
-  );
-  signal.throwIfAborted();
-
-  return {
-    status: 200 as const,
-    body: {
-      uploadId: artifact.id,
-      uploadUrl,
-      fileUrl: artifact.url,
-      filename: sanitized,
-      contentType,
-      size: length,
-      ...(uploadHeaders ? { uploadHeaders } : {}),
-    },
-  };
-});
+    );
+  });
+}
 
 export const integrationsTelegramUploadInitRoutes: readonly RouteEntry[] = [
   {
     route: integrationsTelegramUploadInitContract.init,
-    handler: authRoute({ requiredCapability: "telegram:write" }, initInner$),
+    handler: authRoute(
+      { requiredCapability: "telegram:write" },
+      presignedUploadInitHandler(
+        bodyResultOf(integrationsTelegramUploadInitContract.init),
+      ),
+    ),
   },
 ];

@@ -10,7 +10,7 @@ remains current and authorized.
 | Pattern                                        | Use                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart.                   |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workspace artifacts, workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workspace artifacts, workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), [Data Tools categories](../features/settings.md#built-in-tools-and-image-model), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
 | Process-memory cache by event or run           | For [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups), keep the latest usable result per chat in the current authorized account and workspace while its completed input is still eligible. Keep settled [Credit usage](../features/conversation.md#credit-usage) in a bounded account-and-workspace cache keyed by chat and run IDs. Refresh visible ended runs on a usage update for that chat or a realtime resync. Clear affected usage on access loss or scope retirement.           |
 | Bundled offline asset in process memory        | Read and validate [Open source licenses](../features/settings.md#open-source-licenses) from the installed app on first entry. Retain a successful read for the current process, independent of workspace and network sync. Apply shared [read-failure presentation](#content-reads) if unavailable. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
@@ -30,12 +30,14 @@ content already in memory usable and let subsequent sync restore the local
 copy. Cache storage failures stay silent in the UI.
 
 Media bytes are an application-owned disposable cache, separate from
-permission-scoped business snapshots. Keep cached images and thumbnails
-across restarts and authorization changes; the image library owns memory
-and disk LRU eviction. Canonical resource resolution still selects the
+permission-scoped business snapshots. Keep cached images, thumbnails, video,
+audio, and PDFs across restarts and authorization changes; the media libraries
+own memory and disk LRU eviction. Canonical resource resolution still selects the
 current file revision and terminal unavailable presentation. Media requests
 carry no account cookies, authorization or client identity headers. See
-[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache),
+[video and audio playback](../features/artifacts-and-sharing.md#video-and-audio-playback),
+and [PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)
@@ -48,7 +50,7 @@ projection defined in the feature chapter while events continue.
 ## Catalog memory cache
 
 Scope workspace artifact catalog, workflow catalog, detail, automation rules, connector catalog,
-account detail, connector firewall permission catalogs and grants, and
+account detail, connector firewall permission catalogs and grants, Data Tools categories, and
 `_debug` Feature switches caches independently by
 account, workspace, and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
@@ -65,8 +67,7 @@ originating pane's Snackbar.
 Show previous confirmation and form input during writes. Apply confirmed
 scope, account, selection or enablement in place and re-read other
 affected scopes. Invalidated access clears the corresponding cache.
-The [chat connector picker](../features/connectors.md#connectors-in-chat)
-and [chat workflow candidates](../features/composer.md#slash-workflow-suggestions)
+[Chat workflow candidates](../features/composer.md#slash-workflow-suggestions)
 have their own scope and entry rules.
 
 ## Automatic retries
@@ -104,16 +105,11 @@ Forms reuse Save whenever the current edit can be submitted. Access and
 verification actions continue from their original feature controls.
 
 Allow a bounded manual status check only when a feature defines how to
-reconcile an unconfirmed or in-flight write, including a server-queued write.
+reconcile an irreversible, credit-consuming, or server-in-progress write.
 Keep new submissions of that write unavailable while the original outcome is
 unresolved. `Check status` reads the original draft in
-[Mail draft review](../features/conversation.md#mail-draft-review) and reads
-canonical banking status and the original follow-up receipt in
-[Personal banking access](../features/conversation.md#personal-banking-access).
-It also reads the original [Cloud Browser input request](../features/conversation.md#cloud-browser-input-requests)
-or [MCP form elicitation request](../features/conversation.md#mcp-form-elicitation-requests).
-For [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets),
-`Check status` reads back the original authorization request in its source chat.
+[Mail draft review](../features/conversation.md#mail-draft-review) and checks
+a server-reported `Applying` [Cloud Browser input request](../features/conversation.md#cloud-browser-input-requests).
 `Check original reset` in
 [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery)
 or an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets)
@@ -137,13 +133,15 @@ Snackbar in the originating pane.
 
 ### Full-screen media skeletons
 
-The [image viewer](../features/artifacts-and-sharing.md#image-viewer) and
-[video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback)
+The [image viewer](../features/artifacts-and-sharing.md#image-viewer),
+[video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback),
+[PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer),
+and [presentation viewer](../features/artifacts-and-sharing.md#presentation-viewer)
 share the app's only pulsing skeleton exception. At normal motion, the active
 page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
 with standard easing on each half and no visible text. With animations off,
-keep the active placeholder at 100% opacity and center `Loading image…` or
-`Loading video…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
+keep the active placeholder at 100% opacity and center `Loading image…`,
+`Loading video…`, `Loading PDF…`, or `Loading preview…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
 Allow wrapping and expand the fitted rectangle only as needed for the label,
 within the viewport and the 260dp width limit.
 
@@ -237,7 +235,7 @@ and actions. Illustrations are decorative.
 
 Use full empty states for the four chat filters, completed workspace search
 or Find, tool directories, an empty existing conversation, wholly empty
-resources, empty chat connector first level, and both model accounts
+resources, and both model accounts
 unconnected. Use a local text state for an empty Project, an individual
 resources section, one account, a workflow detail tab, a candidate or
 reference list, a queue, or a single connector's accounts. Use a search
@@ -300,18 +298,20 @@ write budget intact.
 
 | Exception                                                                                                                                                                                                                                                                        | Original operation checked                                                                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue), including [action-card follow-ups](../features/conversation.md#conversation-action-cards)                                                                                                                    | Original message receipt or delivery, safely resendable under deduplication or confirmed nonexecution. Follow-ups use their deterministic action ID. |
+| [Send in an existing chat](../features/composer.md#send-and-queue)                                                                                                                                                                                                               | Original message receipt or delivery, safely resendable under deduplication or confirmed nonexecution.                                               |
 | [Standalone Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                                       | Original Project ID in both flows to confirm creation without creating a duplicate.                                                                  |
 | [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                                                      | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts.                                                   |
 | [Share conversation](../features/conversation.md#share-conversation)                                                                                                                                                                                                             | Original share ID, selection, and audience. A resend keeps the original request.                                                                     |
 | Codex usage reset from [failed-reply recovery](../features/conversation.md#failed-replies-and-recovery), an [inline reset card](../features/conversation.md#cloud-browser-authorization-and-usage-resets), or [Model accounts](../features/settings.md#model-accounts-and-quota) | Original idempotency key for the same account, consuming at most one allowance across retries.                                                       |
-| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account                                                                                      |
-| [Cloud Browser authorization](../features/conversation.md#cloud-browser-authorization-and-usage-resets)                                                                                                                                                                          | Original request ID scoped to its source chat, with verified completion and authorization status.                                                    |
-| [Personal banking access](../features/conversation.md#personal-banking-access)                                                                                                                                                                                                   | Current workspace banking status and evidence of a confirmed connect, save, or revoke. An explicit successful `Check status` can restore editing against the current grant after an ambiguous save or revoke. An uncertain `Continue` checks the original card event receipt.          |
-| [Cloud Browser input requests](../features/conversation.md#cloud-browser-input-requests)                                                                                                                                                                                         | Check the original request and its completion before permitting another Apply or Cancel.                                                                                                                                                                                               |
-| [MCP form elicitation requests](../features/conversation.md#mcp-form-elicitation-requests)                                                                                                                                                                                       | Check the original request and matching response event before allowing another answer or decline.                                                                                                                                                                                      |
+| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                                                               | Original OAuth or device-code attempt and its confirmed account.                                                                                     |
+| [Cloud Browser input requests](../features/conversation.md#cloud-browser-input-requests)                                                                                                                                                                                         | Keep `Check status` while server-reported `Applying` is in progress.                                                                                 |
 | [Mail draft send and delete](../features/conversation.md#mail-draft-review) | Read the original draft with `Check status` and keep Send and Delete locked while the outcome is unresolved. Show sent or deleted from canonical status. After Outlook acknowledges a delete request, read back the original draft to confirm deletion or that the draft still exists. |
 | [For You custom directions](../features/for-you.md#directions-and-send-outcomes) | Check the original destination and message IDs under shared automatic backoff while editing and Send stay locked. Resend the frozen submission only while the original identifiers can still prevent duplicates. |
+
+Ordinary [conversation action cards](../features/conversation.md#conversation-action-cards)
+follow the general write-failure rule above using their deterministic event IDs
+for safe user-initiated retry without secondary post-failure re-read heuristics,
+receipt RPC polling, or automatic background follow-up retries.
 
 Use actionable copy at the affected field, attachment, recovery card, operation
 group or pane, following [error copy and formatting](#error-copy-and-formatting).
@@ -391,10 +391,11 @@ specific exception is documented.
   form `supportingText`, banners, full-sentence read/action notices, and
   multi-sentence descriptions with a period (`.`). Omit the trailing period on
   centered empty or load-failure titles (such as `Couldn’t load`, `Couldn’t load
-For You`, `Couldn’t load preview`, `Couldn’t load image`), list-tail passive
+For You`, `Couldn’t load preview`, `Couldn’t load image`, `Couldn’t load PDF`,
+`Couldn’t open PDF`), list-tail passive
   status (`Couldn’t load more`), inline diagram captions (`Couldn’t render this
 diagram`), and short status badges (`Upload failed`, `Download failed`, `Check
-failed`, `Image unavailable`, `Video unavailable`, `Source unavailable`).
+failed`, `Image unavailable`, `Video unavailable`, `PDF unavailable`, `Source unavailable`).
 - **Product proper nouns:** Consistently capitalize `Project`, `For You`,
   `Personal Instructions`, `Morning Brief`, and `Suggestions` in user-facing UI
   copy.

@@ -31,7 +31,7 @@ import {
 } from "./artifact-visibility";
 
 const FORMAT_PARAMETER_GUIDANCE =
-  "The CLI output format is a package-selection parameter, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, select the matching package with --format. Do not query or update saved preferences.";
+  "The CLI output format is the requested delivery format, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, select the matching package with --format. Do not query or update saved preferences.";
 
 type PresentationRunbookPackage = ReturnType<
   typeof listPresentationRunbookPackages
@@ -93,7 +93,7 @@ function formatPresentationTemplateListing(
 export function createPresentationGenerateCommand(): Command {
   return new Command()
     .name("presentation")
-    .description("Generate an HTML or native PPTX presentation from a prompt")
+    .description("Generate an HTML or PPTX presentation from a prompt")
     .option(
       "--prompt <text>",
       "Presentation prompt; can also be piped via stdin",
@@ -101,10 +101,7 @@ export function createPresentationGenerateCommand(): Command {
     .option("--site-slug <slug>", "Hosted HTML site slug override")
     .option("--title <text>", "Requested deck title")
     .addOption(
-      new Option(
-        "--format <format>",
-        "Output format; selects the matching presentation template package",
-      )
+      new Option("--format <format>", "Final delivery format")
         .choices(PRESENTATION_OUTPUT_FORMATS)
         .default("html"),
     )
@@ -132,11 +129,14 @@ Output:
 Notes:
   - Authenticates via OKOU_TOKEN
   - Without --template, the agent reads the source and selects a built-in template by tone, audience fit, and visual preferences
-  - --format selects separate HTML or native PPTX template packages; HTML is the default
+  - --format selects the delivery format; HTML is the default
   - For --format html, author and check HTML, then deliver it with okou host
-  - For --format pptx, follow the native PPTX workflow and upload the .pptx file; do not author HTML and convert it
+  - For --format pptx, use native PPTX when available. With an explicitly selected HTML-only template, author HTML and use okou presentation convert. Upload the .pptx file.
   - Deliver one format unless the user requests multiple formats
   - Use --format pptx --help to see the native PPTX package catalog
+
+Delivery:
+${PRESENTATION_DELIVERY_INSTRUCTION}
 
 Templates (presentation, ${format}):
 ${formatPresentationTemplateListing(templates)}`;
@@ -248,7 +248,7 @@ ${formatPresentationTemplateListing(templates)}`;
             `- Requested deck title: ${options.title ?? "not specified"}`,
             "",
             "## Understand the Task and Source",
-            "- Before choosing a template, planning slides, or launching workers, read the user's request and supplied source text and inspect important charts and images. Reuse source understanding already available in this conversation.",
+            "- Before choosing a template or planning slides, read the user's request and supplied source text and inspect important charts and images. Reuse source understanding already available in this conversation.",
             "- Identify the audience, intended outcome, essential evidence, desired tone and visual preferences. Preserve the requested page count, language, brand requirements and output format.",
             "- Distinguish content sources from visual references and explicitly required templates. An uploaded PDF is not automatically a style reference; its file type or topic alone does not determine the template.",
             "",
@@ -270,7 +270,7 @@ ${formatPresentationTemplateListing(templates)}`;
             }),
             "## Use the Selected Template",
             `- Pull only the selected package once: \`okou resource pull <Package from the catalog> --dir ${resourceDir}\`.`,
-            "- Read SKILL.md in the source directory printed by the pull command fully, then read the workflow instructions it references. Follow that package's authoring, worker startup, layout and verification workflow, using its listed default color system unless the request specifies another supported palette.",
+            "- Read SKILL.md in the source directory printed by the pull command fully, then read the workflow instructions it references. Follow that package's authoring, layout and verification workflow, using its listed default color system unless the request specifies another supported palette.",
             "- Use the source understanding above in the selected workflow; do not restart source preparation unnecessarily. Preserve the requested slide count and substantive content rather than copying the reference deck's sample story, wording, metrics, imagery or page count.",
             outputFormat === "html"
               ? PRESENTATION_STATIC_HTML_INSTRUCTION

@@ -19,11 +19,40 @@ pub const SCOPE_META: &str = "svc:meta";
 pub const SCOPE_FS: &str = "svc:fs";
 pub const SCOPE_EXEC: &str = "svc:exec";
 pub const SCOPE_TERMINAL: &str = "svc:terminal";
-pub const SCOPE_VNC: &str = "svc:vnc";
+pub const SCOPE_SCREEN: &str = "svc:screen";
 pub const SCOPE_TCP: &str = "tcp";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Control,
+    Network,
+}
+
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Control => "svc:control",
+            Self::Network => "svc:network",
+        }
+    }
+
+    pub fn operation(self, value: &str) -> Option<&'static str> {
+        match (self, value) {
+            (Self::Control, "meta") => Some(SCOPE_META),
+            (Self::Control, "exec") => Some(SCOPE_EXEC),
+            (Self::Control, "fs") => Some(SCOPE_FS),
+            (Self::Control, "resources") => Some(SCOPE_RESOURCES),
+            (Self::Control, "desktop") => Some(SCOPE_SCREEN),
+            (Self::Control, "terminal") => Some(SCOPE_TERMINAL),
+            (Self::Network, "tcp") => Some(SCOPE_TCP),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
     pub scope: Vec<String>,
@@ -33,13 +62,15 @@ pub struct TicketClaims {
     /// Issued without Remote Device approval; valid only on the loopback link.
     pub loopback_only: bool,
     pub managed_link: Option<String>,
+    /// Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim).
+    pub endpoint_id: Option<String>,
 }
 
 impl TicketClaims {
     pub(super) fn delegated(&self) -> bool {
         self.managed_link
             .as_deref()
-            .is_some_and(|link| link.starts_with("relay:delegate:"))
+            .is_some_and(super::policy::is_delegated_link)
     }
 
     pub fn allows(&self, scope: &str) -> bool {
@@ -82,11 +113,14 @@ struct Payload {
     aud: String,
     sub: String,
     scope: Vec<String>,
+    operations: Option<Vec<String>>,
     exp: u64,
     access_exp: Option<u64>,
     jti: String,
     /// `"loopback"` restricts the ticket to the loopback link.
     link: Option<String>,
+    /// Target `iroh` `EndpointId` for Tunnel v3.
+    eid: Option<String>,
 }
 
 pub const LINK_LOOPBACK: &str = "loopback";
@@ -170,18 +204,52 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     let loopback_only = match payload.link.as_deref() {
         None => false,
         Some(LINK_LOOPBACK) => true,
-        Some(link) if link.starts_with("relay:") => false,
+        Some(link) if super::policy::is_relay_link(link) => false,
         Some(_) => return Err(TicketError::Invalid),
     };
+    let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
+        ([name], Some(operations)) if !operations.is_empty() => {
+            let group = match name.as_str() {
+                "svc:control" => Service::Control,
+                "svc:network" if !payload.owner => Service::Network,
+                _ => return Err(TicketError::Invalid),
+            };
+            let mut scopes = Vec::new();
+            for operation in operations {
+                let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
+                if scopes.iter().any(|scope| scope == target)
+                    || (target == SCOPE_EXEC && payload.owner)
+                    || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
+                {
+                    return Err(TicketError::Invalid);
+                }
+                scopes.push(target.to_owned());
+            }
+            (Some(group), scopes)
+        }
+        (_, None)
+            if !payload
+                .scope
+                .iter()
+                .any(|s| matches!(s.as_str(), "svc:control" | "svc:network")) =>
+        {
+            (None, payload.scope)
+        }
+        _ => return Err(TicketError::Invalid),
+    };
     Ok(TicketClaims {
+        service,
         owner: payload.owner,
         sub: payload.sub,
-        scope: payload.scope,
+        scope,
         exp: payload.exp,
         access_exp: payload.access_exp,
         jti: payload.jti,
         loopback_only,
-        managed_link: payload.link.filter(|link| link.starts_with("relay:")),
+        managed_link: payload
+            .link
+            .filter(|link| super::policy::is_relay_link(link)),
+        endpoint_id: payload.eid,
     })
 }
 
@@ -217,8 +285,23 @@ pub struct TicketKeys {
 }
 
 impl TicketKeys {
+    pub(super) async fn snapshot(&self) -> HashMap<String, Vec<u8>> {
+        self.state.lock().await.keys.clone()
+    }
+
+    pub(super) fn keys_url(&self) -> Option<&str> {
+        match &self.source {
+            KeySource::Api { url, .. } => Some(url.as_str()),
+            KeySource::Static => None,
+        }
+    }
+
     pub fn from_api(api_url: &str) -> Arc<Self> {
         let url = format!("{}/api/node-tunnel/keys", api_url.trim_end_matches('/'));
+        Self::from_keys_url(url, HashMap::new())
+    }
+
+    pub(super) fn from_keys_url(url: String, keys: HashMap<String, Vec<u8>>) -> Arc<Self> {
         Arc::new(Self {
             source: KeySource::Api {
                 url,
@@ -228,11 +311,23 @@ impl TicketKeys {
                     .unwrap_or_default(),
             },
             state: Mutex::new(KeyState {
-                keys: HashMap::new(),
+                keys,
                 last_fetch: None,
             }),
             refresh_lock: Mutex::new(()),
         })
+    }
+
+    /// Updates the seed snapshot from the supervisor until this instance has
+    /// fetched directly from the key endpoint.
+    pub(super) async fn sync_unfetched(&self, keys: HashMap<String, Vec<u8>>) {
+        if keys.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().await;
+        if state.last_fetch.is_none() {
+            state.keys = keys;
+        }
     }
 
     pub fn from_static(keys: HashMap<String, Vec<u8>>) -> Arc<Self> {

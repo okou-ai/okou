@@ -262,6 +262,7 @@ async fn real_python_registry_owner_accepts_rust_writer_source_bound_inline_buil
             placeholders: None,
             name: "builtin-mcp".to_owned(),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: "builtin-mcp:0".to_owned(),
                 base: "https://mcp.example.test/server".to_owned(),

@@ -440,7 +440,7 @@ async fn apply_prepared_split_batches<'a>(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
     initial_input: StorageInput<'a>,
-    tail_inputs: Vec<PreparedStorageInput<'a>>,
+    tail_inputs: Vec<PreparedBatch<'a>>,
     telemetry: &mut JobTelemetry,
     cancel: &tokio_util::sync::CancellationToken,
     wait_population: &mut Option<tokio::sync::oneshot::Receiver<bool>>,
@@ -456,10 +456,12 @@ async fn apply_prepared_split_batches<'a>(
     batches.push(PlannedBatch {
         input: initial_input,
         ordered_pair_encoding: None,
+        allow_concurrent_with_predecessor: false,
     });
     batches.extend(tail_inputs.into_iter().map(|prepared| PlannedBatch {
-        input: prepared.into_input(),
+        input: prepared.input.into_input(),
         ordered_pair_encoding: None,
+        allow_concurrent_with_predecessor: prepared.allow_concurrent_with_predecessor,
     }));
     let gate = (total_batches >= 2)
         .then(|| wait_population.take())
@@ -569,7 +571,9 @@ async fn download_storages_with_files_inner(
                     return apply_ordinary_batches(
                         sandbox,
                         context,
-                        vec![PreparedStorageInput::Files(prepared_files)],
+                        vec![PreparedBatch::serial(PreparedStorageInput::Files(
+                            prepared_files,
+                        ))],
                         telemetry,
                         cancel,
                         None,
@@ -588,7 +592,9 @@ async fn download_storages_with_files_inner(
                 return apply_ordinary_batches(
                     sandbox,
                     context,
-                    vec![PreparedStorageInput::Files(prepared_files)],
+                    vec![PreparedBatch::serial(PreparedStorageInput::Files(
+                        prepared_files,
+                    ))],
                     telemetry,
                     cancel,
                     None,
@@ -692,7 +698,7 @@ async fn apply_partitioned_with_archives<'a>(
         pending_archives.stage(sandbox, telemetry).await?;
         let inputs = decoded
             .into_iter()
-            .map(PreparedStorageInput::Files)
+            .map(|batch| PreparedBatch::serial(PreparedStorageInput::Files(batch)))
             .collect();
         return apply_ordinary_batches(
             sandbox,
@@ -790,14 +796,21 @@ async fn apply_partitioned_with_archives<'a>(
                         telemetry,
                         cancel,
                     };
+                    let allow_first_decoded_concurrent =
+                        !policy.has_cleanup && ordinary.archive_readiness.is_none();
                     let mut batches = Vec::with_capacity(total_batches);
                     batches.push(PlannedBatch {
                         input: binary_storage_input(vectored),
                         ordered_pair_encoding: None,
+                        allow_concurrent_with_predecessor: false,
                     });
-                    batches.extend(decoded.into_iter().map(|decoded_batch| PlannedBatch {
-                        input: binary_storage_input(decoded_batch.into_vectored()),
-                        ordered_pair_encoding: None,
+                    batches.extend(decoded.into_iter().enumerate().map(|(idx, decoded_batch)| {
+                        PlannedBatch {
+                            input: binary_storage_input(decoded_batch.into_vectored()),
+                            ordered_pair_encoding: None,
+                            allow_concurrent_with_predecessor: idx == 0
+                                && allow_first_decoded_concurrent,
+                        }
                     }));
                     apply_batch_sequence_with_gate(
                         &mut target,
@@ -878,6 +891,7 @@ async fn apply_partitioned_with_archives<'a>(
                     .map(|decoded_batch| PlannedBatch {
                         input: binary_storage_input(decoded_batch.into_vectored()),
                         ordered_pair_encoding: None,
+                        allow_concurrent_with_predecessor: false,
                     })
                     .collect();
                 return apply_batch_sequence_with_gate(
@@ -928,7 +942,10 @@ async fn apply_partitioned_with_archives<'a>(
     }
 
     pending_archives.stage(sandbox, telemetry).await?;
-    let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
+    let allow_first_decoded_concurrent =
+        !policy.has_cleanup && ordinary.archive_readiness.is_none();
+    let inputs =
+        ordinary_and_decoded_inputs(ordinary_json, decoded, allow_first_decoded_concurrent);
     apply_ordinary_batches(
         sandbox,
         context,
@@ -964,7 +981,8 @@ async fn stage_and_replay_partitioned<'a>(
     pending_archives
         .stage(target.sandbox, target.telemetry)
         .await?;
-    let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded);
+    // Inline decline only occurs when cleanup paths are present on the ordinary batch.
+    let inputs = ordinary_and_decoded_inputs(ordinary_json, decoded, false);
     apply_ordinary_batches(
         target.sandbox,
         target.context,
@@ -1048,8 +1066,10 @@ async fn apply_multi_batch_archives<'a>(
     let build_and_apply: RunnerResult<(RunnerResult<()>, usize)> = {
         let mut planned_batches = Vec::with_capacity(remaining_archive_count + decoded.len());
         let mut build_error: Option<RunnerError> = None;
+        let mut last_archive_allows_concurrent = false;
         for (offset, batch) in archive_iter.enumerate() {
             let is_last_archive = offset + 1 == remaining_archive_count;
+            let batch_allows_concurrent = batch.allow_concurrent_followup;
             let paths = batch.source_path_refs();
             let built = if is_last_archive && fold_last_ordered {
                 decoded
@@ -1070,6 +1090,7 @@ async fn apply_multi_batch_archives<'a>(
                             .map(|vectored| PlannedBatch {
                                 input: binary_storage_input(vectored),
                                 ordered_pair_encoding: Some(encode_started.elapsed()),
+                                allow_concurrent_with_predecessor: false,
                             })
                             .ok_or_else(|| {
                                 RunnerError::Internal(
@@ -1083,13 +1104,19 @@ async fn apply_multi_batch_archives<'a>(
                     .map(|vectored| PlannedBatch {
                         input: binary_storage_input(vectored),
                         ordered_pair_encoding: None,
+                        allow_concurrent_with_predecessor: false,
                     })
                     .ok_or_else(|| {
                         RunnerError::Internal("planned archive batch exceeded binary limit".into())
                     })
             };
             match built {
-                Ok(planned) => planned_batches.push(planned),
+                Ok(planned) => {
+                    if is_last_archive {
+                        last_archive_allows_concurrent = batch_allows_concurrent;
+                    }
+                    planned_batches.push(planned);
+                }
                 Err(error) => {
                     build_error = Some(error);
                     break;
@@ -1102,9 +1129,14 @@ async fn apply_multi_batch_archives<'a>(
             if !has_cleanup {
                 record_storage_batch_count(target.telemetry, total_batches);
             }
-            planned_batches.extend(decoded.into_iter().map(|decoded_batch| PlannedBatch {
-                input: binary_storage_input(decoded_batch.into_vectored()),
-                ordered_pair_encoding: None,
+            let allow_first_decoded_concurrent =
+                !fold_last_ordered && remaining_archive_count > 0 && last_archive_allows_concurrent;
+            planned_batches.extend(decoded.into_iter().enumerate().map(|(idx, decoded_batch)| {
+                PlannedBatch {
+                    input: binary_storage_input(decoded_batch.into_vectored()),
+                    ordered_pair_encoding: None,
+                    allow_concurrent_with_predecessor: idx == 0 && allow_first_decoded_concurrent,
+                }
             }));
             Ok(
                 apply_batch_sequence(&mut target, planned_batches, (start_index, total_batches))
@@ -1125,6 +1157,7 @@ async fn apply_multi_batch_archives<'a>(
 struct PlannedBatch<'a> {
     input: StorageInput<'a>,
     ordered_pair_encoding: Option<Duration>,
+    allow_concurrent_with_predecessor: bool,
 }
 
 async fn apply_batch_sequence<'a>(
@@ -1213,6 +1246,7 @@ async fn apply_batch_sequence_with_gate<'a>(
                 run_id: &run_id,
                 runtime_dir: &runtime_dir,
                 timeout: DEFAULT_EXEC_TIMEOUT,
+                allow_concurrent_with_predecessor: batch.allow_concurrent_with_predecessor,
             }),
             StorageTransport::FallbackJson(_) => None,
         })
@@ -1342,20 +1376,45 @@ fn binary_storage_input(input: storage_files::VectoredStorageInput<'_>) -> Stora
     }
 }
 
+struct PreparedBatch<'a> {
+    input: PreparedStorageInput<'a>,
+    allow_concurrent_with_predecessor: bool,
+}
+
+impl<'a> PreparedBatch<'a> {
+    fn serial(input: PreparedStorageInput<'a>) -> Self {
+        Self {
+            input,
+            allow_concurrent_with_predecessor: false,
+        }
+    }
+}
+
 fn ordinary_and_decoded_inputs<'a>(
     ordinary_json: Vec<u8>,
     decoded: Vec<storage_files::PreparedInput<'a>>,
-) -> Vec<PreparedStorageInput<'a>> {
+    allow_first_decoded_concurrent: bool,
+) -> Vec<PreparedBatch<'a>> {
     let mut inputs = Vec::with_capacity(1 + decoded.len());
-    inputs.push(PreparedStorageInput::Json(ordinary_json));
-    inputs.extend(decoded.into_iter().map(PreparedStorageInput::Files));
+    inputs.push(PreparedBatch::serial(PreparedStorageInput::Json(
+        ordinary_json,
+    )));
+    inputs.extend(
+        decoded
+            .into_iter()
+            .enumerate()
+            .map(|(idx, batch)| PreparedBatch {
+                input: PreparedStorageInput::Files(batch),
+                allow_concurrent_with_predecessor: idx == 0 && allow_first_decoded_concurrent,
+            }),
+    );
     inputs
 }
 
 async fn apply_ordinary_batches(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
-    inputs: Vec<PreparedStorageInput<'_>>,
+    inputs: Vec<PreparedBatch<'_>>,
     telemetry: &mut JobTelemetry,
     cancel: Option<&tokio_util::sync::CancellationToken>,
     continuation_gate: Option<StorageManifestPipelineGate>,
@@ -1372,13 +1431,14 @@ async fn apply_ordinary_batches(
         && (cancel.is_none() || continuation_gate.is_some())
         && inputs
             .iter()
-            .all(PreparedStorageInput::uses_dedicated_transport)
+            .all(|batch| batch.input.uses_dedicated_transport())
     {
         let batches = inputs
             .into_iter()
             .map(|prepared| PlannedBatch {
-                input: prepared.into_input(),
+                input: prepared.input.into_input(),
                 ordered_pair_encoding: None,
+                allow_concurrent_with_predecessor: prepared.allow_concurrent_with_predecessor,
             })
             .collect();
         return apply_batch_sequence_with_gate(
@@ -1392,7 +1452,7 @@ async fn apply_ordinary_batches(
     }
     apply_prepared_batches(
         target,
-        inputs.into_iter(),
+        inputs.into_iter().map(|batch| batch.input),
         (0, batch_count),
         continuation_gate,
     )
@@ -1512,17 +1572,26 @@ enum PreparedDelivery<'a> {
 }
 
 impl<'a> PreparedDelivery<'a> {
-    fn into_ordinary_inputs(self) -> RunnerResult<Vec<PreparedStorageInput<'a>>> {
+    fn into_ordinary_inputs(self) -> RunnerResult<Vec<PreparedBatch<'a>>> {
         match self {
-            Self::SingleMixed { files, .. } => Ok(vec![PreparedStorageInput::Files(files)]),
+            Self::SingleMixed { files, .. } => Ok(vec![PreparedBatch::serial(
+                PreparedStorageInput::Files(files),
+            )]),
             Self::Partitioned(PartitionedManifest { ordinary, decoded }) => {
-                let mut inputs =
-                    Vec::with_capacity(usize::from(ordinary.is_some()) + decoded.len());
                 if let Some(ordinary) = ordinary {
-                    inputs.push(PreparedStorageInput::Json(manifest_json(&ordinary)?));
+                    let allow_first_decoded_concurrent =
+                        ordinary.cleanup_paths.is_empty() && ordinary.archive_readiness.is_none();
+                    Ok(ordinary_and_decoded_inputs(
+                        manifest_json(&ordinary)?,
+                        decoded,
+                        allow_first_decoded_concurrent,
+                    ))
+                } else {
+                    Ok(decoded
+                        .into_iter()
+                        .map(|batch| PreparedBatch::serial(PreparedStorageInput::Files(batch)))
+                        .collect())
                 }
-                inputs.extend(decoded.into_iter().map(PreparedStorageInput::Files));
-                Ok(inputs)
             }
         }
     }
@@ -1537,6 +1606,7 @@ struct PlannedArchiveBatch {
     manifest_json: Vec<u8>,
     source_paths: Vec<String>,
     sources_ready: bool,
+    allow_concurrent_followup: bool,
 }
 
 impl PlannedArchiveBatch {
@@ -1680,11 +1750,14 @@ fn plan_multi_batch_archives(
             return Ok(None);
         }
         let sources_ready = ordinary_sources_ready(&manifest);
+        let allow_concurrent_followup =
+            manifest.cleanup_paths.is_empty() && manifest.archive_readiness.is_none();
         let source_paths = sources.into_iter().map(|(path, _)| path).collect();
         Ok(Some(PlannedArchiveBatch {
             manifest_json: json,
             source_paths,
             sources_ready,
+            allow_concurrent_followup,
         }))
     };
 
@@ -1968,44 +2041,119 @@ fn partition_manifest<'a>(
         || !manifest.artifacts.is_empty()
         || !manifest.cleanup_paths.is_empty())
     .then_some(manifest);
-    let mut batch = empty_storage_manifest();
-    let mut decoded_batches = Vec::new();
-    let empty_bytes = manifest_json_size(&batch)?;
-    let mut batch_bytes = empty_bytes;
-    let decoded = decoded_storages
+    let mut decoded_entries: Vec<DecodedManifestEntry> = decoded_storages
         .into_iter()
         .map(DecodedManifestEntry::Storage)
         .chain(
             decoded_artifacts
                 .into_iter()
                 .map(DecodedManifestEntry::Artifact),
-        );
-    for entry in decoded {
-        let mut single = entry.single_manifest();
-        let single_bytes = manifest_json_size(&single)?;
-        if single_bytes > storage_files::MAX_MANIFEST_BYTES {
+        )
+        .collect();
+    if decoded_entries.is_empty() {
+        return Ok(PartitionedManifest {
+            ordinary,
+            decoded: Vec::new(),
+        });
+    }
+
+    let empty_bytes = manifest_json_size(&empty_storage_manifest())?;
+    let can_compact = decoded_entries.iter().all(|entry| {
+        entry
+            .archive_url()
+            .is_some_and(|url| url.len() >= storage_files::PACKED_BATCH_START_URL.len())
+    });
+
+    // Check whether all decoded entries already fit in one uncompacted batch using
+    // streaming byte counting (never allocating a contiguous sizing buffer).
+    let mut uncompacted_bytes = empty_bytes;
+    let mut fits_single_uncompacted = true;
+    for (idx, entry) in decoded_entries.iter_mut().enumerate() {
+        let entry_bytes = measure_decoded_entry(entry, empty_bytes)?;
+        let comma_bytes = usize::from(idx > 0);
+        uncompacted_bytes = uncompacted_bytes.saturating_add(comma_bytes + entry_bytes);
+        if uncompacted_bytes > storage_files::MAX_MANIFEST_BYTES {
+            fits_single_uncompacted = false;
+            break;
+        }
+    }
+
+    let mut decoded = Vec::new();
+    if fits_single_uncompacted {
+        let mut batch = empty_storage_manifest();
+        for entry in decoded_entries {
+            entry.push_into(&mut batch);
+        }
+        decoded.push(prepare_decoded_batch(&batch, &files_by_mount)?);
+        return Ok(PartitionedManifest { ordinary, decoded });
+    }
+
+    if can_compact {
+        // Compact decoded archive URLs BEFORE MAX_MANIFEST_BYTES splitting so
+        // mounts with oversized presigned URLs pack into a single parallel sub-batch
+        // (`PACKED_BATCH_START_URL`, then `PACKED_BATCH_FILE_URL`...) instead of
+        // splitting into serial sub-batches.
+        let mut batch = empty_storage_manifest();
+        let mut batch_bytes = empty_bytes;
+        for mut entry in decoded_entries {
+            if manifest_entry_count(&batch) == 0 {
+                entry.set_archive_url(storage_files::PACKED_BATCH_START_URL);
+                let entry_bytes = measure_decoded_entry(&mut entry, empty_bytes)?;
+                if empty_bytes + entry_bytes > storage_files::MAX_MANIFEST_BYTES {
+                    return Err(RunnerError::Internal(
+                        "decoded manifest entry exceeds manifest limit".into(),
+                    ));
+                }
+                batch_bytes = empty_bytes + entry_bytes;
+                entry.push_into(&mut batch);
+            } else {
+                entry.set_archive_url(storage_files::PACKED_BATCH_FILE_URL);
+                let file_entry_bytes = measure_decoded_entry(&mut entry, empty_bytes)?;
+                if batch_bytes + 1 + file_entry_bytes <= storage_files::MAX_MANIFEST_BYTES {
+                    batch_bytes += 1 + file_entry_bytes;
+                    entry.push_into(&mut batch);
+                } else {
+                    decoded.push(prepare_decoded_batch(&batch, &files_by_mount)?);
+                    batch = empty_storage_manifest();
+                    entry.set_archive_url(storage_files::PACKED_BATCH_START_URL);
+                    let start_entry_bytes = measure_decoded_entry(&mut entry, empty_bytes)?;
+                    if empty_bytes + start_entry_bytes > storage_files::MAX_MANIFEST_BYTES {
+                        return Err(RunnerError::Internal(
+                            "decoded manifest entry exceeds manifest limit".into(),
+                        ));
+                    }
+                    batch_bytes = empty_bytes + start_entry_bytes;
+                    entry.push_into(&mut batch);
+                }
+            }
+        }
+        if manifest_entry_count(&batch) > 0 {
+            decoded.push(prepare_decoded_batch(&batch, &files_by_mount)?);
+        }
+        return Ok(PartitionedManifest { ordinary, decoded });
+    }
+
+    let mut batch = empty_storage_manifest();
+    let mut batch_bytes = empty_bytes;
+    for mut entry in decoded_entries {
+        let entry_bytes = measure_decoded_entry(&mut entry, empty_bytes)?;
+        if empty_bytes + entry_bytes > storage_files::MAX_MANIFEST_BYTES {
             return Err(RunnerError::Internal(
                 "decoded manifest entry exceeds manifest limit".into(),
             ));
         }
         // Exact canonical array accounting, including escaped field contents.
         // The codec revalidates each final serialized batch against the cap.
-        let entry_bytes = single_bytes - empty_bytes;
         let comma_bytes = usize::from(manifest_entry_count(&batch) > 0);
         if batch_bytes + comma_bytes + entry_bytes > storage_files::MAX_MANIFEST_BYTES {
-            decoded_batches.push(batch);
+            decoded.push(prepare_decoded_batch(&batch, &files_by_mount)?);
             batch = empty_storage_manifest();
             batch_bytes = empty_bytes;
         }
         batch_bytes += usize::from(manifest_entry_count(&batch) > 0) + entry_bytes;
-        batch.storages.append(&mut single.storages);
-        batch.artifacts.append(&mut single.artifacts);
+        entry.push_into(&mut batch);
     }
     if manifest_entry_count(&batch) > 0 {
-        decoded_batches.push(batch);
-    }
-    let mut decoded = Vec::new();
-    for batch in pack_decoded_batches(decoded_batches, empty_bytes)? {
         decoded.push(prepare_decoded_batch(&batch, &files_by_mount)?);
     }
     Ok(PartitionedManifest { ordinary, decoded })
@@ -2017,76 +2165,74 @@ enum DecodedManifestEntry {
 }
 
 impl DecodedManifestEntry {
-    fn single_manifest(self) -> Manifest {
+    fn archive_url(&self) -> Option<&str> {
         match self {
-            Self::Storage(entry) => Manifest {
-                storages: vec![entry],
-                ..empty_storage_manifest()
-            },
-            Self::Artifact(entry) => Manifest {
-                artifacts: vec![entry],
-                ..empty_storage_manifest()
-            },
+            Self::Storage(entry) => entry.archive_url.as_deref(),
+            Self::Artifact(entry) => entry.archive_url.as_deref(),
+        }
+    }
+
+    fn set_archive_url(&mut self, url: &str) {
+        match self {
+            Self::Storage(entry) => entry.archive_url = Some(url.to_owned()),
+            Self::Artifact(entry) => entry.archive_url = Some(url.to_owned()),
+        }
+    }
+
+    fn push_into(self, manifest: &mut Manifest) {
+        match self {
+            Self::Storage(entry) => manifest.storages.push(entry),
+            Self::Artifact(entry) => manifest.artifacts.push(entry),
         }
     }
 }
 
-fn pack_decoded_batches(
-    mut batches: Vec<Manifest>,
+fn measure_decoded_entry(
+    entry: &mut DecodedManifestEntry,
     empty_bytes: usize,
-) -> RunnerResult<Vec<Manifest>> {
-    // Packing must never enlarge an individual batch that already fits the cap.
-    if batches.len() < 2
-        || batches
-            .iter_mut()
-            .flat_map(decoded_archive_urls)
-            .any(|url| {
-                url.as_ref()
-                    .is_none_or(|url| url.len() < storage_files::PACKED_BATCH_START_URL.len())
-            })
-    {
-        return Ok(batches);
-    }
-
-    let mut packed = Vec::new();
-    let mut combined = empty_storage_manifest();
-    let mut combined_bytes = empty_bytes;
-    for mut batch in batches {
-        let mut urls = decoded_archive_urls(&mut batch);
-        if let Some(first) = urls.next() {
-            *first = Some(storage_files::PACKED_BATCH_START_URL.into());
+) -> RunnerResult<usize> {
+    let mut single = empty_storage_manifest();
+    let result = match entry {
+        DecodedManifestEntry::Storage(storage) => {
+            single.storages.push(std::mem::replace(
+                storage,
+                guest_contracts::storage_manifest::StorageEntry {
+                    template_guidance: None,
+                    mount_path: String::new(),
+                    archive_url: None,
+                    cached: false,
+                    vas_storage_name: None,
+                    vas_version_id: None,
+                },
+            ));
+            let size = manifest_json_size(&single);
+            if let Some(restored) = single.storages.pop() {
+                *storage = restored;
+            }
+            size
         }
-        for url in urls {
-            *url = Some(storage_files::PACKED_BATCH_FILE_URL.into());
+        DecodedManifestEntry::Artifact(artifact) => {
+            single.artifacts.push(std::mem::replace(
+                artifact,
+                guest_contracts::storage_manifest::ArtifactEntry {
+                    mount_path: String::new(),
+                    archive_url: None,
+                    empty: false,
+                    cached: false,
+                    vas_storage_name: None,
+                    vas_storage_id: None,
+                    vas_version_id: None,
+                    missing_root_policy: None,
+                },
+            ));
+            let size = manifest_json_size(&single);
+            if let Some(restored) = single.artifacts.pop() {
+                *artifact = restored;
+            }
+            size
         }
-        let entry_bytes = manifest_json_size(&batch)? - empty_bytes;
-        let comma_bytes = usize::from(manifest_entry_count(&combined) > 0);
-        if combined_bytes + comma_bytes + entry_bytes > storage_files::MAX_MANIFEST_BYTES {
-            packed.push(combined);
-            combined = empty_storage_manifest();
-            combined_bytes = empty_bytes;
-        }
-        // Each original batch stays whole. Its directory preparation must
-        // follow the previous batch's writes, since guest paths can be aliases.
-        combined_bytes += usize::from(manifest_entry_count(&combined) > 0) + entry_bytes;
-        combined.storages.append(&mut batch.storages);
-        combined.artifacts.append(&mut batch.artifacts);
-    }
-    packed.push(combined);
-    Ok(packed)
-}
-
-fn decoded_archive_urls(manifest: &mut Manifest) -> impl Iterator<Item = &mut Option<String>> {
-    manifest
-        .storages
-        .iter_mut()
-        .map(|entry| &mut entry.archive_url)
-        .chain(
-            manifest
-                .artifacts
-                .iter_mut()
-                .map(|entry| &mut entry.archive_url),
-        )
+    };
+    Ok(result? - empty_bytes)
 }
 
 fn manifest_entry_count(manifest: &Manifest) -> usize {
@@ -2166,6 +2312,7 @@ async fn apply_storage_input(
                             run_id: &run_id,
                             runtime_dir: &runtime_dir,
                             timeout: DEFAULT_EXEC_TIMEOUT,
+                            allow_concurrent_with_predecessor: false,
                         },
                         host_timing,
                     )

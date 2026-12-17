@@ -532,9 +532,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
                   runId,
                   exitCode: 0,
                   completion: {
-                    cliAgentType: "claude-code",
-                    cliAgentSessionId: `complete-${runId}`,
-                    cliAgentSessionHistoryDisposition: "native_only",
                     storageOutputs: [],
                   },
                 },
@@ -676,7 +673,7 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
       const firstRunId = acceptedOrder[0] ?? "";
       const firstExec = acceptedByRunId.get(firstRunId);
       expect(firstExec?.appendSystemPrompt).toContain(
-        "okou slack message send --help",
+        "okou <channel> --help` (slack",
       );
       expect(firstExec?.appendSystemPrompt).not.toContain(
         "Never use SLACK_TOKEN directly",

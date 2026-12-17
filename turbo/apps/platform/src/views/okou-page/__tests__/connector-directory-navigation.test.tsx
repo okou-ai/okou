@@ -35,7 +35,7 @@ async function directory() {
   click(await findButton("Add connectors"));
   return screen.findByRole("dialog", { name: "Connectors" });
 }
-test("connector-directory-001 Public Tools has an account and opens its MCP details", async () => {
+async function openPublicToolsDetails(permissionCount: number) {
   const service = {
     ...publicStatusItem({
       connectorSlug: "public-tools",
@@ -52,8 +52,8 @@ test("connector-directory-001 Public Tools has an account and opens its MCP deta
         },
       ],
       permissionSummary: {
-        hasPermissions: true,
-        permissionCount: 2,
+        hasPermissions: permissionCount > 0,
+        permissionCount,
         hasCategories: false,
         hasDefaultPolicyOverrides: false,
       },
@@ -76,10 +76,23 @@ test("connector-directory-001 Public Tools has an account and opens its MCP deta
   click(await findButton("Open Public Tools details"));
   const detail = await screen.findByRole("dialog", { name: "Public Tools" });
   await within(detail).findByText("Connected");
+  return detail;
+}
+
+test("connector-directory-001 Public Tools has no editable permissions with only a direct MCP service", async () => {
+  const detail = await openPublicToolsDetails(0);
   expect(
     within(detail).queryByRole("heading", { name: "Permissions" }),
   ).not.toBeInTheDocument();
   expect(queryButton("Configure", detail)).toBeNull();
+});
+
+test("a direct MCP service can share a connector with editable HTTP permissions", async () => {
+  const detail = await openPublicToolsDetails(2);
+  expect(
+    within(detail).getByRole("heading", { name: "Permissions" }),
+  ).toBeInTheDocument();
+  expect(queryButton("Configure", detail)).toBeEnabled();
 });
 
 test("connector-directory-002 search locates GitHub among connected results", async () => {
@@ -333,19 +346,19 @@ test("connectors-category-filter-001 the open filter orders the whole catalog's 
 
 test("connectors-category-virtualization-001 the open category reserves space for its unmounted services", async () => {
   const category = "communication-collaboration";
-  const services = Array.from({ length: 300 }, (_, i) => {
+  const services = Array.from({ length: 48 }, (_, i) => {
     return publicStatusItem({
       connectorSlug: "service-" + i,
       label: "Messaging service " + i,
       category,
     });
   });
-  mockPublicConnectorStatus(context, services, { [category]: 300 });
+  mockPublicConnectorStatus(context, services, { [category]: services.length });
   await setupPage({ context, path: "/connectors?category=" + category });
   const grid = await screen.findByTestId("connector-category-grid");
   const mounted = within(grid).getAllByText(/^Messaging service \d+$/);
   expect(mounted.length).toBeGreaterThan(0);
-  expect(mounted.length).toBeLessThan(300);
+  expect(mounted.length).toBeLessThan(services.length);
   const reserved = within(grid).getAllByTestId(
     "connector-category-reserved-rows",
   );

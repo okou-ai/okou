@@ -38,9 +38,3 @@ export function resolveApiBaseForTarget(target: PlatformHostTarget): string {
 export function resolveApiBase(): string {
   return resolveApiBaseForTarget("api");
 }
-
-export function resolveApiBaseForNavigation(
-  target: PlatformHostTarget,
-): string {
-  return resolveApiBaseForTarget(target);
-}

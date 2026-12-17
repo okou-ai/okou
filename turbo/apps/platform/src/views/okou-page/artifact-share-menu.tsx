@@ -1,5 +1,8 @@
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
-import type { ShareRecipientInput } from "../../signals/share-people.ts";
+import type {
+  ShareRecipientInput,
+  ShareRecipientKey,
+} from "../../signals/share-people.ts";
 import { ShareAudienceChoices } from "./share-audience-choices.tsx";
 import { SharePeople } from "./share-people.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -437,7 +440,7 @@ function ArtifactPeoplePermissions({
     role?: ArtifactShareRole,
   ) => void;
   readonly onShare: (email: string | ShareRecipientInput) => void;
-  readonly onRemove: (id: string) => void;
+  readonly onRemove: (id: ShareRecipientKey) => void;
 }) {
   const details = useLastResolved(session.details$);
   const pending = useGet(session.pendingAudience$);
@@ -480,7 +483,7 @@ function useArtifactPeopleOperations(session: ArtifactShareSession) {
     onShare: (email: string | ShareRecipientInput) => {
       detach(share(email, signal), Reason.DomCallback);
     },
-    onRemove: (id: string) => {
+    onRemove: (id: ShareRecipientKey) => {
       detach(remove(id, signal), Reason.DomCallback);
     },
   };

@@ -1,57 +1,44 @@
 import { canReadSharedThreadPolicy$ } from "./shared-thread-access.service";
 import { command } from "ccstate";
 import { artifactShareReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
-import {
-  sharedThreadArtifactPolicyKey,
-  sharedThreadArtifactPolicySchema,
-} from "@okouai/api-contracts/contracts/shared-thread-artifacts";
-import { nowDate } from "../../lib/time";
 import { env } from "../../lib/env";
-import {
-  artifactStorageReadError,
-  readArtifactSharePolicyObject,
-} from "../external/s3";
+import { artifactStorageReadError } from "../external/s3";
 import { settle } from "../utils";
 import { sharedThreadHostedSnapshotFile } from "../../lib/shared-thread-artifact";
 import type { SharedThreadArtifactReference } from "./artifact-reference.service";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
-import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
+import { signArtifactFileUrls$ } from "./artifact-file-share-access.service";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { createHostedPreviewGrant$ } from "./private-hosted-preview.service";
 import { privateArtifactsBucket } from "./private-artifact-storage.service";
-import { sharedThreadArtifactsBucket } from "./shared-thread-artifact-snapshot.service";
+import { readStoredSharedThreadPolicy$ } from "./shared-thread-artifacts.service";
 import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
 import { signHostedSiteFiles$ } from "./hosted-site-files.service";
 
 /** Snapshot authority is independent of the original resource's current state. */
 export const sharedThreadArtifactSnapshot$ = command(
   async (
-    { get, set },
+    { set },
     reference: SharedThreadArtifactReference & { readonly viewerId?: string },
     signal: AbortSignal,
   ) => {
     const stored = await settle(
-      get(
-        readArtifactSharePolicyObject(
-          sharedThreadArtifactsBucket(),
-          sharedThreadArtifactPolicyKey(
-            reference.publicBrand,
-            reference.threadId,
-          ),
-          signal,
-        ),
+      set(
+        readStoredSharedThreadPolicy$,
+        {
+          publicBrand: reference.publicBrand,
+          threadId: reference.threadId,
+        },
+        signal,
       ),
       signal,
     );
     if (!stored.ok) {
-      if (stored.error instanceof Error && stored.error.name === "NoSuchKey") {
-        return null;
-      }
       throw artifactStorageReadError(stored.error, "read_shared_thread_policy");
     }
-    const policy = sharedThreadArtifactPolicySchema.parse(
-      JSON.parse(stored.value.buffer.toString("utf8")),
-    );
+    if (!stored.value) {
+      return null;
+    }
+    const { policy } = stored.value;
     if (
       policy.threadId !== reference.threadId ||
       policy.publicBrand !== reference.publicBrand ||
@@ -130,27 +117,17 @@ export const resolveSharedThreadArtifactReference$ = command(
     }
     const { target, previewImageUrl } = snapshot;
     if (target.kind === "file") {
-      const signingDate = nowDate();
-      const [preview, downloadUrl] = await Promise.all([
-        set(
-          resolveArtifactPreviewUrl$,
-          { bucket: privateArtifactsBucket(), key: target.key, signingDate },
-          signal,
-        ),
-        set(
-          resolveArtifactDownloadUrl$,
-          {
-            bucket: privateArtifactsBucket(),
-            key: target.key,
-            filename: target.filename,
-          },
-          signal,
-        ),
-      ]);
-      signal.throwIfAborted();
+      const signed = await set(
+        signArtifactFileUrls$,
+        {
+          bucket: privateArtifactsBucket(),
+          key: target.key,
+          filename: target.filename,
+        },
+        signal,
+      );
       return {
-        ...preview,
-        downloadUrl,
+        ...signed,
         filename: target.filename,
         contentType: target.contentType,
         ...(previewImageUrl ? { previewImageUrl } : {}),

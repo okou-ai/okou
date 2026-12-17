@@ -1,9 +1,9 @@
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import {
   CALLBACK_PROMPT_GUIDANCE,
-  connectorActionUrl,
+  connectorSetupAction,
+  printConnectorSetup,
   connectorActionCallbackAvailable,
-  finalizeActionUrl,
 } from "./action-url";
 import {
   connectorHasSavedAccounts,
@@ -14,18 +14,20 @@ import type { ConnectorAccountInspectionResult } from "@okouai/api-contracts/con
 import { connectorAccountCliLabel } from "./account-label";
 import type { RunConnectorAccountLookup } from "./run-account-context";
 
-export interface ConnectorSearchAction {
-  readonly label: string;
-  readonly path: string;
-  readonly supportsCallback: boolean;
-}
+export type ConnectorSearchAction = { readonly label: string } & (
+  | { readonly supportsCallback: false }
+  | {
+      readonly supportsCallback: true;
+      readonly selector: string;
+      readonly connectionId?: string;
+    }
+);
 
 function accountSettingsAction(
   connector: Pick<ConnectorDiscoveryDefinition, "kind" | "slug" | "label">,
 ): ConnectorSearchAction {
   return {
     label: `Review ${connector.label} accounts`,
-    path: "/connectors",
     supportsCallback: false,
   };
 }
@@ -37,7 +39,7 @@ function connectAction(
     ? accountSettingsAction(connector)
     : {
         label: `Connect ${connector.label}`,
-        path: `/connectors/${connector.slug}/connect`,
+        selector: connector.slug,
         supportsCallback: true,
       };
 }
@@ -52,7 +54,8 @@ function reconnectAction(
       : `custom:${account.target.customConnectorId}`;
   return {
     label: `Reconnect ${label} (${connectorAccountCliLabel(account)})`,
-    path: `/connectors/${selector}/reconnect/${account.connectionId}`,
+    selector,
+    connectionId: account.connectionId,
     supportsCallback: true,
   };
 }
@@ -103,13 +106,17 @@ export function connectorSearchActionLinks(args: {
         "This connector needs an account or access review in Connectors settings, which does not support --callback-prompt.",
       );
     }
-    const url = connectorActionUrl({
-      origin: args.origin,
-      path: action.path,
-    });
+    const setup = action.supportsCallback
+      ? connectorSetupAction(
+          args.origin,
+          action.selector,
+          action.connectionId,
+          args.callbackPrompt,
+        )
+      : { url: new URL("/connectors", args.origin).toString() };
     return {
       label: action.label,
-      url: finalizeActionUrl(new URL(url), args.callbackPrompt),
+      ...setup,
       supportsCallback: action.supportsCallback,
     };
   });
@@ -129,7 +136,7 @@ export function printConnectorSearchGuidance(args: {
   console.log("");
   console.log("Connection context:");
   console.log(
-    "These services are supported by Okou. When a service is needed for the user's task, the connection links below open account setup in Okou. The user completes sign-in there; credentials stay out of chat and private files can remain private.",
+    "These services are supported by Okou. When a service is needed for the user's task, use the actions below to open account setup in Okou. The user completes sign-in there; credentials stay out of chat and private files can remain private.",
   );
   if (args.runBound) {
     console.log(
@@ -137,7 +144,7 @@ export function printConnectorSearchGuidance(args: {
     );
   }
   for (const link of links) {
-    console.log(`  [${link.label}](${link.url})`);
+    printConnectorSetup(link.label, link);
   }
 
   if (args.callbackPrompt !== undefined) {
@@ -151,7 +158,7 @@ export function printConnectorSearchGuidance(args: {
     })
   ) {
     console.log(
-      `When only one connector or permission action is needed, okou connector search <slug> --limit 1 --callback-prompt "<brief task and next step>" provides a link that continues this chat after the user completes the action. ${CALLBACK_PROMPT_GUIDANCE} Ordinary links support tasks that need multiple access actions.`,
+      `Replace the callback placeholder with the task and next step in the user's voice. Request one action per turn. ${CALLBACK_PROMPT_GUIDANCE}`,
     );
   }
 }

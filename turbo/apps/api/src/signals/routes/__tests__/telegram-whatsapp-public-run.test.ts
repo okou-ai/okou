@@ -6,7 +6,6 @@ import {
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -41,10 +40,6 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -365,11 +360,7 @@ describe("Telegram and WhatsApp public runs", () => {
         {
           runId: firstExec.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `tg-q-${firstExec.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         firstSandboxHeaders,
         [200],
@@ -377,15 +368,15 @@ describe("Telegram and WhatsApp public runs", () => {
       const secondExec = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(secondExec.runId, secondExec.sandboxToken);
 
-      expect(secondExec.prompt).toBe(queuedText);
-      const sys = secondExec.appendSystemPrompt ?? "";
+      expect(secondExec.prompt.endsWith(queuedText)).toBeTruthy();
+      const sys = secondExec.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       expect(sys).toContain("987654");
       expect(sys).toContain("@official_okou_bot");
       expect(sys).toContain(String(chatId));
       expect(sys).toContain("private");
       expect(sys).toContain("2202");
       expect(sys).toContain("direct-message:main");
-      expect(sys).toContain("hold the Telegram queue");
+      expect(secondExec.prompt).toContain("hold the Telegram queue");
     },
   );
 
@@ -402,12 +393,6 @@ describe("Telegram and WhatsApp public runs", () => {
       const actor = { ...bdd.user({ orgId }), orgId };
       const owner = await publicChatActor(context, {
         actor,
-        beforeWorkspaceCleanup: async () => {
-          await deleteFeatureSwitchesForUser(context, actor);
-        },
-      });
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.WhatsappIntegration]: true,
       });
 
       await agentPhone.postAgentPhoneInboundMessage({
@@ -497,12 +482,6 @@ describe("Telegram and WhatsApp public runs", () => {
       const actor = { ...bdd.user({ orgId }), orgId };
       const owner = await publicChatActor(context, {
         actor,
-        beforeWorkspaceCleanup: async () => {
-          await deleteFeatureSwitchesForUser(context, actor);
-        },
-      });
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.WhatsappIntegration]: true,
       });
 
       await agentPhone.postAgentPhoneInboundMessage({

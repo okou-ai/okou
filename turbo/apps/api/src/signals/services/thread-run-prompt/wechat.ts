@@ -7,7 +7,10 @@ export function createWechatThreadPrompt(
     const context = await get(context$);
     return context
       ? {
-          userPromptVariables: { message: context.prompt },
+          userPromptVariables: {
+            channelHistory: context.turnContext,
+            message: context.prompt,
+          },
           systemPromptVariables: {
             integrationContext: context.appendSystemPrompt,
           },

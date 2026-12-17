@@ -3,6 +3,7 @@ import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { orgContract } from "../contracts/org-routes";
+import { personalModelProvidersMainContract } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
@@ -34,6 +35,10 @@ export const swiftRouteBindings = [
   {
     swiftName: "computerUseHostState",
     route: computerUseSessionHostsContract.state,
+  },
+  {
+    swiftName: "computerUseHostRendezvous",
+    route: computerUseSessionHostsContract.rendezvous,
   },
   {
     swiftName: "computerUseHostRealtimeToken",
@@ -86,6 +91,7 @@ export const swiftRouteBindings = [
   },
   { swiftName: "authMe", route: authContract.me },
   { swiftName: "org", route: orgContract.get },
+  { swiftName: "orgReverification", route: orgContract.reverification },
   // Retain the legacy route in the compatibility inventory until the supported
   // Desktop floor excludes builds calling GET /api/feature-switches.
   { swiftName: "featureSwitches", route: featureSwitchesContract.get },
@@ -104,5 +110,9 @@ export const swiftRouteBindings = [
   {
     swiftName: "remoteDeviceSetServiceAccess",
     route: remoteDevicesContract.setServiceAccess,
+  },
+  {
+    swiftName: "personalModelProviderUpsert",
+    route: personalModelProvidersMainContract.upsert,
   },
 ] as const satisfies readonly SwiftRouteBinding[];

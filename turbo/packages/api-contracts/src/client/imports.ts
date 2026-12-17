@@ -3,6 +3,11 @@
 
 export const clientContractImportManifest = [
   {
+    module: "acquisition-events",
+    contracts: ["acquisitionEventsContract"],
+    bindings: [],
+  },
+  {
     module: "android-notifications",
     contracts: ["androidNotificationsContract"],
     bindings: [],
@@ -20,6 +25,11 @@ export const clientContractImportManifest = [
   {
     module: "antigravity-device-auth",
     contracts: ["antigravityDeviceAuthContract"],
+    bindings: [],
+  },
+  {
+    module: "app-bootstrap",
+    contracts: ["appBootstrapContract"],
     bindings: [],
   },
   {
@@ -296,6 +306,7 @@ export const clientContractImportManifest = [
       "chatThreadComputerUseHostContract",
       "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
+      "chatThreadEstimatesContract",
       "chatThreadEventsContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
@@ -626,11 +637,10 @@ export const clientContractImportManifest = [
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
-      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGetStartedTasksContract",
       "cronProcessGmailSendQueueContract",
-      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
@@ -644,6 +654,7 @@ export const clientContractImportManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
@@ -1146,12 +1157,28 @@ export const clientContractImportManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-    bindings: [],
-  },
-  {
-    module: "marketing-events",
-    contracts: ["marketingEventsContract"],
-    bindings: [],
+    bindings: [
+      {
+        name: "mailBounceReasonSchema",
+        source: "validators/mail",
+        imported: "mailBounceReasonSchema",
+      },
+      {
+        name: "mailBounceSchema",
+        source: "validators/mail",
+        imported: "mailBounceSchema",
+      },
+      {
+        name: "mailDraftStatusSchema",
+        source: "validators/mail",
+        imported: "mailDraftStatusSchema",
+      },
+      {
+        name: "mailProviderSchema",
+        source: "validators/mail",
+        imported: "mailProviderSchema",
+      },
+    ],
   },
   {
     module: "marketing-handoffs",
@@ -1173,16 +1200,6 @@ export const clientContractImportManifest = [
         imported: "MARKETING_HANDOFF_PROMPT_MAX_CHARS",
       },
     ],
-  },
-  {
-    module: "marketing-reward-notification",
-    contracts: ["marketingRewardNotificationContract"],
-    bindings: [],
-  },
-  {
-    module: "marketing-reward-settlement",
-    contracts: ["marketingRewardSettlementContract"],
-    bindings: [],
   },
   {
     module: "mcp-chat-search",
@@ -1409,32 +1426,6 @@ export const clientContractImportManifest = [
       "personalSubscriptionsContract",
     ],
     bindings: [],
-  },
-  {
-    module: "phone-use",
-    contracts: ["phoneUseContract"],
-    bindings: [
-      {
-        name: "phoneUseChannel",
-        source: "validators/phone-use",
-        imported: "phoneUseChannel",
-      },
-      {
-        name: "phoneUseDevicesChangedEvent",
-        source: "validators/phone-use",
-        imported: "phoneUseDevicesChangedEvent",
-      },
-      {
-        name: "phoneUseResultChangedEvent",
-        source: "validators/phone-use",
-        imported: "phoneUseResultChangedEvent",
-      },
-      {
-        name: "phoneUseResultChannel",
-        source: "validators/phone-use",
-        imported: "phoneUseResultChannel",
-      },
-    ],
   },
   {
     module: "posthog-surveys",
@@ -1952,6 +1943,7 @@ export const clientContractImportManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

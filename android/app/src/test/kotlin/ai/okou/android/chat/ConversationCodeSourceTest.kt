@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import java.util.Locale
+import kotlinx.coroutines.test.runTest
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,9 +49,28 @@ class ConversationCodeSourceTest {
                 "c" to "#include <stdio.h>",
                 "cpp" to "namespace app {}",
                 "diff" to "+added\n-removed\n unchanged",
+                "json" to "\"status\": \"ok\", \"delta\": -1.5e-3, \"live\": true",
+                "mjs" to "export const mode = 'esm'",
+                "cjs" to "const x = 1",
+                "htm" to "<p id=\"x\">ok</p>",
+                "scss" to "color: #abc;",
+                "h" to "#define OK 1",
+                "hpp" to "class Box {};",
+                "cc" to "namespace core {}",
+                "cxx" to "return 0;",
+                "zsh" to "export ZSH_THEME=\"clean\"",
+                "gradle" to "val version = \"1.0\"",
+                "rb" to "def greet(name) end",
+                "cs" to "public sealed class App {}",
+                "ini" to "[database]\nport = 5432",
+                "conf" to "timeout = 30",
+                "properties" to "app.port = 8080",
+                "env" to "APP_ENV=\"prod\"",
+                "dockerfile" to "FROM alpine:3.20\nRUN echo ok",
+                "makefile" to ".PHONY: build\nbuild: main.c",
             )
         val palettes =
-            UserPreferencesColorTheme.entries.flatMap {
+            OkouColorPalette.entries.flatMap {
                 listOf(resolvePalette(it, false), resolvePalette(it, true))
             }
         for (palette in palettes) {
@@ -85,6 +107,40 @@ class ConversationCodeSourceTest {
             },
         )
         assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
+    }
+
+    @Test
+    fun jsonSyntaxDistinguishesKeysStringsNumbersKeywordsAndIgnoresSingleQuotes() {
+        val colors = lightColorScheme()
+        val sample =
+            "{\n" +
+                "  \"key\": \"value\",\n" +
+                "  \"neg\": -42,\n" +
+                "  \"exp\": 1.5e-10,\n" +
+                "  \"big\": 2E+8,\n" +
+                "  \"flag\": true,\n" +
+                "  \"nil\": null,\n" +
+                "  'single': 1\n" +
+                "}"
+        val styled = codeHighlight(sample, "json", colors, colors.surfaceContainerLow)
+        assertEquals(sample, styled.text)
+        val tokens =
+            styled.spanStyles.associate { styled.text.substring(it.start, it.end) to it.item.color }
+        assertTrue(tokens.containsKey("\"key\""))
+        assertTrue(tokens.containsKey("\"value\""))
+        assertTrue(tokens.containsKey("-42"))
+        assertTrue(tokens.containsKey("1.5e-10"))
+        assertTrue(tokens.containsKey("2E+8"))
+        assertTrue(tokens.containsKey("true"))
+        assertTrue(tokens.containsKey("null"))
+        assertFalse(tokens.containsKey("'single'"))
+        assertEquals(tokens["\"key\""], tokens["true"])
+        assertEquals(tokens["\"key\""], tokens["null"])
+        assertEquals(tokens["-42"], tokens["1.5e-10"])
+        assertEquals(tokens["-42"], tokens["2E+8"])
+        assertTrue(tokens["\"key\""] != tokens["\"value\""])
+        assertTrue(tokens["\"key\""] != tokens["-42"])
+        assertTrue(tokens["\"value\""] != tokens["-42"])
     }
 
     @Test
@@ -137,6 +193,38 @@ class ConversationCodeSourceTest {
     }
 
     @Test
+    fun staticReplyDocumentRemovesNavigationAndOnlyEmbedsResolvedImages() = runTest {
+        val url = "https://chat.invalid/artifacts/abcdefgh01.png"
+        val source =
+            """
+            <style>p{color:green}</style>
+            <p onclick="notify()">Growth <a href="https://example.invalid">24%</a></p>
+            <svg viewBox="0 0 50 20"><text>Sales</text></svg>
+            <img src="$url" srcset="https://example.invalid/pixel">
+            <script>notify()</script><form><input></form><iframe></iframe>
+        """
+                .trimIndent()
+        val bytes = "data:image/png;base64,dGVzdA=="
+        val html =
+            checkNotNull(
+                staticChatDocument(source, ink = 0xff123456.toInt()) {
+                    assertEquals(url, it)
+                    bytes
+                },
+            )
+        val document = Jsoup.parse(html)
+        val styles = document.head().select("style").map { it.data() }
+        assertTrue(styles.first().contains("background:transparent;color:#123456"))
+        assertEquals("p{color:green}", styles.last())
+        assertEquals("Growth 24%", document.select("p").text())
+        assertEquals("Sales", document.select("svg text").text())
+        assertEquals(bytes, document.select("img").attr("src"))
+        assertTrue(document.select("script,iframe,form,input,[srcset],[onclick],a[href]").isEmpty())
+        assertFalse(html.contains(url))
+        assertNull(staticChatDocument(source) { null })
+    }
+
+    @Test
     fun syntaxUpdatesOnlyColorsAndFallsBackForLowContrastOrUnknownLanguages() {
         val colors = lightColorScheme(primary = Color.White, onSurface = Color.Black)
         val text = "val attempt = 3 // result"
@@ -147,5 +235,80 @@ class ConversationCodeSourceTest {
         assertEquals(colors.onSurface, keyword.item.color)
         assertEquals(3, styled.spanStyles.size)
         assertTrue(codeHighlight(text, "unknown", colors, Color.White).spanStyles.isEmpty())
+    }
+
+    @Test
+    fun configAndBuildGrammarsHighlightCommentsSectionsKeysAndIgnoreMidLineColons() {
+        val colors = lightColorScheme()
+        val iniSample =
+            "; semicolon comment\n" +
+                "[service]\n" +
+                "app.port = 8080\n" +
+                "url = https://example.com\n" +
+                "enabled = true # inline"
+        val ini = codeHighlight(iniSample, "ini", colors, colors.surfaceContainerLow)
+        assertEquals(iniSample, ini.text)
+        val iniTokens =
+            ini.spanStyles.associate { ini.text.substring(it.start, it.end) to it.item.color }
+        assertTrue(iniTokens.containsKey("; semicolon comment"))
+        assertTrue(iniTokens.containsKey("[service]"))
+        assertTrue(iniTokens.containsKey("app.port"))
+        assertTrue(iniTokens.containsKey("8080"))
+        assertTrue(iniTokens.containsKey("url"))
+        assertFalse(iniTokens.containsKey("https"))
+        assertTrue(iniTokens.containsKey("enabled"))
+        assertTrue(iniTokens.containsKey("true"))
+        assertTrue(iniTokens.containsKey("# inline"))
+
+        val dockerSample = "from alpine:3.20\nWORKDIR /app\n# note"
+        val docker = codeHighlight(dockerSample, "dockerfile", colors, colors.surfaceContainerLow)
+        assertEquals(
+            listOf("from", "3.20", "WORKDIR", "# note"),
+            docker.spanStyles.map { docker.text.substring(it.start, it.end) },
+        )
+
+        val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
+        val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
+        assertEquals(
+            listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
+            make.spanStyles.map { make.text.substring(it.start, it.end) },
+        )
+
+        assertEquals("INI", codeLanguageName("ini"))
+        assertEquals("Config", codeLanguageName("conf"))
+        assertEquals("Properties", codeLanguageName("properties"))
+        assertEquals("Env", codeLanguageName("env"))
+        assertEquals("Dockerfile", codeLanguageName("dockerfile"))
+        assertEquals("Makefile", codeLanguageName("mk"))
+        assertEquals("C#", codeLanguageName("cs"))
+        assertEquals("Ruby", codeLanguageName("rb"))
+        assertEquals("Zsh", codeLanguageName("zsh"))
+        assertEquals("Gradle", codeLanguageName("gradle"))
+
+        // Language lookup and case-insensitive keywords must stay locale-independent (e.g. tr-TR).
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("INI", codeLanguageName("INI"))
+            val trDocker =
+                codeHighlight(
+                    "WORKDIR /app\nENTRYPOINT [\"/bin/app\"]",
+                    "DOCKERFILE",
+                    colors,
+                    colors.surface,
+                )
+            assertEquals(
+                listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
+                trDocker.spanStyles.map { trDocker.text.substring(it.start, it.end) },
+            )
+            val trSql =
+                codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
+            assertEquals(
+                listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
+                trSql.spanStyles.map { trSql.text.substring(it.start, it.end) },
+            )
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 }

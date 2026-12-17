@@ -138,13 +138,13 @@ private actor MarkdownWorker {
     // Foundation drops imageURL for an image inside a link. Source positions let us recover
     // that image node without scanning code/HTML or changing the authored outer destination.
     let tracksImages = text.contains("![")
-    let tracksDiagrams = text.contains("mermaid")
+    let tracksVisuals = text.contains("mermaid") || text.contains("html-preview")
     let tracksTimes = text.range(of: "<time", options: .caseInsensitive) != nil
     guard
       var content = try? AttributedString(
         markdown: text, including: \.textual,
         options: .init(
-          appliesSourcePositionAttributes: tracksImages || tracksDiagrams || tracksTimes),
+          appliesSourcePositionAttributes: tracksImages || tracksVisuals || tracksTimes),
         baseURL: baseURL)
     else {
       return AttributedString(text)
@@ -163,7 +163,7 @@ private actor MarkdownWorker {
       }
     }
     if tracksTimes { content = MessageTime.recognizingElements(in: content, source: text) }
-    if !tracksDiagrams { content.markdownSourcePosition = nil }
+    if !tracksVisuals { content.markdownSourcePosition = nil }
     content = content.repairingEmphasizedAutolinks()
     shortenCommitHashes(in: &content)
     return content

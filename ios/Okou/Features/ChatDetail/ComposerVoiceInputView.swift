@@ -6,16 +6,19 @@ import UIKit
 /// It is placed under the composer's `StoreProvider`.
 struct ComposerVoiceInputButton: View {
   let voice: ComposerVoiceInputStore
+  /// The composer starts input once the reader has allowed sharing with AI services.
+  let start: @MainActor () -> Void
   @ResolvedValue private var phase: ComposerVoiceInputStore.Phase?
 
-  init(voice: ComposerVoiceInputStore) {
+  init(voice: ComposerVoiceInputStore, start: @escaping @MainActor () -> Void) {
     self.voice = voice
+    self.start = start
     _phase = ResolvedValue(voice.phaseValue)
   }
 
   var body: some View {
     Button {
-      Task { await voice.start() }
+      start()
     } label: {
       Group {
         if phase == .starting {
@@ -63,17 +66,21 @@ struct ComposerVoiceInputTray: View {
   let voice: ComposerVoiceInputStore
   let canSend: Bool
   let send: @MainActor () async -> Void
+  /// Sending or transcribing uploads the recording, so it waits for the reader's permission.
+  let requireSharing: @MainActor (@escaping @MainActor () -> Void) -> Void
   @ResolvedValue private var recording: ComposerVoiceInputStore.Content?
   @State private var lastSampleAt = Date.distantPast
   @State private var sampleInterval = OkouMotion.waveformSample
 
   init(
     voice: ComposerVoiceInputStore, canSend: Bool,
-    send: @escaping @MainActor () async -> Void
+    send: @escaping @MainActor () async -> Void,
+    requireSharing: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void
   ) {
     self.voice = voice
     self.canSend = canSend
     self.send = send
+    self.requireSharing = requireSharing
     _recording = ResolvedValue(voice.value)
   }
 
@@ -122,7 +129,7 @@ struct ComposerVoiceInputTray: View {
       } else if state.phase == .recording || state.phase == .saved {
         if state.asVoiceMessage {
           Button {
-            Task { await voice.finish(asAudio: true, send: send) }
+            requireSharing { Task { await voice.finish(asAudio: true, send: send) } }
           } label: {
             OkouToolbarIcon("arrow-up")
           }
@@ -135,7 +142,7 @@ struct ComposerVoiceInputTray: View {
         }
 
         Button {
-          Task { await voice.finish(asAudio: false) }
+          requireSharing { Task { await voice.finish(asAudio: false) } }
         } label: {
           OkouToolbarIcon("check")
         }

@@ -1,17 +1,19 @@
-import {
-  isNodeHostSessionId,
-  NODE_HOST_SESSION_PREFIX,
-} from "./computer-use-host-auth.service";
 import { sharedConnection } from "./remote-audience";
 import { remoteMemberGrants } from "@okouai/db/schema/remote-sharing";
 import { verifyClerkComputerUseMembership } from "../external/clerk";
 import { command } from "ccstate";
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type {
+  ComputerService,
+  RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import type { RemoteServicePolicy } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
-import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
+import {
+  remoteComputerServices as access,
+  remoteServiceGrants as grants,
+} from "@okouai/db/schema/remote-service-grant";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -30,17 +32,7 @@ function hasServiceGrants() {
   );
 }
 
-// A Mac grant is projected onto the five existing service rows so older
-// readers still enforce the same deadline. A partial set is never authority.
-export const macServices = [
-  "exec",
-  "fs",
-  "forward",
-  "desktop",
-  "resources",
-] as const;
-
-export function hasActiveServiceGrant() {
+function hasActiveServiceGrant() {
   return exists(
     new QueryBuilder()
       .select({ id: grants.connectionId })
@@ -51,17 +43,23 @@ export function hasActiveServiceGrant() {
           eq(grants.action, "allow"),
           sql`(${grants.expiresAt} IS NULL OR ${grants.expiresAt} > ${remoteDeviceStatementTime()})`,
         ),
-      )
-      .groupBy(grants.connectionId)
-      .having(sql`${hosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} OR
-        (count(*) = ${macServices.length} AND
-          (count(${grants.expiresAt}) = 0 OR
-           (count(${grants.expiresAt}) = count(*) AND min(${grants.expiresAt}) = max(${grants.expiresAt}))))`),
+      ),
   );
 }
 
 export function computerAccessAllowed() {
   return sql`(${hasActiveServiceGrant()} OR (${remoteDeviceAllowed(hosts)} AND NOT ${hasServiceGrants()}))`;
+}
+
+export function availableServices(desktop: boolean, resources: boolean) {
+  const services: RemoteService[] = ["exec", "fs", "forward"];
+  if (desktop) {
+    services.push("desktop");
+  }
+  if (resources) {
+    services.push("resources");
+  }
+  return services;
 }
 
 type Grant = typeof grants.$inferSelect;
@@ -70,38 +68,9 @@ export function servicePolicies(
   saved: readonly Grant[],
   legacy: { accessAllowed: boolean; accessExpiresAt: Date | null },
   now: Date,
-  { resources, unified }: { resources?: boolean; unified?: boolean } = {},
+  { resources }: { resources?: boolean } = {},
 ): RemoteServicePolicy[] {
-  const services: RemoteService[] = ["exec", "fs", "forward"];
-  if (desktop) {
-    services.push("desktop");
-  }
-  if (resources) {
-    services.push("resources");
-  }
-  // A legacy blanket grant excluded resource access. Never upgrade it
-  // implicitly when switching a Mac to the unified model.
-  if (unified) {
-    const first = saved[0];
-    const matches =
-      first &&
-      saved.length === macServices.length &&
-      saved.every((row) => {
-        return (
-          row.action === first.action &&
-          row.expiresAt?.getTime() === first.expiresAt?.getTime()
-        );
-      });
-    const denied = saved.some((row) => {
-      return row.action === "deny";
-    });
-    if (!matches || (first.expiresAt && first.expiresAt <= now)) {
-      return services.map((service) => {
-        return { service, action: denied ? "deny" : "ask", expiresAt: null };
-      });
-    }
-  }
-  return services.map((service) => {
+  return availableServices(desktop, resources ?? false).map((service) => {
     const grant = saved.find((item) => {
       return item.service === service;
     });
@@ -123,24 +92,85 @@ export function servicePolicies(
   });
 }
 
+type DeadlineRequest = RemoteDeviceOwner & {
+  targetHostId: string;
+  runId?: string;
+  services: readonly RemoteService[];
+  service?: ComputerService;
+};
+const groupDeadline$ = command(
+  async (
+    { get },
+    params: DeadlineRequest,
+    service: ComputerService,
+    generation: number,
+    signal: AbortSignal,
+  ) => {
+    const [grant] = await get(db$)
+      .select({ ownerId: hosts.userId, accessExpiresAt: access.expiresAt })
+      .from(hosts)
+      .innerJoin(
+        access,
+        and(
+          eq(access.connectionId, hosts.id),
+          eq(access.userId, params.userId),
+          eq(access.service, service),
+          eq(access.action, "allow"),
+        ),
+      )
+      .where(
+        and(
+          eq(hosts.id, params.targetHostId),
+          eq(hosts.orgId, params.orgId),
+          isNull(hosts.revokedAt),
+          eq(hosts.connectionGeneration, generation),
+          or(eq(hosts.userId, params.userId), sharedConnection(params)),
+          params.runId
+            ? remoteDeviceRunActive(params, params.runId)
+            : undefined,
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!grant) {
+      return undefined;
+    }
+    if (grant.ownerId !== params.userId) {
+      if (
+        params.services.includes("resources") ||
+        params.services.includes("desktop") ||
+        !(await verifyClerkComputerUseMembership(params, signal))
+      ) {
+        return undefined;
+      }
+      signal.throwIfAborted();
+    }
+    return { accessExpiresAt: grant.accessExpiresAt };
+  },
+);
+
 // Bind every requested service to the same owner, live registration and Run
 // at ticket issuance. A relay alone carries no service capability.
 export const serviceDeadline$ = command(
   async (
-    { get },
-    params: RemoteDeviceOwner & {
-      targetHostId: string;
-      runId?: string;
-      services: readonly RemoteService[];
-    },
+    { get, set },
+    params: DeadlineRequest,
     generation: number,
     signal: AbortSignal,
   ) => {
+    if (params.service) {
+      return await set(
+        groupDeadline$,
+        params,
+        params.service,
+        generation,
+        signal,
+      );
+    }
     const rows = await get(db$)
       .select({
         accessAllowed: hosts.accessAllowed,
         accessExpiresAt: hosts.accessExpiresAt,
-        sessionId: hosts.sessionId,
         grant: grants,
       })
       .from(hosts)
@@ -202,7 +232,6 @@ export const serviceDeadline$ = command(
         params.services,
       );
     }
-    const unified = !isNodeHostSessionId(host.sessionId ?? "");
     const policies = servicePolicies(
       true,
       rows.flatMap(({ grant }) => {
@@ -212,7 +241,6 @@ export const serviceDeadline$ = command(
       nowDate(),
       {
         resources: true,
-        unified,
       },
     );
     return deadline(policies, params.services);

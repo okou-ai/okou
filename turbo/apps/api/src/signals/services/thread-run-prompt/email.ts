@@ -1,8 +1,13 @@
+import { workspaceMcpOnly } from "../google-workspace-access";
 import { computed, type Computed } from "ccstate";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import type { createEmailThreadContext } from "../email-queued-launch-context.service";
-import { buildEmailPrompt, type EmailMailboxConnection } from "../email-prompt";
+import {
+  buildEmailPrompt,
+  emailHeaders,
+  type EmailMailboxConnection,
+} from "../email-prompt";
 import { resolveIntegrationNotePrompt } from "../integration-note-prompt.service";
 
 export function createEmailThreadPrompt(
@@ -15,7 +20,10 @@ export function createEmailThreadPrompt(
     const mailboxes = context ? await get(mailboxes$) : [];
     return context
       ? {
-          userPromptVariables: { message: context.messageText },
+          userPromptVariables: {
+            channelHistory: emailHeaders(context),
+            message: context.messageText,
+          },
           systemPromptVariables: {
             integrationContext: buildEmailPrompt(
               context,
@@ -24,6 +32,11 @@ export function createEmailThreadPrompt(
                 featureSwitchContext: await get(featureSwitches$),
               }),
               mailboxes,
+              "",
+              {
+                includeHeaders: false,
+                mcpOnly: workspaceMcpOnly(await get(featureSwitches$)),
+              },
             ),
             channelUserIdentity: `Email sender: ${context.emailAddress}`,
           },

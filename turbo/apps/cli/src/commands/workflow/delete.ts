@@ -21,6 +21,8 @@ Examples:
   okou workflow delete <workflow-id> -y
 
 Notes:
+  - Check okou workflow automation list <workflow> before deletion. To pause one trigger without deleting the procedure use okou workflow automation disable <automation>.
+  - Verify the target workflow and affected automations after deletion.
   - Use -y to skip confirmation in non-interactive mode`,
   )
   .action(

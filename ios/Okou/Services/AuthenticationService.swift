@@ -672,3 +672,38 @@ final class FirstWorkspaceSetup {
     }
   }
 }
+
+/// One challenge per workspace client, including concurrent batch approvals.
+@MainActor
+final class SessionReverification {
+  private var active: Task<Void, Error>?
+
+  func verify(_ authentication: AuthenticationService, scope: String) async throws {
+    try Task.checkCancellation()
+    guard authentication.scopeID == scope, let clerk = authentication.clerk,
+      let session = clerk.session
+    else {
+      throw AuthenticationError.workspaceChanged
+    }
+    if let active {
+      try await active.value
+    } else {
+      let task = Task {
+        try await self.challenge(clerk)
+        guard authentication.scopeID == scope else { throw AuthenticationError.workspaceChanged }
+        guard try await session.getToken(.init(skipCache: true)) != nil else {
+          throw AuthenticationError.signedOut
+        }
+      }
+      active = task
+      defer { active = nil }
+      try await withTaskCancellationHandler {
+        try await task.value
+      } onCancel: {
+        task.cancel()
+      }
+    }
+    try Task.checkCancellation()
+    guard authentication.scopeID == scope else { throw AuthenticationError.workspaceChanged }
+  }
+}

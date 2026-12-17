@@ -16,7 +16,8 @@ import {
 } from "../../signals/okou-page/telegram-connect-signals.ts";
 import { parseTelegramConnectParams } from "../../signals/okou-page/telegram-connect-params.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { telegramReadinessErrorMessage } from "../../signals/okou-page/telegram-authorization.ts";
 import {
   CenterText,
@@ -29,17 +30,13 @@ import {
   type MarkState,
 } from "./connect-page-shell.tsx";
 
+const telegramIcon = settingsIcon("telegram");
+
 function TelegramMark({ state }: { state?: MarkState }) {
   return (
     <ConnectStatusMark
       state={state}
-      idle={
-        <img
-          src={settingsIconAssetUrl("telegram")}
-          alt=""
-          className="h-12 w-12"
-        />
-      }
+      idle={<ConnectorIcon icon={telegramIcon} size={48} />}
     />
   );
 }

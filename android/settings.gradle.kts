@@ -21,3 +21,29 @@ dependencyResolutionManagement {
 rootProject.name = "OkouAndroid"
 
 include(":app")
+
+include(":checks")
+
+include(":core:database")
+
+include(":core:api")
+
+include(":core:auth")
+
+include(":core:markdown")
+
+include(":core:media")
+
+include(":core:network")
+
+include(":core:push")
+
+include(":core:ui")
+
+include(":feature:artifacts")
+
+include(":feature:connectors")
+
+include(":feature:settings")
+
+include(":feature:workflows")

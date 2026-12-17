@@ -30,7 +30,8 @@ increasing to 344dp at 1100dp. Separate panes with a 1dp divider.
 Use the small Material 3 `TopAppBar` with a 64dp baseline height, excluding
 system insets. Use 12dp standard horizontal page padding. The home toolbar uses
 8dp below 360dp in a phone window, 10dp in the 320dp list pane, and 16dp in a
-wider single pane. Use the default `TopAppBar` `titleLarge` (22/28sp, weight 400) for Settings, For You, tool, preview, and full-code titles; conversation
+wider single pane. Use the default `TopAppBar` `titleLarge` (22/28sp, weight 400) for Settings, For You, tool, and full-code titles; preview
+toolbars center their browsing scope using `labelLarge` (14/20sp, weight 500) in [artifacts and sharing](../features/artifacts-and-sharing.md#continuous-browsing); conversation
 titles use the documented compact 18/24sp (`Medium`, weight 500, `0sp`
 tracking) exception in [conversation](../features/conversation.md#transcript-and-app-bar). A
 standalone `IconButton` has a 48 × 48dp minimum target with a
@@ -115,14 +116,13 @@ retains Back.
 
 ### Adaptive panel Back
 
-In Chat Options and batch mail review, system Back from a child level
-previews its parent within the same panel. This applies to the phone bottom
-sheet, centered dialog and short-window full-screen dialog. The keyboard has
-first claim on Back. Cancel a drag to keep the current level, scroll,
-selection and focus. Complete the drag to return one level and restore the
-originating control. If the active level changes during the drag, discard
-the gesture. At the root, Back uses the native modal dismissal path and any
-discard confirmation. A write lock keeps the panel open.
+In Chat Options and batch mail review, system Back from a child level returns
+one level within the same panel using its compact pop transition and restores
+the originating control. This applies to the phone bottom sheet, centered dialog
+and short-window full-screen dialog. The keyboard has first claim on Back, and
+any discard confirmation still guards Back. At the root, Back uses the native
+modal dismissal path (including native sheet predictive Back on Android 14 and
+later) and any discard confirmation. A write lock keeps the panel open.
 See [adaptive panel motion](components.md#adaptive-panel-transitions).
 
 ### Primary page transitions
@@ -143,20 +143,21 @@ immediately and preserve the same focus, query, scroll and draft behavior.
 
 On a phone, swiping Back from a conversation opened from the list, New Chat,
 For You, or a selected search artifact, connector, or workflow reveals the
-source pane. From Chat Options, the contextual connector directory pushes
-over the conversation or new-chat draft and pops back to it. Swiping Back
-from the directory previews that origin with the same page gesture. The
+source pane. The
 gesture also previews the parent of a Settings page or the workspace behind
 Settings.
 
-Within the detail pane, predictive Back returns from Chat resources,
-Full-screen code, an inline artifact, and Find results to the conversation.
+Within the detail pane, a real multi-entry Navigation 3 back stack drives
+predictive Back from Chat resources, Full-screen code, an inline artifact,
+Find results, and cross-chat linked detours back to their origin
+(`Chat A <-> Chat B`, `Resources(A) <-> Chat B`, `InlineArtifact(A) <-> Chat B`).
 It also returns from a resource preview to the resource list, from a document
 image sequence to the document, and from a chat detour to For You, an
-artifact, or a recovery source. Direct workflow and connector
+artifact, or a recovery source. Cyclic chat links deduplicate by route key so
+back stacks stay unique, and revoked or hidden source threads fail closed by
+omitting the unavailable underlay. Direct workflow and connector
 details preview their source. Connector permissions without pending changes
-preview Connector Detail, or return to the Chat Options entry when opened
-directly. A clean workflow editor previews its detail page, and a chat
+preview Connector Detail. A clean workflow editor previews its detail page, and a chat
 started from a direct workflow can preview that workflow on return.
 In a wide layout, clip detail motion to the detail pane and keep the start
 pane stationary. Closing expanded Full Code finishes its exit across the
@@ -184,9 +185,8 @@ inside the moving pane. Only a resumed, interactive page may activate
 hosted web content. Keep the current page interactive until the gesture
 completes. On release, finish from the current position.
 On cancellation, return to the original position with the same content,
-focus and scroll state. Retire the gesture and its rewind when either route
-changes or the active page is covered. A page revealed again handles a fresh
-Back action.
+focus and scroll state. Retire the gesture when either route changes or the
+active page is covered. A page revealed again handles a fresh Back action.
 
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
 gesture progresses. Compose Home live on demand, including after reopening
@@ -195,7 +195,7 @@ input until the gesture commits. Cancelling keeps the search field, selection,
 query and result position. Completing closes Search using the same return behavior
 as its toolbar Back button. In a wide layout Search keeps this priority when
 Conversation Find shows results or a selected match. Returning from a selected
-Find match to results, cross-chat linked detours, same-chat anchor jumps,
+Find match to results, same-chat anchor jumps,
 share selection, and the composer's workflow picker keep their Back behavior
 on release. A dirty workflow editor asks to discard changes on release. A
 workflow write or handoff keeps its existing Back guard. Connector permissions

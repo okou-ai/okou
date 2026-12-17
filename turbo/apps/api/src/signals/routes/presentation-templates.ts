@@ -1,47 +1,34 @@
 import { command } from "ccstate";
-import {
-  presentationTemplatesContract,
-  type PresentationTemplatePreviewAsset,
-} from "@okouai/api-contracts/contracts/presentation-templates";
+import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
 import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
-import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
-  publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForUserSafely,
-} from "../external/realtime";
-import {
-  parsePresentationTemplatePreviewAssetId,
-  presentationTemplatePreviewAssetId,
+  PRESENTATION_TEMPLATE_PREVIEW_ASSET_PREFIX,
   presentationTemplateSummary,
   type PresentationTemplateRow,
 } from "../services/presentation-template-data.service";
-import { deletePresentationTemplate$ } from "../services/presentation-template-delete.service";
-import { templateArtifactBucket } from "../services/private-artifact-storage.service";
 import { publishPresentationTemplate$ } from "../services/presentation-template-publish.service";
 import {
-  presentationTemplatePreviewPresignedUrlCacheKey,
-  resolvePresentationTemplatePreviewPresignedUrls$,
-  type PresentationTemplatePreviewPresignedUrlRequest,
+  resolveTemplateCoverUrl$,
+  resolveTemplatePreviewAssets$,
 } from "../services/system-storage-presigned-url-cache.service";
+import {
+  accessibleTemplatePreviewAssets,
+  deleteOwnedPresentationTemplate$,
+  publishTemplateCatalogChangedSafely,
+  resolveCatalogPreviewAssets$,
+  templatePreviewAssetsForRow,
+  templateReadAuth,
+  templateWriteAuth,
+  updateOwnedPresentationTemplateMetadata$,
+} from "../services/template-package.service";
 import type { RouteEntry } from "../route-entry";
-
-const templateReadAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:read",
-} as const;
-
-const templateWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "agent:write",
-} as const;
 
 /** Publishing is done by the analysis run, not by the browser session. */
 const templatePublishAuth = {
@@ -54,96 +41,86 @@ function templateNotFound(templateId: string) {
   return notFound(`Presentation template not found: ${templateId}`);
 }
 
-interface AccessiblePresentationTemplatePreviewAsset {
-  readonly previewAssetId: string;
-  readonly request: PresentationTemplatePreviewPresignedUrlRequest;
+function visiblePresentationTemplatesWhere(auth: {
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return and(
+    eq(presentationTemplates.orgId, auth.orgId),
+    or(
+      eq(presentationTemplates.ownerUserId, auth.userId),
+      eq(presentationTemplates.visibility, "public"),
+    ),
+  );
 }
 
-function presentationTemplatePreviewAsset(args: {
-  readonly row: PresentationTemplateRow;
-  readonly objectKey: string;
-  readonly orgId: string;
-}): AccessiblePresentationTemplatePreviewAsset {
-  const previewAssetId = presentationTemplatePreviewAssetId(
-    args.row.id,
-    args.objectKey,
-  );
-  const identity = parsePresentationTemplatePreviewAssetId(previewAssetId);
-  if (identity === null) {
-    throw new Error(`Invalid generated preview asset id: ${previewAssetId}`);
-  }
-  return {
-    previewAssetId,
-    request: {
-      bucket: templateArtifactBucket(args.objectKey),
-      objectKey: args.objectKey,
-      storageVersionId: identity.storageVersionId,
-      resolvedOrgId: args.orgId,
-      publicEndpoint: true,
-    },
-  };
-}
+const listVisiblePresentationTemplates$ = command(async ({ get }) => {
+  const auth = get(organizationAuthContext$);
+  return await get(db$)
+    .select()
+    .from(presentationTemplates)
+    .where(visiblePresentationTemplatesWhere(auth))
+    .orderBy(
+      desc(eq(presentationTemplates.ownerUserId, auth.userId)),
+      desc(presentationTemplates.createdAt),
+    );
+});
+
+const findVisiblePresentationTemplate$ = command(
+  async ({ get }, templateId: string) => {
+    const auth = get(organizationAuthContext$);
+    const [selectedRow] = await get(db$)
+      .select()
+      .from(presentationTemplates)
+      .where(
+        and(
+          eq(presentationTemplates.id, templateId),
+          visiblePresentationTemplatesWhere(auth),
+        ),
+      )
+      .limit(1);
+    return selectedRow ?? null;
+  },
+);
 
 function presentationTemplatePreviewAssetsForRow(args: {
   readonly row: PresentationTemplateRow;
   readonly orgId: string;
-}): readonly AccessiblePresentationTemplatePreviewAsset[] {
-  return args.row.pageKeys.map((objectKey) => {
-    return presentationTemplatePreviewAsset({ ...args, objectKey });
+}) {
+  return templatePreviewAssetsForRow({
+    prefix: PRESENTATION_TEMPLATE_PREVIEW_ASSET_PREFIX,
+    templateId: args.row.id,
+    objectKeys: args.row.pageKeys,
+    orgId: args.orgId,
   });
 }
 
-function resolvedPresentationTemplatePreviewAssets(
-  assets: readonly AccessiblePresentationTemplatePreviewAsset[],
-  urlsByCacheKey: ReadonlyMap<
-    string,
-    { readonly url: string; readonly expiresAt: Date }
-  >,
-): readonly PresentationTemplatePreviewAsset[] {
-  return assets.map((asset) => {
-    const result = urlsByCacheKey.get(
-      presentationTemplatePreviewPresignedUrlCacheKey(asset.request),
+const presentationTemplateSummaryResponse$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly row: PresentationTemplateRow;
+      readonly workspaceVisible: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    const coverUrl = await set(
+      resolveTemplateCoverUrl$,
+      presentationTemplatePreviewAssetsForRow({
+        row: args.row,
+        orgId: auth.orgId,
+      })[0],
     );
-    if (result === undefined) {
-      throw new Error(`Preview URL not resolved: ${asset.previewAssetId}`);
-    }
+    signal.throwIfAborted();
+    await publishTemplateCatalogChangedSafely(args.workspaceVisible, auth);
+    signal.throwIfAborted();
     return {
-      previewAssetId: asset.previewAssetId,
-      url: result.url,
-      expiresAt: result.expiresAt.toISOString(),
+      status: 200 as const,
+      body: presentationTemplateSummary(args.row, coverUrl, auth.userId),
     };
-  });
-}
-
-function accessiblePresentationTemplatePreviewAssets(args: {
-  readonly rows: readonly PresentationTemplateRow[];
-  readonly previewAssetIds: readonly string[];
-  readonly orgId: string;
-}): readonly AccessiblePresentationTemplatePreviewAsset[] {
-  const rowById = new Map(
-    args.rows.map((row) => {
-      return [row.id, row];
-    }),
-  );
-  return [...new Set(args.previewAssetIds)].flatMap((previewAssetId) => {
-    const identity = parsePresentationTemplatePreviewAssetId(previewAssetId);
-    const row = identity ? rowById.get(identity.templateId) : undefined;
-    const objectKey = row?.pageKeys.find((pageKey) => {
-      return (
-        presentationTemplatePreviewAssetId(row.id, pageKey) === previewAssetId
-      );
-    });
-    return identity === null || row === undefined || objectKey === undefined
-      ? []
-      : [
-          presentationTemplatePreviewAsset({
-            row,
-            objectKey,
-            orgId: args.orgId,
-          }),
-        ];
-  });
-}
+  },
+);
 
 const publishBody$ = bodyResultOf(presentationTemplatesContract.publish);
 const publishInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -162,95 +139,33 @@ const publishInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.kind === "rejected") {
     return result.response;
   }
-  const [selectedRow] = await get(db$)
-    .select()
-    .from(presentationTemplates)
-    .where(
-      and(
-        eq(presentationTemplates.id, result.templateId),
-        eq(presentationTemplates.orgId, auth.orgId),
-        or(
-          eq(presentationTemplates.ownerUserId, auth.userId),
-          eq(presentationTemplates.visibility, "public"),
-        ),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  const row = selectedRow ?? null;
-  if (!row) {
-    throw new Error(`Published template not found: ${result.templateId}`);
-  }
-  const coverAsset = presentationTemplatePreviewAssetsForRow({
-    row,
-    orgId: auth.orgId,
-  })[0];
-  const coverUrlsByCacheKey = await set(
-    resolvePresentationTemplatePreviewPresignedUrls$,
-    { requests: coverAsset === undefined ? [] : [coverAsset.request] },
+  return await set(
+    presentationTemplateSummaryResponse$,
+    { row: result.row, workspaceVisible: false },
+    signal,
   );
-  signal.throwIfAborted();
-  const coverUrl =
-    coverAsset === undefined
-      ? null
-      : (resolvedPresentationTemplatePreviewAssets(
-          [coverAsset],
-          coverUrlsByCacheKey,
-        )[0]?.url ?? null);
-  await publishPresentationTemplatesChangedForUserSafely(auth.userId);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: presentationTemplateSummary(row, coverUrl, auth.userId),
-  };
 });
 
 const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const rows = await get(db$)
-    .select()
-    .from(presentationTemplates)
-    .where(
-      and(
-        eq(presentationTemplates.orgId, auth.orgId),
-        or(
-          eq(presentationTemplates.ownerUserId, auth.userId),
-          eq(presentationTemplates.visibility, "public"),
-        ),
-      ),
-    )
-    .orderBy(
-      desc(eq(presentationTemplates.ownerUserId, auth.userId)),
-      desc(presentationTemplates.createdAt),
-    );
+  const rows = await set(listVisiblePresentationTemplates$);
   signal.throwIfAborted();
-  const previewAssetsByTemplateId = new Map(
-    rows.map((row) => {
-      return [
-        row.id,
-        presentationTemplatePreviewAssetsForRow({
-          row,
-          orgId: auth.orgId,
-        }),
-      ] as const;
-    }),
-  );
-  const urlsByCacheKey = await set(
-    resolvePresentationTemplatePreviewPresignedUrls$,
-    {
-      requests: [...previewAssetsByTemplateId.values()].flatMap((assets) => {
-        return assets.map((asset) => {
-          return asset.request;
-        });
+  const resolvedByTemplateId = await set(resolveCatalogPreviewAssets$, {
+    assetsByTemplateId: new Map(
+      rows.map((row) => {
+        return [
+          row.id,
+          presentationTemplatePreviewAssetsForRow({
+            row,
+            orgId: auth.orgId,
+          }),
+        ] as const;
       }),
-    },
-  );
+    ),
+  });
   signal.throwIfAborted();
   const catalog = rows.map((row) => {
-    const previewAssets = resolvedPresentationTemplatePreviewAssets(
-      previewAssetsByTemplateId.get(row.id) ?? [],
-      urlsByCacheKey,
-    );
+    const previewAssets = resolvedByTemplateId.get(row.id) ?? [];
     return {
       ...presentationTemplateSummary(
         row,
@@ -267,42 +182,16 @@ const getParams$ = pathParamsOf(presentationTemplatesContract.get);
 const getInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const params = get(getParams$);
-  const [selectedRow] = await get(db$)
-    .select()
-    .from(presentationTemplates)
-    .where(
-      and(
-        eq(presentationTemplates.id, params.templateId),
-        eq(presentationTemplates.orgId, auth.orgId),
-        or(
-          eq(presentationTemplates.ownerUserId, auth.userId),
-          eq(presentationTemplates.visibility, "public"),
-        ),
-      ),
-    )
-    .limit(1);
+  const row = await set(findVisiblePresentationTemplate$, params.templateId);
   signal.throwIfAborted();
-  const row = selectedRow ?? null;
   if (!row) {
     return templateNotFound(params.templateId);
   }
-  const previewAssets = presentationTemplatePreviewAssetsForRow({
-    row,
-    orgId: auth.orgId,
-  });
-  const urlsByCacheKey = await set(
-    resolvePresentationTemplatePreviewPresignedUrls$,
-    {
-      requests: previewAssets.map((asset) => {
-        return asset.request;
-      }),
-    },
+  const resolvedPreviewAssets = await set(
+    resolveTemplatePreviewAssets$,
+    presentationTemplatePreviewAssetsForRow({ row, orgId: auth.orgId }),
   );
   signal.throwIfAborted();
-  const resolvedPreviewAssets = resolvedPresentationTemplatePreviewAssets(
-    previewAssets,
-    urlsByCacheKey,
-  );
   const pageUrls = resolvedPreviewAssets.map((asset) => {
     return asset.url;
   });
@@ -327,46 +216,22 @@ const resolvePreviewUrlsInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const rows = await get(db$)
-      .select()
-      .from(presentationTemplates)
-      .where(
-        and(
-          eq(presentationTemplates.orgId, auth.orgId),
-          or(
-            eq(presentationTemplates.ownerUserId, auth.userId),
-            eq(presentationTemplates.visibility, "public"),
-          ),
-        ),
-      )
-      .orderBy(
-        desc(eq(presentationTemplates.ownerUserId, auth.userId)),
-        desc(presentationTemplates.createdAt),
-      );
+    const rows = await set(listVisiblePresentationTemplates$);
     signal.throwIfAborted();
-    const assets = accessiblePresentationTemplatePreviewAssets({
-      rows,
-      previewAssetIds: bodyResult.data.previewAssetIds,
-      orgId: auth.orgId,
-    });
-    const urlsByCacheKey = await set(
-      resolvePresentationTemplatePreviewPresignedUrls$,
-      {
-        requests: assets.map((asset) => {
-          return asset.request;
-        }),
-      },
+    const assets = await set(
+      resolveTemplatePreviewAssets$,
+      accessibleTemplatePreviewAssets({
+        prefix: PRESENTATION_TEMPLATE_PREVIEW_ASSET_PREFIX,
+        rows,
+        previewAssetIds: bodyResult.data.previewAssetIds,
+        orgId: auth.orgId,
+        objectKeysForRow: (row) => {
+          return row.pageKeys;
+        },
+      }),
     );
     signal.throwIfAborted();
-    return {
-      status: 200 as const,
-      body: {
-        assets: resolvedPresentationTemplatePreviewAssets(
-          assets,
-          urlsByCacheKey,
-        ),
-      },
-    };
+    return { status: 200 as const, body: { assets } };
   },
 );
 
@@ -380,75 +245,30 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const db = set(writeDb$);
-  const whereOwner = and(
-    eq(presentationTemplates.id, params.templateId),
-    eq(presentationTemplates.orgId, auth.orgId),
-    eq(presentationTemplates.ownerUserId, auth.userId),
-  );
-  // Keep the existing row lock in the statement: when it waits for a concurrent
-  // update, retraction must notify the workspace using the replaced visibility.
-  const previous = db.$with("previous").as(
-    db
-      .select({
-        id: presentationTemplates.id,
-        visibility: presentationTemplates.visibility,
-      })
-      .from(presentationTemplates)
-      .where(whereOwner)
-      .for("update")
-      .limit(1),
-  );
-  const [mutation] = await db
-    .with(previous)
-    .update(presentationTemplates)
-    .set({
+  const mutation = await set(
+    updateOwnedPresentationTemplateMetadata$,
+    {
+      orgId: auth.orgId,
+      ownerUserId: auth.userId,
+      templateId: params.templateId,
       title: bodyResult.data.title,
       visibility: bodyResult.data.visibility,
-      // Sample after the lock: pre-wait time can leave a client's optimistic
-      // summary newer than the catalog after concurrent writes.
-      updatedAt: sql`clock_timestamp() AT TIME ZONE 'UTC'`,
-      updatedBy: auth.userId,
-    })
-    .from(previous)
-    .where(and(whereOwner, eq(presentationTemplates.id, previous.id)))
-    .returning({
-      row: getTableColumns(presentationTemplates),
-      previousVisibility: previous.visibility,
-    });
-  signal.throwIfAborted();
+    },
+    signal,
+  );
   if (!mutation) {
     return templateNotFound(params.templateId);
   }
   const { row, previousVisibility } = mutation;
-  const workspaceVisible =
-    previousVisibility === "public" || row.visibility === "public";
-  const coverAsset = presentationTemplatePreviewAssetsForRow({
-    row,
-    orgId: auth.orgId,
-  })[0];
-  const coverUrlsByCacheKey = await set(
-    resolvePresentationTemplatePreviewPresignedUrls$,
-    { requests: coverAsset === undefined ? [] : [coverAsset.request] },
+  return await set(
+    presentationTemplateSummaryResponse$,
+    {
+      row,
+      workspaceVisible:
+        previousVisibility === "public" || row.visibility === "public",
+    },
+    signal,
   );
-  signal.throwIfAborted();
-  const coverUrl =
-    coverAsset === undefined
-      ? null
-      : (resolvedPresentationTemplatePreviewAssets(
-          [coverAsset],
-          coverUrlsByCacheKey,
-        )[0]?.url ?? null);
-  if (workspaceVisible) {
-    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
-  } else {
-    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
-  }
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: presentationTemplateSummary(row, coverUrl, auth.userId),
-  };
 });
 
 const deleteParams$ = pathParamsOf(presentationTemplatesContract.delete);
@@ -456,7 +276,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const params = get(deleteParams$);
   const deleted = await set(
-    deletePresentationTemplate$,
+    deleteOwnedPresentationTemplate$,
     {
       orgId: auth.orgId,
       ownerUserId: auth.userId,
@@ -467,11 +287,10 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  if (deleted.visibility === "public") {
-    await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
-  } else {
-    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
-  }
+  await publishTemplateCatalogChangedSafely(
+    deleted.visibility === "public",
+    auth,
+  );
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });

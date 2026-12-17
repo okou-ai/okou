@@ -7,6 +7,14 @@ import {
 } from "../kotlin-bindings/generate";
 import { kotlinTokens } from "../kotlin-bindings/source-tokens";
 
+const ALWAYS_SKIPPED_ANDROID_DIRECTORIES = new Set(["build", "node_modules"]);
+const ROOT_SKIPPED_ANDROID_DIRECTORIES = new Set([
+  "design",
+  "gradle",
+  "screenshots",
+  "scripts",
+]);
+
 interface AndroidConsumptionFinding {
   readonly file: string;
   readonly line: number;
@@ -31,21 +39,29 @@ export async function checkAndroidConsumption(
     }),
   );
   const files: string[] = [];
-  const appSources = join(root, "android/app/src");
-  for (const sourceSet of await readdir(appSources, { withFileTypes: true })) {
-    if (
-      !sourceSet.isDirectory() ||
-      // Gradle registers sharedTest/kotlin only with test and androidTest.
-      ["test", "androidTest", "sharedTest"].includes(sourceSet.name)
-    )
-      continue;
-    const directory = join(appSources, sourceSet.name);
-    for (const source of await readdir(directory, { withFileTypes: true })) {
-      if (source.isDirectory() && ["kotlin", "java"].includes(source.name)) {
-        files.push(...(await kotlinFiles(join(directory, source.name))));
+  for (const moduleSources of await androidModuleSourceDirectories(
+    join(root, "android"),
+  )) {
+    for (const sourceSet of await readdir(moduleSources, {
+      withFileTypes: true,
+    })) {
+      if (
+        !sourceSet.isDirectory() ||
+        // Gradle registers sharedTest/kotlin and testFixtures/kotlin only for tests.
+        ["test", "androidTest", "sharedTest", "testFixtures"].includes(
+          sourceSet.name,
+        )
+      )
+        continue;
+      const directory = join(moduleSources, sourceSet.name);
+      for (const source of await readdir(directory, { withFileTypes: true })) {
+        if (source.isDirectory() && ["kotlin", "java"].includes(source.name)) {
+          files.push(...(await kotlinFiles(join(directory, source.name))));
+        }
       }
     }
   }
+  files.sort();
   for (const path of files) {
     const file = relative(root, path).replaceAll("\\", "/");
     if (generated.has(file)) continue;
@@ -72,6 +88,30 @@ export async function checkAndroidConsumption(
     }
   }
   return findings;
+}
+
+async function androidModuleSourceDirectories(
+  directory: string,
+  isAndroidRoot = true,
+): Promise<string[]> {
+  const directories: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (
+      !entry.isDirectory() ||
+      entry.name.startsWith(".") ||
+      ALWAYS_SKIPPED_ANDROID_DIRECTORIES.has(entry.name) ||
+      (isAndroidRoot && ROOT_SKIPPED_ANDROID_DIRECTORIES.has(entry.name))
+    ) {
+      continue;
+    }
+    const path = join(directory, entry.name);
+    if (entry.name === "src") {
+      directories.push(path);
+    } else {
+      directories.push(...(await androidModuleSourceDirectories(path, false)));
+    }
+  }
+  return directories.sort();
 }
 
 async function kotlinFiles(directory: string): Promise<string[]> {

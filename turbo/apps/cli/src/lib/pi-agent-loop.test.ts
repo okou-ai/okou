@@ -1,3 +1,4 @@
+import { piControlFixture } from "../test/fixtures/pi-control";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   execFile,
@@ -48,6 +49,7 @@ let rpcHostPreparation: ReturnType<typeof buildProcessEntry> | undefined;
 const CONFIG: PiSandboxAgentConfig = {
   runId: RUN_ID,
   sessionId: SESSION_ID,
+  continueSession: false,
   reportPreparationTiming: true,
   launchPayload: {
     schemaVersion: 1,
@@ -430,7 +432,8 @@ function occurrences(value: string, needle: string): number {
 
 async function startSandboxHost(args: {
   readonly root: string;
-  /** History the Runner restored from the run's `resumeSession`, if any. */
+  readonly liveEnv?: NodeJS.ProcessEnv;
+  readonly continueSession?: boolean;
   readonly restoredJsonl?: string;
   readonly providerBaseUrl: string;
   readonly model?: "openrouter-v41" | "openrouter-luna";
@@ -462,6 +465,10 @@ async function startSandboxHost(args: {
   const env = {
     ...process.env,
     OKOU_RUN_ID: RUN_ID,
+    ...args.liveEnv,
+    OKOU_PI_CONTINUE: String(
+      args.continueSession ?? args.restoredJsonl !== undefined,
+    ),
     OKOU_PI_SESSION_ID: SESSION_ID,
     OKOU_PI_LAUNCH_PAYLOAD_FILE: payloadFile,
     OKOU_PI_MODEL_CONFIG: JSON.stringify({
@@ -502,7 +509,7 @@ describe("sandbox Pi agent loop", () => {
     });
     try {
       const state = await host.state("startup-observation-state");
-      expect(state.sessionId).toBe(SESSION_ID);
+      expect(state.sessionId).toEqual(expect.any(String));
       await host.terminate();
       const records = host.preparationRecords();
       expect(
@@ -514,7 +521,6 @@ describe("sandbox Pi agent loop", () => {
           "cli_config",
           "cli_launch_payload",
           "cli_credentials",
-          "cli_session_file",
           "session_manager",
           "runtime_initialize",
           "resources_prompt",
@@ -827,6 +833,127 @@ describe("sandbox Pi agent loop", () => {
     }
   });
 
+  it("keeps Pi diagnostics available while delegation is disabled", async () => {
+    const node = await piControlFixture();
+    const host = await startSandboxHost({
+      root: launchPayloadDirectory,
+      providerBaseUrl: "http://127.0.0.1:1",
+      liveEnv: { ...node.env, OKOU_PI_DELEGATION: undefined },
+    });
+    try {
+      await node.register();
+      await host.state("ready");
+      const progress = node.connect("S");
+      expect(await progress.next(undefined)).toMatchObject({
+        context: { runtime: "pi" },
+      });
+      await expect(node.connect().next("subagents")).rejects.toThrow(
+        "Context stream closed",
+      );
+    } finally {
+      await host.terminate();
+    }
+  });
+
+  it("admits authenticated svc:agent steering only during the active Pi turn", async () => {
+    const node = await piControlFixture();
+    const provider = await ProviderHarness.start();
+    const host = await startSandboxHost({
+      root: launchPayloadDirectory,
+      providerBaseUrl: provider.baseUrl,
+      liveEnv: node.env,
+    });
+    try {
+      await node.register();
+      host.send({ id: "first", type: "prompt", message: "start" });
+      const first = await provider.nextRequest();
+      const delegate =
+        JSON.stringify({
+          type: "delegate",
+          requestId: "edit",
+          target: "main",
+          message: "use Tuesday",
+        }) + "\n";
+      const untrusted = node.connect("D" + "0".repeat(36) + delegate);
+      await expect(untrusted.next("delegate")).rejects.toThrow(
+        "Context stream closed",
+      );
+      const viewer = node.connect();
+      expect(await viewer.next("subagents")).toMatchObject({ subagents: [] });
+      viewer.socket.write(delegate.slice(0, 12));
+      viewer.socket.write(delegate.slice(12));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "edit",
+        status: "accepted",
+      });
+      first.respond("checking");
+      const second = await provider.nextRequest();
+      expect(occurrences(JSON.stringify(second.body), "use Tuesday")).toBe(1);
+      second.respond("done");
+      await host.waitFor((event) => {
+        return event.type === "agent_settled";
+      });
+      viewer.socket.write(delegate.replace("edit", "late"));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "late",
+        status: "rejected",
+      });
+    } finally {
+      await host.terminate();
+      await provider.close();
+    }
+  }, 20_000);
+
+  it("limits Pi result snapshots to bounded final text and safe failure descriptions", async () => {
+    const node = await piControlFixture();
+    for (const [id, stopReason] of [
+      ["1", "stop"],
+      ["2", "error"],
+    ] as const) {
+      const dir = join(launchPayloadDirectory, node.env.OKOU_RUN_ID, id);
+      await mkdir(dir, { recursive: true });
+      const message = {
+        role: "assistant",
+        stopReason,
+        errorMessage: "provider details",
+        content: [
+          { type: "thinking", thinking: "private" },
+          { type: "toolCall", arguments: { input: "tool details" } },
+          { type: "text", text: "🌤".repeat(600) },
+        ],
+      };
+      await writeFile(
+        join(dir, "stdout"),
+        JSON.stringify({ type: "message_end", message }) +
+          '\n{"type":"agent_end"}\n',
+      );
+    }
+    const host = await startSandboxHost({
+      root: launchPayloadDirectory,
+      providerBaseUrl: "http://127.0.0.1:1",
+      liveEnv: { ...node.env, OKOU_PI_RUNTIME_ROOT: launchPayloadDirectory },
+    });
+    try {
+      await node.register();
+      await host.state("ready");
+      const viewer = node.connect();
+      let frame = await viewer.next("subagents");
+      if (Array.isArray(frame.subagents) && !frame.subagents.length)
+        frame = await viewer.next("subagents");
+      expect(frame.subagents).toMatchObject([
+        { status: "completed", result: "🌤".repeat(511) + "…" },
+        { status: "failed", result: "Subagent failed." },
+      ]);
+      expect(JSON.stringify(frame)).not.toMatch(/private|details/u);
+      viewer.socket.write("x".repeat(8193));
+      await expect(viewer.next("delegate")).rejects.toThrow(
+        "Context stream closed",
+      );
+    } finally {
+      await host.terminate();
+    }
+  });
+
   it("keeps standard Luna tierless on the sandbox-first AgentSession call", async () => {
     const root = await mkdtemp(join(tmpdir(), "okou-pi-sandbox-first-rpc-"));
     const prompt = "execute this sandbox-owned first turn once";
@@ -847,17 +974,14 @@ describe("sandbox Pi agent loop", () => {
         type: "response",
         id: "sandbox-first-state",
       });
-      expect(state).toMatchObject({ sessionId: SESSION_ID, messageCount: 0 });
-      expect(String(state.sessionFile)).toBe(
-        join(
-          root,
-          ".pi",
-          "agent",
-          "sessions",
-          "--test--",
-          `${SESSION_ID}.jsonl`,
-        ),
+      expect(state).toMatchObject({
+        sessionId: expect.any(String),
+        messageCount: 0,
+      });
+      expect(String(state.sessionFile)).toContain(
+        join(root, ".pi", "agent", "sessions", "--test--"),
       );
+      expect(String(state.sessionFile)).toContain(String(state.sessionId));
 
       host.send({ id: "sandbox-first", type: "prompt", message: prompt });
       const request = await provider.nextRequest();
@@ -910,7 +1034,7 @@ describe("sandbox Pi agent loop", () => {
       const skillDir = join(root, ".pi", "agent", "skills", "handoff-skill");
       const skillFile = join(skillDir, "SKILL.md");
       const skillBody = "Use the mounted handoff skill body for this request.";
-      let h0: string | undefined;
+      let previous: { file: string; id: unknown; contents: string } | undefined;
       let host: RpcHost | undefined;
       try {
         // Use the existing user-skill discovery root, without settings,
@@ -926,13 +1050,13 @@ describe("sandbox Pi agent loop", () => {
         for (const turn of [1, 2]) {
           host = await startSandboxHost({
             root,
-            restoredJsonl: h0,
+            continueSession: turn === 2,
             providerBaseUrl: provider.baseUrl,
             model: "openrouter-luna",
           });
           const state = await host.state(`native-input-state-${turn}`);
           expect(state).toMatchObject({
-            sessionId: SESSION_ID,
+            sessionId: expect.any(String),
             // A fresh session has projected nothing yet. Once the first turn
             // has run, 0.86's single leading transcript system message is part
             // of the projection this count reports, alongside each completed
@@ -943,18 +1067,12 @@ describe("sandbox Pi agent loop", () => {
             type: "response",
             id: `native-input-state-${turn}`,
           });
-          const installed = await readFile(String(state.sessionFile), "utf8");
-          // The first turn opens a fresh session; a resumed turn opens the
-          // Runner-restored H0, which must remain byte-for-byte intact.
-          if (h0 === undefined) {
-            expect(String(state.sessionFile)).toMatch(
-              new RegExp(`/${SESSION_ID}\\.jsonl$`),
+          if (previous) {
+            expect(state.sessionId).toBe(previous.id);
+            expect(state.sessionFile).toBe(previous.file);
+            expect(await readFile(previous.file, "utf8")).toBe(
+              previous.contents,
             );
-          } else {
-            expect(String(state.sessionFile)).toMatch(
-              new RegExp(`/restored-${SESSION_ID}\\.jsonl$`),
-            );
-            expect(installed).toBe(h0);
           }
 
           host.send({
@@ -984,9 +1102,14 @@ describe("sandbox Pi agent loop", () => {
           await host.close();
           host = undefined;
 
-          h0 = await readFile(String(state.sessionFile), "utf8");
+          const h0 = await readFile(String(state.sessionFile), "utf8");
+          previous = {
+            file: String(state.sessionFile),
+            id: state.sessionId,
+            contents: h0,
+          };
           const persisted = MemoryPiSession.fromJsonl(h0);
-          expect(persisted.getSessionId()).toBe(SESSION_ID);
+          expect(persisted.getSessionId()).toBe(state.sessionId);
           expect(persisted.isSettledHistory()).toBe(true);
           const messages = persisted.buildSessionContext().messages;
           // 0.86 declares the prompt and tool loadout as one leading transcript

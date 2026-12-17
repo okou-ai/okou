@@ -1,3 +1,8 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
+import {
+  useGoogleRemediation,
+  approvalButtonClass,
+} from "./google-approval.tsx";
 import {
   ChevronDown,
   CircleAlert,
@@ -41,8 +46,14 @@ import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
-export const STANDALONE_ACTION_CLASS_NAME =
-  "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed";
+const STANDALONE_ACTION_CLASS_NAME = approvalButtonClass;
+
+export function mailSendClass(google: boolean, standalone: boolean) {
+  if (google) {
+    return cn(approvalButtonClass, "min-w-28");
+  }
+  return standalone ? STANDALONE_ACTION_CLASS_NAME : undefined;
+}
 
 interface MailDraftPanelProps {
   readonly signals: MailDraftSignals;
@@ -1269,7 +1280,9 @@ function MailDraftActions({
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const [deleteLoadable, deleteDraft] = useLoadableSet(signals.delete$);
+  const approval = useGet(signals.approval$);
   const [sendLoadable, send] = useLoadableSet(signals.send$);
+  const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
   const attempt = useGet(signals.attempt$);
   const ready = useLoadable(signals.ready$);
@@ -1303,6 +1316,9 @@ function MailDraftActions({
     };
     detach(sendAndNotify(), Reason.DomCallback);
   };
+  if (approval) {
+    return <GmailSendReview compact review$={signals.approval$} />;
+  }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
       {active ? (
@@ -1361,7 +1377,7 @@ function MailDraftActions({
           <Button
             type="button"
             size="sm"
-            className={close ? undefined : STANDALONE_ACTION_CLASS_NAME}
+            className={mailSendClass(google, !close)}
             disabled={pending || ready.state !== "hasData" || !ready.data}
             onClick={onSend}
           >

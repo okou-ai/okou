@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/desktop.yml"
+      - ".github/actions/setup-r2-sccache/**"
+      - ".github/scripts/report-sccache-stats.sh"
       - ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/r2-copy.sh"
@@ -26,6 +28,8 @@ on:
       - main
     paths:
       - ".github/workflows/desktop.yml"
+      - ".github/actions/setup-r2-sccache/**"
+      - ".github/scripts/report-sccache-stats.sh"
       - ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/r2-copy.sh"
@@ -148,10 +152,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Install sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          workspaces: crates
-          shared-key: package-macos
+          tool: sccache@0.18.0
+
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
+        with:
+          architecture: macos-arm64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Build bundled okou-node helper
         env:
@@ -178,6 +200,16 @@ jobs:
           assert proof["signedIn"] is False, proof
           print(result.stdout)
           PY
+
+      - name: Check standalone and embedded Node diagnostics on macOS
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          python3 desktop/scripts/node_app.py aarch64-apple-darwin "$RUNNER_TEMP/node.zip" --sign -
+          ditto -x -k "$RUNNER_TEMP/node.zip" "$RUNNER_TEMP/node-app"
+          python3 desktop/scripts/test_node_doctor.py \
+            "$RUNNER_TEMP/node-app/Okou Node.app/Contents/MacOS/okou-node" \
+            desktop/out/Okou-darwin-arm64/Okou.app/Contents/Helpers/okou-node
 
       - name: Resolve PR preview URL
         id: preview
@@ -217,6 +249,35 @@ jobs:
             desktop/out/Okou Dev-darwin-arm64/dSYMs
           if-no-files-found: error
           retention-days: 1
+
+      - name: Verify the release CLI rejects an ad hoc service signature
+        if: github.event_name == 'pull_request'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          OKOU_NODE_APP_ZIP: ${{ runner.temp }}/node.zip
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
+          workspace="$(mktemp -d)"
+          cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
+          for mode in foreground service install; do
+            args=(run)
+            if [[ "$mode" == service ]]; then args+=(--service); fi
+            if [[ "$mode" == install ]]; then args=(install --no-start); fi
+            if HOME="$workspace" "$workspace/okou-node" "${args[@]}" 2>"$workspace/result"; then
+              exit 1
+            fi
+            if [[ "$mode" == install ]]; then
+              grep -F 'Invalid Okou Node CLI signature' "$workspace/result"
+            else
+              grep -F 'Invalid Okou Node.app signature' "$workspace/result"
+            fi
+            test ! -e "$workspace/Okou Node.app"
+          done
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
 
   build-macos:
     name: build-macos-arm64
@@ -276,12 +337,6 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-      R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -307,6 +362,11 @@ jobs:
       - name: Check for existing artifact
         id: existing
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
           ARTIFACT_PREFIX: ${{ steps.artifact.outputs.prefix }}
           ARTIFACT_SHA: ${{ steps.artifact.outputs.sha }}
           DESKTOP_VERSION: ${{ needs.detect-desktop-version.outputs.version }}
@@ -348,11 +408,22 @@ jobs:
             exit "$status"
           fi
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Install sccache
         if: steps.existing.outputs.exists != 'true'
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          workspaces: crates
-          shared-key: package-macos
+          tool: sccache@0.18.0
+
+      - name: Setup R2 sccache
+        id: sccache
+        if: steps.existing.outputs.exists != 'true'
+        uses: ./.github/actions/setup-r2-sccache
+        with:
+          architecture: macos-arm64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Test and build canonical Desktop app
         if: steps.existing.outputs.exists != 'true'
@@ -413,6 +484,11 @@ jobs:
       - name: Upload canonical Desktop artifact
         if: steps.existing.outputs.exists != 'true'
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
           ARTIFACT_PREFIX: ${{ steps.artifact.outputs.prefix }}
         run: |
           set -euo pipefail
@@ -459,3 +535,7 @@ jobs:
             --if-none-match "*"
 
           echo "Artifact ready: ${artifact_uri}/"
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh

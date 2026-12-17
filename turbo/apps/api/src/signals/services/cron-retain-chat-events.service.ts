@@ -86,31 +86,6 @@ const cutoffRowSchema = object({
   cutoff: pgTimestampWithoutTimezoneToDateSchema,
 });
 
-const scanPage$ = command(
-  async (
-    { get },
-    args: {
-      readonly cutoff: string;
-      readonly after?: { readonly createdAt: string; readonly id: string };
-    },
-  ): Promise<readonly ScannedEvent[]> => {
-    const db = get(db$);
-    return await db
-      .select(retentionEventRowSelection())
-      .from(chatEvents)
-      .where(
-        and(
-          lt(chatEvents.createdAt, sql`${args.cutoff}::timestamp`),
-          args.after === undefined
-            ? undefined
-            : sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${args.after.createdAt}::timestamp, ${args.after.id}::uuid)`,
-        ),
-      )
-      .orderBy(asc(chatEvents.createdAt), asc(chatEvents.id))
-      .limit(CHAT_EVENT_RETENTION_SCAN_LIMIT);
-  },
-);
-
 const readInputRevocations$ = command(
   async (
     { get },
@@ -168,67 +143,64 @@ const classify$ = command(
       ),
     ];
     const db = get(db$);
-    const archived = await (async (): Promise<ReadonlyMap<string, number>> => {
-      const rows = await db
-        .select({
-          chatThreadId: chatEventSnapshots.chatThreadId,
-          lastSeqId: chatEventSnapshots.lastSeqId,
-        })
-        .from(chatEventSnapshots)
-        .where(
-          and(
-            inArray(chatEventSnapshots.chatThreadId, chatThreadIds),
-            eq(
-              chatEventSnapshots.archiveSchemaVersion,
-              CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-            ),
-            sql`${chatEventSnapshots.objectKey} ~ '-[0-9a-f]{64}[.]ndjson[.]gz$'`,
+    const archivedRows = await db
+      .select({
+        chatThreadId: chatEventSnapshots.chatThreadId,
+        lastSeqId: chatEventSnapshots.lastSeqId,
+      })
+      .from(chatEventSnapshots)
+      .where(
+        and(
+          inArray(chatEventSnapshots.chatThreadId, chatThreadIds),
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
           ),
-        );
-      const archived = new Map<string, number>();
-      for (const row of rows) {
-        archived.set(
-          row.chatThreadId,
-          Math.max(archived.get(row.chatThreadId) ?? 0, row.lastSeqId),
-        );
-      }
-      return archived;
-    })();
-    const indexed = await (async (): Promise<ReadonlyMap<string, number>> => {
-      const rows = await db
-        .select({
-          chatThreadId: chatEventSearchMessageWatermarks.chatThreadId,
-          indexedSeqId: chatEventSearchMessageWatermarks.indexedSeqId,
-        })
-        .from(chatEventSearchMessageWatermarks)
-        .where(
-          inArray(chatEventSearchMessageWatermarks.chatThreadId, chatThreadIds),
-        );
-      return new Map(
-        rows.map((row) => {
-          return [row.chatThreadId, row.indexedSeqId];
-        }),
+          sql`${chatEventSnapshots.objectKey} ~ '-[0-9a-f]{64}[.]ndjson[.]gz$'`,
+        ),
       );
-    })();
+    const archived = new Map<string, number>();
+    for (const row of archivedRows) {
+      archived.set(
+        row.chatThreadId,
+        Math.max(archived.get(row.chatThreadId) ?? 0, row.lastSeqId),
+      );
+    }
+    const indexedRows = await db
+      .select({
+        chatThreadId: chatEventSearchMessageWatermarks.chatThreadId,
+        indexedSeqId: chatEventSearchMessageWatermarks.indexedSeqId,
+      })
+      .from(chatEventSearchMessageWatermarks)
+      .where(
+        inArray(chatEventSearchMessageWatermarks.chatThreadId, chatThreadIds),
+      );
+    const indexed = new Map(
+      indexedRows.map((row) => {
+        return [row.chatThreadId, row.indexedSeqId];
+      }),
+    );
     const revocations = await set(readInputRevocations$, runlessInputIds);
-    const nonterminal = await (async (): Promise<ReadonlySet<string>> => {
-      if (runIds.length === 0) {
-        return new Set();
-      }
-      const rows = await db
-        .select({ id: activeAgentRuns.runId, status: activeAgentRuns.status })
-        .from(activeAgentRuns)
-        .where(inArray(activeAgentRuns.runId, runIds));
-      return new Set(
-        rows
-          .filter((row) => {
-            return row.status === null || !isTerminalRunStatus(row.status);
-          })
-          .map((row) => {
-            return row.id;
-          }),
-      );
-    })();
+    const nonterminal =
+      runIds.length === 0
+        ? new Set<string>()
+        : new Set(
+            (
+              await db
+                .select({
+                  id: activeAgentRuns.runId,
+                  status: activeAgentRuns.status,
+                })
+                .from(activeAgentRuns)
+                .where(inArray(activeAgentRuns.runId, runIds))
+            )
+              .filter((row) => {
+                return row.status === null || !isTerminalRunStatus(row.status);
+              })
+              .map((row) => {
+                return row.id;
+              }),
+          );
 
     return new Map(
       events.map((event) => {
@@ -287,22 +259,19 @@ const deleteEvents$ = command(
       start < eventIds.length;
       start += CHAT_EVENT_RETENTION_DELETE_CHUNK
     ) {
-      const rows = await db
-        .delete(chatEvents)
-        .where(
-          and(
-            inArray(
-              chatEvents.id,
-              eventIds.slice(start, start + CHAT_EVENT_RETENTION_DELETE_CHUNK),
-            ),
-            lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
-            // A run-less input remains hidden only while its revoker exists.
-            // A later sweep can delete the revoker after deleting the input.
-            or(isNull(chatEvents.revokesEventId), notExists(originalInput)),
+      const rows = await db.delete(chatEvents).where(
+        and(
+          inArray(
+            chatEvents.id,
+            eventIds.slice(start, start + CHAT_EVENT_RETENTION_DELETE_CHUNK),
           ),
-        )
-        .returning({ id: chatEvents.id });
-      deleted += rows.length;
+          lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
+          // A run-less input remains hidden only while its revoker exists.
+          // A later sweep can delete the revoker after deleting the input.
+          or(isNull(chatEvents.revokesEventId), notExists(originalInput)),
+        ),
+      );
+      deleted += rows.rowCount ?? 0;
     }
     return deleted;
   },
@@ -316,10 +285,7 @@ const loadRetentionScanStart$ = command(async ({ get }) => {
         - ${CHAT_EVENT_RETENTION_DAYS} * interval '1 day'
       )::timestamp AS cutoff
     `;
-  const rowSchema = cutoffRowSchema;
-  const rows = await (async () => {
-    return parseRawRows(rowSchema, await db.execute(cutoffQuery));
-  })();
+  const rows = parseRawRows(cutoffRowSchema, await db.execute(cutoffQuery));
   const cutoffDate = rows[0]?.cutoff;
   if (cutoffDate === undefined) {
     throw new Error("Chat event retention cutoff query returned no row");
@@ -337,7 +303,7 @@ const loadRetentionScanStart$ = command(async ({ get }) => {
 
 const retainChatEventPage$ = command(
   async (
-    { set },
+    { get, set },
     signal: AbortSignal,
   ): Promise<Omit<ChatEventRetentionStats, "durationMs">> => {
     const { cutoffDate, cutoff, key, cursor } = await set(
@@ -349,12 +315,19 @@ const retainChatEventPage$ = command(
       cursor === undefined ||
       currentTime.getTime() - cursor.sweepStartedAt.getTime() >=
         CHAT_EVENT_RETENTION_SWEEP_RESTART_MS;
-    const events = await set(scanPage$, {
-      cutoff,
-      after: sweepRestarted
-        ? undefined
-        : { createdAt: cursor.lastCreatedAt, id: cursor.lastEventId },
-    });
+    const events: readonly ScannedEvent[] = await get(db$)
+      .select(retentionEventRowSelection())
+      .from(chatEvents)
+      .where(
+        and(
+          lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
+          sweepRestarted
+            ? undefined
+            : sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${cursor.lastCreatedAt}::timestamp, ${cursor.lastEventId}::uuid)`,
+        ),
+      )
+      .orderBy(asc(chatEvents.createdAt), asc(chatEvents.id))
+      .limit(CHAT_EVENT_RETENTION_SCAN_LIMIT);
     signal.throwIfAborted();
     const reasons: ReadonlyMap<string, SkipReason | null> =
       events.length === 0 ? new Map() : await set(classify$, events);
@@ -373,22 +346,18 @@ const retainChatEventPage$ = command(
       const sweepStartedAt = sweepRestarted
         ? currentTime
         : cursor.sweepStartedAt;
-      await (async (): Promise<void> => {
-        const db = set(writeDb$);
-
-        const cursor = {
-          lastCreatedAt: last.createdAt,
-          lastEventId: last.id,
-          sweepStartedAt,
-        };
-        await db
-          .insert(chatEventRetentionCursors)
-          .values({ scopeKey: key, ...cursor })
-          .onConflictDoUpdate({
-            target: chatEventRetentionCursors.scopeKey,
-            set: cursor,
-          });
-      })();
+      const nextCursor = {
+        lastCreatedAt: last.createdAt,
+        lastEventId: last.id,
+        sweepStartedAt,
+      };
+      await set(writeDb$)
+        .insert(chatEventRetentionCursors)
+        .values({ scopeKey: key, ...nextCursor })
+        .onConflictDoUpdate({
+          target: chatEventRetentionCursors.scopeKey,
+          set: nextCursor,
+        });
       signal.throwIfAborted();
     }
 

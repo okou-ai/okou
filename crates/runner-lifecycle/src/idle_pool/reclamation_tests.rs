@@ -11,17 +11,12 @@ use crate::home_image_cache::{HomeCacheCheckoutResult, HomeImagePreparePolicy};
 use crate::home_promotion::prepare_home_image_from_active_sandbox;
 use crate::home_promotion::test_support::{
     HomePromotionFixture, mock_sandbox_ready_for_cache_preparation as cache_sandbox,
-    test_restored_session_identity,
 };
 use crate::resource_budget::ResourceBudget;
 
 const WAIT: Duration = Duration::from_secs(5);
 
-async fn fixture_with_reclamation_capacity(
-    key: &str,
-    identity: Option<&crate::restored_session_identity::RestoredSessionIdentity>,
-    capacity: usize,
-) -> HomePromotionFixture {
+async fn fixture_with_reclamation_capacity(key: &str, capacity: usize) -> HomePromotionFixture {
     let seed = HomePromotionFixture::new("thread:reclamation-capacity-seed").await;
     let dir = Arc::clone(&seed._dir);
     let cache = seed
@@ -29,20 +24,78 @@ async fn fixture_with_reclamation_capacity(
         .clone()
         .with_promotion_capacity_for_test(capacity);
     drop(seed.promotion);
-    HomePromotionFixture::new_with_cache(dir, cache, key, identity).await
+    HomePromotionFixture::new_with_cache(dir, cache, key).await
 }
 
 async fn sibling_fixture(first: &HomePromotionFixture, key: &str) -> HomePromotionFixture {
-    HomePromotionFixture::new_with_cache(Arc::clone(&first._dir), first.cache.clone(), key, None)
-        .await
+    HomePromotionFixture::new_with_cache(Arc::clone(&first._dir), first.cache.clone(), key).await
+}
+
+#[tokio::test]
+async fn drain_admits_recent_homes_first_even_when_older_jobs_run_first() {
+    use super::test_support::ParkedIdleCandidateBuilder;
+
+    let oldest = fixture_with_reclamation_capacity("thread:oldest", 2).await;
+    let _dir = Arc::clone(&oldest._dir);
+    let middle = sibling_fixture(&oldest, "thread:middle").await;
+    let newest = sibling_fixture(&oldest, "thread:newest").await;
+    let mut pool = IdlePool::new(IdlePoolConfig::default());
+    let budget = Arc::new(ResourceBudget::new(8, 16_384, 1.0, 0));
+    let now = Instant::now();
+    let unpark = MockLifecycleGate::new();
+    let mut overrides = Vec::new();
+    for (age, home) in [(2, oldest), (1, middle), (0, newest)] {
+        let settings = Arc::new(MockSandboxOverrides::new());
+        settings.set_unpark_lifecycle_gate(unpark.clone());
+        crate::home_promotion::test_support::add_healthy_cache_preparation_matcher(&settings);
+        let sandbox = sandbox_mock::MockSandbox::with_overrides(
+            home.sandbox_id.to_string(),
+            settings.clone(),
+        );
+        let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
+        let candidate = ParkedIdleCandidateBuilder::new(home.reuse_key, lease)
+            .with_sandbox_id(home.sandbox_id)
+            .with_sandbox(Box::new(sandbox))
+            .with_source_run_id(home.promotion.run_id())
+            .with_home_promotion(home.promotion)
+            .build();
+        assert!(matches!(
+            pool.park_at_for_test(candidate, now - Duration::from_secs(age)),
+            ParkResult::Parked
+        ));
+        overrides.push(settings);
+    }
+
+    let mut jobs = pool.drain();
+    // Force oldest, middle, newest on first poll regardless of hash iteration.
+    jobs.sort_by_key(|job| match job.reuse_key().unwrap() {
+        "thread:oldest" => 0,
+        "thread:middle" => 1,
+        _ => 2,
+    });
+    let mut pending = Vec::new();
+    for job in jobs {
+        let mut task = Box::pin(job.run_with_context("draining"));
+        assert!(futures_util::poll!(&mut task).is_pending());
+        pending.push(task);
+    }
+    let batch = tokio::spawn(futures_util::future::join_all(pending));
+    unpark.wait_entered(2, WAIT).await.unwrap();
+    assert_eq!(overrides[0].unpark_call_count(), 0);
+    assert_eq!(overrides[1].unpark_call_count(), 1);
+    assert_eq!(overrides[2].unpark_call_count(), 1);
+    assert_eq!(budget.allocated(), (6, 12_288, 3));
+    unpark.release_many(3);
+    assert_eq!(
+        tokio::time::timeout(WAIT, batch).await.unwrap().unwrap(),
+        [true; 3]
+    );
+    assert_eq!(budget.allocated(), (0, 0, 0));
 }
 
 #[tokio::test(start_paused = true)]
 async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_destroy() {
-    let history = br#"{"type":"message","content":"bounded reclamation"}"#;
-    let identity = test_restored_session_identity("sess-reclamation", history);
-    let first =
-        fixture_with_reclamation_capacity("thread:reclamation-first", Some(&identity), 1).await;
+    let first = fixture_with_reclamation_capacity("thread:reclamation-first", 1).await;
     let second = sibling_fixture(&first, "thread:reclamation-second").await;
     let overrides = Arc::new(MockSandboxOverrides::new());
     let unpark = MockLifecycleGate::new();
@@ -155,7 +208,6 @@ async fn idle_reclamation_uses_host_cpu_capacity_across_cache_clones() {
                 Arc::clone(&seed._dir),
                 cache.clone(),
                 &format!("thread:capacity-{index}"),
-                None,
             )
             .await;
             let payload = make_idle_destroy_payload_for(
@@ -195,7 +247,7 @@ async fn idle_reclamation_uses_host_cpu_capacity_across_cache_clones() {
 #[tokio::test]
 async fn idle_reclamation_retains_admission_through_destroy_when_kill_fails() {
     for panics in [false, true] {
-        let first = fixture_with_reclamation_capacity("thread:kill-failure", None, 1).await;
+        let first = fixture_with_reclamation_capacity("thread:kill-failure", 1).await;
         let second = sibling_fixture(&first, "thread:after-kill-failure").await;
         let overrides = Arc::new(MockSandboxOverrides::new());
         if panics {
@@ -270,7 +322,7 @@ async fn idle_reclamation_failure_releases_admission_after_cleanup() {
         Failure::FreezePanic,
         Failure::DestroyPanic,
     ] {
-        let first = fixture_with_reclamation_capacity("thread:preparation-failure", None, 1).await;
+        let first = fixture_with_reclamation_capacity("thread:preparation-failure", 1).await;
         let second = sibling_fixture(&first, "thread:after-preparation-failure").await;
         let overrides = Arc::new(MockSandboxOverrides::new());
         match failure {
@@ -316,15 +368,12 @@ async fn idle_reclamation_failure_releases_admission_after_cleanup() {
 
 #[tokio::test]
 async fn idle_reclamation_admission_does_not_block_bypass_or_active_promotion() {
-    let first = fixture_with_reclamation_capacity("thread:blocked-reclamation", None, 1).await;
+    let first = fixture_with_reclamation_capacity("thread:blocked-reclamation", 1).await;
     let abandoned = sibling_fixture(&first, "thread:abandoned-reclamation").await;
-    let history = br#"{"type":"message","content":"active publication"}"#;
-    let identity = test_restored_session_identity("sess-active-publication", history);
     let active = HomePromotionFixture::new_with_cache(
         Arc::clone(&first._dir),
         first.cache.clone(),
         "thread:active-promotion",
-        Some(&identity),
     )
     .await;
     let overrides = Arc::new(MockSandboxOverrides::new());
@@ -360,11 +409,11 @@ async fn idle_reclamation_admission_does_not_block_bypass_or_active_promotion() 
     assert_eq!(bypass_overrides.unpark_call_count(), 0);
     assert_eq!(bypass_overrides.destroy_call_count(), 2);
 
-    let sandbox = cache_sandbox(active.sandbox_id.to_string());
+    let mut sandbox = cache_sandbox(active.sandbox_id.to_string());
     let prepared = tokio::time::timeout(
         WAIT,
         prepare_home_image_from_active_sandbox(
-            &sandbox,
+            &mut sandbox,
             Some(active.promotion),
             "active_finalization",
         ),

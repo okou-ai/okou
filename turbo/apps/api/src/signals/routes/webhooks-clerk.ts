@@ -39,16 +39,12 @@ function jsonError(message: string, status: 401 | 503): Response {
   return Response.json({ error: message }, { status });
 }
 
+function okResponse(): Response {
+  return new Response("OK", { status: 200 });
+}
+
 function eventDataId(data: unknown): string | undefined {
-  if (
-    typeof data === "object" &&
-    data !== null &&
-    "id" in data &&
-    typeof data.id === "string"
-  ) {
-    return data.id;
-  }
-  return undefined;
+  return stringPropertyOf(data, "id");
 }
 
 function propertyOf(value: unknown, key: string): unknown {
@@ -70,18 +66,24 @@ function numberPropertyOf(value: unknown, key: string): number | undefined {
     : undefined;
 }
 
-function organizationMembershipIdentity(data: unknown):
-  | {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly purchaseId?: string;
-      readonly getStartedClaimId?: string;
-      readonly createdAt?: Date;
-    }
-  | undefined {
-  const organization = propertyOf(data, "organization");
+function invitationPrivateMetadata(privateMetadata: unknown) {
+  const purchaseId = stringPropertyOf(
+    privateMetadata,
+    "usagePackInvitationPurchaseId",
+  );
+  const getStartedClaimId = stringPropertyOf(
+    privateMetadata,
+    "getStartedClaimId",
+  );
+  return {
+    ...(purchaseId ? { purchaseId } : {}),
+    ...(getStartedClaimId ? { getStartedClaimId } : {}),
+  };
+}
+
+function organizationMembershipIdentity(data: unknown) {
   const orgId =
-    stringPropertyOf(organization, "id") ??
+    stringPropertyOf(propertyOf(data, "organization"), "id") ??
     stringPropertyOf(data, "organization_id");
   const publicUserData =
     propertyOf(data, "publicUserData") ?? propertyOf(data, "public_user_data");
@@ -91,14 +93,6 @@ function organizationMembershipIdentity(data: unknown):
     stringPropertyOf(data, "user_id");
   const privateMetadata =
     propertyOf(data, "privateMetadata") ?? propertyOf(data, "private_metadata");
-  const purchaseId = stringPropertyOf(
-    privateMetadata,
-    "usagePackInvitationPurchaseId",
-  );
-  const getStartedClaimId = stringPropertyOf(
-    privateMetadata,
-    "getStartedClaimId",
-  );
   const createdAt =
     numberPropertyOf(data, "createdAt") ?? numberPropertyOf(data, "created_at");
 
@@ -106,23 +100,13 @@ function organizationMembershipIdentity(data: unknown):
     ? {
         orgId,
         userId,
-        ...(purchaseId ? { purchaseId } : {}),
-        ...(getStartedClaimId ? { getStartedClaimId } : {}),
+        ...invitationPrivateMetadata(privateMetadata),
         ...(createdAt === undefined ? {} : { createdAt: new Date(createdAt) }),
       }
     : undefined;
 }
 
-function organizationCreatedIdentity(
-  data: unknown,
-  orgId: string,
-):
-  | {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly createdAt: Date;
-    }
-  | undefined {
+function organizationCreatedIdentity(data: unknown, orgId: string) {
   const userId =
     stringPropertyOf(data, "createdBy") ??
     stringPropertyOf(data, "created_by") ??
@@ -147,7 +131,11 @@ interface WelcomeThreadDelivery {
   readonly task: Promise<WelcomeThreadDeliveryOutcome>;
 }
 
-async function observeWelcomeThreadDelivery(
+/**
+ * Welcome delivery is a one-shot registration side effect. A failure is
+ * logged independently of the workspace initialization acknowledged by Clerk.
+ */
+async function runWelcomeThreadDelivery(
   args: WelcomeThreadDelivery,
 ): Promise<void> {
   const delivery = await args.task;
@@ -159,13 +147,9 @@ async function observeWelcomeThreadDelivery(
   });
 }
 
-/**
- * Welcome delivery is a one-shot registration side effect. A failure is
- * logged independently of the workspace initialization acknowledged by Clerk.
- */
 function enqueueWelcomeThreadDelivery(args: WelcomeThreadDelivery): void {
   waitUntil(
-    tapError(observeWelcomeThreadDelivery(args), (error) => {
+    tapError(runWelcomeThreadDelivery(args), (error) => {
       L.error(`${args.trigger} welcome thread delivery failed`, {
         orgId: args.orgId,
         userId: args.userId,
@@ -175,31 +159,12 @@ function enqueueWelcomeThreadDelivery(args: WelcomeThreadDelivery): void {
   );
 }
 
-function organizationInvitationAcceptedIdentity(data: unknown):
-  | {
-      readonly orgId: string;
-      readonly invitationId: string;
-      readonly userId: string;
-      readonly acceptedAt: Date;
-      readonly normalizedEmail: string;
-      readonly purchaseId?: string;
-      readonly getStartedClaimId?: string;
-    }
-  | undefined {
+function organizationInvitationAcceptedIdentity(data: unknown) {
   const orgId = stringPropertyOf(data, "organization_id");
   const invitationId = eventDataId(data);
   const userId = stringPropertyOf(data, "user_id");
   const normalizedEmail = stringPropertyOf(data, "email_address");
   const updatedAt = numberPropertyOf(data, "updated_at");
-  const purchaseId = stringPropertyOf(
-    propertyOf(data, "private_metadata"),
-    "usagePackInvitationPurchaseId",
-  );
-
-  const getStartedClaimId = stringPropertyOf(
-    propertyOf(data, "private_metadata"),
-    "getStartedClaimId",
-  );
   return orgId && invitationId && userId && normalizedEmail && updatedAt
     ? {
         orgId,
@@ -207,8 +172,7 @@ function organizationInvitationAcceptedIdentity(data: unknown):
         userId,
         acceptedAt: new Date(updatedAt),
         normalizedEmail,
-        ...(purchaseId ? { purchaseId } : {}),
-        ...(getStartedClaimId ? { getStartedClaimId } : {}),
+        ...invitationPrivateMetadata(propertyOf(data, "private_metadata")),
       }
     : undefined;
 }
@@ -238,10 +202,10 @@ const enqueueUsagePackInvitationAcceptance$ = command(
             identity,
             signal,
           );
-          if (accepted.marketingRewardEventId) {
+          if (accepted.getStartedTaskEventId) {
             await set(
               refreshGetStartedTask$,
-              accepted.marketingRewardEventId,
+              accepted.getStartedTaskEventId,
               signal,
             );
           }
@@ -260,72 +224,34 @@ const enqueueUsagePackInvitationAcceptance$ = command(
   },
 );
 
-const handleOrganizationInvitationAcceptedWebhook$ = command(
-  ({ set }, data: unknown, signal: AbortSignal): Response => {
-    const identity = organizationInvitationAcceptedIdentity(data);
-    if (!identity) {
-      L.error("organizationInvitation.accepted event missing identity", {
-        data,
-      });
-      return new Response("OK", { status: 200 });
-    }
-    set(
-      enqueueUsagePackInvitationAcceptance$,
-      "organizationInvitation.accepted",
-      identity,
-      signal,
-    );
-    return new Response("OK", { status: 200 });
-  },
-);
+function retryableErrorResponse(
+  outcome:
+    { readonly ok: true } | { readonly ok: false; readonly error: unknown },
+  logMessage: string,
+  context: Record<string, unknown>,
+  errorMessage: string,
+): Response | null {
+  if (outcome.ok) {
+    return null;
+  }
+  L.error(logMessage, { ...context, error: outcome.error });
+  return jsonError(errorMessage, 503);
+}
 
-const handleOrganizationMembershipCreatedWebhook$ = command(
-  ({ set }, data: unknown, signal: AbortSignal): Response => {
-    const identity = organizationMembershipIdentity(data);
-    if (!identity) {
-      L.error("organizationMembership.created event missing org/user ID", {
-        data,
-      });
-      return new Response("OK", { status: 200 });
-    }
-    if (identity.purchaseId) {
-      if (identity.createdAt) {
-        set(
-          enqueueUsagePackInvitationAcceptance$,
-          "organizationMembership.created",
-          {
-            orgId: identity.orgId,
-            userId: identity.userId,
-            acceptedAt: identity.createdAt,
-            purchaseId: identity.purchaseId,
-          },
-          signal,
-        );
-      } else {
-        L.error(
-          "organizationMembership.created paid invitation missing creation time",
-          {
-            orgId: identity.orgId,
-            userId: identity.userId,
-            purchaseId: identity.purchaseId,
-          },
-        );
-      }
-    }
-    // Every new member is owed a welcome, including non-admin invited members.
-    enqueueWelcomeThreadDelivery({
-      trigger: "organizationMembership.created",
-      orgId: identity.orgId,
-      userId: identity.userId,
-      task: set(
-        deliverWelcomeChatThread$,
-        { orgId: identity.orgId, userId: identity.userId },
-        signal,
-      ),
-    });
-    return new Response("OK", { status: 200 });
-  },
-);
+async function runRetryableWebhookStep(
+  task: Promise<unknown>,
+  signal: AbortSignal,
+  logMessage: string,
+  context: Record<string, unknown>,
+  errorMessage: string,
+): Promise<Response | null> {
+  return retryableErrorResponse(
+    await settle(task, signal),
+    logMessage,
+    context,
+    errorMessage,
+  );
+}
 
 async function verifiedClerkWebhook(
   request: Request,
@@ -334,41 +260,31 @@ async function verifiedClerkWebhook(
   return await tapError(verifyClerkWebhook(request.clone(), { signingSecret }));
 }
 
-function missingOrganizationDeletedIdResponse(data: unknown): Response {
-  L.error("organization.deleted event missing org ID", { data });
-  return new Response("OK", { status: 200 });
-}
-
 const handleOrganizationDeletedWebhook$ = command(
   async ({ set }, data: unknown, signal: AbortSignal): Promise<Response> => {
     const orgId = eventDataId(data);
     if (!orgId) {
-      return missingOrganizationDeletedIdResponse(data);
+      L.error("organization.deleted event missing org ID", { data });
+      return okResponse();
     }
-    const stopped = await settle(
+    const stopFailure = await runRetryableWebhookStep(
       set(cleanupClerkDeletedOrg$, orgId, signal),
       signal,
+      "organization.deleted stop failed",
+      { orgId },
+      "Organization work could not be stopped",
     );
-    if (!stopped.ok) {
-      L.error("organization.deleted stop failed", {
-        orgId,
-        error: stopped.error,
-      });
-      return jsonError("Organization work could not be stopped", 503);
+    if (stopFailure) {
+      return stopFailure;
     }
-    const billingCleanup = await settle(
+    const billingFailure = await runRetryableWebhookStep(
       set(cleanupClerkDeletedOrgBilling$, orgId, signal),
       signal,
+      "organization.deleted billing cleanup failed",
+      { orgId },
+      "Organization billing cleanup failed",
     );
-    if (!billingCleanup.ok) {
-      L.error("organization.deleted billing cleanup failed", {
-        orgId,
-        error: billingCleanup.error,
-      });
-      return jsonError("Organization billing cleanup failed", 503);
-    }
-
-    return new Response("OK", { status: 200 });
+    return billingFailure ?? okResponse();
   },
 );
 
@@ -377,7 +293,7 @@ const handleOrganizationCreatedWebhook$ = command(
     const orgId = eventDataId(data);
     if (!orgId) {
       L.error("organization.created event missing org ID");
-      return new Response("OK", { status: 200 });
+      return okResponse();
     }
 
     const identity = organizationCreatedIdentity(data, orgId);
@@ -424,27 +340,21 @@ const handleOrganizationCreatedWebhook$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!customer.ok) {
-      L.error("organization.created billing customer provisioning failed", {
-        orgId,
-        error: customer.error,
-      });
-      return jsonError(
+    return (
+      retryableErrorResponse(
+        customer,
+        "organization.created billing customer provisioning failed",
+        { orgId },
         "Workspace billing customer could not be provisioned",
-        503,
-      );
-    }
-    if (!membershipLimit.ok) {
-      L.error("organization.created membership limit provisioning failed", {
-        orgId,
-        error: membershipLimit.error,
-      });
-      return jsonError(
+      ) ??
+      retryableErrorResponse(
+        membershipLimit,
+        "organization.created membership limit provisioning failed",
+        { orgId },
         "Workspace membership limit could not be provisioned",
-        503,
-      );
-    }
-    return new Response("OK", { status: 200 });
+      ) ??
+      okResponse()
+    );
   },
 );
 
@@ -459,21 +369,21 @@ const handleOrganizationUpdatedWebhook$ = command(
       await set(syncOrgMemberLimit$, orgId, signal, { observedClerkLimit });
       signal.throwIfAborted();
     }
-    return new Response("OK", { status: 200 });
+    return okResponse();
   },
 );
 
 const handleDeletedUserWebhook$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<Response> => {
-    const stopped = await settle(
-      set(cleanupClerkDeletedUser$, userId, signal),
-      signal,
+    return (
+      (await runRetryableWebhookStep(
+        set(cleanupClerkDeletedUser$, userId, signal),
+        signal,
+        "user.deleted stop failed",
+        { userId },
+        "User work could not be stopped",
+      )) ?? okResponse()
     );
-    if (!stopped.ok) {
-      L.error("user.deleted stop failed", { userId, error: stopped.error });
-      return jsonError("User work could not be stopped", 503);
-    }
-    return new Response("OK", { status: 200 });
   },
 );
 
@@ -481,16 +391,15 @@ const handleBannedUserWebhook$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<Response> => {
     // Revoke CLI credentials before acknowledging so Clerk redelivers the
     // event when revocation fails; the remaining cleanup runs afterwards.
-    const revoked = await settle(
+    const revokeFailure = await runRetryableWebhookStep(
       set(revokeUserCliCredentials$, userId, signal),
       signal,
+      "user.banned CLI credential revocation failed",
+      { userId },
+      "User credentials could not be revoked",
     );
-    if (!revoked.ok) {
-      L.error("user.banned CLI credential revocation failed", {
-        userId,
-        error: revoked.error,
-      });
-      return jsonError("User credentials could not be revoked", 503);
+    if (revokeFailure) {
+      return revokeFailure;
     }
 
     waitUntil(
@@ -498,7 +407,7 @@ const handleBannedUserWebhook$ = command(
         L.error("user.banned cleanup failed", { userId, error });
       }),
     );
-    return new Response("OK", { status: 200 });
+    return okResponse();
   },
 );
 
@@ -507,22 +416,76 @@ const acceptInvitationReward$ = command(
     { set },
     identity: AcceptedGetStartedInvitation | undefined,
     signal: AbortSignal,
-  ): Promise<Response | null> => {
+  ): Promise<void> => {
     if (!identity) {
-      return null;
+      return;
     }
-    const outcome = await settle(
-      set(acceptGetStartedInvitation$, identity, signal),
+    const taskEventId = await set(
+      acceptGetStartedInvitation$,
+      identity,
       signal,
     );
     signal.throwIfAborted();
-    if (outcome.ok) {
-      if (outcome.value) {
-        waitUntil(set(refreshGetStartedTask$, outcome.value, signal));
-      }
-      return null;
+    if (taskEventId) {
+      waitUntil(set(refreshGetStartedTask$, taskEventId, signal));
     }
-    throw outcome.error;
+  },
+);
+
+const handleOrganizationMembershipCreated$ = command(
+  async (
+    { set },
+    identity: NonNullable<ReturnType<typeof organizationMembershipIdentity>>,
+    signal: AbortSignal,
+  ): Promise<Response> => {
+    if (
+      identity.createdAt &&
+      (identity.getStartedClaimId || identity.purchaseId)
+    ) {
+      await set(
+        acceptInvitationReward$,
+        { ...identity, acceptedAt: identity.createdAt },
+        signal,
+      );
+    }
+    await set(initializeMemberMemory$, identity, signal);
+    signal.throwIfAborted();
+    if (identity.purchaseId) {
+      if (identity.createdAt) {
+        set(
+          enqueueUsagePackInvitationAcceptance$,
+          "organizationMembership.created",
+          {
+            orgId: identity.orgId,
+            userId: identity.userId,
+            acceptedAt: identity.createdAt,
+            purchaseId: identity.purchaseId,
+          },
+          signal,
+        );
+      } else {
+        L.error(
+          "organizationMembership.created paid invitation missing creation time",
+          {
+            orgId: identity.orgId,
+            userId: identity.userId,
+            purchaseId: identity.purchaseId,
+          },
+        );
+      }
+    }
+    // Every new member is owed a welcome, including non-admin invited members.
+    enqueueWelcomeThreadDelivery({
+      trigger: "organizationMembership.created",
+      orgId: identity.orgId,
+      userId: identity.userId,
+      task: set(
+        deliverWelcomeChatThread$,
+        { orgId: identity.orgId, userId: identity.userId },
+        signal,
+      ),
+    });
+    return okResponse();
   },
 );
 
@@ -545,41 +508,31 @@ const postClerkWebhook$ = command(
 
     if (event.type === "organizationInvitation.accepted") {
       const identity = organizationInvitationAcceptedIdentity(event.data);
-      const conflict = await set(acceptInvitationReward$, identity, signal);
-      if (conflict) {
-        return conflict;
+      if (!identity) {
+        L.error("organizationInvitation.accepted event missing identity", {
+          data: event.data,
+        });
+        return okResponse();
       }
-      return set(
-        handleOrganizationInvitationAcceptedWebhook$,
-        event.data,
+      await set(acceptInvitationReward$, identity, signal);
+      set(
+        enqueueUsagePackInvitationAcceptance$,
+        "organizationInvitation.accepted",
+        identity,
         signal,
       );
+      return okResponse();
     }
 
     if (event.type === "organizationMembership.created") {
       const identity = organizationMembershipIdentity(event.data);
-      if (
-        identity?.createdAt &&
-        (identity.getStartedClaimId || identity.purchaseId)
-      ) {
-        const conflict = await set(
-          acceptInvitationReward$,
-          { ...identity, acceptedAt: identity.createdAt },
-          signal,
-        );
-        if (conflict) {
-          return conflict;
-        }
+      if (!identity) {
+        L.error("organizationMembership.created event missing org/user ID", {
+          data: event.data,
+        });
+        return okResponse();
       }
-      if (identity) {
-        await set(initializeMemberMemory$, identity, signal);
-        signal.throwIfAborted();
-      }
-      return set(
-        handleOrganizationMembershipCreatedWebhook$,
-        event.data,
-        signal,
-      );
+      return await set(handleOrganizationMembershipCreated$, identity, signal);
     }
 
     if (event.type === "organization.deleted") {
@@ -596,11 +549,10 @@ const postClerkWebhook$ = command(
     }
 
     if (event.type === "user.banned") {
-      const data = propertyOf(event, "data");
-      const userId = eventDataId(data);
+      const userId = eventDataId(event.data);
       if (!userId) {
-        L.error("user.banned event missing user ID", { data });
-        return new Response("OK", { status: 200 });
+        L.error("user.banned event missing user ID", { data: event.data });
+        return okResponse();
       }
       return await set(handleBannedUserWebhook$, userId, signal);
     }
@@ -611,7 +563,7 @@ const postClerkWebhook$ = command(
         L.error("organizationMembership.deleted event missing org/user ID", {
           data: event.data,
         });
-        return new Response("OK", { status: 200 });
+        return okResponse();
       }
 
       waitUntil(
@@ -625,11 +577,11 @@ const postClerkWebhook$ = command(
           },
         ),
       );
-      return new Response("OK", { status: 200 });
+      return okResponse();
     }
 
     L.debug("ignoring unhandled Clerk event", { type: event.type });
-    return new Response("OK", { status: 200 });
+    return okResponse();
   },
 );
 

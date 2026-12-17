@@ -1,6 +1,7 @@
 """Audit source manifests before exempting the intentionally public Android entries."""
 
 from dataclasses import dataclass
+import os
 from pathlib import Path, PurePosixPath
 import sys
 import xml.etree.ElementTree as ET
@@ -16,6 +17,8 @@ COMPONENTS = {"activity", "activity-alias", "service", "receiver", "provider"}
 LAUNCHER_ACTIVITY = ".MainActivity"
 SHARE_ACTIVITY = ".ShareEntryActivity"
 SHARE_ACTIONS = {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}
+ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 
 
 @dataclass(frozen=True)
@@ -116,13 +119,55 @@ def _audit_share_entry(activity, relative):
         raise ValueError(f"{relative}: share entry must declare SEND and SEND_MULTIPLE once each")
 
 
+def _source_manifests(root):
+    android_root = root / "android"
+    if android_root.is_symlink():
+        raise ValueError("android: source manifests must stay inside the repository")
+    if not android_root.exists():
+        return []
+    manifests = []
+    for current, dirs, _ in os.walk(android_root):
+        current_path = Path(current)
+        skip = ALWAYS_SKIP_DIRS | (ROOT_SKIP_DIRS if current_path == android_root else frozenset())
+        kept = []
+        for name in sorted(dirs):
+            if name.startswith(".") or name in skip:
+                continue
+            candidate = current_path / name
+            if candidate.is_symlink():
+                relative = candidate.relative_to(root).as_posix()
+                raise ValueError(f"{relative}: source manifests must stay inside the repository")
+            kept.append(name)
+        dirs[:] = kept
+        if "src" in dirs:
+            src_dir = current_path / "src"
+            for src_current, src_dirs, src_files in os.walk(src_dir):
+                src_path = Path(src_current)
+                kept_src = []
+                for name in sorted(src_dirs):
+                    if name.startswith("."):
+                        continue
+                    candidate = src_path / name
+                    if candidate.is_symlink():
+                        relative = candidate.relative_to(root).as_posix()
+                        raise ValueError(
+                            f"{relative}: source manifests must stay inside the repository"
+                        )
+                    kept_src.append(name)
+                src_dirs[:] = kept_src
+                if "AndroidManifest.xml" in src_files:
+                    manifests.append(src_path / "AndroidManifest.xml")
+            dirs.remove("src")
+    return sorted(manifests)
+
+
 def reviewed_launcher(root):
     """Reject new public components or input routes; absence of Android is allowed."""
     root = Path(root)
     if (root / "android").exists() and not (root / MANIFEST).is_file():
         raise ValueError("Android project is missing its reviewed launcher manifest")
     reviewed = None
-    for path in sorted(root.glob("android/*/src/**/AndroidManifest.xml")):
+    for path in _source_manifests(root):
         relative = path.relative_to(root).as_posix()
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"{relative}: source manifests must stay inside the repository")

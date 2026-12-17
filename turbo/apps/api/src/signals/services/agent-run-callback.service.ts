@@ -41,7 +41,13 @@ export const dispatchRunCallbacks$ = command(
       }
     }
 
-    if (settleWorkflowAutomation) {
+    const shouldSettleWorkflowAutomation =
+      settleWorkflowAutomation &&
+      (runSnapshot?.triggerSource === undefined ||
+        runSnapshot.triggerSource === null ||
+        runSnapshot.triggerSource === "automation-schedule" ||
+        runSnapshot.triggerSource === "automation");
+    if (shouldSettleWorkflowAutomation) {
       const automationResult = await settle(
         set(
           settleWorkflowAutomationRun$,

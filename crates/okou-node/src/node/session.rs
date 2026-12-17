@@ -18,10 +18,13 @@ use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::NodeContext;
-use crate::node::frame::{ClientInfo, Control, Limits, OpenPayload, read_json, write_json};
-use crate::node::registry::{Target, parse_target, target_policy};
+use crate::node::frame::{Control, Limits, OpenPayload, read_json, write_json};
+use crate::node::iroh::endpoint::describe_connection_path;
+use crate::node::iroh::stream::IrohBiStream;
+use crate::node::policy::{self, AuthorizedTarget, RevocationEvent, SessionPolicy};
+use crate::node::registry::Target;
 use crate::node::services;
-use crate::node::ticket::{TicketClaims, now_unix};
+use crate::node::ticket::now_unix;
 
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_STREAMS: usize = 128;
@@ -29,11 +32,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The link a session runs on. Loopback-only tickets are refused on relays.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+/// The link a session runs on.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "transport")]
 pub enum LinkKind {
-    Loopback,
     #[serde(rename = "WebRTC")]
     WebRtc {
         #[serde(skip)]
@@ -45,31 +47,25 @@ pub enum LinkKind {
         colo: Option<String>,
         country: Option<String>,
     },
+    #[serde(rename = "Iroh")]
+    Iroh {
+        #[serde(skip)]
+        managed: Option<String>,
+        #[serde(rename = "endpointId")]
+        endpoint_id: String,
+        path: String,
+    },
     #[serde(skip)]
     Sandbox(Arc<super::sandbox::Publication>),
 }
-
-impl LinkKind {
-    pub(super) fn accepts(&self, claims: &TicketClaims) -> bool {
-        match self {
-            Self::Sandbox(publication) => publication.accepts(claims),
-            Self::Loopback => claims.managed_link.is_none(),
-            Self::WebRtc { managed } | Self::Relay { managed, .. } => {
-                !claims.loopback_only && claims.managed_link == *managed
-            }
-        }
-    }
-}
-
-const LINK_ERROR: &str = "Ticket does not authorize this transport";
 
 /// One Desktop activity record per destination, from first open to session end.
 #[derive(Default)]
 struct ForwardActivity(HashMap<String, PipeActivityRecord>);
 
 impl ForwardActivity {
-    fn opened(&mut self, host: &str, port: u16, labels: ActivityLabels) {
-        let key = format!("{host}:{port}");
+    fn opened(&mut self, host: &str, port: Option<u16>, labels: ActivityLabels) {
+        let key = format!("{host}:{port:?}");
         if self.0.contains_key(&key) {
             return;
         }
@@ -84,7 +80,7 @@ impl ForwardActivity {
                 ip if ip.contains(':') => format!("[{ip}]"),
                 name => name.to_string(),
             }),
-            port: Some(port),
+            port,
             started_at: now_iso8601(),
             ..Default::default()
         };
@@ -103,7 +99,75 @@ impl Drop for ForwardActivity {
     }
 }
 
-type TunnelStream = Compat<Stream>;
+pub(super) enum TunnelStream {
+    Yamux(Compat<Stream>),
+    Iroh(IrohBiStream),
+}
+
+impl TunnelStream {
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Yamux(stream) => stream.get_ref().is_closed(),
+            Self::Iroh(stream) => stream.is_closed(),
+        }
+    }
+}
+
+impl AsyncRead for TunnelStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_read(cx, buf),
+            Self::Iroh(stream) => Pin::new(stream).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for TunnelStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_write(cx, buf),
+            Self::Iroh(stream) => Pin::new(stream).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_flush(cx),
+            Self::Iroh(stream) => Pin::new(stream).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_shutdown(cx),
+            Self::Iroh(stream) => Pin::new(stream).poll_shutdown(cx),
+        }
+    }
+}
+// Scoped to this authenticated tunnel. A second screen open cannot consume
+// another ticket or reach a clipboard without the paired capture running.
+#[derive(Default, Clone)]
+struct Interactive {
+    session_id: uuid::Uuid,
+    clipboard: Arc<Mutex<Option<mpsc::Sender<TunnelStream>>>>,
+}
+impl Interactive {
+    fn clipboard(&self) -> Option<mpsc::Sender<TunnelStream>> {
+        self.clipboard
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|sender| !sender.is_closed())
+    }
+}
 
 struct ForwardStream {
     inner: TunnelStream,
@@ -118,10 +182,7 @@ impl AsyncRead for ForwardStream {
     ) -> Poll<io::Result<()>> {
         let before = buffer.filled().len();
         ready!(Pin::new(&mut self.inner).poll_read(cx, buffer))?;
-        if buffer.filled().len() == before
-            && !self.write_finished
-            && self.inner.get_ref().is_closed()
-        {
+        if buffer.filled().len() == before && !self.write_finished && self.inner.is_closed() {
             return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
         }
         Poll::Ready(Ok(()))
@@ -153,7 +214,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind);
+    let session = serve_session(incoming, ctx, kind, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -163,12 +224,85 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
             }
             next = poll_fn(|cx| connection.poll_next_inbound(cx)) => match next {
                 Some(Ok(stream)) => {
-                    if sender.try_send(stream.compat()).is_err() {
+                    if sender.try_send(TunnelStream::Yamux(stream.compat())).is_err() {
                         return "too_many_streams".into();
                     }
                 }
                 Some(Err(err)) => return err.to_string(),
                 None => return "link closed".into(),
+            }
+        }
+    }
+}
+
+/// Runs an Okou Tunnel v3 session directly on a native `iroh` QUIC connection (zero Yamux).
+pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -> String {
+    let Some(endpoint_id) = ctx.endpoint_id() else {
+        conn.close(
+            iroh::endpoint::VarInt::from_u32(503),
+            b"endpoint_uninitialized",
+        );
+        return "endpoint_uninitialized".into();
+    };
+    let path_info = describe_connection_path(&conn);
+    let kind = LinkKind::Iroh {
+        managed: None,
+        endpoint_id,
+        path: path_info.transport_path.to_string(),
+    };
+    run_iroh_connection(conn, ctx, kind).await
+}
+
+/// Runs a Sandbox [`super::sandbox::Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
+pub async fn run_iroh_sandbox(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    publication: Arc<super::sandbox::Publication>,
+) -> String {
+    let Some(endpoint_id) = ctx.endpoint_id() else {
+        conn.close(
+            iroh::endpoint::VarInt::from_u32(503),
+            b"endpoint_uninitialized",
+        );
+        return "endpoint_uninitialized".into();
+    };
+    let path_info = describe_connection_path(&conn);
+    let bound =
+        Arc::new(publication.with_iroh_binding(endpoint_id, path_info.transport_path.to_string()));
+    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound)).await
+}
+
+async fn run_iroh_connection(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    kind: LinkKind,
+) -> String {
+    let (sender, incoming) = mpsc::channel(MAX_STREAMS);
+    let session_token = ctx.session_token();
+    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()));
+    tokio::pin!(session);
+    loop {
+        tokio::select! {
+            _ = session_token.cancelled() => {
+                let reason = ctx.cancel_reason();
+                conn.close(iroh::endpoint::VarInt::from_u32(403), reason.as_bytes());
+                return reason.to_string();
+            }
+            reason = &mut session => {
+                // Allow a final Control::Error / Goaway frame on the QUIC control stream to
+                // flush to the peer before sending CONNECTION_CLOSE.
+                let _ = timeout(Duration::from_millis(75), conn.closed()).await;
+                conn.close(iroh::endpoint::VarInt::from_u32(0), reason.as_bytes());
+                return reason;
+            }
+            accepted = conn.accept_bi() => match accepted {
+                Ok((send, recv)) => {
+                    if sender.try_send(TunnelStream::Iroh(IrohBiStream::new(send, recv))).is_err() {
+                        conn.close(iroh::endpoint::VarInt::from_u32(429), b"too_many_streams");
+                        return "too_many_streams".into();
+                    }
+                }
+                Err(_) => return "link closed".into(),
             }
         }
     }
@@ -191,74 +325,106 @@ async fn serve_session(
     mut incoming: mpsc::Receiver<TunnelStream>,
     ctx: Arc<NodeContext>,
     kind: LinkKind,
+    iroh_conn: Option<iroh::endpoint::Connection>,
 ) -> String {
-    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + HANDSHAKE_TIMEOUT;
     let Ok(Some(mut control)) = tokio::time::timeout_at(deadline, incoming.recv()).await else {
         return "handshake timed out".into();
     };
     let hello = tokio::time::timeout_at(deadline, read_json(&mut control)).await;
     let Ok(Ok(Control::Hello {
-        versions: [min, max],
+        versions,
         ticket,
         client,
     })) = hello
     else {
         return reject(&mut control, "protocol_error", "Expected hello").await;
     };
-    if !(min..=max).contains(&PROTOCOL_VERSION) {
-        return reject(
-            &mut control,
-            "unsupported_version",
-            "No common protocol version",
-        )
-        .await;
-    }
-    if client.kind != "web" && client.kind != "cli" {
-        return reject(&mut control, "protocol_error", "Unknown client kind").await;
+    if let Err(err) = policy::validate_hello(versions, &client) {
+        return reject(&mut control, err.code, &err.message).await;
     }
     let mut revoked = ctx.agent_revocations.subscribe();
-    let mut claims = match ctx.verify_ticket(&ticket).await {
+    let mut control_revoked = ctx.control_revocations.subscribe();
+    let mut network_revoked = ctx.network_revocations.subscribe();
+    let claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
         Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
     };
-    if !kind.accepts(&claims) {
-        return reject(&mut control, "ticket_invalid", LINK_ERROR).await;
-    }
+    let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
+        Ok(policy) => policy,
+        Err(err) => return reject(&mut control, err.code, &err.message).await,
+    };
     let Some(node_id) = ctx.node_id() else {
         return reject(&mut control, "ticket_invalid", "Node is not registered").await;
     };
-    let services: Vec<String> = if matches!(kind, LinkKind::Sandbox(_)) {
-        claims.scope.clone()
-    } else {
-        ctx.services()
-            .into_iter()
-            .filter(|service| claims.allows(service))
-            .map(str::to_string)
-            .collect()
+    let services = policy.advertised_services(&ctx.services());
+    let interactive = Interactive {
+        session_id: uuid::Uuid::new_v4(),
+        ..Default::default()
     };
+    let transport = match policy.link() {
+        LinkKind::WebRtc { .. } => "webrtc",
+        LinkKind::Relay { .. } => "relay",
+        LinkKind::Iroh { .. } => "iroh",
+        LinkKind::Sandbox(_) => "sandbox",
+    };
+    let (welcome_endpoint_id, welcome_transport_path) = match policy.link() {
+        LinkKind::Iroh {
+            endpoint_id, path, ..
+        } => (Some(endpoint_id.clone()), Some(path.clone())),
+        LinkKind::Sandbox(publication) => (
+            publication.endpoint_id().map(str::to_owned),
+            publication.transport_path().map(str::to_owned),
+        ),
+        _ => (None, None),
+    };
+    let mut goaway = ctx.goaway_receiver();
+    tracing::info!(
+        protocol = PROTOCOL_VERSION,
+        service_version = u8::from(policy.claims().service.is_some()),
+        service = ?policy.claims().service,
+        transport,
+        sessions = ctx.active_sessions(),
+        handshake_ms = started.elapsed().as_millis() as u64,
+        "Tunnel session admitted"
+    );
     let welcome = Control::Welcome {
         version: PROTOCOL_VERSION,
         node_id,
         kind: ctx.kind.as_str().to_string(),
-        node_version: ctx.node_version.clone(),
-        services,
+        node_version: ctx.node_version(),
+        screen_features: if services
+            .iter()
+            .any(|service| service == super::ticket::SCOPE_SCREEN)
+        {
+            super::screen::features()
+        } else {
+            Vec::new()
+        },
+        services: match policy.claims().service {
+            Some(service) => vec![service.name().to_owned()],
+            None => services,
+        },
         limits: Limits {
             max_streams: MAX_STREAMS as u32,
         },
-        session_id: uuid::Uuid::new_v4().to_string(),
-        ticket_exp: claims.exp,
+        session_id: interactive.session_id.to_string(),
+        ticket_exp: policy.ticket_exp(),
+        endpoint_id: welcome_endpoint_id,
+        transport_path: welcome_transport_path,
     };
 
     // The owner grant is a hard boundary for existing streams. Ordinary ticket
     // expiration only blocks new streams until a successful reauthentication.
-    let deadline = claims.access_exp;
+    let deadline = policy.access_deadline();
     let session = async {
-        let mut goaway = ctx.goaway_receiver();
         if write_json(&mut control, &welcome).await.is_err() {
             return "link closed".into();
         }
         let (mut reader, mut writer) = tokio::io::split(control);
         let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
+
         let mut tasks = JoinSet::new();
         let mut draining = false;
         let drain = tokio::time::sleep(GOAWAY_DRAIN_TIMEOUT);
@@ -272,7 +438,9 @@ async fn serve_session(
                 }
                 tokio::select! {
                     // Delegated sessions have a dedicated Worker revocation channel.
-                    _ = revoked.changed(), if !claims.owner && !claims.delegated() => return "access_revoked".into(),
+                    _ = control_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().scope.iter().any(|s|s!=super::ticket::SCOPE_TCP) => return "access_revoked".into(),
+                    _ = network_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().allows(super::ticket::SCOPE_TCP) => return "access_revoked".into(),
+                    _ = revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) => return "access_revoked".into(),
                     _ = &mut drain, if draining => return "going_away".into(),
                     Some(result) = tasks.join_next(), if !tasks.is_empty() => {
                         match result {
@@ -299,33 +467,28 @@ async fn serve_session(
                         _ => return "control stream closed".into(),
                     },
                     Some(stream) = incoming.recv() => {
-                        if let LinkKind::Sandbox(publication) = &kind {
-                            tasks.spawn(publication.clone().serve(stream,claims.clone(),draining));
+                        if let LinkKind::Sandbox(publication) = policy.link() {
+                            tasks.spawn(publication.clone().serve(stream, policy.clone(), draining));
                             continue;
                         }
+                        tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
                         tasks.spawn(serve_stream(
                             stream,
                             ctx.clone(),
-                            claims.clone(),
-                            client.clone(),
+                            policy.clone(),
                             forwards.clone(),
-                            kind.clone(),
+                            interactive.clone(),
+                            iroh_conn.clone(),
                             draining,
                         ));
                     }
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
-                Ok(next) if next.sub != claims.sub || next.owner != claims.owner => {
-                    error("ticket_invalid", "Ticket subject changed")
-                }
-                Ok(next) if !kind.accepts(&next) => error("ticket_invalid", LINK_ERROR),
-                Ok(next) => {
-                    claims = next;
-                    Control::ReauthOk {
-                        ticket_exp: claims.exp,
-                    }
-                }
+                Ok(next) => match policy.apply_reauth(next) {
+                    Ok(ticket_exp) => Control::ReauthOk { ticket_exp },
+                    Err(err) => error(err.code, &err.message),
+                },
                 Err(err) => error(err.code(), &err.to_string()),
             };
             if write_json(&mut writer, &reply).await.is_err() {
@@ -346,40 +509,58 @@ async fn serve_session(
         .unwrap_or_else(|_| "access_expired".into())
 }
 
+fn operation_target(open: &OpenPayload, service: Option<super::ticket::Service>) -> Option<String> {
+    let Some(group) = service else {
+        return (open.operation.is_none() && open.address.is_none() && open.pair_id.is_none())
+            .then(|| open.target.clone());
+    };
+    if group.name() != open.target {
+        return None;
+    }
+    let target = group.operation(open.operation.as_deref()?)?;
+    if open.pair_id.is_some()
+        && !matches!(
+            target,
+            super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL
+        )
+    {
+        return None;
+    }
+    match (target, open.address.as_ref()) {
+        (super::ticket::SCOPE_TCP, Some(address)) => Some(format!("tcp://{address}")),
+        (super::ticket::SCOPE_TCP, None) | (_, Some(_)) => None,
+        (_, None) => Some(target.to_owned()),
+    }
+}
+
 async fn serve_stream(
     mut stream: TunnelStream,
     ctx: Arc<NodeContext>,
-    claims: TicketClaims,
-    client: ClientInfo,
+    policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
-    kind: LinkKind,
+    interactive: Interactive,
+    iroh_conn: Option<iroh::endpoint::Connection>,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
     else {
         return Ok(());
     };
-    if draining {
-        reject(&mut stream, "going_away", "Session is draining").await;
-        return Ok(());
-    }
-    if claims.exp <= now_unix() {
-        reject(
-            &mut stream,
-            "unauthorized",
-            "Ticket expired; re-authenticate",
-        )
-        .await;
-        return Ok(());
-    }
-    let Some(target) = parse_target(&open.target) else {
-        reject(&mut stream, "refused", "Unknown target").await;
+    let Some(destination) = operation_target(&open, policy.claims().service) else {
+        reject(&mut stream, "policy_denied", "Invalid service operation").await;
         return Ok(());
     };
-    if let Err(message) = target_policy(target, &claims, &client) {
-        reject(&mut stream, "policy_denied", &message).await;
-        return Ok(());
-    }
+    let target = match policy.authorize_stream(&destination, draining, now_unix()) {
+        Ok(AuthorizedTarget::Device(target)) => target,
+        Ok(AuthorizedTarget::Sandbox(_)) => {
+            reject(&mut stream, "refused", "Unknown target").await;
+            return Ok(());
+        }
+        Err(err) => {
+            reject(&mut stream, err.code, &err.message).await;
+            return Ok(());
+        }
+    };
     match target {
         Target::Tcp { host, port } => {
             let mut socket =
@@ -404,7 +585,7 @@ async fn serve_stream(
                 .unwrap_or_else(|err| err.into_inner())
                 .opened(
                     host,
-                    port,
+                    Some(port),
                     ActivityLabels::new(
                         open.reason.as_deref(),
                         open.thread_id.as_deref(),
@@ -418,10 +599,38 @@ async fn serve_stream(
             };
             tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
         }
-        Target::Service(scope @ (super::ticket::SCOPE_VNC | super::ticket::SCOPE_TERMINAL)) => {
-            let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
+        Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
+            let claims = policy.claims();
+            let shared = claims.service == Some(super::ticket::Service::Control);
+            let remaining = Duration::from_secs(if shared {
+                900
+            } else {
+                claims.exp.saturating_sub(now_unix())
+            });
             let _ = timeout(remaining, async {
-                let Some(secret) = ctx.desktops.take(&claims.jti).await else {
+                if scope == super::ticket::SCOPE_SCREEN
+                    && open.pair_id.is_none()
+                    && let Some(sender) = interactive.clipboard()
+                {
+                    let Ok(slot) = sender.try_reserve() else {
+                        reject(&mut stream, "refused", "No available clipboard stream").await;
+                        return Ok(());
+                    };
+                    write_json(&mut stream, &Control::Opened).await?;
+                    slot.send(stream);
+                    return Ok(());
+                }
+                let id = match (shared, open.pair_id) {
+                    (true, Some(pair)) => {
+                        format!("{}/{}/{scope}/{pair}", claims.sub, interactive.session_id)
+                    }
+                    (false, None) => claims.jti.clone(),
+                    _ => {
+                        reject(&mut stream, "unauthorized", "Invalid stream pairing").await;
+                        return Ok(());
+                    }
+                };
+                let Some(secret) = ctx.desktops.take(&id).await else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;
                     return Ok::<(), io::Error>(());
                 };
@@ -429,24 +638,49 @@ async fn serve_stream(
                 if scope == super::ticket::SCOPE_TERMINAL {
                     return super::terminal::serve(stream, secret, &ctx.terminals).await;
                 }
-                super::desktop::serve(stream, secret, || {
+                let mut enabled = ctx.native_screen.subscribe();
+                if !*enabled.borrow_and_update() {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                let capture = super::desktop::serve(stream, secret, iroh_conn, |sender| {
+                    *interactive
+                        .clipboard
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(sender);
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())
                         .opened(
-                            "localhost",
-                            5900,
-                            ActivityLabels::new(Some("Remote desktop"), None, None),
+                            "native-screen",
+                            None,
+                            ActivityLabels::new(Some("Native desktop"), None, None),
                         );
-                })
-                .await
+                });
+                tokio::select! {
+                    result = capture => result,
+                    _ = enabled.changed() => Ok(()),
+                }
             })
             .await;
         }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
-            services::serve_tunnel(&mut stream, ctx, scope, &kind).await?;
-            stream.shutdown().await?;
+            let kind = policy.link().clone();
+            if scope != super::ticket::SCOPE_META
+                && let Some(worker) = ctx.worker()
+            {
+                if scope == super::ticket::SCOPE_EXEC {
+                    let forward = ForwardStream {
+                        inner: stream,
+                        write_finished: false,
+                    };
+                    worker.serve(forward, &ctx, scope, kind).await?;
+                } else {
+                    worker.serve(stream, &ctx, scope, kind).await?;
+                }
+            } else {
+                services::serve_tunnel(stream, ctx, scope, kind).await?;
+            }
         }
     }
     Ok(())

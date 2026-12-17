@@ -38,7 +38,7 @@ export function OnboardingCompliance() {
       />
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-medium text-foreground">{title}</h2>
-        <SecurityDetailsLink className="text-xs text-brand-text hover:text-brand-text-hover" />
+        <SecurityDetailsLink />
       </div>
       <ComplianceBadges className="mt-3 flex flex-wrap gap-2" />
     </section>

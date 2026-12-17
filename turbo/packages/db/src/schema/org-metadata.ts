@@ -20,6 +20,10 @@ function orgMetadataColumnsBeforeFirstPartySource() {
     // default to materialise a grant.
     credits: bigint("credits", { mode: "number" }).notNull().default(0),
     tier: text("tier").notNull().default("limited-free-1"),
+    computerAccessHours: integer("computer_access_hours"),
+    requireReverification: boolean("require_reverification")
+      .notNull()
+      .default(false),
     onboardingPaymentPending: boolean("onboarding_payment_pending")
       .notNull()
       .default(false),
@@ -114,6 +118,10 @@ export const orgMetadata = pgTable(
   },
   (table) => {
     return [
+      check(
+        "chk_org_computer_access_hours",
+        sql`${table.computerAccessHours} IN (1,24,168,336,720)`,
+      ),
       check("chk_org_metadata_tier_not_free", sql`${table.tier} <> 'free'`),
       check(
         "chk_org_metadata_pending_target_not_free",

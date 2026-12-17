@@ -27,8 +27,10 @@ import flow_metadata
 import flow_metadata_keys as metadata_keys
 import http_local_responses
 import matching
+import mcp_firewall
 import request_probe_snapshot
 import subscription_usage
+import subscription_usage_webhook
 from auth_base_forwarder import (
     AuthBaseForwardingSaturatedError,
     ForwardRequestPreSubmitRejectedError,
@@ -221,7 +223,7 @@ def _invalidate_network_admission(flow: http.HTTPFlow) -> None:
         invalidate_cached_firewall_headers(retained.cache_key, retained.cache_entry_identity)
 
 
-def handle_response_auth_failure(flow: http.HTTPFlow, *, proxy_log_path: str) -> None:
+def handle_response_auth_failure(flow: http.HTTPFlow) -> None:
     """Apply response rejection policy to the credentials consumed by this flow."""
     # Invalidate firewall header cache on 401 so next request gets fresh headers.
     # Also request a force-refresh so the next /firewall/auth fetch refreshes
@@ -335,6 +337,7 @@ def _prepare_firewall_metadata(
     flow.metadata[metadata_keys.FIREWALL_SOURCE_ID] = api_entry.get("sourceId")
     flow.metadata[metadata_keys.FIREWALL_NAME] = allow.name
     subscription_usage.record_attribution(flow, allow.name, sandbox_info)
+    subscription_usage_webhook.prepare_flow(flow, allow.name, sandbox_info)
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = allow.permission or ""
     flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] = allow.rule or ""
     flow.metadata[metadata_keys.FIREWALL_PARAMS] = allow.params
@@ -411,6 +414,7 @@ def _build_firewall_auth_context(
         vars_map=sandbox_info.get("vars"),
         firewall_billable=bool(flow.metadata[metadata_keys.FIREWALL_BILLABLE]),
         matched_firewall=matched_firewall,
+        mcp_request={"endpoint": api_entry["mcpEndpoint"]} if "mcpEndpoint" in api_entry else None,
         network_intent=api_entry.get("networkIntent"),
     )
     resolved_identity = _cached_firewall_auth_identity(
@@ -649,7 +653,8 @@ def _build_firewall_auth_plan(
         needs_resolution=needs_resolution,
         uses_auth_base=uses_auth_base,
         uses_aws_sigv4=uses_aws_sigv4,
-        body_dependent=_auth_config_uses_body_dependent_auth(flow, auth_config),
+        body_dependent="mcpEndpoint" in allow.api_entry
+        or _auth_config_uses_body_dependent_auth(flow, auth_config),
         failure=failure,
     )
 
@@ -1303,6 +1308,17 @@ def _set_firewall_auth_resolution_failure(
     exc: Exception,
 ) -> FirewallAuthHandlingResult:
     """Map auth-resolution exceptions to local responses and metadata."""
+    if isinstance(exc, mcp_firewall.InvalidMcpRequestError):
+        _set_matched_firewall_failure_response(
+            flow,
+            status=403,
+            action="BLOCK",
+            error_code="mcp_request_denied",
+            message="Cannot authorize this MCP operation",
+            permission=context.allow.name,
+        )
+        return FirewallAuthHandlingResult.LOCAL_RESPONSE
+
     if isinstance(exc, _NetworkAdmissionUrlTooLargeError):
         _set_matched_firewall_failure_response(
             flow,
@@ -1660,6 +1676,7 @@ def _finalize_firewall_auth_success(
 ) -> None:
     """Record successful auth metadata and proxy log after auth application."""
     _record_firewall_auth_success_metadata(flow, resolved_auth)
+    subscription_usage_webhook.confirm_auth_injected(flow)
 
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata) or flow.request.pretty_host
     log_proxy_entry(
@@ -1679,6 +1696,26 @@ def _finish_firewall_auth_result(
     if result is FirewallAuthHandlingResult.LOCAL_RESPONSE:
         release_forward_request_admission_from_flow(flow)
     return result
+
+
+def _with_mcp_operation(
+    flow: http.HTTPFlow, context: _FirewallAuthContext, endpoint: str
+) -> _FirewallAuthContext:
+    confirmation = mcp_firewall.authorize(
+        flow, endpoint, context.allow.name, context.allow.mcp_tools
+    )
+    resolver = context.require_resolver()
+    if not resolver.request.matched_firewall:
+        raise mcp_firewall.InvalidMcpRequestError
+    if confirmation is None:
+        return context
+    # Keep one-time provider answers out of the shared credential identity.
+    request = replace(
+        resolver.request,
+        mcp_request={"endpoint": endpoint, "confirmation": confirmation},
+        prepared_normal_body=None,
+    )
+    return replace(context, resolver=replace(resolver, request=request))
 
 
 async def handle_firewall_request(
@@ -1734,6 +1771,8 @@ async def handle_firewall_request(
                 )
 
         try:
+            if "mcpEndpoint" in allow.api_entry:
+                context = _with_mcp_operation(flow, context, allow.api_entry["mcpEndpoint"])
             await _resolve_network_admission(flow, context)
             token_meta = await _resolve_firewall_auth(plan, context)
             resolved_auth = _validate_resolved_firewall_auth(plan, token_meta)

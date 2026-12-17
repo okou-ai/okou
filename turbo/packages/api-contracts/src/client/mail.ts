@@ -81,6 +81,30 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       404: true,
     },
   },
+  reviewBatch: {
+    method: "GET",
+    path: "/api/mail/batches/:batchId/review",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  sendReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/send-reviewed",
+    statuses: {
+      200: true,
+      202: true,
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   sendDraft: {
     method: "POST",
     path: "/api/mail/drafts/:mailDraftId/send",

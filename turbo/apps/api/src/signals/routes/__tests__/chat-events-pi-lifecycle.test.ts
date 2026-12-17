@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,14 +52,12 @@ import {
   modelProviderSecretPlaceholder,
   okouTokenFromExecution,
   userMessages,
-  type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
@@ -67,22 +67,16 @@ import {
   readThreadModelUsage,
 } from "./helpers/public-thread-usage";
 
-const CHAT_RECOVERY_COMMAND_SNIPPET =
-  "okou chat messages --output-dir /tmp/okou-chat-history";
-
 /** Auto's OpenRouter preset: the Run's Pi model and its usage billing key. */
 const AUTO_PRESET = "@preset/okou-1-0";
 
-const IMAGE_MODEL_OVERRIDE_SNIPPET =
-  "This model is fixed for the run; built-in `okou generate image` has no model option.";
+const IMAGE_MODEL_OVERRIDE_SNIPPET = "Fixed: printenv OKOU_RUN_IMAGE_MODEL";
 
-const IMAGE_MODEL_CONNECTOR_SNIPPET =
-  "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.";
+const IMAGE_MODEL_CONNECTOR_SNIPPET = "Connector models are independent.";
 
 const RESTRICTED_CONTENT_HEADING = "# Restricted Explicit Content";
 
-const BROWSER_ENABLED_PROMPT_SNIPPET =
-  "`okou browser use` creates, reuses, or resumes this chat's managed Browser";
+const BROWSER_ENABLED_PROMPT_SNIPPET = "okou browser --help";
 
 const BROWSER_DISABLED_PROMPT_SNIPPET =
   "Okou Browser is currently off for this chat thread.";
@@ -129,31 +123,6 @@ function createOwnedActorRunner(context: TestContext, actor: ApiTestUser) {
     owner,
     run,
     rememberExecution: owner.rememberExecution,
-  };
-}
-
-function completionMetadataForExecution(
-  execution: RunnerExecutionInput,
-  target: { readonly runId: string; readonly threadId: string },
-  sessionIdOverride?: string,
-) {
-  if (execution.cliAgentType === "pi") {
-    return {
-      cliAgentType: "pi" as const,
-      cliAgentSessionId:
-        sessionIdOverride ?? execution.piSessionId ?? target.threadId,
-      cliAgentSessionHistoryDisposition: "native_only" as const,
-    };
-  }
-  const cliAgentType =
-    execution.cliAgentType === "codex"
-      ? ("codex" as const)
-      : ("claude-code" as const);
-  return {
-    cliAgentType,
-    cliAgentSessionId:
-      sessionIdOverride ?? `bdd-${cliAgentType}-${target.runId}`,
-    cliAgentSessionHistoryDisposition: "native_only" as const,
   };
 }
 
@@ -267,7 +236,7 @@ async function readPiExecutionMemoryInProcess(
 
   const outcome = await settleIncludingAbort(async () => {
     const agentDir = join(root, ".pi/agent");
-    const memoryDir = join(agentDir, "memory");
+    const memoryDir = join(root, ".agents", "memory");
     await mkdir(memoryDir, { recursive: true });
     if (!mount.empty) {
       if (!mount.archiveUrl) {
@@ -480,16 +449,9 @@ describe("chat-events-pi-lifecycle", () => {
       },
       async completeTurn(
         target: { readonly runId: string; readonly threadId: string },
-        execution: RunnerExecutionInput,
         sandboxHeaders: { readonly authorization: string },
         answer: string,
-        sessionIdOverride?: string,
       ) {
-        const completion = completionMetadataForExecution(
-          execution,
-          target,
-          sessionIdOverride,
-        );
         await owned.run(async () => {
           await fixture.webhooks.requestAgentEvents(
             {
@@ -511,14 +473,13 @@ describe("chat-events-pi-lifecycle", () => {
               runId: target.runId,
               exitCode: 0,
               lastEventSequence: 2,
-              completion,
+              completion: {},
             },
             sandboxHeaders,
             [200],
           );
           await flushWaitUntilForTest();
         });
-        return completion;
       },
     };
   }
@@ -570,6 +531,36 @@ describe("chat-events-pi-lifecycle", () => {
       },
     };
   }
+
+  it.each([false, true])(
+    "applies the Pi delegation switch (%s) without disabling Run diagnostics",
+    async (enabled) => {
+      const chat = await createPiActor();
+      const { actor } = chat;
+      await chat.run(async () => {
+        if (!actor.orgId) {
+          throw new Error("Expected an organization member");
+        }
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId: actor.orgId },
+          {
+            [FeatureSwitchKey.PiDelegation]: enabled,
+          },
+        );
+      });
+      const { runId } = await chat.sendChatRun(actor, {
+        model: null,
+        prompt: "Start Pi",
+      });
+      const { execution } = await chat.runExecution(runId);
+      expect(execution.cliAgentType).toBe("pi");
+      expect(execution.platformEnvironment.OKOU_SANDBOX_NODE).toBe("1");
+      expect(execution.platformEnvironment.OKOU_PI_DELEGATION).toBe(
+        enabled ? "1" : undefined,
+      );
+    },
+  );
 
   async function publishPiMemoryVersion(args: {
     readonly actor: ApiTestUser;
@@ -632,9 +623,6 @@ describe("chat-events-pi-lifecycle", () => {
           runId: writer.runId,
           exitCode: 0,
           completion: {
-            cliAgentType: "pi",
-            cliAgentSessionId: writer.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
             storageOutputs: [
               {
                 name: "memory",
@@ -739,11 +727,7 @@ describe("chat-events-pi-lifecycle", () => {
           runId: run1.runId,
           exitCode: 0,
           lastEventSequence: 2,
-          completion: {
-            cliAgentType: "pi",
-            cliAgentSessionId: waiting.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         exec1.sandboxHeaders,
         [200],
@@ -807,11 +791,7 @@ describe("chat-events-pi-lifecycle", () => {
           runId: run2.runId,
           exitCode: 0,
           lastEventSequence: 2,
-          completion: {
-            cliAgentType: "pi",
-            cliAgentSessionId: waiting.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         exec2.sandboxHeaders,
         [200],
@@ -1061,18 +1041,9 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec2.modelUsageProvider).toBe(AUTO_PRESET);
         expect(result.exec1.piSessionId).toBe(result.threadId);
         expect(result.exec2.piSessionId).toBe(result.threadId);
-        expect(result.exec1.nativeContinuation).toStrictEqual({
-          sessionId: null,
-          generationRunId: null,
-          recoveryPrompt: null,
-        });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
-        expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
-          CHAT_RECOVERY_COMMAND_SNIPPET,
-        );
+        expect(result.exec1.continueSession).toBeFalsy();
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
           result.answer1,
         );
@@ -1121,18 +1092,9 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec2.modelUsageProvider).toBe(AUTO_PRESET);
         expect(result.exec1.piSessionId).toBe(result.threadId);
         expect(result.exec2.piSessionId).toBe(result.threadId);
-        expect(result.exec1.nativeContinuation).toStrictEqual({
-          sessionId: null,
-          generationRunId: null,
-          recoveryPrompt: null,
-        });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
-        expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
-          CHAT_RECOVERY_COMMAND_SNIPPET,
-        );
+        expect(result.exec1.continueSession).toBeFalsy();
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.appendSystemPrompt ?? "").not.toContain(
           result.answer1,
         );
@@ -1196,7 +1158,6 @@ describe("chat-events-pi-lifecycle", () => {
 
         await chatActor.completeTurn(
           run1,
-          exec1.execution,
           exec1.sandboxHeaders,
           "First image turn complete",
         );
@@ -1241,7 +1202,6 @@ describe("chat-events-pi-lifecycle", () => {
 
         await chatActor.completeTurn(
           run2,
-          exec2.execution,
           exec2.sandboxHeaders,
           "Second image turn complete",
         );
@@ -1385,11 +1345,7 @@ describe("chat-events-pi-lifecycle", () => {
               runId: launchedRunId,
               exitCode: 0,
               lastEventSequence: 2,
-              completion: {
-                cliAgentType: "pi",
-                cliAgentSessionId: targetThread.id,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             piExec.sandboxHeaders,
             [200],
@@ -1456,7 +1412,7 @@ describe("chat-events-pi-lifecycle", () => {
 
   describe("Pi failed native continuation", () => {
     it(
-      "chat-events-pi-failed-history-002 retains the actual native identity after a failed partial answer",
+      "chat-events-pi-failed-history-002 continues the thread after a failed partial answer and completion replay",
       { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const chatActor = await createPiActor();
@@ -1500,11 +1456,7 @@ describe("chat-events-pi-lifecycle", () => {
               runId: run1.runId,
               exitCode: 0,
               lastEventSequence: 3,
-              completion: {
-                cliAgentType: "pi",
-                cliAgentSessionId: run1.threadId,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             exec1.sandboxHeaders,
             [200],
@@ -1549,11 +1501,7 @@ describe("chat-events-pi-lifecycle", () => {
           runId: run2.runId,
           exitCode: 1,
           lastEventSequence: 2,
-          completion: {
-            cliAgentType: "pi" as const,
-            cliAgentSessionId: run1.threadId,
-            cliAgentSessionHistoryDisposition: "native_only" as const,
-          },
+          completion: {},
         };
         const firstComplete = await chatActor.run(() => {
           return fixture.webhooks.requestAgentComplete(
@@ -1603,15 +1551,7 @@ describe("chat-events-pi-lifecycle", () => {
         const exec3 = await chatActor.runExecution(run3.runId);
         expect(exec3.execution.cliAgentType).toBe("pi");
         expect(exec3.execution.piSessionId).toBe(run1.threadId);
-        expect(exec3.execution.nativeContinuation.sessionId).toBe(
-          run1.threadId,
-        );
-        expect(exec3.execution.nativeContinuation.generationRunId).toBe(
-          run2.runId,
-        );
-        expect(exec3.execution.nativeContinuation.recoveryPrompt).toContain(
-          CHAT_RECOVERY_COMMAND_SNIPPET,
-        );
+        expect(exec3.execution.continueSession).toBeTruthy();
       },
     );
   });
@@ -1670,7 +1610,6 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const recallExec = await chatActor.runExecution(recall.runId);
         const recallMemory = recallExec.execution.startupInputs.memory;
-        expect(recallMemory).not.toBeNull();
         if (!recallMemory) {
           throw new Error("Expected selected Memory mount on recall Run");
         }
@@ -1850,7 +1789,6 @@ describe("chat-events-pi-lifecycle", () => {
           return execution;
         });
         const otherMemory = otherExec.execution.startupInputs.memory;
-        expect(otherMemory).not.toBeNull();
         if (!otherMemory) {
           throw new Error("Expected member two empty Memory mount");
         }
@@ -1889,9 +1827,8 @@ describe("chat-events-pi-lifecycle", () => {
           prompt: "Initial completed native turn",
         });
         const exec1 = await chatActor.runExecution(run1.runId);
-        const initialMeta = await chatActor.completeTurn(
+        await chatActor.completeTurn(
           run1,
-          exec1.execution,
           exec1.sandboxHeaders,
           "First turn succeeded",
         );
@@ -1966,15 +1903,10 @@ describe("chat-events-pi-lifecycle", () => {
         expect(retryRunPrompt).toContain("...[truncated]");
         expect(retryRunPrompt).not.toContain(longTailMarker);
 
-        expect(exec4.execution.nativeContinuation.sessionId).toBeNull();
-        expect(exec4.execution.nativeContinuation.generationRunId).toBeNull();
-        expect(exec4.execution.nativeContinuation.recoveryPrompt).toContain(
-          CHAT_RECOVERY_COMMAND_SNIPPET,
-        );
+        expect(exec4.execution.continueSession).toBeTruthy();
 
-        const retryMeta = await chatActor.completeTurn(
+        await chatActor.completeTurn(
           run4,
-          exec4.execution,
           exec4.sandboxHeaders,
           "Retry turn completed cleanly",
         );
@@ -1984,10 +1916,6 @@ describe("chat-events-pi-lifecycle", () => {
           run4.runId,
         );
         expect(storedRetryRun.status).toBe("completed");
-        expect(retryMeta.cliAgentSessionId).not.toBe(
-          initialMeta.cliAgentSessionId,
-        );
-        expect(exec4.execution.cliAgentType).toBe(retryMeta.cliAgentType);
       },
     );
 
@@ -2003,10 +1931,9 @@ describe("chat-events-pi-lifecycle", () => {
           readonly model: string;
           readonly kind: "title" | "followup" | "other";
         }[] = [];
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
             const systemText = parsed.messages
               .filter((message) => {
                 return message.role === "system";
@@ -2019,7 +1946,7 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : parsed.model === "gemini-3.8-flash" ||
+              : parsed.model === "google/gemini-3.8-flash" ||
                   systemText.includes("recommended follow-up message")
                 ? "followup"
                 : "other";
@@ -2029,14 +1956,14 @@ describe("chat-events-pi-lifecycle", () => {
               kind,
             });
             if (kind === "followup") {
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt: "Review launch checklist",
                   kind: "talk",
                 }),
               );
             }
-            return vertexTextResponse("**Quarterly** `Release` Plan");
+            return openRouterTextResponse("**Quarterly** `Release` Plan");
           }),
         );
 
@@ -2047,14 +1974,13 @@ describe("chat-events-pi-lifecycle", () => {
         const exec1 = await chatActor.runExecution(run1.runId);
         await chatActor.completeTurn(
           run1,
-          exec1.execution,
           exec1.sandboxHeaders,
           "Here is the draft quarterly release checklist.",
         );
 
         expect(providerRequests).toContainEqual({
-          authorization: "Bearer synthetic-google-token",
-          model: "gemini-3.1-flash-lite",
+          authorization: "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+          model: "google/gemini-3.1-flash-lite",
           kind: "title",
         });
         expect(
@@ -2075,12 +2001,11 @@ describe("chat-events-pi-lifecycle", () => {
           prompt: "Add rollback verification steps",
         });
         const exec2 = await chatActor.runExecution(run2.runId);
-        expect(exec2.execution.appendSystemPrompt).toContain(
+        expect(exec2.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
           `CHAT_THREAD_ID: ${run1.threadId}`,
         );
         await chatActor.completeTurn(
           run2,
-          exec2.execution,
           exec2.sandboxHeaders,
           "Added rollback verification steps.",
         );
@@ -2096,7 +2021,6 @@ describe("chat-events-pi-lifecycle", () => {
         const exec3 = await chatActor.runExecution(run3.runId);
         await chatActor.completeTurn(
           run3,
-          exec3.execution,
           exec3.sandboxHeaders,
           "Confirmed final sign-off list.",
         );
@@ -2112,8 +2036,9 @@ describe("chat-events-pi-lifecycle", () => {
           }),
         ).toStrictEqual([
           {
-            authorization: "Bearer synthetic-google-token",
-            model: "gemini-3.1-flash-lite",
+            authorization:
+              "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+            model: "google/gemini-3.1-flash-lite",
             kind: "title",
           },
         ]);
@@ -2132,13 +2057,12 @@ describe("chat-events-pi-lifecycle", () => {
         })(chatThreadFollowupContract);
 
         let followupModelCalls = 0;
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
-            if (parsed.model === "gemini-3.8-flash") {
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
+            if (parsed.model === "google/gemini-3.8-flash") {
               followupModelCalls += 1;
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt:
                     followupModelCalls === 1
@@ -2148,7 +2072,7 @@ describe("chat-events-pi-lifecycle", () => {
                 }),
               );
             }
-            return vertexTextResponse("Release Follow-ups");
+            return openRouterTextResponse("Release Follow-ups");
           }),
         );
 
@@ -2161,7 +2085,6 @@ describe("chat-events-pi-lifecycle", () => {
         const exec1 = await chatActor.runExecution(run1.runId);
         await chatActor.completeTurn(
           run1,
-          exec1.execution,
           exec1.sandboxHeaders,
           "Launch readiness summary complete.",
         );
@@ -2321,11 +2244,7 @@ describe("chat-events-pi-lifecycle", () => {
               runId: run1.runId,
               exitCode: 0,
               lastEventSequence: 2,
-              completion: {
-                cliAgentType: "pi",
-                cliAgentSessionId: run1.threadId,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
             exec1.sandboxHeaders,
             [200],
@@ -2350,10 +2269,7 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.prompt).toBe(secondPrompt);
         expect(exec2.execution.cliAgentType).toBe("pi");
         expect(exec2.execution.piSessionId).toBe(run1.threadId);
-        expect(exec2.execution.nativeContinuation).toMatchObject({
-          sessionId: run1.threadId,
-          generationRunId: run1.runId,
-        });
+        expect(exec2.execution.continueSession).toBeTruthy();
         expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
           firstAnswer,
         );

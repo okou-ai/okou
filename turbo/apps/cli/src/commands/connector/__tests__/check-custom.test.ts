@@ -706,11 +706,11 @@ describe("custom connector URL diagnostics", () => {
   });
 
   it.each(["text", "json"] as const)(
-    "offers a reconnect card for the captured OAuth account when routing is unavailable in %s",
+    "offers a reconnect command for the captured OAuth account when routing is unavailable in %s",
     async (format) => {
       const threadId = "22222222-2222-4222-8222-222222222222";
       vi.stubEnv("OKOU_CHAT_THREAD_ID", threadId);
-      const url = `http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}?threadId=${threadId}`;
+      const command = `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`;
       stubDiagnostic({
         outcome: "target-unavailable",
         target: TARGET,
@@ -744,9 +744,8 @@ describe("custom connector URL diagnostics", () => {
         expect(output()).toContain(
           "The account selected for this run needs to be reconnected.",
         );
-        expect(output()).toContain("After reconnecting, start a new run.");
-        expect(output()).toContain(url);
-        expect(output()).toContain("callbackPrompt=");
+        expect(output()).toContain(command);
+        expect(output()).not.toContain("/reconnect/");
       } else {
         await check("--connector", `custom:${CUSTOM_ID}`, "--json");
         const json: unknown = JSON.parse(output());
@@ -767,9 +766,9 @@ describe("custom connector URL diagnostics", () => {
           allowedInChat: true,
           actions: expect.arrayContaining([
             expect.objectContaining({
-              kind: "link",
+              kind: "command",
               label: expect.stringContaining("Reconnect Renamed Acme"),
-              url,
+              command,
               supportsCallback: true,
             }),
           ]),
@@ -817,7 +816,7 @@ describe("custom connector URL diagnostics", () => {
         `/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}`,
         ORIGIN,
       );
-      if (threadId) url.searchParams.set("threadId", threadId);
+
       const result: unknown = JSON.parse(output());
       expect(result).toMatchObject({
         diagnostic: {
@@ -828,7 +827,14 @@ describe("custom connector URL diagnostics", () => {
         account: { state: "available", connectionId: ACCOUNT_ID },
         allowedInChat: null,
         actions: [
-          { kind: "link", url: url.toString() },
+          threadId
+            ? {
+                kind: "command",
+                command: expect.stringContaining(
+                  `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt`,
+                ),
+              }
+            : { kind: "link", url: url.toString() },
           {
             kind: "command",
             command: expect.stringContaining("okou connector check"),
@@ -885,7 +891,9 @@ describe("custom connector URL diagnostics", () => {
           account: { state: "not-admitted", connectionId: null },
         });
       expect(
-        output().includes(`/reconnect/${ACCOUNT_ID}?threadId=${threadId}`),
+        output().includes(
+          `okou connector search custom:${CUSTOM_ID} --limit 1 --callback-prompt`,
+        ),
       ).toBe(enabled);
       expect(output()).not.toContain(DEFAULT_ACCOUNT_ID);
       expect(process.exitCode).toBe(1);

@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { addAbortSignal } from "node:stream";
 
 import type { JSONObject } from "@modelcontextprotocol/client";
 import { InvalidArgumentError } from "commander";
@@ -42,9 +43,10 @@ export async function readMcpInputFile(
   path: string,
   maxBytes = MAX_TOOL_INPUT_BYTES,
   label = "MCP tool input",
+  signal?: AbortSignal,
 ): Promise<string> {
   try {
-    return await readBoundedUtf8(createReadStream(path), maxBytes);
+    return await readBoundedUtf8(createReadStream(path, { signal }), maxBytes);
   } catch (error) {
     if (error instanceof InputTooLargeError) {
       throw new InputTooLargeError(
@@ -53,6 +55,22 @@ export async function readMcpInputFile(
     }
     throw new Error(`Unable to read ${label} file "${path}"`);
   }
+}
+
+export function parseJsonObjectArg(
+  raw: string,
+  flagName: string,
+): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${flagName} must be valid JSON`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${flagName} must be a JSON object`);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 function parseToolInput(rawInput: string): JSONObject {
@@ -77,6 +95,7 @@ function parseToolInput(rawInput: string): JSONObject {
 
 export async function resolveMcpToolInput(
   options: McpCallInputOptions,
+  signal: AbortSignal,
 ): Promise<JSONObject> {
   if (options.input !== undefined && options.inputFile !== undefined) {
     throw new Error("Use only one of --input or --input-file");
@@ -87,10 +106,19 @@ export async function resolveMcpToolInput(
       return parseToolInput(options.input);
     }
     if (options.inputFile !== undefined) {
-      return parseToolInput(await readMcpInputFile(options.inputFile));
+      return parseToolInput(
+        await readMcpInputFile(
+          options.inputFile,
+          MAX_TOOL_INPUT_BYTES,
+          "MCP tool input",
+          signal,
+        ),
+      );
     }
     if (!process.stdin.isTTY) {
-      return parseToolInput(await readBoundedUtf8(process.stdin));
+      return parseToolInput(
+        await readBoundedUtf8(addAbortSignal(signal, process.stdin)),
+      );
     }
     return {};
   } catch (error) {

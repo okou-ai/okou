@@ -36,15 +36,21 @@ fn version(files: &[serde_json::Value]) -> std::io::Result<String> {
 }
 
 #[tokio::test]
-async fn changed_memory_publishes_on_the_first_commit() {
+async fn codex_edit_publishes_from_the_shared_memory_directory() {
     let api = SharedApiMock::new().await;
     let server = api.server();
     let mut runtime = finalization_runtime().unwrap();
-    runtime.config.framework = guest_agent::env::Framework::Pi;
-    let mount = tempfile::tempdir().unwrap();
-    let mount_path = mount.path().to_str().unwrap();
+    runtime.config.framework = guest_agent::env::Framework::Codex;
+    let home = tempfile::tempdir().unwrap();
+    let mount = home.path().join(".agents/memory");
+    let alias = home.path().join(".codex/memories");
+    std::fs::create_dir_all(&mount).unwrap();
+    std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&mount, &alias).unwrap();
+    let mount_path = mount.to_str().unwrap();
     let content = "updated notes";
-    std::fs::write(mount.path().join("notes.md"), content).unwrap();
+    std::fs::write(mount.join("notes.md"), "previous notes").unwrap();
+    std::fs::write(alias.join("notes.md"), content).unwrap();
     let files = [file("notes.md", content)];
     let candidate = version(&files).unwrap();
     let parent = version(&[file("notes.md", "previous notes")]).unwrap();
@@ -116,14 +122,9 @@ async fn changed_memory_publishes_on_the_first_commit() {
         then.json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-        "first-memory-publication",
-        None,
-    );
-    let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-            .await
-            .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     assert!(finalization.memory_published());
     report_prepared_finalization(&runtime, 0, finalization)
         .await
@@ -188,14 +189,9 @@ async fn clearing_memory_reports_the_committed_empty_version_without_a_warmup_hi
         then.json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-        "clear-memory-session",
-        None,
-    );
-    let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-            .await
-            .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     assert!(!finalization.memory_published());
     report_prepared_finalization(&runtime, 0, finalization)
         .await
@@ -332,12 +328,7 @@ async fn memory_conflict_finalization_requires_merge_inputs_and_reports_the_comm
             then.status(200)
                 .json_body(json!({"success": true, "status": "completed"}));
         });
-        let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-            "memory-merge-session",
-            None,
-        );
-        let result =
-            guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata).await;
+        let result = guest_agent::finalization::prepare_finalization_for_runtime(&runtime).await;
         if let Some(allowed) = missing_after {
             let error = result.err().expect(
                 "missing merge inputs must prevent preparing completion for unpublished Memory",

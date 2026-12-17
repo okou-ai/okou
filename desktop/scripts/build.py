@@ -2,6 +2,7 @@
 """Build the native app; release promotion signs the identical CI artifact."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from debug_symbols import verify_symbols
@@ -19,14 +21,10 @@ from debug_symbols import verify_symbols
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
 AGENT_DESKTOP_VERSION = "1.4.0"
-AGENT_DESKTOP_ARCHIVE = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-aarch64-apple-darwin.tar.gz"
-AGENT_DESKTOP_URL = (
-    "https://github.com/vercel-labs/agent-desktop/releases/download/"
-    f"v{AGENT_DESKTOP_VERSION}/{AGENT_DESKTOP_ARCHIVE}"
-)
-AGENT_DESKTOP_SHA256 = (
-    "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
-)
+AGENT_DESKTOP_SHA256 = {
+    "aarch64": "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2",
+    "x86_64": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
+}
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
 RIPGREP_VERSION = "14.1.1"
 RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
@@ -37,7 +35,7 @@ RIPGREP_URL = (
 RIPGREP_SHA256 = (
     "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
 )
-BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-node")
+BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg", "okou-node", "okou-screen")
 
 
 def run(*args, **kwargs):
@@ -53,22 +51,28 @@ def verify_sha256(path, expected):
         )
 
 
-def resolve_agent_desktop_archive():
+def resolve_agent_desktop_archive(arch):
+    digest = AGENT_DESKTOP_SHA256[arch]
+    filename = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-{arch}-apple-darwin.tar.gz"
+    url = (
+        "https://github.com/vercel-labs/agent-desktop/releases/download/"
+        f"v{AGENT_DESKTOP_VERSION}/{filename}"
+    )
     override = os.environ.get("OKOU_AGENT_DESKTOP_ARCHIVE")
     if override:
         archive = Path(override)
-        verify_sha256(archive, AGENT_DESKTOP_SHA256)
+        verify_sha256(archive, digest)
         return archive
     cache_dir = ROOT / ".cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / AGENT_DESKTOP_ARCHIVE
+    archive = cache_dir / filename
     if archive.is_file():
         try:
-            verify_sha256(archive, AGENT_DESKTOP_SHA256)
+            verify_sha256(archive, digest)
             return archive
         except ValueError:
             archive.unlink()
-    temp = cache_dir / f"{AGENT_DESKTOP_ARCHIVE}.tmp.{os.getpid()}"
+    temp = cache_dir / f"{filename}.tmp.{os.getpid()}"
     try:
         run(
             "curl",
@@ -81,17 +85,17 @@ def resolve_agent_desktop_archive():
             "okou-desktop-build",
             "-o",
             temp,
-            AGENT_DESKTOP_URL,
+            url,
         )
-        verify_sha256(temp, AGENT_DESKTOP_SHA256)
+        verify_sha256(temp, digest)
         temp.replace(archive)
     finally:
         temp.unlink(missing_ok=True)
     return archive
 
 
-def stage_agent_desktop(app):
-    archive_path = resolve_agent_desktop_archive()
+def stage_agent_desktop(app, arch="aarch64"):
+    archive_path = resolve_agent_desktop_archive(arch)
     helpers_dir = app / "Contents/Helpers"
     helpers_dir.mkdir(parents=True, exist_ok=True)
     run("chmod", "755", helpers_dir)
@@ -220,6 +224,15 @@ def stage_okou_node(app):
     run("chmod", "755", destination)
 
 
+def build_screen(app, arch):
+    run(
+        "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
+        "-target", f"{arch}-apple-macos14.0",
+        *sorted((ROOT / "ScreenHelper").glob("*.swift")),
+        "-o", app / "Contents/Helpers/okou-screen",
+    )
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -270,6 +283,7 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
+    build_screen(app, "arm64")
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)
@@ -279,13 +293,39 @@ def build(version, development, output):
     return app
 
 
+def embed_passkey_profile(app, encoded):
+    profile = app / "Contents/embedded.provisionprofile"
+    with profile.open("xb") as file:
+        file.write(base64.b64decode("".join(encoded.split()), validate=True))
+    data = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile]))
+    allowed = data["Entitlements"]
+    team = "C5UWSXYB67"
+    identifier = f"{team}.ai.okou.desktop"
+    domain = "webcredentials:okou.ai"
+    domains = allowed.get("com.apple.developer.associated-domains", [])
+    if isinstance(domains, str):
+        domains = [domains]
+    if (
+        not data.get("ProvisionsAllDevices")
+        or data["ExpirationDate"].replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
+        or allowed.get("com.apple.application-identifier") != identifier
+        or allowed.get("com.apple.developer.team-identifier") != team
+        or not ("*" in domains or domain in domains)
+    ):
+        raise ValueError("Expected a valid Okou Desktop Developer ID profile with Associated Domains")
+    return {
+        "com.apple.application-identifier": identifier,
+        "com.apple.developer.team-identifier": team,
+        "com.apple.developer.associated-domains": [domain],
+    }
+
+
 def sign(app, identity):
     production = identity != "-"
     plist = app / "Contents/Info.plist"
     info = plistlib.loads(plist.read_bytes())
-    info["OkouUpdatesEnabled"] = (
-        production and info["CFBundleIdentifier"] == "ai.okou.desktop"
-    )
+    signed_desktop = production and info["CFBundleIdentifier"] == "ai.okou.desktop"
+    info["OkouUpdatesEnabled"] = signed_desktop
     if os.environ.get("SENTRY_DSN_DESKTOP"):
         info["OkouSentryDSN"] = os.environ["SENTRY_DSN_DESKTOP"]
     plist.write_bytes(plistlib.dumps(info))
@@ -317,7 +357,17 @@ def sign(app, identity):
     ]
     for path in sorted(bundles, key=lambda p: len(p.parts), reverse=True):
         run(*common, path)
-    run(*common, "--entitlements", ROOT / "Resources/Entitlements.plist", app)
+    entitlements = ROOT / "Resources/Entitlements.plist"
+    profile = os.environ.get("MACOS_PROVISIONING_PROFILE_BASE64")
+    if profile and signed_desktop:
+        grants = plistlib.loads(entitlements.read_bytes())
+        grants.update(embed_passkey_profile(app, profile))
+        with tempfile.NamedTemporaryFile() as signed_entitlements:
+            plistlib.dump(grants, signed_entitlements)
+            signed_entitlements.flush()
+            run(*common, "--entitlements", signed_entitlements.name, app)
+    else:
+        run(*common, "--entitlements", entitlements, app)
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
@@ -335,6 +385,7 @@ def verify(app, version, development):
     assert info["CFBundleVersion"] == version
     assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
+    assert (app / "Contents/Resources/Clerk_ClerkKitUI.bundle").is_dir()
     config = json.loads(
         (app / "Contents/Resources/desktop-runtime-config.json").read_text()
     )

@@ -19,6 +19,7 @@ import { clerk$, createClerkReadContext } from "../external/clerk";
 import { listAllUserOrganizationMemberships } from "../external/clerk-organization-lists";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { visibleWorkflowCondition } from "./workflow-visibility";
 
 function identifiers(
@@ -42,14 +43,6 @@ function memberMemoryExportOwnerCondition(
     inArray(memberMemories.id, memoryIds),
     eq(memberMemories.userId, userId),
   );
-}
-function requireAll(
-  actual: readonly unknown[],
-  expected: readonly string[],
-): void {
-  if (actual.length !== expected.length) {
-    throw new Error("Access to an exported resource changed during collection");
-  }
 }
 
 function exportPageResourceIds(rows: Parameters<typeof identifiers>[0]) {
@@ -114,6 +107,7 @@ export const authorizeUserExportPage$ = command(
     }
     const { workflowIds, threadIds, memoryIds, instructionOrgIds } =
       exportPageResourceIds(rows);
+    const checks: SQL[] = [];
     if (workflowIds.length > 0 || instructionOrgIds.length > 0) {
       const memberships = await listAllUserOrganizationMemberships(
         get(clerk$).users,
@@ -126,54 +120,49 @@ export const authorizeUserExportPage$ = command(
         return membership.organization.id;
       });
       if (instructionOrgIds.length > 0) {
-        const owned = await db
-          .select({ orgId: instructions.orgId })
-          .from(instructions)
-          .where(
-            and(
-              eq(instructions.userId, userId),
-              inArray(instructions.orgId, orgIds),
-              inArray(instructions.orgId, instructionOrgIds),
-            ),
-          );
-        signal.throwIfAborted();
-        requireAll(owned, instructionOrgIds);
+        checks.push(
+          sql`(select ${count()} from ${instructions} where ${and(
+            eq(instructions.userId, userId),
+            inArray(instructions.orgId, orgIds),
+            inArray(instructions.orgId, instructionOrgIds),
+          )}) = ${instructionOrgIds.length}`,
+        );
       }
       if (workflowIds.length > 0) {
-        const visible = await db
-          .select({ id: workflows.id })
-          .from(workflows)
-          .where(
-            and(
-              inArray(workflows.id, workflowIds),
-              inArray(workflows.orgId, orgIds),
-              visibleWorkflowCondition(userId),
-            ),
-          );
-        signal.throwIfAborted();
-        requireAll(visible, workflowIds);
+        checks.push(
+          sql`(select ${count()} from ${workflows} where ${and(
+            inArray(workflows.id, workflowIds),
+            inArray(workflows.orgId, orgIds),
+            visibleWorkflowCondition(userId),
+          )}) = ${workflowIds.length}`,
+        );
       }
     }
     if (threadIds.length > 0) {
-      const owned = await db
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(
-          and(
-            inArray(chatThreads.id, threadIds),
-            eq(chatThreads.userId, userId),
-          ),
-        );
-      signal.throwIfAborted();
-      requireAll(owned, threadIds);
+      checks.push(
+        sql`(select ${count()} from ${chatThreads} where ${and(
+          inArray(chatThreads.id, threadIds),
+          eq(chatThreads.userId, userId),
+        )}) = ${threadIds.length}`,
+      );
     }
     if (memoryIds.length > 0) {
-      const owned = await db
-        .select({ id: memberMemories.id })
-        .from(memberMemories)
-        .where(memberMemoryExportOwnerCondition(memoryIds, userId));
+      checks.push(
+        sql`(select ${count()} from ${memberMemories} where ${memberMemoryExportOwnerCondition(memoryIds, userId)}) = ${memoryIds.length}`,
+      );
+    }
+    if (checks.length > 0) {
+      const [authorized] = await db
+        .select({
+          ok: sql`${sql.join(checks, sql` and `)}`.mapWith(pgBooleanDecoder),
+        })
+        .from(sql`(select 1) as s`);
       signal.throwIfAborted();
-      requireAll(owned, memoryIds);
+      if (!authorized?.ok) {
+        throw new Error(
+          "Access to an exported resource changed during collection",
+        );
+      }
     }
     return {
       cursor: (rows.at(-1)?.ordinal ?? args.cursor - 1) + 1,

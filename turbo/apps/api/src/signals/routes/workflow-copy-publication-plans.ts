@@ -84,6 +84,7 @@ export function workflowCopyRowValues(
     name: sourceWorkflow.name,
     visibility: "private",
     instruction: sourceWorkflow.instruction,
+    recap: sourceWorkflow.recap,
     attachments: args.attachments,
     contentBundle: args.contentBundle,
     ownerUserId: args.userId,

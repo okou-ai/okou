@@ -10,7 +10,6 @@ coverage
 CHANGELOG.md
 .source
 Caddyfile
-.dev-process-pid
 **/codereviews/**
 apps/web/src/db/migrations/
 packages/db/src/migrations/

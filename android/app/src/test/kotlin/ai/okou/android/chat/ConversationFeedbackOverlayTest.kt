@@ -79,24 +79,7 @@ class ConversationFeedbackOverlayTest {
     fun copyReplyWithoutACodeReaderUsesTheConversationSnackbar() {
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
-        fixture.setHistoryEvents(
-            thread,
-            listOf(
-                historyEventWire(
-                    eventId(1),
-                    1,
-                    thread = thread,
-                    payload = """{"content":"$reply"}""",
-                ),
-                historyEventWire(
-                    eventId(2),
-                    2,
-                    thread = thread,
-                    type = "run.completed",
-                    payload = "null",
-                ),
-            ),
-        )
+        fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
         val model = createListModel()
         val clipboard = ConversationTestClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
@@ -117,11 +100,8 @@ class ConversationFeedbackOverlayTest {
                         onFocusedListUndo = {},
                         onFocusedConversationUndo = {},
                         visibleConversationId = thread,
-                        firstSendFeedbackTarget = null,
                         firstSendFailure = null,
                         dismissFirstSendFailure = {},
-                        connectorOptions = null,
-                        connectorFeedbackInSheet = false,
                         navigationError = null,
                         dismissNavigationError = {},
                         runControls = null,
@@ -191,21 +171,7 @@ class ConversationFeedbackOverlayTest {
         val thread = CHAT_PERSONAL
         fixture.setHistoryEvents(
             thread,
-            listOf(
-                historyEventWire(
-                    eventId(1),
-                    1,
-                    thread = thread,
-                    payload = """{"content":"| Task |\n| --- |\n| Review |\n\n    ship"}""",
-                ),
-                historyEventWire(
-                    eventId(2),
-                    2,
-                    thread = thread,
-                    type = "run.completed",
-                    payload = "null",
-                ),
-            ),
+            completedReplyEvents(thread, """| Task |\n| --- |\n| Review |\n\n    ship"""),
         )
         val model = createListModel()
         val release = CompletableDeferred<Unit>()
@@ -257,57 +223,20 @@ class ConversationFeedbackOverlayTest {
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
     fun snackbarShowAndDismissLeaveEndTranscriptStationaryWithoutReadingFade() {
         val feedback = SnackbarHostState()
-        val events = buildList {
-            for (sequence in 1..12) {
-                add(
-                    historyEventWire(
-                        id = eventId(sequence),
-                        seq = sequence.toLong(),
-                        thread = CHAT_IN_PROJECT,
-                        type = "input.prompt",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}""",
-                        run = runId(sequence),
-                    ),
-                )
-            }
-            add(
-                historyEventWire(
-                    id = eventId(13),
-                    seq = 13L,
-                    thread = CHAT_IN_PROJECT,
-                    type = "output.message",
-                    payload = """{"content":"Completed final reply"}""",
-                    run = runId(12),
-                ),
-            )
-            add(
-                historyEventWire(
-                    id = eventId(14),
-                    seq = 14L,
-                    thread = CHAT_IN_PROJECT,
-                    type = "run.completed",
-                    payload = "null",
-                    run = runId(12),
-                ),
-            )
-        }
+        val events =
+            promptEvents(1..12, CHAT_IN_PROJECT) +
+                completedReplyEvents(CHAT_IN_PROJECT, "Completed final reply", 13, runId(12))
         fixture.setHistoryEvents(CHAT_IN_PROJECT, events)
         val model = openConversation(CHAT_IN_PROJECT, feedback = feedback)
         val reply = compose.onNodeWithTag("message_${eventId(13)}").assertIsDisplayed()
         val finishMark = compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
         val replyBefore = reply.getUnclippedBoundsInRoot()
         val finishBefore = finishMark.getUnclippedBoundsInRoot()
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
 
         val message =
             "Could not complete the operation right now because the workspace service was unavailable."
-        compose.runOnIdle {
-            model.viewModelScope.launch {
-                feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
-            }
-        }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
+        showFeedback(model, feedback, message)
         val snackbarMessage = compose.onNodeWithText(message).assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         snackbarMessage.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
@@ -316,13 +245,12 @@ class ConversationFeedbackOverlayTest {
         assertTrue("Expected wrapped Snackbar message", layouts.single().lineCount > 1)
         assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
         assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
 
-        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
+        dismissFeedback(feedback)
         assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
         assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
     }
 
     @Test
@@ -330,22 +258,10 @@ class ConversationFeedbackOverlayTest {
     fun readingJumpOffsets8dpAboveSnackbarAndFadeAppearsOnlyWhenScrollableBelow() {
         val feedback = SnackbarHostState()
         val workflowOverlay = ComposerWorkflowOverlay()
-        val events =
-            (1..12).map { sequence ->
-                historyEventWire(
-                    id = eventId(sequence),
-                    seq = sequence.toLong(),
-                    thread = CHAT_IN_PROJECT,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}""",
-                    run = runId(sequence),
-                )
-            }
-        fixture.setHistoryEvents(CHAT_IN_PROJECT, events)
+        fixture.setHistoryEvents(CHAT_IN_PROJECT, promptEvents(1..12, CHAT_IN_PROJECT))
         val model = openConversation(CHAT_IN_PROJECT, feedback, workflowOverlay)
         compose.onNodeWithText("Prompt number 12").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
         compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
 
         val conversation = compose.onNodeWithTag("conversation")
@@ -355,19 +271,13 @@ class ConversationFeedbackOverlayTest {
         val anchorBounds = anchor.getUnclippedBoundsInRoot()
         val viewportBottom = conversation.getUnclippedBoundsInRoot().bottom
 
-        val fadeBefore =
-            compose
-                .onNodeWithTag("conversation_reading_fade")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(24f, (fadeBefore.bottom - fadeBefore.top).value, 1f)
-        assertEquals(viewportBottom.value, fadeBefore.bottom.value, 1f)
-        val jumpWithoutSnackbar =
-            compose
-                .onNodeWithTag("conversation_jump")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(4f, (viewportBottom - jumpWithoutSnackbar.bottom).value, 1f)
+        fun assertFadeAtBottom() {
+            val fade = tagBounds("conversation_reading_fade")
+            assertEquals(24f, (fade.bottom - fade.top).value, 1f)
+            assertEquals(viewportBottom.value, fade.bottom.value, 1f)
+        }
+        assertFadeAtBottom()
+        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
 
         val composer = Any()
         compose.runOnIdle { workflowOverlay.register(composer, Rect.Zero) {} }
@@ -376,94 +286,37 @@ class ConversationFeedbackOverlayTest {
         compose.runOnIdle { workflowOverlay.unregister(composer) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_jump"), 5_000)
 
-        compose.runOnIdle {
-            model.viewModelScope.launch {
-                feedback.showSnackbar(
-                    "Could not archive chat",
-                    duration = SnackbarDuration.Indefinite,
-                )
-            }
-        }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
+        showFeedback(model, feedback, "Could not archive chat")
         assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
-        val feedbackBounds =
-            compose
-                .onNodeWithTag("conversation_feedback")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val jumpWithSnackbar =
-            compose
-                .onNodeWithTag("conversation_jump")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(8f, (feedbackBounds.top - jumpWithSnackbar.bottom).value, 1f)
-        val fadeWithSnackbar =
-            compose
-                .onNodeWithTag("conversation_reading_fade")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(24f, (fadeWithSnackbar.bottom - fadeWithSnackbar.top).value, 1f)
-        assertEquals(viewportBottom.value, fadeWithSnackbar.bottom.value, 1f)
+        assertEquals(
+            8f,
+            (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value,
+            1f,
+        )
+        assertFadeAtBottom()
 
-        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
+        dismissFeedback(feedback)
         assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
-        val jumpAfterDismiss =
-            compose
-                .onNodeWithTag("conversation_jump")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(4f, (viewportBottom - jumpAfterDismiss.bottom).value, 1f)
+        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         compose.onNodeWithTag("conversation_reading_fade").assertIsDisplayed()
 
-        compose.runOnIdle {
-            model.viewModelScope.launch {
-                feedback.showSnackbar(
-                    "Could not archive chat",
-                    duration = SnackbarDuration.Indefinite,
-                )
-            }
-        }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
+        showFeedback(model, feedback, "Could not archive chat")
         compose.onNodeWithTag("conversation_jump").performClick()
         compose.waitUntilDoesNotExist(hasTestTag("conversation_jump"), 5_000)
         compose.onNodeWithTag("conversation_feedback").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
     fun snackbarOverlaysInlineStopWithoutMovingTheActivityRow() {
         val feedback = SnackbarHostState()
-        val events = buildList {
-            for (sequence in 1..10) {
-                add(
-                    historyEventWire(
-                        id = eventId(sequence),
-                        seq = sequence.toLong(),
-                        thread = CHAT_PERSONAL,
-                        type = "input.prompt",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}""",
-                        run = runId(sequence),
-                    ),
-                )
-            }
-            add(
-                historyEventWire(
-                    id = eventId(11),
-                    seq = 11L,
-                    thread = CHAT_PERSONAL,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Run active task"}]}}""",
-                    run = HISTORY_RUN,
-                ),
-            )
-        }
+        val events =
+            promptEvents(1..10, CHAT_PERSONAL) +
+                promptEvent(11, CHAT_PERSONAL, "Run active task", HISTORY_RUN)
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
         val model = createListModel()
-        val controlsModel = compose.runOnIdle {
+        val controlsModel = compose.runOnUiThread {
             ViewModelProvider(
                     owners,
                     viewModelFactory {
@@ -527,30 +380,85 @@ class ConversationFeedbackOverlayTest {
         val promptBefore = lastPrompt.getUnclippedBoundsInRoot()
         val stop = compose.onNode(inlineStop).assertIsDisplayed().assertHasClickAction()
         val stopBefore = stop.getUnclippedBoundsInRoot()
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
 
-        compose.runOnIdle {
-            model.viewModelScope.launch {
-                feedback.showSnackbar(
-                    "Could not stop the task",
-                    duration = SnackbarDuration.Indefinite,
-                )
-            }
-        }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
+        showFeedback(model, feedback, "Could not stop the task")
         val feedbackBounds =
             compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
         assertTrue(feedbackBounds.top < stopBefore.bottom && feedbackBounds.bottom > stopBefore.top)
         assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
         assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
         assertEquals(stopBefore, stop.assertHasClickAction().getUnclippedBoundsInRoot())
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        assertNoReadingFade()
 
-        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
+        dismissFeedback(feedback)
         assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
         assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
         stop.assertIsDisplayed().assertHasClickAction()
+    }
+
+    private fun promptEvent(
+        sequence: Int,
+        thread: String,
+        text: String = "Prompt number $sequence",
+        run: String = runId(sequence),
+    ) =
+        historyEventWire(
+            id = eventId(sequence),
+            seq = sequence.toLong(),
+            thread = thread,
+            type = "input.prompt",
+            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+            run = run,
+        )
+
+    private fun promptEvents(range: IntRange, thread: String) = range.map {
+        promptEvent(it, thread)
+    }
+
+    private fun completedReplyEvents(
+        thread: String,
+        content: String,
+        startSeq: Int = 1,
+        run: String = HISTORY_RUN,
+    ) =
+        listOf(
+            historyEventWire(
+                eventId(startSeq),
+                startSeq.toLong(),
+                thread = thread,
+                payload = """{"content":"$content"}""",
+                run = run,
+            ),
+            historyEventWire(
+                eventId(startSeq + 1),
+                (startSeq + 1).toLong(),
+                thread = thread,
+                type = "run.completed",
+                payload = "null",
+                run = run,
+            ),
+        )
+
+    private fun showFeedback(model: ChatListModel, feedback: SnackbarHostState, message: String) {
+        compose.runOnIdle {
+            model.viewModelScope.launch {
+                feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_feedback"), 5_000)
+    }
+
+    private fun dismissFeedback(feedback: SnackbarHostState) {
+        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_feedback"), 5_000)
+    }
+
+    private fun tagBounds(tag: String) =
+        compose.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+
+    private fun assertNoReadingFade() {
+        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
     }
 
     private fun openConversation(
@@ -588,7 +496,7 @@ class ConversationFeedbackOverlayTest {
         }
     }
 
-    private fun createListModel(): ChatListModel = compose.runOnIdle {
+    private fun createListModel(): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
         ViewModelProvider(

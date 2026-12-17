@@ -11,12 +11,10 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import billing_body
-import body_decoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import matching
 import request_streaming
-import stream_capture
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
@@ -42,7 +40,6 @@ from .x_resources import resource_event
 from .x_response_inspection import (
     as_non_negative_response_count,
     is_stream_path,
-    parse_json_response_fields_from_body,
 )
 from .x_response_inspection import (
     create_response_parser as create_x_response_parser,
@@ -62,10 +59,6 @@ _COUNT_ENDPOINTS = frozenset(
         "/2/tweets/counts/all",
     }
 )
-
-
-def _is_count_path(path: str) -> bool:
-    return path in _COUNT_ENDPOINTS
 
 
 def _strip_request_target_query(request_target: str) -> str:
@@ -190,23 +183,6 @@ def _empty_request_query_fallback_hints() -> dict:
     return {"request_ids_count": None, "max_results": None}
 
 
-def _parse_request_metadata(original_url: str) -> dict:
-    """Extract path-level request metadata from an X API request.
-
-    Returns a dict with:
-      - ``is_count_endpoint``: bool - True when the request path is an X Post
-        Counts endpoint whose ``data`` array contains time buckets instead of
-        returned posts.
-
-    Query-derived fallback hints are handled separately by
-    :func:`_parse_request_query_fallback_hints`.
-
-    Parses the dispatcher-required original URL rather than ``pretty_url`` to
-    stay consistent with the rest of the addon.
-    """
-    return {"is_count_endpoint": _is_count_path(runtime_url_path(original_url))}
-
-
 def _decode_request_query_hint_key(raw_key: str) -> str | None:
     if len(raw_key) > _REQUEST_QUERY_HINT_KEY_MAX_CHARS:
         return None
@@ -285,7 +261,7 @@ def _get_bounded_original_request_query(original_url: str) -> str | None:
     return original_url[value_start:fragment_start]
 
 
-def _parse_request_query_fallback_hints(original_url: str) -> dict:
+def _parse_request_query_fallback_hints(original_url: str, *, original_path: str) -> dict:
     """Extract endpoint-scoped count hints for unparseable non-count GETs.
 
     This intentionally does not call ``parse_qs``.  Successful X responses
@@ -298,7 +274,7 @@ def _parse_request_query_fallback_hints(original_url: str) -> dict:
 
     Returns ``request_ids_count`` and ``max_results``.
     """
-    policy = _request_fallback_hint_policy_for_path(runtime_url_path(original_url))
+    policy = _request_fallback_hint_policy_for_path(original_path)
     if policy is None:
         return _empty_request_query_fallback_hints()
 
@@ -364,69 +340,15 @@ def _parse_request_query_fallback_hints(original_url: str) -> dict:
     return {"request_ids_count": ids_count or None, "max_results": max_results}
 
 
-def _parse_response_metadata(flow: http.HTTPFlow) -> dict:
-    """Extract billing-relevant fields from an X API response body.
+def _response_metadata(flow: http.HTTPFlow) -> dict:
+    """Read X parser observations for the terminal usage report.
 
-    Returns a dict with at least ``body_parsed`` and ``body_truncated``
-    markers, plus optional fields when the JSON is parseable:
-
-      - ``response_data_count``: int — ``len(data)`` for a list payload,
-        ``1`` for a single object payload.
-      - ``response_includes``: dict[str, int] — counts per ``includes.<key>``.
-      - ``response_result_count``: int — ``meta.result_count`` from search
-        / paginated endpoints.
-      - ``response_total_tweet_count``: int — ``meta.total_tweet_count``
-        from ``/2/tweets/counts/*`` endpoints, where ``data`` carries time
-        buckets, not tweets.
-
-    For X NDJSON streaming endpoints with a configured parser, the shared
-    response streaming wrapper feeds an incremental parser that populates
-    ``flow.metadata[metadata_keys.X_NDJSON_STATE]`` as response bytes arrive.
-    When that state is present we return its accumulated counters directly
-    (``body_format: "ndjson"``) and skip the legacy buffered fallback, since
-    forensic stream buffers are capped at ``STREAM_BUFFER_LIMIT`` and don't
-    contain the full response. For streams, ``body_truncated`` is always
-    ``False`` because NDJSON billing does not parse from that capped capture
-    buffer; decoder/parser completeness is reported separately from forensic
-    buffer truncation.
-
-    Ordinary X JSON responses handled by the incremental decoder/parser path
-    publish ``flow.metadata[metadata_keys.X_JSON_STATE]`` at normal response
-    finalization. When present, that state is authoritative over the capped
-    forensic buffer and buffered fallback because this path is fed decoded
-    response chunks independently of that buffer. Its
-    ``body_truncated=False`` therefore means billing inspection was not capped
-    by the forensic buffer; it does not mean the optional forensic capture
-    retained the full response. Parser and decoder failures are reported
-    separately through ``parse_error``.
-
-    Only when neither incremental state is present does the buffered JSON
-    fallback parse the captured response stream body. On that path,
-    ``body_truncated`` retains the capture owner's truncation flag because the
-    capped buffer is the billing input. Buffered fallback failures (truncated
-    buffer, malformed JSON, unexpected shape) leave ``body_parsed=False`` and
-    emit no count fields, so analysis can distinguish "field absent in
-    response" from "we couldn't parse it". NDJSON stream parser failures are
-    reported through ``ndjson_lines_failed``.
-
-    Focused coverage is
-    ``test_forensic_buffer_truncation_does_not_stop_x_json_parser`` for complete
-    incremental state after capture truncation,
-    ``test_response_logs_x_json_parse_error_after_forensic_buffer_truncates``
-    for incremental parse-error state after capture truncation, and
-    ``test_truncated_buffer_with_no_hints_skips_billing`` for the buffered
-    fallback branch.
+    Streamed JSON and bounded zstd inspection both publish finalized JSON state.
+    Only buffered inspection can lose billing input to capture truncation.
+    Without parser state, leave the body unparsed so the usual request hints
+    and visibility diagnostics apply independently of diagnostic capture.
     """
     result: dict = {"body_parsed": False, "body_truncated": False}
-
-    # Streaming branch: NDJSON parser accumulated counts in flow.metadata
-    # during response chunks.  Use those directly — the stream_buffer is
-    # intentionally tiny (64 KB) for streams and does NOT hold the body.
-    #
-    # Keep body_truncated False: the capture truncation flag reflects only
-    # the forensic cap, while NDJSON billing uses parser state instead of
-    # the retained bytes. Reporting body_truncated=True here
-    # would misleadingly tie billing reliability to capture truncation.
     ndjson_state = flow.metadata.get(metadata_keys.X_NDJSON_STATE)
     if ndjson_state is not None:
         result["body_parsed"] = True
@@ -443,26 +365,7 @@ def _parse_response_metadata(flow: http.HTTPFlow) -> dict:
 
     json_state = flow.metadata.get(metadata_keys.X_JSON_STATE)
     if isinstance(json_state, dict):
-        return {**result, **json_state}
-
-    captured_body = stream_capture.captured_response_stream_body(flow)
-    if captured_body is None:
-        return result
-    result["body_truncated"] = captured_body.truncated
-    if not flow.response:
-        return result
-    body, decode_error = body_decoding.decode_captured_json_usage_body(
-        captured_body, flow.response.headers
-    )
-    if decode_error is not None:
-        result["parse_error"] = decode_error
-        return result
-    fields = parse_json_response_fields_from_body(body)
-    if fields is None:
-        return result
-
-    result["body_parsed"] = True
-    result.update(fields)
+        result.update(json_state)
     return result
 
 
@@ -645,16 +548,25 @@ def create_response_parser(
     flow: http.HTTPFlow, original_url: str, buffered_response: bool
 ) -> ConnectorResponseParser | None:
     """Compose validated stream observations with the existing X billing policy."""
-    if is_stream_path(runtime_url_path(original_url)):
+    original_path = runtime_url_path(original_url)
+    is_stream = is_stream_path(original_path)
+    if is_stream:
         flow.metadata[metadata_keys.X_RESOURCE_STREAM_REPORTED] = True
 
     def report_row(response: dict, ordinal: int) -> None:
         run_id = flow_metadata.run_id(flow.metadata)
         if run_id:
-            _report_usage(flow, run_id, original_url, response=response, row=ordinal)
+            _report_usage(
+                flow,
+                run_id,
+                original_url,
+                original_path=original_path,
+                response=response,
+                row=ordinal,
+            )
 
     return create_x_response_parser(
-        flow, original_url, buffered_response=buffered_response, on_row=report_row
+        flow, is_stream=is_stream, buffered_response=buffered_response, on_row=report_row
     )
 
 
@@ -675,6 +587,7 @@ def _report_usage(
     run_id: str,
     original_url: str,
     *,
+    original_path: str | None = None,
     response: dict | None = None,
     row: int | None = None,
     report_events: bool = True,
@@ -722,19 +635,20 @@ def _report_usage(
             request_body,
         )
 
-    req_meta = _parse_request_metadata(original_url)
-    resp_meta = response if response is not None else _parse_response_metadata(flow)
+    # Rows share the parser's original path. A standalone report has only the URL.
+    # The current request target above has different parameter handling.
+    if original_path is None:
+        original_path = runtime_url_path(original_url)
+    is_count_endpoint = original_path in _COUNT_ENDPOINTS
+    resp_meta = response if response is not None else _response_metadata(flow)
     # Query-derived request hints are not general request metadata.  They are
     # merged only when billing lost response visibility for a non-count GET.
-    req_meta.update(
-        _parse_request_query_fallback_hints(original_url)
-        if (
-            method == "GET"
-            and not req_meta["is_count_endpoint"]
-            and not resp_meta.get("body_parsed")
-        )
+    req_meta = (
+        _parse_request_query_fallback_hints(original_url, original_path=original_path)
+        if method == "GET" and not is_count_endpoint and not resp_meta.get("body_parsed")
         else _empty_request_query_fallback_hints()
     )
+    req_meta["is_count_endpoint"] = is_count_endpoint
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
 
     # Structured context common to every billing-side proxy log entry
@@ -776,7 +690,7 @@ def _report_usage(
     # no reliable count source.  We deliberately emit nothing rather than
     # blind-guess a quantity — the error log carries enough context for ops
     # to audit and, if needed, back-charge manually.
-    missing_count_visibility = bool(req_meta.get("is_count_endpoint")) or (
+    missing_count_visibility = is_count_endpoint or (
         req_meta.get("request_ids_count") is None and req_meta.get("max_results") is None
     )
     if method == "GET" and not resp_meta.get("body_parsed") and missing_count_visibility:
@@ -790,7 +704,7 @@ def _report_usage(
             proxy_log_path,
             (
                 "X count endpoint response unparseable — skipping billing"
-                if req_meta.get("is_count_endpoint")
+                if is_count_endpoint
                 else "X response unparseable and request carries no count hints — skipping billing"
             ),
             "unparseable_usage_response",
@@ -801,7 +715,7 @@ def _report_usage(
 
     if (
         method == "GET"
-        and req_meta.get("is_count_endpoint")
+        and is_count_endpoint
         and resp_meta.get("body_parsed")
         and as_non_negative_response_count(resp_meta.get("response_total_tweet_count")) is None
     ):
@@ -849,9 +763,9 @@ def _report_usage(
                 event,
                 resp_meta,
                 endpoint_bucket=endpoint_bucket,
-                path=runtime_url_path(original_url),
+                path=original_path,
                 observation_time=observation_time,
-                count_endpoint=req_meta["is_count_endpoint"],
+                count_endpoint=is_count_endpoint,
             )
         events.append(event)
     buffer_source_usage_events(

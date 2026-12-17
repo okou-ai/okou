@@ -47,6 +47,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   workflow: null,
   connector: ["connector:read", "connector:write"],
   remote: [
+    "chat-event:write",
     "connector:read",
     "computer-use:shell:write",
     "sandbox-node:publish",
@@ -83,7 +84,6 @@ const COMMAND_CAPABILITY_MAP: Record<
   sms: "phone:write",
   whatsapp: "whatsapp:write",
   whoami: null,
-  "phone-use": "phone-use:read",
   browser: ["browser:read", "browser:write"],
   intro: null,
   generate: null,
@@ -389,13 +389,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Manage workflows",
     load: async () => {
       return (await import("./commands/workflow")).workflowCommand;
-    },
-  },
-  {
-    name: "phone-use",
-    description: "Internal iPhone automation",
-    load: async () => {
-      return (await import("./commands/phone-use")).phoneUseCommand;
     },
   },
   {

@@ -233,7 +233,7 @@ test("subscription-reset-card-014 an Antigravity account labels itself Google AI
   expect(main.queryByLabelText(/resets?$/u, { selector: "button" })).toBeNull();
   expect(main.queryByText(/Remaining resets:/u)).toBeNull();
   const icon = main.getByTestId("subscription-reset-card").querySelector("img");
-  expect(icon).toHaveAttribute("src", expect.stringContaining("gemini-"));
+  expect(icon).toHaveAttribute("src", expect.stringContaining("antigravity-"));
 });
 test("subscription-reset-card-015 reloads live credits when runModelsChanged arrives", async () => {
   const member = account({ subscriptionResetCredits: 3 });
@@ -276,4 +276,28 @@ test("A daily ChatGPT reset without live usage keeps card recovery timing withou
   const pop = within(await screen.findByRole("dialog"));
   expect(pop.getByText("--")).toBeInTheDocument();
   expect(pop.getByText("Reset time unavailable")).toBeInTheDocument();
+});
+
+test("A reset card with null account identity omits the account name and never falls back to the account UUID", async () => {
+  const member = account({
+    accountEmail: null,
+    workspaceName: null,
+  });
+  await chat(member);
+
+  const frame = await screen.findByTestId("subscription-reset-card-shell");
+  const view = within(frame);
+  await view.findByLabelText("3 resets", { selector: "button" });
+  expect(view.getByText("Codex")).toBeInTheDocument();
+  expect(frame.textContent).not.toContain(member.id);
+  expect(frame.textContent).not.toContain("·");
+
+  click(
+    await view.findByLabelText("Codex 5h remaining", {
+      selector: "button",
+    }),
+  );
+  const pop = within(await screen.findByRole("dialog"));
+  expect(pop.getByText("0% left")).toBeInTheDocument();
+  expect(pop.queryByText(member.id)).toBeNull();
 });

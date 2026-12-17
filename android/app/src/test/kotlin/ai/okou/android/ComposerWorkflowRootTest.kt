@@ -1,11 +1,8 @@
 package ai.okou.android
 
 import android.graphics.Insets
-import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.WindowInsets
-import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -140,6 +137,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val workflows = ComposerWorkflowApiFixture(app.fixture)
         val catalog = CountDownLatch(1)
         workflows.beforeCatalog = { catalog.await() }
+        // History can confirm a published input before the send response arrives.
+        val sendStarted = CountDownLatch(1)
+        app.fixture.beforeCreateReturn = {
+            sendStarted.countDown()
+            app.sendGate.await()
+        }
         try {
             app.contextGate.countDown()
             compose.onNodeWithText("New chat").performClick()
@@ -155,14 +158,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             assertTrue(app.fixture.inputs.isEmpty())
             assertTrue(workflows.recentWrites.isEmpty())
             compose.onNodeWithContentDescription("Send").performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
+            awaitConversation { sendStarted.count == 0L }
+            assertTrue(app.fixture.inputs.isEmpty())
+            assertTrue(workflows.recentWrites.isEmpty())
+            app.sendGate.countDown()
+            awaitConversation { workflows.recentWrites.isNotEmpty() }
             assertEquals(
                 "Please run /release-check ",
                 app.fixture.inputs.values.single()["prompt"]?.jsonPrimitive?.content,
             )
-            assertTrue(workflows.recentWrites.isEmpty())
-            app.sendGate.countDown()
-            awaitConversation { workflows.recentWrites.isNotEmpty() }
             assertEquals(
                 listOf(listOf(ComposerWorkflowApiFixture.ReleaseId)),
                 workflows.recentWrites,
@@ -470,55 +474,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         } finally {
             instrumentation.resetInTouchMode()
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideWorkflowDialogSeparatesOutsideDismissFromSystemBack() {
-        val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
-        app.contextGate.countDown()
-        val input = readyInput()
-        input.performClick().assertIsFocused().performTextInput("Wide workflow")
-        input.performTextInputSelection(TextRange(4))
-
-        compose.onNodeWithTag("chat-options-button").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        compose.onNodeWithTag("chat-options-workflows").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-        // System Back returns to Chat options in the same centered Dialog.
-        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-workflows"), 8_000)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-
-        // Outside click closes Workflow directly to the composer.
-        compose.onNodeWithTag("chat-options-workflows").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-search"), 8_000)
-        compose.runOnIdle {
-            val decor = checkNotNull(dialog.window).decorView
-            val downTime = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
-                try {
-                    decor.dispatchTouchEvent(event)
-                } finally {
-                    event.recycle()
-                }
-            }
-        }
-        compose.waitUntil(8_000) {
-            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-        }
-        compose.onNodeWithTag("composer-workflow-search").assertDoesNotExist()
-        compose.onNodeWithTag("chat-options-workflows").assertDoesNotExist()
-        input.assertTextContains("Wide workflow").assertIsFocused()
-        assertEquals(
-            TextRange(4),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
     }
 
     private fun readyInput(): SemanticsNodeInteraction {

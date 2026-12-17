@@ -1,5 +1,4 @@
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
@@ -11,7 +10,6 @@ import {
   createChatEventsFixture,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createImageIoTestApp, tokenRequest } from "./helpers/public-image-run";
 
 const context = testContext();
@@ -38,14 +36,6 @@ describe("CHAT-02: composer image model", () => {
     const { actor } = await entitledChatActor();
     await connectCodexSubscription(actor);
     await api.updateUserModelPreference(actor, "gpt-6-astra");
-    if (!actor.orgId) {
-      throw new Error("An image model selection requires a workspace");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: actor.orgId },
-      { [FeatureSwitchKey.ComposerImageModelPicker]: true },
-    );
     mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
     const first = await sendChatRun(actor, { prompt: "Occupy the run slot" });
     const firstExecution = await api.executionInput(first.runId);
@@ -63,18 +53,13 @@ describe("CHAT-02: composer image model", () => {
       "gpt-6-astra",
       "google/nano-banana-2-lite",
     );
-    await completeChatRunOk(
-      first.runId,
-      { authorization: `Bearer ${firstExecution.sandboxToken}` },
-      {
-        cliAgentType: "codex",
-        cliAgentSessionId: "0193abcd-ef01-7234-89ab-cdef01234567",
-      },
-    );
+    await completeChatRunOk(first.runId, {
+      authorization: `Bearer ${firstExecution.sandboxToken}`,
+    });
     await flushWaitUntilForTest();
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
-    expect(execution.nativeContinuation.generationRunId).toBe(first.runId);
+    expect(execution.continueSession).toBeTruthy();
     expect(execution.appendSystemPrompt).toContain(
       "printenv OKOU_RUN_IMAGE_MODEL",
     );

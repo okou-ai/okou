@@ -4,7 +4,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
 import { loadNewChatThreadDefaults$ } from "../services/chat-thread-defaults.service";
 import { settle } from "../utils";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
+import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors";
 import { projectById } from "../services/project.service";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -309,6 +309,12 @@ const createWithProject$ = command(
     const result = await settle(set(createInner$, workspaceId, signal), signal);
     if (result.ok) {
       return result.value;
+    }
+    if (
+      body.data.eventId &&
+      isUniqueViolation(result.error, "chat_thread_events_pkey")
+    ) {
+      return badRequestMessage("Thread event ID is already in use");
     }
     if (isForeignKeyViolation(result.error, "chat_threads_project_owner_fk")) {
       return notFound("Project not found");

@@ -1,11 +1,9 @@
-import * as phoneUseRuntime from "./runtime/phone-use";
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import { phoneUseOperations } from "./schema/phone-use";
 import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
@@ -139,6 +137,7 @@ import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
 import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
 import * as lastThreadRunMetaSchema from "./schema/last-thread-run-meta";
+import * as runEstimateSchema from "./schema/run-estimate";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
 import * as orgCustomConnectorDcrRegistrationSchema from "./schema/org-custom-connector-dcr-registration";
@@ -172,8 +171,6 @@ import * as userTemplateSchema from "./schema/user-template";
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  phoneUseOperations,
-  ...phoneUseRuntime,
   ...marketingContentGrantSchema,
   ...projectSchema,
   ...projectEventSchema,
@@ -309,6 +306,7 @@ export const schema = {
   ...chatThreadEventSchema,
   ...chatThreadSnapshotSchema,
   ...lastThreadRunMetaSchema,
+  ...runEstimateSchema,
   ...orgCustomConnectorSchema,
   ...orgCustomConnectorOauthConfigSchema,
   ...orgCustomConnectorDcrRegistrationSchema,

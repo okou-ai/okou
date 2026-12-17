@@ -271,15 +271,10 @@ async function runNativeCodexSubscriptionScenario(args: {
     await fixture.api.requestCancelRun(actor, run1.runId, [200]);
   }
 
-  const codexSessionId = randomUUID();
   const completionBody = {
     runId: run1.runId,
     exitCode: 0,
-    completion: {
-      cliAgentType: "codex" as const,
-      cliAgentSessionId: codexSessionId,
-      cliAgentSessionHistoryDisposition: "native_only" as const,
-    },
+    completion: {},
   };
   const firstCallback = await webhooks.requestAgentComplete(
     completionBody,
@@ -315,10 +310,7 @@ async function runNativeCodexSubscriptionScenario(args: {
     expect(execution2.environment).toMatchObject({ OPENAI_MODEL: args.model });
     expect(execution2.piModelConfig).toBeUndefined();
     expect(execution2.piSessionId).toBeUndefined();
-    expect(execution2.nativeContinuation).toMatchObject({
-      sessionId: codexSessionId,
-      generationRunId: run1.runId,
-    });
+    expect(execution2.continueSession).toBeTruthy();
     expect(execution2.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
       args.serviceTier,
     );
@@ -569,8 +561,6 @@ describe("chat-events-model-overrides", () => {
       });
 
       const priorAnswer = "Opus-only confidential answer token 9142";
-      const opusSessionId = `claude-opus-session-${randomUUID().slice(0, 8)}`;
-      const sonnetSessionId = `claude-sonnet-session-${randomUUID().slice(0, 8)}`;
 
       const run1 = await fixture.sendChatRun(actor, {
         prompt: "First turn with Opus",
@@ -589,14 +579,9 @@ describe("chat-events-model-overrides", () => {
           },
         },
       ]);
-      await fixture.completeChatRunOk(
-        run1.runId,
-        { authorization: `Bearer ${execution1.sandboxToken}` },
-        {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: opusSessionId,
-        },
-      );
+      await fixture.completeChatRunOk(run1.runId, {
+        authorization: `Bearer ${execution1.sandboxToken}`,
+      });
 
       const run2 = await fixture.sendChatRun(actor, {
         threadId: run1.threadId,
@@ -606,13 +591,12 @@ describe("chat-events-model-overrides", () => {
       const execution2 = await owner.executionInput(run2.runId);
       expect(execution2.cliAgentType).toBe("claude-code");
       expect(execution2.environment?.ANTHROPIC_MODEL).toBe("claude-sonnet-5-5");
-      expect(execution2.nativeContinuation).toMatchObject({
-        sessionId: opusSessionId,
-        generationRunId: run1.runId,
-      });
+      expect(execution2.continueSession).toBeTruthy();
       expect(execution2.prompt).not.toContain(priorAnswer);
-      expect(execution2.appendSystemPrompt).toContain(run1.threadId);
-      expect(execution2.appendSystemPrompt).toContain(
+      expect(execution2.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        run1.threadId,
+      );
+      expect(execution2.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `okou chat messages --thread-id ${run1.threadId} --output-dir /tmp/okou-chat-history`,
       );
 
@@ -632,14 +616,9 @@ describe("chat-events-model-overrides", () => {
         );
       }
 
-      await fixture.completeChatRunOk(
-        run2.runId,
-        { authorization: `Bearer ${execution2.sandboxToken}` },
-        {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: sonnetSessionId,
-        },
-      );
+      await fixture.completeChatRunOk(run2.runId, {
+        authorization: `Bearer ${execution2.sandboxToken}`,
+      });
 
       const run3 = await fixture.sendChatRun(actor, {
         threadId: run1.threadId,
@@ -647,10 +626,7 @@ describe("chat-events-model-overrides", () => {
       });
       const execution3 = await owner.executionInput(run3.runId);
       expect(execution3.environment?.ANTHROPIC_MODEL).toBe("claude-sonnet-5-5");
-      expect(execution3.nativeContinuation).toMatchObject({
-        sessionId: sonnetSessionId,
-        generationRunId: run2.runId,
-      });
+      expect(execution3.continueSession).toBeTruthy();
     },
   );
 });
@@ -692,14 +668,9 @@ describe("chat-events-budget-steer", () => {
 
       currentTime = BUDGET_FALLBACK_EPOCH_MS + 60_000;
       await completedOwner.run(async () => {
-        await fixture.completeChatRunOk(
-          completedRun.runId,
-          { authorization: `Bearer ${completedExecution.sandboxToken}` },
-          {
-            cliAgentType: "pi",
-            cliAgentSessionId: completedRun.threadId,
-          },
-        );
+        await fixture.completeChatRunOk(completedRun.runId, {
+          authorization: `Bearer ${completedExecution.sandboxToken}`,
+        });
         await flushWaitUntilForTest();
       });
 
@@ -765,10 +736,7 @@ describe("chat-events-budget-steer", () => {
         await flushWaitUntilForTest();
       });
 
-      await fixture.completeChatRunOk(run1.runId, sandboxHeaders1, {
-        cliAgentType: "pi",
-        cliAgentSessionId: run1.threadId,
-      });
+      await fixture.completeChatRunOk(run1.runId, sandboxHeaders1);
 
       const run2 = await fixture.sendChatRun(actor, {
         threadId: run1.threadId,
@@ -909,14 +877,9 @@ describe("chat-events-message-queue", () => {
       );
       expect(steeredWhileRunning).toStrictEqual({ outcome: "steered" });
 
-      await fixture.completeChatRunOk(
-        run1.runId,
-        { authorization: `Bearer ${execution1.sandboxToken}` },
-        {
-          cliAgentType: "pi",
-          cliAgentSessionId: run1.threadId,
-        },
-      );
+      await fixture.completeChatRunOk(run1.runId, {
+        authorization: `Bearer ${execution1.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const steeredAfterComplete = await fixture.api.declareSteeredInput(
@@ -992,14 +955,9 @@ describe("chat-events-message-queue", () => {
       );
       expect(polled.input?.eventId).toBe(firstQueuedId);
 
-      await fixture.completeChatRunOk(
-        run1.runId,
-        { authorization: `Bearer ${execution1.sandboxToken}` },
-        {
-          cliAgentType: "pi",
-          cliAgentSessionId: run1.threadId,
-        },
-      );
+      await fixture.completeChatRunOk(run1.runId, {
+        authorization: `Bearer ${execution1.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const afterComplete = await fixture.chat.listThreadEvents(
@@ -1206,14 +1164,9 @@ describe("chat-events-message-queue", () => {
       );
       await flushWaitUntilForTest();
 
-      await fixture.completeChatRunOk(
-        run1.runId,
-        { authorization: `Bearer ${execution1.sandboxToken}` },
-        {
-          cliAgentType: "pi",
-          cliAgentSessionId: run1.threadId,
-        },
-      );
+      await fixture.completeChatRunOk(run1.runId, {
+        authorization: `Bearer ${execution1.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const afterFirstComplete = await fixture.chat.listThreadEvents(
@@ -1241,14 +1194,9 @@ describe("chat-events-message-queue", () => {
       const execution2 = await owner.executionInput(promotedFirst.runId);
       expect(execution2.prompt).toBe(firstPrompt);
 
-      await fixture.completeChatRunOk(
-        promotedFirst.runId,
-        { authorization: `Bearer ${execution2.sandboxToken}` },
-        {
-          cliAgentType: "pi",
-          cliAgentSessionId: run1.threadId,
-        },
-      );
+      await fixture.completeChatRunOk(promotedFirst.runId, {
+        authorization: `Bearer ${execution2.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const afterSecondComplete = await fixture.chat.listThreadEvents(
@@ -1272,14 +1220,9 @@ describe("chat-events-message-queue", () => {
       const execution3 = await owner.executionInput(promotedSecond.runId);
       expect(execution3.prompt).toBe(secondPrompt);
 
-      await fixture.completeChatRunOk(
-        promotedSecond.runId,
-        { authorization: `Bearer ${execution3.sandboxToken}` },
-        {
-          cliAgentType: "pi",
-          cliAgentSessionId: run1.threadId,
-        },
-      );
+      await fixture.completeChatRunOk(promotedSecond.runId, {
+        authorization: `Bearer ${execution3.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const finalRun = await fixture.api.readThreadRunOutcome(

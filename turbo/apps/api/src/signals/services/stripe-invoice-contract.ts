@@ -8,6 +8,10 @@ import {
   invoiceGrantPrices,
 } from "@okouai/api-contracts/contracts/billing-invoice-grants";
 import { env } from "../../lib/env";
+import {
+  invoiceLinePriceId as stripeInvoiceLinePriceId,
+  stripeObjectId,
+} from "./stripe-billing-helpers";
 
 export function invoiceGrantPrice(priceId: string | null) {
   if (!priceId) {
@@ -124,22 +128,14 @@ export type InvoiceLineInput = InvoiceInput["lines"]["data"][number];
 
 export type GrantTier = "pro" | "team";
 
-export interface BundledMemberCredits {
-  readonly userId: string;
-  readonly credits: number;
-  readonly expiresAt: Date;
-}
-
 export interface PlanGrantInvoiceDetails {
   readonly kind: "plan";
-  readonly legacy?: true;
   readonly orgId: string;
   readonly tier: GrantTier;
   readonly grantExpiresAt: Date | null;
   readonly creditExpiresAt: Date;
   readonly customerId: string | null;
   readonly credits: number;
-  readonly memberUsagePack: BundledMemberCredits | null;
 }
 
 export interface OrgGrantInvoiceDetails {
@@ -197,26 +193,17 @@ export function creditPurchaseExpiresAt(
 }
 
 export function customerIdFromInvoice(invoice: InvoiceInput): string | null {
-  return typeof invoice.customer === "string"
-    ? invoice.customer
-    : (invoice.customer?.id ?? null);
+  return stripeObjectId(invoice.customer);
 }
 
 export function invoiceLinePriceId(line: InvoiceLineInput): string | null {
-  const pricingPrice = line.pricing?.price_details?.price;
-  if (typeof pricingPrice === "string") {
-    return line.price?.id ?? pricingPrice;
-  }
-  return line.price?.id ?? pricingPrice?.id ?? null;
+  return stripeInvoiceLinePriceId(line);
 }
 
 export function subscriptionIdFromInvoice(
   invoice: InvoiceInput,
 ): string | null {
-  const subscription = invoice.parent?.subscription_details?.subscription;
-  return typeof subscription === "string"
-    ? subscription
-    : (subscription?.id ?? null);
+  return stripeObjectId(invoice.parent?.subscription_details?.subscription);
 }
 
 type GrantMetadata = typeof invoiceGrantMetadata._output;
@@ -270,7 +257,6 @@ function planGrant(
     creditExpiresAt: end,
     customerId,
     credits: 0,
-    memberUsagePack: null,
   };
 }
 function creditGrant(

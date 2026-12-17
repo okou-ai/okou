@@ -537,14 +537,33 @@ function periodOf(invoice: InvoiceEvent) {
 }
 
 describe("usage pack subscription Stripe lifecycle", () => {
+  it("applies the purchased Pro Price version to the workspace and plan chooser", async () => {
+    const ws = workspace();
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2", PLAN_PRICE);
+    const invoice = await ws.checkout();
+    await expect(ws.readStatus()).resolves.toMatchObject({
+      proPlanConcurrencyLimit: 2,
+    });
+    await ws.deliver(invoice);
+    await expect(ws.readStatus()).resolves.toMatchObject({
+      tier: "pro",
+      concurrencyLimit: 2,
+      proPlanConcurrencyLimit: 2,
+    });
+  });
+
   it("usage-pack-subscription-lifecycle-005 shows usage packs after buying the new Pro plan", async () => {
     const ws = workspace();
     const invoice = await ws.checkout();
 
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2", "price_new");
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO", "price_new," + PLAN_PRICE);
     await ws.deliver(invoice);
 
     await expect(ws.readStatus()).resolves.toMatchObject({
       tier: "pro",
+      concurrencyLimit: 3,
+      proPlanConcurrencyLimit: 3,
       showUsagePack: true,
     });
   });
@@ -682,6 +701,8 @@ describe("usage pack subscription Stripe lifecycle", () => {
       event("customer.subscription.created", purchase.subscription),
     );
     await ws.deliver(event("invoice.paid", purchase.invoice));
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2", "price_new");
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO", "price_new," + PLAN_PRICE);
     const next = {
       start: purchase.period.end,
       end: purchase.period.end + 30 * DAY,
@@ -713,6 +734,10 @@ describe("usage pack subscription Stripe lifecycle", () => {
       }),
     );
 
+    await expect(ws.readStatus()).resolves.toMatchObject({
+      concurrencyLimit: 3,
+      proPlanConcurrencyLimit: 3,
+    });
     const body = await ws.readCredits();
     expect(body.creditGrants).toHaveLength(4);
     expect(

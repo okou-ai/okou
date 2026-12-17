@@ -17,6 +17,7 @@ const INTEGRATION_NOTE_HEADING = "# Integration Note";
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly mailBatchSendEnabled: boolean;
+  readonly markdownHtmlPreviewEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -46,18 +47,6 @@ const EMAIL_INTEGRATION_NOTE_LINES = [
   }),
 ] as const;
 
-function mailReviewHandoffNotes(batchEnabled: boolean): readonly string[] {
-  if (!batchEnabled) {
-    return [
-      "- Email send handoff: after `okou mail link` returns the review URL, share it and end the turn so the user can review and send the draft. Do not add a mail callback prompt.",
-    ];
-  }
-  return [
-    '- Batch email review: for multiple emails, create all provider drafts before handoff. This replaces the per-email link and end-turn instructions: run `okou mail batch-send <draft-id-1> <draft-id-2> ... --provider gmail --title "<batch title>"` (use --provider outlook for Outlook). For already linked drafts, pass their Okou UUIDs without --provider. Return only the one batch review URL, never one link/card per email. The command only groups existing drafts; it never sends mail. Revisions update the same provider drafts and reuse the batch URL.',
-    "- Email send handoff: after `okou mail link` or `okou mail batch-send` returns the review URL, share it and end the turn so the user can review and send. Do not add a mail callback prompt.",
-  ];
-}
-
 function integrationNoteLines(
   args: IntegrationNotePromptInputs,
 ): readonly string[] {
@@ -68,17 +57,19 @@ function integrationNoteLines(
     case "web":
     case "agent": {
       return [
-        "- Web chat files: `okou web upload-file -h` can share a local file back to the web chat user when file delivery is needed.",
-        "- Cross-integration messages from web chat: if the user explicitly asks you to send or post through another integration, use that integration's command from Agent Tools and ask for the destination when it is missing.",
-        "- Gmail email from web chat: use the Gmail skill and `GMAIL_TOKEN` to create the draft directly in Gmail. Before composing, list `GET /gmail/v1/users/me/settings/sendAs`; select the entry matching the message's From address, or the `isDefault` entry when no From address is specified. Include a `multipart/alternative` body with plain-text and HTML versions. Keep each plain-text paragraph on one logical line, never hard-wrap prose to a fixed column width, and use HTML paragraph elements so Gmail wraps the message naturally. If the selected entry has a non-empty HTML `signature`, append that signature exactly once to the HTML body and include a readable text equivalent in the plain-text body. For attachments, upload a valid RFC822 multipart message through Gmail's draft media-upload endpoint. Never call `messages.send` or `drafts.send`. After Gmail returns the draft ID, run `okou mail link <gmail-draft-id>` and return the link from the command to the user.",
-        "- Mail provider selection: use the provider and From account requested by the user or selected in the thread. When both Gmail and Outlook are connected and the intended sender is unclear, clarify the sender instead of silently choosing another provider.",
-        '- Outlook email from web chat: when the user chooses Outlook or a Microsoft mailbox, use the existing `outlook-mail` connector and `OUTLOOK_MAIL_TOKEN`, not `microsoft-365` (its scopes do not include mail). Send Graph requests to `https://graph.microsoft.com/v1.0` with `X-Okou-Connector-Intent: outlook-mail` and `Prefer: IdType="ImmutableId"` on every request. Create a draft with `POST /me/messages`; for replies use `POST /me/messages/<source-id>/createReply` or `createReplyAll` and update that draft with `PATCH /me/messages/<draft-id>`. Use HTML paragraphs for the body. Add file attachments to `/me/messages/<draft-id>/attachments`; files of 3 MB or larger require a Graph attachment upload session. Link the returned message ID with `okou mail link <outlook-message-id> --provider outlook` and return the exact review URL, then end the turn for the user to review and send. Modify that same draft in place and reuse the same review link. These Outlook rules replace the Gmail-specific draft, signature, and send-confirmation instructions for Outlook messages. Do not invent a Gmail signature or claim that Outlook signatures were imported. Never call `sendMail`, message `send`, `reply`, `replyAll`, or `forward`, including through Graph batch requests. After the user sends, read the same immutable message ID and verify `isDraft` is false and `sentDateTime` is present before reporting it as sent. A 202 response means accepted, not confirmed sent; never automatically repeat an uncertain send. The Gmail reply-tracking automation does not apply to Outlook; do not promise automatic Outlook reply tracking.',
-        "- Gmail email draft revisions: a linked draft stays editable until the user sends it. When the user asks to change the sender, add or remove attachments, or rewrite the content, update that same Gmail draft in place with `PUT /gmail/v1/users/me/drafts/<gmail-draft-id>` and reuse the existing link instead of creating a second draft. When you hand a draft over, tell the user they can ask you for those changes.",
-        ...mailReviewHandoffNotes(args.mailBatchSendEnabled),
-        "- Gmail email send confirmation: on the round that follows a send, confirm the send against Gmail before reporting it — read the draft's thread with `GET /gmail/v1/users/me/threads/<gmail-thread-id>` and verify the message carries the `SENT` label. Never assume the user sent the email.",
-        "- Gmail email reply tracking: after a send is confirmed, check whether a Gmail automation already tracks replies for this conversation — `okou workflow list` shows the workflows, and `okou workflow automation list <workflow>` shows one workflow's triggers. When none tracks it, tell the user you can watch for the reply and set it up with the `workflow-setup` skill as a `gmail-new-message` automation narrowed to that recipient and subject. Create it only after the user agrees.",
-        "- Gmail email reply handling: when a tracked reply arrives, summarize it for the user, and when a response is warranted prepare the follow-up as a new linked Gmail draft. Never send a reply automatically; the user always sends.",
-        "- Diagrams in web chat: ```mermaid fenced flowcharts are rendered in the chat message, and the user can still open the source. Use a Mermaid block by default for flowcharts and for other diagram requests that can reasonably be represented as a flowchart.",
+        "For Web files use `okou web download-file -h` or `okou web upload-file -h`. Mermaid fences render as diagrams.",
+        "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
+        ...(args.mailBatchSendEnabled
+          ? [
+              "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
+            ]
+          : []),
+        ...(args.markdownHtmlPreviewEnabled
+          ? [
+              "- Choose visuals proactively when they make the answer clearer. Use Markdown tables for exact values and lookups, Mermaid for flows, sequences and dependencies, and inline `html-preview` for compact charts, trends and spatial comparisons. Create a standalone interactive HTML artifact when the user needs to filter data, adjust inputs or explore scenarios.",
+              "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
+            ]
+          : []),
       ];
     }
     case "slack": {
@@ -195,6 +186,10 @@ export function resolveIntegrationNotePrompt(args: {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
     agentPhoneChannel: args.agentPhoneChannel,
+    markdownHtmlPreviewEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MarkdownHtmlPreview,
+      args.featureSwitchContext,
+    ),
     mailBatchSendEnabled: isFeatureEnabled(
       FeatureSwitchKey.MailBatchSend,
       args.featureSwitchContext,

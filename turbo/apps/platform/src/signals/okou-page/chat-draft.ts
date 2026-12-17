@@ -1,6 +1,9 @@
 import type { SuggestionDirection } from "../../lib/posthog.ts";
 import { uploadResource } from "../../lib/resource-fetch.ts";
-import type { StorageUploadContext } from "../../lib/storage-upload-error.ts";
+import {
+  StorageUploadError,
+  type StorageUploadContext,
+} from "../../lib/storage-upload-error.ts";
 import {
   command,
   computed,
@@ -17,11 +20,10 @@ import {
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import type {
-  GenerationTemplateRequest,
   PersistedAttachment,
   UserMessageDocument,
   ImageAnnotation,
-  ChatThreadDraft,
+  ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -192,8 +194,8 @@ async function uploadPart(
       attemptSignal.throwIfAborted();
       if (
         result.status === "fulfilled" &&
-        result.value >= 200 &&
-        result.value < 300
+        result.value.response_status >= 200 &&
+        result.value.response_status < 300
       ) {
         context.onProgress?.(body.size);
         return true;
@@ -204,12 +206,12 @@ async function uploadPart(
         }
         return false;
       }
-      const status = result.value;
+      const status = result.value.response_status;
       if (
         attempts >= 5 ||
         !(status === 408 || status === 429 || status >= 500)
       ) {
-        throw new Error(`storage returned ${String(status)}`);
+        throw new StorageUploadError(result.value);
       }
       return false;
     },
@@ -440,7 +442,7 @@ function createUploadAnnotatedCopy(
       );
       const uploaded = await set(
         uploadFileToStorage$,
-        flattened.file,
+        flattened,
         undefined,
         false,
         signal,
@@ -726,7 +728,7 @@ export interface DraftSignals {
   setInput$: Command<void, [string]>;
   prependComposerDraft$: Command<
     Promise<boolean> | undefined,
-    [ChatThreadDraft, AbortSignal]
+    [ChatThreadDraftRequest, AbortSignal]
   >;
   reconcileComposerDraft$: Command<Promise<boolean>, [AbortSignal]>;
   composerDraftHandoff$: Computed<{
@@ -741,11 +743,6 @@ export interface DraftSignals {
   peekRestoredUserMessage$: Command<UserMessageDocument | null, []>;
   readEditorDocument$: Command<EditorDocumentSnapshot | null, []>;
   setEditorDocument$: Command<void, [EditorDocumentSnapshot | null]>;
-  generationTemplate$: Computed<GenerationTemplateRequest | undefined>;
-  setGenerationTemplate$: Command<
-    void,
-    [GenerationTemplateRequest | undefined]
-  >;
   attachments$: Computed<ChatAttachment[]>;
   usableAttachments$: Computed<Promise<ChatAttachment[]>>;
   attachmentUploadsReady$: Computed<Promise<boolean>>;
@@ -782,7 +779,6 @@ interface DraftSeed {
   suggestionDirection?: SuggestionDirection;
   content: string;
   userMessage: UserMessageDocument | null;
-  generationTemplate: GenerationTemplateRequest | undefined;
   attachments: ChatAttachment[];
 }
 
@@ -904,7 +900,7 @@ const UNAVAILABLE_ATTACHMENT_TOAST_ID = "chat-attachment-unavailable";
  * a caller can reuse it to abort. Re-uploading is the only fix, so the copy
  * says that rather than offering a retry.
  */
-function reportUnavailableAttachments(filenames: readonly string[]): string {
+function reportUnavailableAttachments(filenames: readonly string[]): void {
   const message =
     filenames.length === 1
       ? i18n.t(
@@ -920,7 +916,6 @@ function reportUnavailableAttachments(filenames: readonly string[]): string {
           { count: filenames.length },
         );
   toast.warning(message, { id: UNAVAILABLE_ATTACHMENT_TOAST_ID });
-  return message;
 }
 
 function createDraftInputSignals(
@@ -1102,7 +1097,6 @@ function createReconcileRestoredAttachments(
 function createDraftLifecycleSignals({
   draftInput,
   draftDocument,
-  internalGenerationTemplate$,
   internalAttachments$,
   internalVoiceClipIds$,
   internalDragOver$,
@@ -1110,7 +1104,6 @@ function createDraftLifecycleSignals({
 }: {
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-  internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   internalDragOver$: State<boolean>;
@@ -1123,7 +1116,6 @@ function createDraftLifecycleSignals({
     set(draftInput.setInput$, "");
     set(draftDocument.setRestoredUserMessage$, null);
     set(draftDocument.setEditorDocument$, null);
-    set(internalGenerationTemplate$, undefined);
     const attachments = get(internalAttachments$);
     for (const attachment of attachments) {
       set(attachment.cancel$);
@@ -1141,7 +1133,6 @@ function createDraftLifecycleSignals({
     ({ set }, value: DraftSeed, signal: AbortSignal): Promise<boolean> => {
       signal.throwIfAborted();
       set(draftDocument.setEditorDocument$, null);
-      set(internalGenerationTemplate$, value.generationTemplate);
       set(internalAttachments$, value.attachments);
       set(
         internalVoiceClipIds$,
@@ -1167,14 +1158,12 @@ function createComposerDraftPrepend(
   {
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$,
     internalVoiceClipIds$,
     seed$,
   }: {
     draftInput: ReturnType<typeof createDraftInputSignals>;
     draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-    internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
     internalAttachments$: State<ChatAttachment[]>;
     internalVoiceClipIds$: State<readonly string[]>;
     clear$: Command<void, []>;
@@ -1185,7 +1174,7 @@ function createComposerDraftPrepend(
   } | null>,
 ) {
   return command(
-    ({ get, set }, value: ChatThreadDraft, signal: AbortSignal) => {
+    ({ get, set }, value: ChatThreadDraftRequest, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (!value.draftUserMessage) {
         throw new Error("Missing suggestion composer document");
@@ -1193,12 +1182,10 @@ function createComposerDraftPrepend(
       const voiceClipIds = get(internalVoiceClipIds$);
       const hadLocalDraft =
         get(draftInput.hasLocalInput$) ||
-        get(internalGenerationTemplate$) !== undefined ||
         get(internalAttachments$).length > 0 ||
         voiceClipIds.length > 0;
       const current =
         set(draftDocument.readEditorDocument$)?.toMessageDocument({
-          selectedTemplate: get(internalGenerationTemplate$),
           voiceClipIds,
         }) ??
         set(draftDocument.peekRestoredUserMessage$) ??
@@ -1241,7 +1228,6 @@ function createComposerDraftPrepend(
           suggestionDirection: value.suggestionPreset
             ? { ...value.suggestionPreset, direction_type: "preset" }
             : undefined,
-          generationTemplate: get(internalGenerationTemplate$),
           attachments: [
             ...get(internalAttachments$),
             ...(value.draftAttachments ?? []).map(createRestoredAttachment),
@@ -1253,27 +1239,9 @@ function createComposerDraftPrepend(
   );
 }
 
-function createComposerDraftReconcile(
-  internalAttachments$: State<ChatAttachment[]>,
-  reconcileRestoredAttachments$: Command<
-    Promise<boolean>,
-    [readonly ChatAttachment[], AbortSignal]
-  >,
-) {
-  return command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    return set(
-      reconcileRestoredAttachments$,
-      get(internalAttachments$),
-      signal,
-    );
-  });
-}
-
 function createComposerDraftHandoffSignals({
   draftInput,
   draftDocument,
-  internalGenerationTemplate$,
   internalAttachments$,
   internalVoiceClipIds$,
   clear$,
@@ -1282,7 +1250,6 @@ function createComposerDraftHandoffSignals({
 }: {
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-  internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   clear$: Command<void, []>;
@@ -1292,9 +1259,15 @@ function createComposerDraftHandoffSignals({
     [readonly ChatAttachment[], AbortSignal]
   >;
 }) {
-  const reconcileComposerDraft$ = createComposerDraftReconcile(
-    internalAttachments$,
-    reconcileRestoredAttachments$,
+  const reconcileComposerDraft$ = command(
+    ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return set(
+        reconcileRestoredAttachments$,
+        get(internalAttachments$),
+        signal,
+      );
+    },
   );
   const composerDraftHandoffState$ = state<{
     readonly needsRemoteMerge: boolean;
@@ -1310,7 +1283,6 @@ function createComposerDraftHandoffSignals({
     {
       draftInput,
       draftDocument,
-      internalGenerationTemplate$,
       internalAttachments$,
       internalVoiceClipIds$,
       clear$,
@@ -1368,7 +1340,6 @@ function createComposerDraftHandoffSignals({
               suggestionDirection: get(draftInput.suggestionDirection$),
               content: mergedContent,
               userMessage: mergedDocument,
-              generationTemplate: get(internalGenerationTemplate$),
               attachments: [
                 ...get(internalAttachments$),
                 ...restored.attachments.map(createRestoredAttachment),
@@ -1538,21 +1509,9 @@ export function createDraftSignals(): DraftSignals {
   const threadIdentity = createDraftThreadIdentitySignals();
   const draftDocument = createDraftDocumentSignals();
   const draftInput = createDraftInputSignals(draftDocument);
-  const internalGenerationTemplate$ = state<
-    GenerationTemplateRequest | undefined
-  >(undefined);
   const draftAttachments = createDraftAttachmentSignals();
   const voiceClips = createDraftVoiceClipSignals();
   const internalDragOver$ = state(false);
-
-  const generationTemplate$ = computed((get) => {
-    return get(internalGenerationTemplate$);
-  });
-  const setGenerationTemplate$ = command(
-    ({ set }, value: GenerationTemplateRequest | undefined) => {
-      set(internalGenerationTemplate$, value);
-    },
-  );
 
   const dragOver$ = computed((get) => {
     return get(internalDragOver$);
@@ -1564,7 +1523,6 @@ export function createDraftSignals(): DraftSignals {
   const { clear$, seed$ } = createDraftLifecycleSignals({
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$: draftAttachments.internalAttachments$,
     internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     internalDragOver$,
@@ -1581,7 +1539,6 @@ export function createDraftSignals(): DraftSignals {
   } = createComposerDraftHandoffSignals({
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$: draftAttachments.internalAttachments$,
     internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     clear$,
@@ -1601,8 +1558,6 @@ export function createDraftSignals(): DraftSignals {
     peekRestoredUserMessage$: draftDocument.peekRestoredUserMessage$,
     readEditorDocument$: draftDocument.readEditorDocument$,
     setEditorDocument$: draftDocument.setEditorDocument$,
-    generationTemplate$,
-    setGenerationTemplate$,
     ...draftAttachments.signals,
     ...voiceClips.signals,
     dragOver$,

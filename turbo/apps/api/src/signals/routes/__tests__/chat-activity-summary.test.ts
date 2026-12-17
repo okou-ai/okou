@@ -1,3 +1,7 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { sandboxNodeRoutes } from "../sandbox-node";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -32,16 +36,18 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 
 describe("thread activity summary", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
+  const sandbox = setupAppWithRoutes({ context, routes: sandboxNodeRoutes })(
+    nodeTunnelContract,
+  );
   const summaryClient = setupAppWithRoutes({
     context,
     routes: chatThreadActivitySummaryRoutes,
@@ -57,20 +63,19 @@ describe("thread activity summary", () => {
 
   function mockSummaryModel(
     handler: (
-      request: ReturnType<typeof vertexTextRequest>,
+      request: ReturnType<typeof openRouterTextRequest>,
     ) => Response | Promise<Response>,
   ) {
-    mockGoogleText();
-    const requests: ReturnType<typeof vertexTextRequest>[] = [];
+    const requests: ReturnType<typeof openRouterTextRequest>[] = [];
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const parsed = vertexTextRequest(await request.json(), request.url);
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        const parsed = openRouterTextRequest(await request.json());
         const userText =
           parsed.messages.find((entry) => {
             return entry.role === "user";
           })?.content ?? "";
         if (!userText.trimStart().startsWith("{")) {
-          return vertexTextResponse("Launch checklist");
+          return openRouterTextResponse("Launch checklist");
         }
         requests.push(parsed);
         return await handler(parsed);
@@ -155,12 +160,216 @@ describe("thread activity summary", () => {
     );
   }
 
+  it("returns a scoped task snapshot for the wide chat Beta without forwarding command text", async () => {
+    const run = await startTrackedRun();
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: run.actor.userId, orgId: run.actor.orgId! },
+      { [FeatureSwitchKey.ChatRunActivity]: true },
+    );
+    const tasks = [
+      { id: "search", label: "Check release notes", status: "inProgress" },
+    ];
+    const requests: string[] = [];
+    const connectionId = randomUUID();
+    let ready = false;
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          if (!ready) {
+            return HttpResponse.json({ revision: "empty", entries: [] });
+          }
+          return HttpResponse.json({
+            revision: "live-panel",
+            entries: [
+              {
+                sequence: 1,
+                index: 0,
+                kind: "tool",
+                name: "Bash",
+                callId: "a",
+                excerpt: JSON.stringify({
+                  command: "okou slack search private-pattern",
+                }),
+              },
+              {
+                sequence: 2,
+                index: 0,
+                kind: "result",
+                name: "",
+                callId: "a",
+                excerpt: "private-pattern okou discord list",
+              },
+              {
+                sequence: 3,
+                index: 0,
+                kind: "tool",
+                name: "command",
+                callId: "codex",
+                excerpt: "/bin/bash -lc 'gh pr list --json title'",
+              },
+              {
+                sequence: 4,
+                index: 0,
+                kind: "tool",
+                name: "exec_command",
+                callId: "b",
+                excerpt: JSON.stringify({
+                  cmd: `okou remote exec --connection-id ${connectionId} ls`,
+                }),
+              },
+            ],
+          });
+        },
+      ),
+      http.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        async ({ request }) => {
+          requests.push(await request.text());
+          return HttpResponse.json({
+            choices: [{ message: { content: JSON.stringify({ tasks }) } }],
+          });
+        },
+      ),
+    );
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    const body = { nativePlan: false };
+    const empty = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(empty.body.current).toBeNull();
+    expect(requests).toHaveLength(0);
+    ready = true;
+    const response = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    const current = response.body.current;
+    expect(current?.panel).toStrictEqual({
+      tasks,
+      connectors: [],
+      connections: [],
+    });
+    expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
+    expect(requests[0]).not.toContain("private-pattern");
+    const unchanged = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { ...body, previous: current ?? undefined },
+      }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    const native = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(native.body.current?.panel.tasks).toStrictEqual([]);
+    await accept(
+      sandbox.sandboxActivity({
+        headers: fixture.sessionHeaders(run.actor),
+        body,
+      }),
+      [403, 401],
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  it("spends one inference per revision after a native plan clears and respects disabling the Beta", async () => {
+    const run = await startTrackedRun();
+    const actor = { userId: run.actor.userId, orgId: run.actor.orgId! };
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: true,
+    });
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    let revision = 1;
+    let attempts = 0;
+    const tasks = [
+      { id: "verify", label: "Verify the release", status: "inProgress" },
+    ];
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          return HttpResponse.json({
+            revision: String(revision),
+            entries: [
+              {
+                sequence: revision,
+                index: 0,
+                kind: "message",
+                name: "",
+                callId: "",
+                excerpt:
+                  revision === 1
+                    ? "Inspecting the release"
+                    : "Checking release notes",
+              },
+            ],
+          });
+        },
+      ),
+      http.post("https://openrouter.ai/api/v1/chat/completions", () => {
+        attempts++;
+        return HttpResponse.json({
+          choices: [
+            {
+              message: {
+                content: attempts === 1 ? "invalid" : JSON.stringify({ tasks }),
+              },
+            },
+          ],
+        });
+      }),
+    );
+    const plan = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(plan.body.current?.panel.tasks).toStrictEqual([]);
+    const failed = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { nativePlan: false, previous: plan.body.current ?? undefined },
+      }),
+      [200],
+    );
+    expect(failed.body.current?.panel.tasks).toStrictEqual([]);
+    const body = {
+      nativePlan: false,
+      previous: failed.body.current ?? undefined,
+    };
+    const unchanged = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    expect(attempts).toBe(1);
+    revision++;
+    const updated = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(updated.body.current?.panel.tasks).toStrictEqual(tasks);
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: false,
+    });
+    await accept(sandbox.sandboxActivity({ headers, body }), [404]);
+    expect(attempts).toBe(2);
+  });
+
   it(
     "chat-activity-summary-004 rejects a superseded run identity before cached or model output",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const first = await startTrackedRun("Start launch checklist");
 
@@ -233,7 +442,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       const teammate = fixture.bdd.user({
@@ -281,7 +490,7 @@ describe("thread activity summary", () => {
         "Checking the remaining tasks",
       ];
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse(lines.join("\n"));
+        return openRouterTextResponse(lines.join("\n"));
       });
       const run = await startTrackedRun();
 
@@ -320,7 +529,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       returnRunnerActivity(run.runId, {
@@ -384,7 +593,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       returnRunnerActivity(run.runId, {
@@ -489,7 +698,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("Preparing the requested checklist");
+        return openRouterTextResponse("Preparing the requested checklist");
       });
       const run = await startTrackedRun();
 
@@ -565,7 +774,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -622,7 +831,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -679,7 +888,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -716,7 +925,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("one\ntwo\nthree\nfour\nfive");
+        return openRouterTextResponse("one\ntwo\nthree\nfour\nfive");
       });
       const run = await startTrackedRun();
 
@@ -752,7 +961,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Should not run");
+        return openRouterTextResponse("Should not run");
       });
       await requestSummary(null, randomUUID(), randomUUID(), [401]);
 
@@ -785,7 +994,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelInputs = mockSummaryModel(() => {
-        return vertexTextResponse("Unexpected summary text");
+        return openRouterTextResponse("Unexpected summary text");
       });
       const run = await startTrackedRun("Review the deployment checklist");
       server.use(
@@ -847,7 +1056,7 @@ describe("thread activity summary", () => {
     async () => {
       const family = "👨‍👩‍👧‍👦";
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse(family.repeat(80));
+        return openRouterTextResponse(family.repeat(80));
       });
       const owner = await publicChatActor(context);
       const { actor } = owner;
@@ -1007,7 +1216,7 @@ describe("thread activity summary", () => {
       const longPrompt = "P".repeat(800);
       const run = await startTrackedRun(longPrompt);
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Reviewing recent tool output");
+        return openRouterTextResponse("Reviewing recent tool output");
       });
 
       const entries = Array.from({ length: 16 }, (_, offset) => {
@@ -1083,7 +1292,7 @@ describe("thread activity summary", () => {
       // The Runner prompt leads with context the member did not type.
       expect(run.execution.prompt).toMatch(/^# Referenced conversations/);
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Comparing launch numbers");
+        return openRouterTextResponse("Comparing launch numbers");
       });
       returnRunnerActivity(run.runId, {
         name: "search",
@@ -1111,7 +1320,7 @@ describe("thread activity summary", () => {
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Should not be called");
+        return openRouterTextResponse("Should not be called");
       });
 
       const makeEntry = (sequence: number, excerpt: string) => {
@@ -1195,11 +1404,10 @@ describe("thread activity summary", () => {
 
   it("pf-350 hides another member's, another workspace's, or a missing thread's follow-up before asking the model", async () => {
     const modelCalls: string[] = [];
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, ({ request }) => {
+      http.post(OPENROUTER_URL, ({ request }) => {
         modelCalls.push(request.url);
-        return vertexTextResponse(
+        return openRouterTextResponse(
           JSON.stringify({ prompt: "Should never be requested", kind: "talk" }),
         );
       }),

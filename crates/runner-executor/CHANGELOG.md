@@ -1,5 +1,113 @@
 # Changelog
 
+## [0.36.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.1...runner-executor-v0.36.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
+## [0.36.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.0...runner-executor-v0.36.1) (2026-12-17)
+
+## [0.36.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.8...runner-executor-v0.36.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.35.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.7...runner-executor-v0.35.8) (2026-12-17)
+
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.6...runner-executor-v0.35.7) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.35.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.5...runner-executor-v0.35.6) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.35.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.4...runner-executor-v0.35.5) (2026-12-16)
+
+## [0.35.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.3...runner-executor-v0.35.4) (2026-12-16)
+
+## [0.35.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.2...runner-executor-v0.35.3) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.35.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.1...runner-executor-v0.35.2) (2026-12-16)
+
+## [0.35.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.0...runner-executor-v0.35.1) (2026-12-16)
+
+## [0.35.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.34.0...runner-executor-v0.35.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+## [0.34.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.1...runner-executor-v0.34.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+## [0.33.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.0...runner-executor-v0.33.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **rust:** return typed failures from guest instruction application ([#56723](https://github.com/okou-ai/okou/issues/56723)) ([3ef858d](https://github.com/okou-ai/okou/commit/3ef858d14d422aca48637d0e46b4e880ab142bb4))
+
+## [0.33.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.15...runner-executor-v0.33.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+## [0.32.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.14...runner-executor-v0.32.15) (2026-12-15)
+
+## [0.32.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.13...runner-executor-v0.32.14) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
+## [0.32.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.12...runner-executor-v0.32.13) (2026-12-15)
+
+## [0.32.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.11...runner-executor-v0.32.12) (2026-12-15)
+
+## [0.32.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.10...runner-executor-v0.32.11) (2026-12-14)
+
+## [0.32.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.9...runner-executor-v0.32.10) (2026-12-14)
+
+## [0.32.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.8...runner-executor-v0.32.9) (2026-12-14)
+
+## [0.32.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.7...runner-executor-v0.32.8) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.32.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.6...runner-executor-v0.32.7) (2026-12-13)
 
 ## [0.32.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.5...runner-executor-v0.32.6) (2026-12-13)

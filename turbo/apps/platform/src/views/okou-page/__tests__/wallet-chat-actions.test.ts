@@ -554,6 +554,40 @@ test("wallet-action-card-002 Authorization alone leaves the conversation untouch
   });
   expect(location.pathname).toBe("/chats/" + ATTACHMENT_THREAD_ID);
 });
+test("wallet authorization continues once when a newer notification arrives during a pending read", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let phase: "initial" | "checking" | "authorized" = "initial";
+  context.mocks.api(walletUserContract.connectStatus, async ({ respond }) => {
+    if (phase === "authorized") {
+      return respond(200, { status: "authorized", authorizationId });
+    }
+    if (phase === "checking") {
+      started.resolve();
+      await release.promise;
+    }
+    return respond(200, { status: "pending" });
+  });
+  await readConversation(authorization);
+  click(await findFastControl("link", "Authorize Link wallet"));
+  await screen.findByText("Waiting for authorization");
+  await watching();
+  phase = "checking";
+  change("org_default");
+  await started.promise;
+  phase = "authorized";
+  change("org_default");
+  try {
+    await findFastControl("button", "Continue");
+  } finally {
+    release.resolve();
+  }
+  await expect(findFastControl("button", "Authorized")).resolves.toBeDisabled();
+  await waitFor(() => {
+    return expect(screen.getAllByText(continuation)).toHaveLength(1);
+  });
+});
+
 test("wallet-action-card-001 An authorization notification after subscription attachment continues the owning chat once", async () => {
   const remote = wallet();
   const joining = context.mocks.ably.deferSubscribeOnChannel(
@@ -609,4 +643,21 @@ test("wallet-action-card-019 A new purchase notification after reconnect updates
   change("org_default");
   await screen.findByText("Purchase request continued");
   expect(queryFastControl("button", "Status recorded")).toBeDisabled();
+});
+
+test("a bare Link wallet URL ending in an underscore keeps its signature beside CJK punctuation", async () => {
+  const signedState = "sig_abc_123_";
+  const signedAuthorization = `https://login.link.com/auth?scope=userinfo%3Aread&state=${signedState}`;
+  context.mocks.api(walletUserContract.connectStatus, ({ body, respond }) => {
+    return respond(
+      200,
+      body.state === signedState
+        ? { status: "pending" }
+        : { status: "unavailable" },
+    );
+  });
+  await readConversation(`请授权：${signedAuthorization}（完成后继续）`);
+  const authorize = await findFastControl("link", "Authorize Link wallet");
+  safeAction(authorize, signedAuthorization);
+  expect(screen.getByText(/（完成后继续）/)).toBeInTheDocument();
 });

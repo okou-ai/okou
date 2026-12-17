@@ -57,7 +57,7 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
       result.jobId,
       set(
         executeOnboardingRecommendationWork$,
-        { jobId: result.jobId, maxJobs: 1 },
+        { jobId: result.jobId },
         AbortSignal.timeout(48_000),
       ),
     ),

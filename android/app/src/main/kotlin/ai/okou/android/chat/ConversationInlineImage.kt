@@ -12,8 +12,13 @@ import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
-import ai.okou.android.artifacts.isExternalVideoSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -87,10 +92,11 @@ private val imageCorner = 12.dp
 @Composable
 internal fun InlineArtifactImages.visibleImageState(
     request: InlineImageRequest,
+    fetch: Boolean = true,
 ): InlineImageState? {
-    val interactive = LocalDestinationInteractive.current
-    return remember(this, request, interactive) {
-            if (interactive) observe(request) else observeCached(request)
+    val resumed = rememberDestinationResumed()
+    return remember(this, request, resumed, fetch) {
+            if (resumed && fetch) observe(request) else observeCached(request)
         }
         .collectAsStateWithLifecycle(initialValue = get(request))
         .value
@@ -138,19 +144,23 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
-        val imageOpacity by
+        val reducedMotion = rememberReducedMotion()
+        val targetOpacity = if (bitmap != null) 1f else 0f
+        val shouldAnimate =
+            !reducedMotion && state?.visible == true && state.result?.newlyLoaded == true
+        val animatedOpacity by
             animateFloatAsState(
-                if (bitmap != null) 1f else 0f,
+                targetOpacity,
                 animationSpec =
-                    if (state?.visible == true && state.result?.newlyLoaded == true)
-                        tween(OkouMotion.Short3, easing = OkouMotion.Enter)
+                    if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter)
                     else snap(),
                 label = "Inline image opacity",
             )
+        val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
         val description = alt.ifBlank {
             grant?.filename
                 ?: stringResource(
-                    if (isVideo) R.string.artifact_video else R.string.artifact_image,
+                    if (isVideo) MediaR.string.artifact_video else ArtifactsR.string.artifact_image,
                 )
         }
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
@@ -164,6 +174,7 @@ internal fun ConversationInlineImage(
                 outer != null && links != null -> {
                     { links.open(outer, focusKey) }
                 }
+                !artifacts.canOpenInlineMedia -> null
                 isVideo -> {
                     {
                         (artifacts.openInlineVideo ?: artifacts.openInlineImage ?: artifacts.open)(
@@ -186,7 +197,7 @@ internal fun ConversationInlineImage(
             when (status) {
                 InlineImageStatus.Loading ->
                     stringResource(
-                        if (isVideo) R.string.inline_video_loading
+                        if (isVideo) MediaR.string.inline_video_loading
                         else R.string.inline_image_loading,
                     )
                 InlineImageStatus.Ready -> null
@@ -194,14 +205,14 @@ internal fun ConversationInlineImage(
                     if (isVideo) null else stringResource(R.string.inline_image_no_thumbnail)
                 InlineImageStatus.Unavailable ->
                     stringResource(
-                        if (isVideo) R.string.inline_video_unavailable
+                        if (isVideo) MediaR.string.inline_video_unavailable
                         else R.string.inline_image_unavailable,
                     )
             }
         val actionLabel =
             when {
                 opensLink -> stringResource(R.string.inline_image_open_link)
-                isVideo -> stringResource(R.string.artifact_play)
+                isVideo -> stringResource(MediaR.string.artifact_play)
                 else -> stringResource(R.string.inline_image_view_original)
             }
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
@@ -240,6 +251,8 @@ internal fun ConversationInlineImage(
             }
         }
         val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
+        val interactive = LocalDestinationInteractive.current
+        val latestInteractive by rememberUpdatedState(interactive)
         val visibility = state?.visibility ?: Modifier
         val activation =
             if (action != null)
@@ -249,7 +262,7 @@ internal fun ConversationInlineImage(
                     role = if (opensLink) null else Role.Button,
                     onClickLabel =
                         actionLabel.takeIf { opensLink || showFallbackAction || isVideo },
-                    onClick = action,
+                    onClick = { if (latestInteractive) action() },
                 )
             else if (find != null) Modifier.focusable() else Modifier
         Box(
@@ -261,7 +274,7 @@ internal fun ConversationInlineImage(
                     else Modifier,
                 )
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {
@@ -314,7 +327,8 @@ internal fun ConversationInlineImage(
                     } else if (!narrow) {
                         Icon(
                             painterResource(
-                                if (isVideo) R.drawable.ic_videocam else R.drawable.ic_image,
+                                if (isVideo) MediaR.drawable.ic_videocam
+                                else UiR.drawable.okou_ic_image,
                             ),
                             null,
                             Modifier.size(20.dp),
@@ -330,7 +344,11 @@ internal fun ConversationInlineImage(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
-                    if (statusLabel != null) InlineImageCaption(statusLabel)
+                    val visibleStatusLabel =
+                        if (narrow && status == InlineImageStatus.Loading) {
+                            stringResource(R.string.inline_image_loading_short)
+                        } else statusLabel
+                    if (visibleStatusLabel != null) InlineImageCaption(visibleStatusLabel)
                     if (showFallbackAction && (!playableVideo || !narrow)) {
                         InlineImageCaption(actionLabel, isAction = true)
                     }
@@ -345,7 +363,7 @@ internal fun ConversationInlineImage(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_open_in_new),
+                        painterResource(UiR.drawable.okou_ic_open_in_new),
                         null,
                         Modifier.size(16.dp),
                         tint = colors.onSurface,
@@ -357,8 +375,7 @@ internal fun ConversationInlineImage(
 }
 
 private fun isKnownInlineVideoSource(source: String): Boolean {
-    if (isExternalVideoSource(source)) return true
-    if (parseMessageArtifact(source)?.kind == ArtifactKind.Video) return true
+    if (parsePreviewTarget(source).isVideo) return true
     val filename = source.substringBefore('#').substringAfterLast('/')
     return fileArtifactKind("", filename) == ArtifactKind.Video
 }

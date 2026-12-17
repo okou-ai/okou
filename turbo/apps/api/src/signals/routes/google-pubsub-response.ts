@@ -1,10 +1,6 @@
 import type { GooglePubSubResult } from "../services/google-pubsub.service";
 
-export function googlePubSubResponse(
-  result:
-    | GooglePubSubResult
-    | { readonly kind: "retryable_error"; readonly message: string },
-): Response {
+export function googlePubSubResponse(result: GooglePubSubResult): Response {
   switch (result.kind) {
     case "ok": {
       return Response.json({
@@ -20,12 +16,8 @@ export function googlePubSubResponse(
     case "bad_request": {
       return Response.json({ error: result.message }, { status: 400 });
     }
-    case "config_error":
-    case "retryable_error": {
+    case "config_error": {
       return Response.json({ error: result.message }, { status: 503 });
-    }
-    case "run_error": {
-      return Response.json({ error: result.message }, { status: 429 });
     }
   }
 }

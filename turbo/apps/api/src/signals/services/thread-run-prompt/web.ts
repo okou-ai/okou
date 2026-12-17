@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createDeviceMentionPrompt } from "../device-mention.service";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { db$ } from "../../external/db";
@@ -16,7 +19,10 @@ import {
   buildWebChatAppendSystemPrompt,
   buildWebChatTurnContext,
 } from "../web-chat-session-prompt.service";
-import type { RunPrompt } from "../run-prompt-and-skills";
+import {
+  CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT,
+  type RunPrompt,
+} from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 import type { ThreadProjectContext } from "../thread-project-context.service";
 import {
@@ -27,9 +33,6 @@ import {
   createWorkspaceMentionPrompt,
   type WorkspaceMentionInput,
 } from "../workspace-mention.service";
-
-const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
-  "If you use the built-in image generation tool and it saves generated output image file(s) to local paths, upload each output file you intend to show with `okou web upload-file -f <path>` before telling the web chat user the image is available. Quote the path when needed. Do not provide only sandbox-local paths, because users cannot open local files.";
 
 // Only claimed user messages and visible assistant output belong in a fork.
 // Read newest-first so long histories retain the reply the member chose.
@@ -115,7 +118,7 @@ function formatForkHistory(
 export function createWebThreadPrompt(
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
   featureSwitches$: Computed<Promise<BootstrapFeatureSwitchContext>>,
-  framework$: Computed<Promise<LaunchFramework>>,
+  framework$: Computed<Promise<LaunchFramework | "pi">>,
   projectContext$: Computed<Promise<ThreadProjectContext | null>>,
   actor: { readonly orgId: string; readonly userId: string },
 ): Computed<Promise<RunPrompt | null>> {
@@ -171,12 +174,14 @@ export function createWebThreadPrompt(
       projectContext,
       artifactPrompt,
       forkHistory,
+      devicePrompt,
     ] = await Promise.all([
       get(framework$),
       get(featureSwitches$),
       get(projectContext$),
       get(artifactPrompt$),
       get(forkHistory$),
+      get(createDeviceMentionPrompt({ ...actor, document: message })),
     ]);
     const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
     const triggerSource =
@@ -204,12 +209,20 @@ export function createWebThreadPrompt(
           projection.agentPrompt,
           artifactPrompt,
           workspaceMentionPrompt,
+          devicePrompt,
         ]
           .filter(Boolean)
           .join("\n\n"),
       },
       systemPromptVariables: {
-        ...(framework === "codex" && pickedEvent.chatThreadId
+        ...(isFeatureEnabled(FeatureSwitchKey.ChatForms, featureSwitchContext)
+          ? {
+              chatForms:
+                "For structured input, use `okou chat form --help` and return the form URL verbatim on its own line. Use one form per question set. Never collect secrets or replace required approvals with a form.",
+            }
+          : {}),
+        ...((framework === "codex" || framework === "pi") &&
+        pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }
           : {}),
         integrationContext: buildWebChatAppendSystemPrompt({
@@ -234,11 +247,10 @@ function buildProjectContext(context: ThreadProjectContext | null): string {
   const { current } = context;
   return [
     "# Current Run Project context",
-    "This block replaces Project context from earlier rounds. Membership is resolved for this Run; later changes apply to the next Run.",
     current
       ? `Current Project: ${JSON.stringify(current.name)} (PROJECT_ID=${current.id})`
       : "This conversation is currently unassigned to a Project.",
-    "Discover all related conversations with `okou chat list --project-id <PROJECT_ID> --limit all --json`, including your authorized archived and muted chats. Read relevant history with `okou chat messages --thread-id <id> --output-dir /tmp/okou-chat-history`. Check current availability with `okou project get <PROJECT_ID> --json`. Each call checks ownership and membership. A mention does not move this conversation, change its execution context, or grant access to accounts, credentials, Instructions or private data.",
+    "For related chats use `okou chat list --project-id <PROJECT_ID> --limit all --json`. A mention does not move a chat or grant access.",
   ].join("\n\n");
 }
 

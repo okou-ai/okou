@@ -14,6 +14,7 @@ import {
   type CreateAgentSessionFromServicesOptions,
   type SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
 import { isAutoRunPreset } from "@okouai/core/auto-run-model";
 import { join } from "node:path";
 import { createPiMemoryReader } from "./memory-reader-node";
@@ -113,6 +114,7 @@ function recordConfiguredThinkingLevel(
 }
 
 interface PiAgentSessionRuntimeArgs {
+  readonly recoverHistory?: boolean;
   readonly cwd: string;
   readonly agentDir: string;
   readonly sessionManager: SessionManager;
@@ -168,7 +170,9 @@ export async function createPiAgentSessionForRuntime(
   );
   // Discovery snapshots contain resources, never personal Memory. Guest has
   // already materialized this Run's selected member version.
-  const memory = await createPiMemoryReader(join(args.agentDir, "memory"));
+  const memory = await createPiMemoryReader(
+    join(args.agentDir, "..", "..", ".agents", "memory"),
+  );
   process.stderr.write(
     `${JSON.stringify({ type: "pi_memory_read", ...memory.observation })}\n`,
   );
@@ -301,10 +305,13 @@ export async function createPiAgentSessionForRuntime(
 function prepareModelAndPrompt(args: PiAgentSessionRuntimeArgs) {
   const appendSystemPrompt =
     args.appendSystemPrompt === null ? [] : [args.appendSystemPrompt];
-  const systemPrompt = buildOkouHarnessSystemPrompt(
+  const harness = buildOkouHarnessSystemPrompt(
     okouHarnessToolPrompts(args.cwd),
     args.sessionRole,
   );
+  const systemPrompt = args.recoverHistory
+    ? `${harness}\n\n${NATIVE_CONTEXT_RECOVERY_PROMPT}`
+    : harness;
   // Passing `appendSystemPrompt` at all replaces the official loader's own
   // append-block discovery, so an empty array must omit the key entirely or a
   // Sandbox session silently stops loading its APPEND_SYSTEM.md.

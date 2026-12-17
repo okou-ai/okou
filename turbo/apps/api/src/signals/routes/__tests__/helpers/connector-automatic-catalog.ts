@@ -1,3 +1,4 @@
+import { mcpEndpointFirewallBase } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../../test-fixtures/connector-catalog";
 
 export function automaticMcpCatalogFixture(
@@ -14,19 +15,16 @@ export function automaticMcpCatalogFixture(
   const connector = API_TEST_CONNECTOR_CATALOG.connectors.find((entry) => {
     return entry.slug === slug;
   });
-  if (!connector?.mcp || connector.firewall.kind !== "generated") {
-    throw new Error("Expected the shared automatic MCP connector");
+  const server = connector?.firewall.servers?.[0];
+  if (!server) {
+    throw new Error("Expected the shared automatic MCP server");
   }
-  const api = connector.firewall.config.apis[0];
-  if (!api) {
-    throw new Error("Expected the shared automatic MCP firewall");
-  }
-  const firewallAuthHeaders = { ...api.auth.headers };
+  const firewallAuthHeaders = { ...server.auth.headers };
   return {
     slug,
     methodId: "smart-connect",
-    endpoint: connector.mcp.endpoint,
-    firewallBase: api.base,
+    endpoint: server.endpoint,
+    firewallBase: mcpEndpointFirewallBase(server.endpoint),
     firewallAuthHeaders,
     target: { kind: "builtin" as const, connectorSlug: slug },
   };

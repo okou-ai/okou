@@ -147,6 +147,43 @@ test("chat-session-output-stream-011 completing the run ends its live subscripti
   expect(screen.getByText("The complete report")).toBeVisible();
 });
 
+test("Streaming code stays copyable and gains syntax highlighting on closure or persistence", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const wire = await conversation();
+  const first = "```ts\nconst amount = 42;";
+  const keyword = { selector: "pre code span" };
+  wire.chunk(first);
+  await waitFor(() => {
+    expect(document.querySelector("pre code")).toHaveTextContent(
+      "const amount = 42;",
+    );
+  });
+  expect(screen.queryByText("const", keyword)).not.toBeInTheDocument();
+  click(screen.getByLabelText("Copy to clipboard"));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual(["const amount = 42;\n"]);
+  });
+
+  const next = "\n```\n\n~~~ts\nlet total = amount;";
+  wire.chunk(next);
+  await screen.findByText("let total = amount;");
+  expect(screen.getByText("const", keyword)).toBeInTheDocument();
+  expect(screen.queryByText("let", keyword)).not.toBeInTheDocument();
+
+  wire.persist(first + next);
+  await screen.findByText("let", keyword);
+  expect(screen.getByText("const", keyword)).toBeInTheDocument();
+});
+
+test("Plain streamed text becomes a mail link when the address arrives", async () => {
+  const wire = await conversation();
+  wire.chunk("Contact ops");
+  await screen.findByText("Contact ops");
+  wire.chunk("+team@example.org");
+  const link = await findFastControl("link", "ops+team@example.org");
+  expect(link).toHaveAttribute("href", "mailto:ops+team@example.org");
+});
+
 test("A completed reply replaces an abandoned live preview in the main response", async () => {
   const api = await conversation();
   api.nextBlock("I will check the");
@@ -289,6 +326,7 @@ test("A returning conversation reacquires live output after its reader left for 
   const session = await conversation();
   session.chunk("Ready at platform nine.");
   await screen.findByText("Ready at platform nine.");
+  session.chunk(" Stand by.");
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   await waitFor(() => {
@@ -313,6 +351,7 @@ async function pendingReport() {
 
 test("chat-session-output-stream-002 A durable report ignores a late live fragment before completion", async () => {
   const events = await pendingReport();
+  events.chunk(" Checking totals.");
   events.persist("The complete report");
   await screen.findByText("The complete report");
   act(() => {
@@ -328,6 +367,39 @@ test("chat-session-output-stream-002 A durable report ignores a late live fragme
   expect(
     screen.queryByText(/Preparing the report|Additional figures/),
   ).not.toBeInTheDocument();
+});
+
+test("A burst of 100 fragments shows the full ordered reply before persistence", async () => {
+  const events = await pendingReport();
+  const fragments = Array.from({ length: 99 }, (_, index) => {
+    return ` Item ${index + 1}.`;
+  });
+  // Wait for the last fragment without formatting a DOM error on every
+  // partial render while the realtime queue drains.
+  const lastItem = fragments.at(-1)!;
+  const rendered = context.mocks.deferred<void>();
+  const observer = new MutationObserver(() => {
+    if (!rendered.settled() && document.body.textContent.includes(lastItem)) {
+      rendered.resolve();
+    }
+  });
+  observer.observe(document.body, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  try {
+    for (const fragment of fragments) {
+      events.chunk(fragment);
+    }
+    await rendered.promise;
+  } finally {
+    observer.disconnect();
+  }
+
+  const reply = "Preparing the report." + fragments.join("");
+  expect(screen.getByText(reply)).toBeInTheDocument();
+  expect(events.subscribed()).toBeTruthy();
 });
 
 test("Without a durable event the late fragment extends the visible report", async () => {

@@ -17,7 +17,6 @@ import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -26,8 +25,9 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { createBddApi } from "./helpers/api-bdd";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -42,49 +42,90 @@ const accounts = () => {
 function actor(orgId = `org_${randomUUID()}`, userId = `user_${randomUUID()}`) {
   return { orgId, userId };
 }
-async function signIn(owner: ReturnType<typeof actor>) {
-  await updateFeatureSwitchesForUser(context, owner, {
-    [FeatureSwitchKey.AuditEvents]: true,
-  });
+async function signIn(owner: ReturnType<typeof actor>, tier?: "team" | "pro") {
+  if (tier) {
+    await publicPlanLifecycle(
+      context,
+      createBddApi(context).user(owner),
+      tier,
+    ).update("active");
+  }
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+}
+
+async function addAccount(displayName: string) {
+  const connector = setupApp({ context, routes: builtinConnectorsRoutes })(
+    builtinConnectorManualGrantContract,
+  );
+
+  const response = await accept(
+    connector.connect({
+      headers,
+      params: { connectorSlug: "openai" },
+      body: {
+        authMethod: "api-token",
+        values: { apiKey: randomUUID() },
+        account: { intent: "add", displayName },
+      },
+    }),
+    [200],
+  );
+  return response.body.connectionId;
 }
 
 describe("member audit history", () => {
-  it("gates history reads while continuing to collect newly added accounts", async () => {
-    const owner = actor();
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const connected = await accept(
-      setupApp({ context, routes: builtinConnectorsRoutes })(
-        builtinConnectorManualGrantContract,
-      ).connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-rollout-test-key" },
-          account: { intent: "add", displayName: "Rollout account" },
-        },
-      }),
-      [200],
-    );
-    const hidden = await accept(history().list({ headers, query: {} }), [403]);
-    expect(hidden.headers.get("cache-control")).toBe("no-store");
-    await signIn(owner);
+  it.each(["free", "pro"])(
+    "limits %s history to the latest three events across filters and cursors",
+    async (tier) => {
+      const owner = actor();
+      await signIn(owner, tier === "pro" ? "pro" : undefined);
+      const oldest = await addAccount("Oldest");
+      const second = await addAccount("Second");
+      const third = await addAccount("Third");
+      const newest = await addAccount("Newest");
+      const preview = await accept(
+        history().list({ headers, query: { limit: 100 } }),
+        [200],
+      );
+      expect(preview.body).toMatchObject({
+        events: [
+          { accountId: newest },
+          { accountId: third },
+          { accountId: second },
+        ],
+        nextCursor: null,
+      });
+      const small = await accept(
+        history().list({ headers, query: { limit: 1 } }),
+        [200],
+      );
+      expect(small.body).toMatchObject({
+        events: [{ accountId: newest }],
+        nextCursor: null,
+      });
+      for (const query of [
+        { before: small.body.events[0]?.id },
+        { accountId: oldest },
+      ]) {
+        const result = await accept(history().list({ headers, query }), [200]);
+        expect(result.body).toStrictEqual({ events: [], nextCursor: null });
+      }
+    },
+  );
+
+  it("returns newly connected accounts without caching history", async () => {
+    await signIn(actor());
+    const accountId = await addAccount("Work");
     const visible = await accept(history().list({ headers, query: {} }), [200]);
+    expect(visible.headers.get("cache-control")).toBe("no-store");
     expect(visible.body.events).toStrictEqual([
-      expect.objectContaining({
-        action: "account.connected",
-        accountId: connected.body.connectionId,
-      }),
+      expect.objectContaining({ action: "account.connected", accountId }),
     ]);
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.AuditEvents]: false,
-    });
-    await accept(history().list({ headers, query: {} }), [403]);
   });
 
   it("retains new accounts and changed allow grants after disconnect without exposing credentials", async () => {
     const owner = actor();
-    await signIn(owner);
+    await signIn(owner, "team");
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const secret = `private-api-key-${randomUUID()}`;
     const connected = await accept(
@@ -209,7 +250,6 @@ describe("member audit history", () => {
         headers,
         query: {
           action: "permission.changed",
-          q: UNKNOWN_PERMISSION_GRANT,
           limit: 1,
         },
       }),
@@ -312,7 +352,11 @@ describe("member audit history", () => {
         actorUserId: owner.userId,
         details: {
           displayName: "Production server",
-          permission: "mac",
+          permissions: ["desktop", "exec", "forward", "fs", "resources"].map(
+            (permission) => {
+              return { permission, action: "allow", expiresAt };
+            },
+          ),
           allowed: true,
           expiresAt,
         },
@@ -340,11 +384,19 @@ describe("member audit history", () => {
       { ...owner, email: "member@example.test", orgRole: "org:member" },
       { hostName: "Approval device" },
     );
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params: { deviceId },
+        body: { service: "exec", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
     const approve = () => {
       return devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "mac", action: "approve", threadId: thread.body.id },
+        body: { service: "all", action: "approve", threadId: thread.body.id },
       });
     };
     await accept(approve(), [204]);
@@ -353,14 +405,28 @@ describe("member audit history", () => {
       devices.setServiceAccess({
         headers,
         params: { deviceId },
-        body: { service: "mac", action: "approve", threadId: randomUUID() },
+        body: { service: "all", action: "approve", threadId: randomUUID() },
       }),
       [404],
     );
     const result = await accept(
-      history().list({ headers, query: { deviceId } }),
+      history().list({
+        headers,
+        query: { deviceId, threadId: thread.body.id },
+      }),
       [200],
     );
+    expect(
+      result.body.events[0]?.details.permissions?.map((grant) => {
+        return grant.permission;
+      }),
+    ).toStrictEqual(["desktop", "forward", "fs", "resources"]);
+    const directory = await accept(devices.list({ headers }), [200]);
+    expect(
+      directory.body.devices.find((item) => {
+        return item.id === deviceId;
+      })?.services,
+    ).toContainEqual({ service: "exec", action: "allow", expiresAt: null });
     expect(
       result.body.events.map((event) => {
         return {
@@ -380,7 +446,7 @@ describe("member audit history", () => {
     ]);
   });
 
-  it("filters by actorType, time bounds, and escaped search terms while resolving live device names", async () => {
+  it("filters by actorType and time bounds while resolving live device names", async () => {
     const owner = actor();
     await signIn(owner);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
@@ -410,57 +476,14 @@ describe("member audit history", () => {
         [204],
       );
     }
-    const manual = setupApp({ context, routes: builtinConnectorsRoutes })(
-      builtinConnectorManualGrantContract,
-    );
-    await accept(
-      manual.connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-search-key-1" },
-          account: { intent: "add", displayName: "Billing 100%_Key" },
-        },
-      }),
+    const byDevice = await accept(
+      history().list({ headers, query: { deviceId } }),
       [200],
     );
-    await accept(
-      manual.connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-search-key-2" },
-          account: { intent: "add", displayName: "Billing 1000XKey" },
-        },
-      }),
-      [200],
-    );
-
-    const byWildcardLiteral = await accept(
-      history().list({ headers, query: { q: "100%_key" } }),
-      [200],
-    );
-    expect(byWildcardLiteral.body.events).toHaveLength(1);
-    expect(byWildcardLiteral.body.events[0]?.details.displayName).toBe(
-      "Billing 100%_Key",
-    );
-
-    const byLiveDeviceName = await accept(
-      history().list({ headers, query: { q: "studio mac" } }),
-      [200],
-    );
-    expect(byLiveDeviceName.body.events).toHaveLength(2);
-    for (const event of byLiveDeviceName.body.events) {
+    expect(byDevice.body.events).toHaveLength(2);
+    for (const event of byDevice.body.events) {
       expect(event.deviceName).toBe("Live Studio Mac");
     }
-
-    const byPartialId = await accept(
-      history().list({ headers, query: { q: deviceId.slice(0, 8) } }),
-      [200],
-    );
-    expect(byPartialId.body.events).toHaveLength(2);
 
     const asAgent = await accept(
       history().list({ headers, query: { actorType: "agent" } }),
@@ -479,20 +502,85 @@ describe("member audit history", () => {
       history().list({ headers, query: { until: futureCutoff } }),
       [200],
     );
-    expect(beforeFuture.body.events).toHaveLength(4);
+    expect(beforeFuture.body.events).toHaveLength(2);
 
-    // Peer member in the same workspace cannot search or see the owner's rows.
+    // Peer member in the same workspace cannot see the owner's rows.
     const peer = actor(owner.orgId);
     await signIn(peer);
-    const peerSearch = await accept(
-      history().list({ headers, query: { q: "studio mac" } }),
+    const peerHistory = await accept(
+      history().list({ headers, query: { deviceId } }),
       [200],
     );
-    expect(peerSearch.body.events).toStrictEqual([]);
+    expect(peerHistory.body.events).toStrictEqual([]);
   });
+  it("records only actual default switches and keeps a one-hour grant on the selected account", async () => {
+    await signIn(actor());
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
+    const target = { kind: "builtin", connectorSlug: "openai" } as const;
+    const work = await addAccount("Work");
+    const personal = await addAccount("Personal");
+    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    );
+    await accept(
+      access.updateAccountPolicy({
+        headers,
+        params: { connectionId: personal },
+        body: { target, policy: "allow-1h" },
+      }),
+      [200],
+    );
+    for (const connectionId of [work, personal, personal, work]) {
+      await accept(
+        accounts().setDefault({
+          headers,
+          params: { connectionId },
+          body: { target },
+        }),
+        [200],
+      );
+    }
+    const switches = await accept(
+      history().list({ headers, query: { action: "account.default_changed" } }),
+      [200],
+    );
+    expect(switches.body.events).toMatchObject([
+      { accountId: work, details: { displayName: "Work", isDefault: true } },
+      {
+        accountId: personal,
+        details: { displayName: "Personal", isDefault: true },
+      },
+    ]);
+    const grants = await accept(
+      history().list({ headers, query: { action: "account.access_changed" } }),
+      [200],
+    );
+    expect(grants.body.events).toMatchObject([
+      {
+        accountId: personal,
+        details: { allowed: true, expiresAt: "2026-12-10T09:00:00.000Z" },
+      },
+    ]);
+    mockNow(new Date("2026-12-10T09:00:00.000Z"));
+    const policies = await accept(
+      access.accountPolicies({ headers, query: target }),
+      [200],
+    );
+    expect(policies.body).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ connectionId: personal, enabled: false }),
+        expect.objectContaining({
+          connectionId: work,
+          enabled: true,
+          expiresAt: null,
+        }),
+      ]),
+    );
+  });
+
   it("records account allow transitions and expiry changes once while preserving approval responses", async () => {
     const owner = actor();
-    await signIn(owner);
+    await signIn(owner, "team");
     mockNow(new Date("2026-12-10T08:00:00.000Z"));
     const target = { kind: "builtin", connectorSlug: "openai" } as const;
     const connected = await accept(

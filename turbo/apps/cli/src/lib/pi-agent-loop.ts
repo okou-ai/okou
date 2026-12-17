@@ -1,5 +1,4 @@
-import { mkdir, open, readFile, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 
 import {
   CANONICAL_PI_SESSION_DIR,
@@ -8,7 +7,6 @@ import {
   piModelConfigSchema,
   type PiLaunchPayload,
 } from "@okouai/api-contracts/contracts/runners";
-import { createPiSessionJsonl } from "@okouai/pi-agent-runtime/api";
 import {
   materializePiAgentModelConfig,
   runPiOfficialRpcMode,
@@ -21,6 +19,7 @@ import {
   writePiPreparationTiming,
 } from "./pi-startup-timing";
 
+import { piSubagentRunDirectory } from "./pi-subagents";
 import { piContextService } from "./remote/agent-context";
 import { publishSandbox } from "./remote/sandbox-node";
 import { PI_EFFECTIVE_THINKING_ENV } from "./pi-session-env";
@@ -47,12 +46,14 @@ export function recordPiPreparationTiming(
 
 export interface PiSandboxAgentConfig {
   readonly runId: string;
+  readonly continueSession?: boolean;
   readonly sessionId: string;
   readonly launchPayload: PiLaunchPayload;
   readonly model: PiAgentModelConfig;
   /** guest-agent owns the sandbox operation log and opts this child in. */
   readonly reportPreparationTiming: boolean;
   readonly liveContext?: boolean;
+  readonly piDelegation?: boolean;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -88,80 +89,6 @@ async function readLaunchPayload(
   }
 }
 
-function isPiSessionFileName(name: string, sessionId: string): boolean {
-  if (!name.endsWith(".jsonl")) {
-    return false;
-  }
-  const stem = name.slice(0, -".jsonl".length);
-  return (
-    stem === sessionId ||
-    stem.endsWith(`-${sessionId}`) ||
-    stem.endsWith(`_${sessionId}`)
-  );
-}
-
-/**
- * Open the run's Pi session file, creating a fresh one on the first turn.
- *
- * The Runner restores a resumed session from the execution context's
- * `resumeSession` (inline `sessionHistory` or blob `historyRef`) as
- * `restored-<sessionId>.jsonl`; a reused sandbox keeps the file its previous
- * run appended to. The most recently modified file for the session wins.
- */
-async function resolvePiSessionFile(args: {
-  readonly sessionDir: string;
-  readonly sessionId: string;
-  readonly cwd: string;
-}): Promise<string> {
-  const finish = startPiCliObservation("cli_session_file");
-  let outcome: "success" | "error" = "error";
-  try {
-    const names = await readdir(args.sessionDir).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-          return [];
-        }
-        throw error;
-      },
-    );
-    let latest: { readonly path: string; readonly modifiedAt: number } | null =
-      null;
-    for (const name of names) {
-      if (!isPiSessionFileName(name, args.sessionId)) {
-        continue;
-      }
-      const path = join(args.sessionDir, name);
-      const { mtimeMs } = await stat(path);
-      if (latest === null || mtimeMs > latest.modifiedAt) {
-        latest = { path, modifiedAt: mtimeMs };
-      }
-    }
-    if (latest !== null) {
-      outcome = "success";
-      return latest.path;
-    }
-    const sessionFile = join(args.sessionDir, `${args.sessionId}.jsonl`);
-    await mkdir(args.sessionDir, { recursive: true });
-    const file = await open(sessionFile, "wx", 0o600);
-    try {
-      await file.writeFile(
-        createPiSessionJsonl({
-          cwd: args.cwd,
-          sessionId: args.sessionId,
-          timestamp: new Date().toISOString(),
-        }),
-        "utf8",
-      );
-    } finally {
-      await file.close();
-    }
-    outcome = "success";
-    return sessionFile;
-  } finally {
-    finish(outcome);
-  }
-}
-
 /**
  * Resolve immutable Pi runtime inputs injected by guest-agent.
  *
@@ -186,9 +113,11 @@ export async function piSandboxAgentConfigFromEnv(
     });
     const config = {
       runId,
+      continueSession: env.OKOU_PI_CONTINUE === "true",
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
-      ...(env.OKOU_LIVE_AGENT_CONTEXT === "1" ? { liveContext: true } : {}),
+      ...(env.OKOU_SANDBOX_NODE === "1" ? { liveContext: true } : {}),
+      ...(env.OKOU_PI_DELEGATION === "1" ? { piDelegation: true } : {}),
       reportPreparationTiming: env[PI_PREPARATION_TIMING_ENV] === "1",
       model: await materializeSandboxModel(parsedModel, env),
     };
@@ -239,28 +168,32 @@ async function materializeSandboxModel(
  */
 export async function runPiSandboxAgentLoop(args: {
   readonly config: PiSandboxAgentConfig;
-  readonly cwd?: string;
   readonly agentDir?: string;
   readonly sessionDir?: string;
 }): Promise<void> {
   const sessionDir = args.sessionDir ?? CANONICAL_PI_SESSION_DIR;
-  const cwd = args.cwd ?? process.cwd();
-  const sessionFile = await resolvePiSessionFile({
-    sessionDir,
-    sessionId: args.config.sessionId,
-    cwd,
-  });
+  const cwd = process.cwd();
   return await runPiOfficialRpcMode({
     sessionRole: "parent",
     ...(args.config.liveContext
       ? {
-          onContextReady(read) {
+          onContextReady(read, steer) {
             const controller = new AbortController();
+            let subagentsDirectory: string | undefined;
+            try {
+              subagentsDirectory = piSubagentRunDirectory(args.config.runId);
+            } catch {
+              // Keep optional live subagent progress from affecting context reporting.
+            }
             // Keep optional transport failures off the RPC stdout channel.
             void publishSandbox(
               {
                 ports: [],
-                context: piContextService(read),
+                context: piContextService(
+                  read,
+                  subagentsDirectory,
+                  args.config.piDelegation ? steer : undefined,
+                ),
                 log: console.error,
                 ready: () => {
                   return undefined;
@@ -290,7 +223,7 @@ export async function runPiSandboxAgentLoop(args: {
           },
         }
       : {}),
-    sessionFile,
+    continueSession: args.config.continueSession ?? false,
   });
 }
 

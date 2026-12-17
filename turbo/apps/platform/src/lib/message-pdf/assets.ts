@@ -6,6 +6,7 @@ import { renderMermaidDiagramFile } from "../mermaid-renderer.ts";
 import { prepareSvgImage } from "./svg.ts";
 import type { PdfAssets, PdfRasterImage } from "./types.ts";
 import { imageResourceUrl, readPdfResource } from "./urls.ts";
+import { createHtmlPreviewTemplate } from "../markdown/html-preview.ts";
 import { renderHtmlPreviewImages } from "../markdown/html-preview-image.ts";
 
 async function rasterizeImage(
@@ -73,6 +74,24 @@ async function rasterizeImage(
   };
 }
 
+export function markdownImageSources(tree: Root, baseUrl: string): string[] {
+  const sources = new Set<string>();
+  visit(tree, "element", (node) => {
+    if (node.data?.htmlPreview) {
+      for (const source of createHtmlPreviewTemplate(
+        node.data.htmlPreview,
+        baseUrl,
+      ).images) {
+        sources.add(source);
+      }
+    }
+    if (node.tagName === "img" && typeof node.properties.src === "string") {
+      sources.add(node.properties.src);
+    }
+  });
+  return [...sources];
+}
+
 export async function preparePdfAssets(
   tree: Root,
   imageUrls: ReadonlyMap<string, string>,
@@ -102,7 +121,12 @@ export async function preparePdfAssets(
       if (!htmlPreviews.has(html)) {
         htmlPreviews.set(
           html,
-          await renderHtmlPreviewImages(html, imageUrls, baseUrl, signal),
+          await renderHtmlPreviewImages(
+            node.data.htmlPreview,
+            imageUrls,
+            baseUrl,
+            signal,
+          ),
         );
         signal.throwIfAborted();
       }

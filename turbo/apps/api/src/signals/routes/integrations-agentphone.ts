@@ -50,7 +50,6 @@ import { bodyResultOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
-import { isAgentPhoneApiError } from "../external/agentphone-client";
 import type { RouteEntry } from "../route-entry";
 import {
   consumeAgentPhoneConnectionCode$,
@@ -78,12 +77,11 @@ import {
 import {
   agentPhoneUserLinksForChannel,
   isAgentPhoneMentionText,
+  isAgentPhoneProviderNetworkError,
+  loadAgentPhoneUserLink$,
   type AgentPhoneUserLink,
 } from "../services/agentphone-shared.service";
-import {
-  isWhatsappSupportedHandle,
-  whatsappEnabled$,
-} from "../services/whatsapp-config";
+import { isWhatsappSupportedHandle } from "../services/whatsapp-config";
 import { safeJsonParse, settle, tapError } from "../utils";
 import { integrationsAgentPhoneGroupRoutes } from "./integrations-agentphone-groups";
 
@@ -184,42 +182,20 @@ function isCooldownReservationDenied(error: unknown): boolean {
   );
 }
 
+function agentPhoneStatusError<const S extends 429 | 503>(
+  status: S,
+  code: string,
+  message: string,
+) {
+  return { status, body: { error: { message, code } } };
+}
+
 function notConfigured() {
-  return {
-    status: 503 as const,
-    body: {
-      error: {
-        message: "Phone messaging is not configured",
-        code: "NOT_CONFIGURED",
-      },
-    },
-  };
-}
-
-function unavailable() {
-  return {
-    status: 503 as const,
-    body: {
-      error: {
-        message:
-          "Unable to confirm the verification text was sent. Wait a minute before trying again.",
-        code: "PROVIDER_UNAVAILABLE",
-      },
-    },
-  };
-}
-
-function tooManyVerificationTexts() {
-  return {
-    status: 429 as const,
-    body: {
-      error: {
-        message:
-          "A verification text was recently requested. Wait a minute before trying again.",
-        code: "TOO_MANY_REQUESTS",
-      },
-    },
-  };
+  return agentPhoneStatusError(
+    503,
+    "NOT_CONFIGURED",
+    "Phone messaging is not configured",
+  );
 }
 
 function getAgentPhoneConfig(): AgentPhoneConfig {
@@ -260,10 +236,6 @@ function agentPhoneCooldownKeys(params: {
       `${right.scope}:${right.scopeKey}`,
     );
   });
-}
-
-function isValidPhoneHandle(value: string): boolean {
-  return /^\+[1-9]\d{7,14}$/u.test(value);
 }
 
 function maskPhoneHandle(value: string): string {
@@ -392,10 +364,9 @@ const getConnectStatus$ = computed(async (get) => {
 
 const getLinkStatus$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
-
   const config = getAgentPhoneConfig();
   const [link] = await get(db$)
-    .select()
+    .select({ phoneHandle: agentphoneUserLinks.phoneHandle })
     .from(agentphoneUserLinks)
     .where(
       and(
@@ -405,25 +376,20 @@ const getLinkStatus$ = computed(async (get) => {
     )
     .limit(1);
 
-  if (link) {
-    return {
-      status: 200 as const,
-      body: {
-        linked: true as const,
-        phoneHandle: link.phoneHandle,
-        agentPhoneNumber: config.agentPhoneNumber,
-        configured: config.configured,
-      },
-    };
-  }
-
   return {
     status: 200 as const,
-    body: {
-      linked: false as const,
-      agentPhoneNumber: config.agentPhoneNumber,
-      configured: config.configured,
-    },
+    body: link
+      ? {
+          linked: true as const,
+          phoneHandle: link.phoneHandle,
+          agentPhoneNumber: config.agentPhoneNumber,
+          configured: config.configured,
+        }
+      : {
+          linked: false as const,
+          agentPhoneNumber: config.agentPhoneNumber,
+          configured: config.configured,
+        },
   };
 });
 
@@ -434,19 +400,7 @@ const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notConfigured();
   }
 
-  const [currentLink] = await get(db$)
-    .select({ id: agentphoneUserLinks.id })
-    .from(agentphoneUserLinks)
-    .where(
-      and(
-        eq(agentphoneUserLinks.userId, auth.userId),
-        eq(agentphoneUserLinks.orgId, auth.orgId),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-
-  if (currentLink) {
+  if (await set(loadAgentPhoneUserLink$, auth, signal)) {
     return connectConflict("org-linked");
   }
 
@@ -509,7 +463,14 @@ const sendAgentPhoneVerificationText$ = command(
     signal.throwIfAborted();
     if (!reservation.ok) {
       if (isCooldownReservationDenied(reservation.error)) {
-        return { ok: false as const, response: tooManyVerificationTexts() };
+        return {
+          ok: false as const,
+          response: agentPhoneStatusError(
+            429,
+            "TOO_MANY_REQUESTS",
+            "A verification text was recently requested. Wait a minute before trying again.",
+          ),
+        };
       }
       throw reservation.error;
     }
@@ -537,7 +498,14 @@ const sendAgentPhoneVerificationText$ = command(
 
     return sent
       ? { ok: true as const }
-      : { ok: false as const, response: unavailable() };
+      : {
+          ok: false as const,
+          response: agentPhoneStatusError(
+            503,
+            "PROVIDER_UNAVAILABLE",
+            "Unable to confirm the verification text was sent. Wait a minute before trying again.",
+          ),
+        };
   },
 );
 
@@ -553,7 +521,7 @@ const startLink$ = command(async ({ get, set }, signal: AbortSignal) => {
   const phoneHandle = bodyResult.data.phoneHandle
     .trim()
     .replace(/[^\d+]/gu, "");
-  if (!isValidPhoneHandle(phoneHandle)) {
+  if (!isValidAgentPhoneHandle(phoneHandle, APPS_API_CONNECT_CHANNEL)) {
     return badRequestMessage(
       "Enter a phone number with country code, like +1 555 555 1212",
     );
@@ -567,31 +535,36 @@ const startLink$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notConfigured();
   }
 
-  const readDb = get(db$);
-  const [currentLink] = await readDb
-    .select()
+  const existingLinks = await get(db$)
+    .select({
+      orgId: agentphoneUserLinks.orgId,
+      userId: agentphoneUserLinks.userId,
+      phoneHandle: agentphoneUserLinks.phoneHandle,
+    })
     .from(agentphoneUserLinks)
     .where(
-      and(
-        eq(agentphoneUserLinks.userId, auth.userId),
-        eq(agentphoneUserLinks.orgId, auth.orgId),
+      or(
+        and(
+          eq(agentphoneUserLinks.orgId, auth.orgId),
+          eq(agentphoneUserLinks.userId, auth.userId),
+        ),
+        eq(agentphoneUserLinks.phoneHandle, phoneHandle),
       ),
-    )
-    .limit(1);
+    );
   signal.throwIfAborted();
 
-  if (currentLink) {
+  if (
+    existingLinks.some((row) => {
+      return row.orgId === auth.orgId && row.userId === auth.userId;
+    })
+  ) {
     return connectConflict("org-linked");
   }
-
-  const [existingPhoneLink] = await readDb
-    .select()
-    .from(agentphoneUserLinks)
-    .where(eq(agentphoneUserLinks.phoneHandle, phoneHandle))
-    .limit(1);
-  signal.throwIfAborted();
-
-  if (existingPhoneLink) {
+  if (
+    existingLinks.some((row) => {
+      return row.phoneHandle === phoneHandle;
+    })
+  ) {
     return connectConflict("phone-handle-linked");
   }
 
@@ -643,11 +616,10 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(agentphoneUserLinks.userId, auth.userId),
         eq(agentphoneUserLinks.orgId, auth.orgId),
       ),
-    )
-    .returning({ id: agentphoneUserLinks.id });
+    );
   signal.throwIfAborted();
 
-  if (deleted.length === 0) {
+  if ((deleted.rowCount ?? 0) === 0) {
     return notFound("No linked phone number");
   }
 
@@ -723,9 +695,9 @@ const connectAgentPhone$ = command(
       );
     }
 
-    if (result.marketingRewardEventId) {
+    if (result.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
     await publishAgentPhoneUserLinked(auth.userId);
@@ -858,6 +830,7 @@ function extractAgentPhoneIsGroup(
   body: Record<string, unknown>,
   data: Record<string, unknown>,
 ): boolean {
+  const sources = [data, body];
   const groupMarkers = [
     "group",
     "groupId",
@@ -866,38 +839,34 @@ function extractAgentPhoneIsGroup(
     "sender_identifier",
   ];
   if (
-    groupMarkers.some((key) => {
-      return Object.prototype.hasOwnProperty.call(data, key);
-    }) ||
-    groupMarkers.some((key) => {
-      return Object.prototype.hasOwnProperty.call(body, key);
+    sources.some((source) => {
+      return groupMarkers.some((key) => {
+        return Object.prototype.hasOwnProperty.call(source, key);
+      });
     })
   ) {
     return true;
   }
 
-  const explicit =
-    booleanValue(data, ["isGroup", "is_group", "group"]) ??
-    booleanValue(body, ["isGroup", "is_group", "group"]);
-  if (explicit === true) {
+  const boolKeys = ["isGroup", "is_group", "group"];
+  if ((booleanValue(data, boolKeys) ?? booleanValue(body, boolKeys)) === true) {
     return true;
   }
 
+  const typeKeys = ["conversationType", "conversation_type", "chatType"];
   const type = (
-    stringValue(data, ["conversationType", "conversation_type", "chatType"]) ??
-    stringValue(body, ["conversationType", "conversation_type", "chatType"]) ??
+    stringValue(data, typeKeys) ??
+    stringValue(body, typeKeys) ??
     ""
   ).toLowerCase();
   if (["group", "group_chat", "imessage_group"].includes(type)) {
     return true;
   }
 
-  return (
-    arrayValue(data, ["participants", "participantNumbers", "recipients"])
-      .length > 2 ||
-    arrayValue(body, ["participants", "participantNumbers", "recipients"])
-      .length > 2
-  );
+  const participantKeys = ["participants", "participantNumbers", "recipients"];
+  return sources.some((source) => {
+    return arrayValue(source, participantKeys).length > 2;
+  });
 }
 
 function extractAgentPhoneParticipants(
@@ -918,33 +887,26 @@ function extractAgentPhoneMentioned(
   data: Record<string, unknown>,
   messageBody: string,
 ): boolean {
+  const mentionFlagKeys = [
+    "mentioned",
+    "isMentioned",
+    "is_mentioned",
+    "mentionsAgent",
+    "mentions_agent",
+  ];
   const explicit =
-    booleanValue(data, [
-      "mentioned",
-      "isMentioned",
-      "is_mentioned",
-      "mentionsAgent",
-      "mentions_agent",
-    ]) ??
-    booleanValue(body, [
-      "mentioned",
-      "isMentioned",
-      "is_mentioned",
-      "mentionsAgent",
-      "mentions_agent",
-    ]);
+    booleanValue(data, mentionFlagKeys) ?? booleanValue(body, mentionFlagKeys);
   if (explicit !== undefined) {
     return explicit;
   }
 
+  const mentionListKeys = ["mentions", "mentionedUsers", "mentioned_users"];
   return (
-    arrayValue(data, ["mentions", "mentionedUsers", "mentioned_users"]).some(
-      mentionMatchesAgentPhoneHandle,
-    ) ||
-    arrayValue(body, ["mentions", "mentionedUsers", "mentioned_users"]).some(
-      mentionMatchesAgentPhoneHandle,
-    ) ||
-    isAgentPhoneMentionText(messageBody)
+    [data, body].some((source) => {
+      return arrayValue(source, mentionListKeys).some(
+        mentionMatchesAgentPhoneHandle,
+      );
+    }) || isAgentPhoneMentionText(messageBody)
   );
 }
 
@@ -1056,93 +1018,44 @@ function agentPhoneEventRejectionReason(
   return agentPhoneContentRejectionReason(data);
 }
 
-function extractAgentPhoneEvent(
-  body: Record<string, unknown>,
-  webhookId: string | null,
-  channel: AgentPhoneChannel,
-): AgentPhoneMessageEvent | null {
-  const data = valueObject(body.data);
-  const fields = extractAgentPhoneMessageFields(body, data);
+function rejectAgentPhoneWebhookEvent(args: {
+  readonly data: Record<string, unknown>;
+  readonly fields: ReturnType<typeof extractAgentPhoneMessageFields>;
+  readonly webhookId: string | null;
+  readonly channel: AgentPhoneChannel;
+  readonly officialPhoneNumber: string;
+  readonly mediaUrl: string | null;
+}): { readonly kind: "rejected"; readonly response: Response | null } {
+  const { data, fields, webhookId, channel, officialPhoneNumber, mediaUrl } =
+    args;
   const { messageId, agentphoneAgentId, fromNumber, toNumber, messageBody } =
     fields;
-  const group = valueObject(data.group);
-  const mediaUrl = stringValue(data, ["mediaUrl"]) ?? null;
-  const conversationId = stringValue(data, ["conversationId"]) ?? null;
-  const groupId = stringValue(group, ["groupId"]) ?? null;
-  const participantHandles = extractAgentPhoneParticipants(data);
-  const senderHandle = fields.isGroup
-    ? fields.senderIdentifier
-    : fields.fromNumber;
-  const participants =
-    fields.isGroup && senderHandle
-      ? [...new Set([...participantHandles, senderHandle])]
-      : participantHandles;
-  const mentioned = extractAgentPhoneMentioned(body, data, messageBody);
-  const recentHistory = extractAgentPhoneRecentHistory(body, data);
-
-  if (
-    !messageId ||
-    !agentphoneAgentId ||
-    !fromNumber ||
-    !toNumber ||
-    (!messageBody.trim() && !mediaUrl)
-  ) {
-    log.warn("Rejected AgentPhone webhook", {
-      webhookId,
-      channel,
-      isGroup: fields.isGroup,
-      reason: agentPhoneEventRejectionReason(fields, data),
-      hasMessageId: Boolean(messageId),
-      hasAgentId: Boolean(agentphoneAgentId),
-      hasFromNumber: Boolean(fromNumber),
-      hasToNumber: Boolean(toNumber),
-      hasMessageText: Boolean(messageBody.trim()),
-      hasMediaUrl: Boolean(mediaUrl),
-      messageType: agentPhoneWebhookFieldType(data.message),
-      mediaUrlType: agentPhoneWebhookFieldType(data.mediaUrl),
-      mediaUrlsType: agentPhoneWebhookFieldType(data.mediaUrls),
-      mediaUrlsCount: Array.isArray(data.mediaUrls)
-        ? data.mediaUrls.length
-        : null,
-      mediaUrlsNonemptyStringCount: Array.isArray(data.mediaUrls)
-        ? data.mediaUrls.filter((value) => {
-            return typeof value === "string" && Boolean(value.trim());
-          }).length
-        : null,
-    });
-    return null;
-  }
-
-  return {
+  const reason = agentPhoneEventRejectionReason(fields, data);
+  log.warn("Rejected AgentPhone webhook", {
     webhookId,
     channel,
-    messageId,
-    replyToMessageId:
-      stringValue(valueObject(data.replyTo), ["messageId"]) ?? null,
-    conversationId,
-    groupId,
     isGroup: fields.isGroup,
-    participants,
-    senderIdentifier: fields.senderIdentifier ?? null,
-    mentioned,
-    agentphoneAgentId,
-    fromNumber,
-    toNumber,
-    body: messageBody,
-    mediaUrl,
-    receivedAt: parseDate(data.receivedAt) ?? parseDate(body.timestamp),
-    recentHistory,
-  };
-}
-
-function missingAgentPhoneRequiredFieldResponse(
-  body: Record<string, unknown>,
-  channel: AgentPhoneChannel,
-  officialPhoneNumber: string,
-) {
-  const fields = extractAgentPhoneMessageFields(body, valueObject(body.data));
-  const normalizedToNumber = fields.toNumber
-    ? normalizeAgentPhoneHandle(fields.toNumber, "sms")
+    reason,
+    hasMessageId: Boolean(messageId),
+    hasAgentId: Boolean(agentphoneAgentId),
+    hasFromNumber: Boolean(fromNumber),
+    hasToNumber: Boolean(toNumber),
+    hasMessageText: Boolean(messageBody.trim()),
+    hasMediaUrl: Boolean(mediaUrl),
+    messageType: agentPhoneWebhookFieldType(data.message),
+    mediaUrlType: agentPhoneWebhookFieldType(data.mediaUrl),
+    mediaUrlsType: agentPhoneWebhookFieldType(data.mediaUrls),
+    mediaUrlsCount: Array.isArray(data.mediaUrls)
+      ? data.mediaUrls.length
+      : null,
+    mediaUrlsNonemptyStringCount: Array.isArray(data.mediaUrls)
+      ? data.mediaUrls.filter((value) => {
+          return typeof value === "string" && Boolean(value.trim());
+        }).length
+      : null,
+  });
+  const normalizedToNumber = toNumber
+    ? normalizeAgentPhoneHandle(toNumber, "sms")
     : null;
   const normalizedOfficialNumber = normalizeAgentPhoneHandle(
     officialPhoneNumber,
@@ -1153,51 +1066,94 @@ function missingAgentPhoneRequiredFieldResponse(
     normalizedOfficialNumber &&
     normalizedToNumber !== normalizedOfficialNumber
   ) {
-    return null;
+    return { kind: "rejected", response: null };
   }
-
-  const missingField = !fields.messageId
+  const missingField = !messageId
     ? "message id"
-    : !fields.agentphoneAgentId
+    : !agentphoneAgentId
       ? "agent id"
-      : !fields.fromNumber
+      : !fromNumber
         ? "sender identity"
         : !normalizedToNumber
           ? "recipient"
-          : !fields.messageBody.trim() &&
-              !stringValue(valueObject(body.data), ["mediaUrl"])
-            ? "message content"
-            : null;
-  if (!missingField) {
-    return null;
-  }
-
+          : null;
   const eventKind =
     channel === "imessage" && fields.isGroup
       ? "iMessage group"
       : "AgentPhone message";
-  if (missingField === "message content") {
-    const reason = agentPhoneContentRejectionReason(valueObject(body.data));
-    return textResponse(
-      `${eventKind} webhook has no supported message content (${reason})`,
-      500,
-    );
-  }
-  return textResponse(`${eventKind} webhook is missing ${missingField}`, 500);
+  return {
+    kind: "rejected",
+    response: missingField
+      ? textResponse(`${eventKind} webhook is missing ${missingField}`, 500)
+      : textResponse(
+          `${eventKind} webhook has no supported message content (${reason})`,
+          500,
+        ),
+  };
 }
 
-function agentPhoneInvalidEventResponse(
+function parseAgentPhoneWebhookEvent(
   body: Record<string, unknown>,
+  webhookId: string | null,
   channel: AgentPhoneChannel,
   officialPhoneNumber: string,
-) {
-  return (
-    missingAgentPhoneRequiredFieldResponse(
-      body,
+):
+  | { readonly kind: "event"; readonly event: AgentPhoneMessageEvent }
+  | { readonly kind: "rejected"; readonly response: Response | null } {
+  const data = valueObject(body.data);
+  const fields = extractAgentPhoneMessageFields(body, data);
+  const { messageId, agentphoneAgentId, fromNumber, toNumber, messageBody } =
+    fields;
+  const mediaUrl = stringValue(data, ["mediaUrl"]) ?? null;
+
+  if (
+    !messageId ||
+    !agentphoneAgentId ||
+    !fromNumber ||
+    !toNumber ||
+    (!messageBody.trim() && !mediaUrl)
+  ) {
+    return rejectAgentPhoneWebhookEvent({
+      data,
+      fields,
+      webhookId,
       channel,
       officialPhoneNumber,
-    ) ?? okText()
-  );
+      mediaUrl,
+    });
+  }
+
+  const group = valueObject(data.group);
+  const participantHandles = extractAgentPhoneParticipants(data);
+  const senderHandle = fields.isGroup
+    ? fields.senderIdentifier
+    : fields.fromNumber;
+  return {
+    kind: "event",
+    event: {
+      webhookId,
+      channel,
+      messageId,
+      replyToMessageId:
+        stringValue(valueObject(data.replyTo), ["messageId"]) ?? null,
+      conversationId: stringValue(data, ["conversationId"]) ?? null,
+      groupId: stringValue(group, ["groupId"]) ?? null,
+      isGroup: fields.isGroup,
+      participants:
+        fields.isGroup && senderHandle
+          ? [...new Set([...participantHandles, senderHandle])]
+          : participantHandles,
+      senderIdentifier: fields.senderIdentifier ?? null,
+      mentioned: extractAgentPhoneMentioned(body, data, messageBody),
+      agentphoneAgentId,
+      fromNumber,
+      toNumber,
+      body: messageBody,
+      mediaUrl,
+      receivedAt: parseDate(data.receivedAt) ?? parseDate(body.timestamp),
+      recentHistory: extractAgentPhoneRecentHistory(body, data),
+    },
+  };
 }
 
 interface AgentPhoneWebhookConfig {
@@ -1318,58 +1274,36 @@ function classifyAgentPhoneEvent(args: {
   return "accept";
 }
 
+const ADMISSION_ERROR_MESSAGES = Object.freeze({
+  "invalid-recipient": "AgentPhone message webhook has an invalid recipient",
+  "invalid-sender": "AgentPhone message webhook has an invalid sender",
+  "missing-group-id": "iMessage group webhook is missing groupId",
+  "invalid-group-id": "iMessage group webhook has an invalid groupId",
+  "missing-conversation-id": "iMessage group webhook is missing conversationId",
+} as const);
+
 function agentPhoneWebhookAdmissionResponse(args: {
   readonly event: AgentPhoneMessageEvent;
   readonly config: AgentPhoneWebhookConfig;
   readonly channel: AgentPhoneChannel;
   readonly webhookId: string | null;
 }) {
-  switch (classifyAgentPhoneEvent(args)) {
-    case "ignore": {
-      return okText();
-    }
-    case "invalid-recipient": {
-      return textResponse(
-        "AgentPhone message webhook has an invalid recipient",
-        500,
-      );
-    }
-    case "invalid-sender": {
-      return textResponse(
-        "AgentPhone message webhook has an invalid sender",
-        500,
-      );
-    }
-    case "missing-group-id": {
-      return textResponse("iMessage group webhook is missing groupId", 500);
-    }
-    case "invalid-group-id": {
-      return textResponse("iMessage group webhook has an invalid groupId", 500);
-    }
-    case "missing-conversation-id": {
-      return textResponse(
-        "iMessage group webhook is missing conversationId",
-        500,
-      );
-    }
-    case "accept": {
-      return isMissingAgentPhoneGroupTimestamp(args.event)
-        ? textResponse("iMessage group webhook is missing receivedAt", 500)
-        : null;
-    }
+  const verdict = classifyAgentPhoneEvent(args);
+  if (verdict === "ignore") {
+    return okText();
   }
+  if (verdict === "accept") {
+    return args.event.channel === "imessage" &&
+      args.event.isGroup &&
+      args.event.receivedAt === null
+      ? textResponse("iMessage group webhook is missing receivedAt", 500)
+      : null;
+  }
+  return textResponse(ADMISSION_ERROR_MESSAGES[verdict], 500);
 }
 
 function shouldDispatchAgentPhoneEvent(event: AgentPhoneMessageEvent): boolean {
   return !(event.channel === "imessage" && event.isGroup && !event.mentioned);
-}
-
-function isMissingAgentPhoneGroupTimestamp(
-  event: AgentPhoneMessageEvent,
-): boolean {
-  return (
-    event.channel === "imessage" && event.isGroup && event.receivedAt === null
-  );
 }
 
 function isIdlessAgentPhoneTestWebhook(body: Record<string, unknown>): boolean {
@@ -1465,9 +1399,9 @@ const handleAgentPhoneConnectionCode$ = command(
     }
 
     if (result.kind === "linked") {
-      if (result.marketingRewardEventId) {
+      if (result.getStartedTaskEventId) {
         waitUntil(
-          set(refreshGetStartedTask$, result.marketingRewardEventId, signal),
+          set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
         );
       }
       await publishAgentPhoneUserLinked(result.userId);
@@ -1523,13 +1457,13 @@ const handleUnsupportedWhatsappEvent$ = command(
     ) {
       return false;
     }
-    const stored = await set(
+    const shouldDispatch = await set(
       storeInboundAgentPhoneMessage$,
       { event: agentPhoneEventForStorage(event, null) },
       signal,
     );
     signal.throwIfAborted();
-    if (!stored.dispatch) {
+    if (!shouldDispatch) {
       return true;
     }
     const sent = await settle(
@@ -1542,11 +1476,7 @@ const handleUnsupportedWhatsappEvent$ = command(
       signal,
     );
     if (!sent.ok) {
-      if (
-        !isAgentPhoneApiError(sent.error) &&
-        !(sent.error instanceof TypeError) &&
-        !(sent.error instanceof SyntaxError)
-      ) {
+      if (!isAgentPhoneProviderNetworkError(sent.error)) {
         throw sent.error;
       }
       log.warn("Unsupported WhatsApp country reply failed", {
@@ -1576,29 +1506,14 @@ const loadAgentPhoneSenderLink$ = command(
   },
 );
 
-const acceptsWhatsappSender$ = command(
-  async (
-    { set },
-    event: AgentPhoneMessageEvent,
-    userLink: AgentPhoneUserLink | null,
-    signal: AbortSignal,
-  ) => {
-    if (event.channel !== "whatsapp") {
-      return true;
-    }
-    if (userLink) {
-      return await set(
-        whatsappEnabled$,
-        userLink.orgId,
-        userLink.userId,
-        signal,
-      );
-    }
-    // The authenticated connect page owns the feature check for a new sender.
-    // Ordinary messages and slash commands must reach the connection guide.
-    return true;
-  },
-);
+function parseAgentPhoneWebhookBody(rawBody: string) {
+  const jsonBody = safeJsonParse(rawBody);
+  if (jsonBody === undefined) {
+    return null;
+  }
+  const parsed = webhookBodySchema.safeParse(jsonBody);
+  return parsed.success ? parsed.data : null;
+}
 
 const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   const apiStartTime = now();
@@ -1622,17 +1537,10 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     return textResponse("Unauthorized", 401);
   }
 
-  const jsonBody = safeJsonParse(rawBody);
-  if (jsonBody === undefined) {
+  const body = parseAgentPhoneWebhookBody(rawBody);
+  if (!body) {
     return textResponse("Bad Request", 400);
   }
-
-  const parsed = webhookBodySchema.safeParse(jsonBody);
-  if (!parsed.success) {
-    return textResponse("Bad Request", 400);
-  }
-
-  const body = parsed.data;
   const routing = parseAgentPhoneWebhookRouting(
     body,
     request.header("x-webhook-event"),
@@ -1649,14 +1557,16 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const webhookId = request.header("x-webhook-id") ?? null;
-  const event = extractAgentPhoneEvent(body, webhookId, rawChannel);
-  if (!event) {
-    return agentPhoneInvalidEventResponse(
-      body,
-      rawChannel,
-      config.officialPhoneNumber,
-    );
+  const parsedEvent = parseAgentPhoneWebhookEvent(
+    body,
+    webhookId,
+    rawChannel,
+    config.officialPhoneNumber,
+  );
+  if (parsedEvent.kind === "rejected") {
+    return parsedEvent.response ?? okText();
   }
+  const event = parsedEvent.event;
 
   const admissionResponse = agentPhoneWebhookAdmissionResponse({
     event,
@@ -1673,11 +1583,8 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // A group sender never borrows a participant's or route owner's link.
   const userLink = await set(loadAgentPhoneSenderLink$, event, signal);
-  if (!(await set(acceptsWhatsappSender$, event, userLink, signal))) {
-    return okText();
-  }
 
-  const stored = await set(
+  const shouldDispatch = await set(
     storeInboundAgentPhoneMessage$,
     {
       event: agentPhoneEventForStorage(event, userLink),
@@ -1686,7 +1593,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (!stored.dispatch) {
+  if (!shouldDispatch) {
     return okText();
   }
 

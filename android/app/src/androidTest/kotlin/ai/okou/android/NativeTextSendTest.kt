@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.ui.R as UiR
 import android.view.KeyEvent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -107,7 +108,7 @@ class NativeTextSendTest {
                 )
             }
             device.awaitChatList(app)
-            click(R.string.composer_new)
+            click(UiR.string.composer_new)
             scenario.onActivity {
                 val ready =
                     checkNotNull(
@@ -153,15 +154,19 @@ class NativeTextSendTest {
             checkNotNull(device.findObject(send)).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
-            val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+            val back = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
             checkNotNull(device.wait(Until.findObject(back), 10_000)).click()
             device.awaitChatList(app)
-            assertFalse(
-                device.hasObject(
-                    By.pkg(app.packageName).text(app.getString(R.string.chat_untitled)),
-                ),
+            // Only the New chat action should carry that label before creation completes.
+            assertEquals(
+                1,
+                device
+                    .findObjects(
+                        By.pkg(app.packageName).text(app.getString(UiR.string.composer_new)),
+                    )
+                    .size,
             )
-            click(R.string.composer_new)
+            click(UiR.string.composer_new)
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()

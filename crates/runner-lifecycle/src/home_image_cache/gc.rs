@@ -24,14 +24,15 @@ use super::gc_metadata::read_gc_metadata_file;
 use super::gc_pressure::{GcContinuation, GcTarget, HomeCacheReclaimStatus};
 use super::io_context::with_path;
 
-/// An identity/LRU observation; only selected victims need allocation accounting.
+/// The image allocation is a ranking hint. Only selected entries are measured in full.
 pub(super) struct GcCandidate {
     pub(super) cache_key: String,
     pub(super) image_generation: String,
+    pub(super) image_bytes: u64,
     pub(super) prospective_cleanup_bytes: u64,
     file_dev: u64,
     file_ino: u64,
-    pub(super) last_used_at: String,
+    pub(super) last_completed_at: String,
 }
 
 struct GcCacheEntry {
@@ -82,16 +83,17 @@ impl GcCandidate {
     fn from_observation(
         cache_key: String,
         file_metadata: std::fs::Metadata,
-        last_used_at: String,
+        last_completed_at: String,
         image_generation: String,
     ) -> Self {
         Self {
             cache_key,
             image_generation,
+            image_bytes: super::fs::allocated_bytes(&file_metadata),
             prospective_cleanup_bytes: 0,
             file_dev: file_metadata.dev(),
             file_ino: file_metadata.ino(),
-            last_used_at,
+            last_completed_at,
         }
     }
 
@@ -99,7 +101,7 @@ impl GcCandidate {
         self.file_dev == other.file_dev
             && self.file_ino == other.file_ino
             && self.image_generation == other.image_generation
-            && self.last_used_at == other.last_used_at
+            && self.last_completed_at == other.last_completed_at
     }
 }
 
@@ -205,18 +207,17 @@ impl HomeImageCache {
         let inventory_duration = inventory_started.elapsed();
         let entry_count = inventory.candidates.len();
         let mut freed_bytes = inventory.pre_cleanup_freed_bytes;
-        let mut continuation = GcContinuation::new(inventory.candidates, 0);
 
         // No entry lock survives inventory. Revalidate every candidate under
         // its entry owner before evicting an observation publication can replace.
         let stats = self.fs_stats().await?;
         let pressure = self.pressure_thresholds(stats);
-        let budget_gc = entry_count > MAX_HELD_HOME_STATES
-            || (pressure.reserve_feasible && stats.available_bytes < pressure.low_free_bytes);
+        let required = (pressure.reserve_feasible
+            && stats.available_bytes < pressure.low_free_bytes)
+            .then_some(pressure.high_free_bytes);
+        let budget_gc = entry_count > MAX_HELD_HOME_STATES || required.is_some();
         if budget_gc {
-            let required = (pressure.reserve_feasible
-                && stats.available_bytes < pressure.low_free_bytes)
-                .then_some(pressure.high_free_bytes);
+            let mut continuation = GcContinuation::new(inventory.candidates, 0);
             let reason = if required.is_some() {
                 "filesystem_pressure"
             } else {
@@ -490,7 +491,7 @@ impl HomeImageCache {
         let candidate = GcCandidate::from_observation(
             entry.cache_key.clone(),
             current_metadata,
-            metadata.last_used_at,
+            metadata.last_completed_at,
             metadata.image_generation,
         );
         Ok(GcEntryInventory {
@@ -792,7 +793,7 @@ impl HomeImageCache {
         Some(GcCandidate::from_observation(
             entry.cache_key.clone(),
             file_metadata,
-            metadata.last_used_at,
+            metadata.last_completed_at,
             metadata.image_generation,
         ))
     }

@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerDestinationOverlay
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +72,7 @@ class ComposerDestinationOverlayTest {
         compose.setContent {
             val destination =
                 project.value?.let {
-                    ComposerDestination(it, R.drawable.ic_folder, endInset, onSelect)
+                    ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
                 }
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                 MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {

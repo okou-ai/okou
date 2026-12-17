@@ -1,14 +1,12 @@
 import { command } from "ccstate";
-import { and, desc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { uuid } from "zod";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { classifyMessageArtifact } from "@okouai/api-contracts/validators/message-artifact";
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
+import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import {
   hostedDeployments,
@@ -25,6 +23,10 @@ import {
 import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
 import { inferMimetype } from "../../lib/mimetype";
 import { db$, type ReadonlyDb } from "../external/db";
+import {
+  fileOrImageArtifactPredicate,
+  resolveCatalogFileId$,
+} from "./artifact-file-share-access.service";
 import type { ArtifactReferenceRecord } from "./artifact-reference.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
@@ -34,7 +36,6 @@ import {
   googleDriveArtifactStatusLookup$,
 } from "./google-drive-artifact-sync.service";
 import { ownedGoogleDriveThreadContext$ } from "./artifact-google-drive-authorization.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { inspectStoredPresentation$ } from "./presentation-inspection.service";
 
 interface Owner {
@@ -254,14 +255,13 @@ type MessageAddress = NonNullable<ReturnType<typeof messageArtifactAddress>> & {
   readonly record: ArtifactReferenceRecord | null;
 };
 
-const referenceTarget$ = command(
+const resolveReferenceTarget$ = command(
   async (
     { get },
     owner: Owner,
     address: MessageAddress,
     signal: AbortSignal,
   ) => {
-    const db = get(db$);
     const { reference, fileId, record } = address;
     if (reference?.id === null && (!record || record.version === 3)) {
       return null;
@@ -274,7 +274,7 @@ const referenceTarget$ = command(
       if (record.target.kind === "file") {
         targetId = record.target.id;
       } else {
-        const [deployment] = await db
+        const [deployment] = await get(db$)
           .select({
             id: privateHostedDeployments.id,
             siteId: privateHostedDeployments.siteId,
@@ -298,6 +298,24 @@ const referenceTarget$ = command(
     }
     const shareId = record?.version === 1 ? record.shareId : reference?.id;
     return { targetId, siteId, deploymentId, shareId };
+  },
+);
+
+const hostedDeploymentById$ = command(
+  async ({ get }, owner: Owner, id: string, signal: AbortSignal) => {
+    const [dep] = await get(db$)
+      .select({ id: hostedDeployments.id, siteId: hostedDeployments.siteId })
+      .from(hostedDeployments)
+      .where(
+        and(
+          eq(hostedDeployments.id, id),
+          eq(hostedDeployments.orgId, owner.orgId),
+          eq(hostedDeployments.userId, owner.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return dep;
   },
 );
 
@@ -396,13 +414,13 @@ const hostedSiteMessageDetail$ = command(
     args: {
       readonly owner: Owner;
       readonly site: Awaited<ReturnType<typeof siteBy>>[number];
-      readonly deploymentId?: string;
+      readonly deploymentId: string | undefined;
       readonly address: MessageAddress;
     },
     signal: AbortSignal,
   ): Promise<MessageArtifactDetail | null> => {
-    const { owner, site, address } = args;
     const db = get(db$);
+    const { owner, site, deploymentId, address } = args;
     const [catalog] = await catalogBy(
       db,
       owner,
@@ -416,37 +434,32 @@ const hostedSiteMessageDetail$ = command(
       db,
       owner,
       site,
-      args.deploymentId,
+      deploymentId,
       signal,
     );
-    if (!loaded) {
-      return null;
-    }
-    return formatHostedSiteMessageDetail(
-      site,
-      catalog,
-      loaded,
-      address.url.href,
-    );
+    return loaded
+      ? formatHostedSiteMessageDetail(site, catalog, loaded, address.url.href)
+      : null;
   },
 );
 
 const lookupCatalogFileByUrls$ = command(
   async (
-    { get },
-    args: { readonly owner: Owner; readonly urls: readonly string[] },
+    { get, set },
+    owner: Owner,
+    urls: readonly string[],
     signal: AbortSignal,
   ) => {
-    if (args.urls.length === 0) {
+    if (urls.length === 0) {
       return { catalog: undefined, file: undefined };
     }
     const db = get(db$);
     const [catalog] = await catalogBy(
       db,
-      args.owner,
+      owner,
       inArray(
         artifacts.logicalKey,
-        args.urls.map((url) => {
+        urls.map((url) => {
           return `file:${url}`;
         }),
       ),
@@ -455,22 +468,16 @@ const lookupCatalogFileByUrls$ = command(
     if (!catalog || catalog.deletedAt) {
       return { catalog, file: undefined };
     }
-    let resolvedFileId: string | null = null;
-    if (catalog.kind === "file") {
-      resolvedFileId = catalog.entityId;
-    } else if (catalog.kind === "image") {
-      const [img] = await db
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, catalog.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      resolvedFileId = img?.fileId ?? null;
-    }
+    const resolvedFileId = await set(
+      resolveCatalogFileId$,
+      catalog.kind,
+      catalog.entityId,
+      signal,
+    );
     if (!resolvedFileId) {
       return { catalog, file: undefined };
     }
-    const [file] = await fileById(db, args.owner, resolvedFileId);
+    const [file] = await fileById(db, owner, resolvedFileId);
     signal.throwIfAborted();
     return { catalog, file };
   },
@@ -487,26 +494,9 @@ const fileMessageDetail$ = command(
     signal: AbortSignal,
   ): Promise<MessageArtifactDetail | null> => {
     const { owner, file } = args;
-    const db = get(db$);
     const [catalog] = args.catalog
       ? [args.catalog]
-      : await catalogBy(
-          db,
-          owner,
-          or(
-            and(eq(artifacts.kind, "file"), eq(artifacts.entityId, file.id)),
-            and(
-              eq(artifacts.kind, "image"),
-              inArray(
-                artifacts.entityId,
-                db
-                  .select({ id: imageArtifacts.id })
-                  .from(imageArtifacts)
-                  .where(eq(imageArtifacts.fileId, file.id)),
-              ),
-            ),
-          )!,
-        );
+      : await catalogBy(get(db$), owner, fileOrImageArtifactPredicate(file.id));
     signal.throwIfAborted();
 
     // Principle 4: soft-deleting a file artifact in Library keeps the underlying
@@ -524,19 +514,7 @@ const fileMessageDetail$ = command(
         signal,
       ));
     const contentType = file.contentType || inferMimetype(file.filename);
-    const feature = FeatureSwitchKey.PresentationDeliveryActions;
-    const inspect =
-      file.filename.toLowerCase().endsWith(".pptx") &&
-      isFeatureEnabled(
-        feature,
-        await set(
-          loadUserFeatureSwitchContext$,
-          owner.orgId,
-          owner.userId,
-          signal,
-        ),
-      );
-    const presentationInspection = inspect
+    const presentationInspection = file.filename.toLowerCase().endsWith(".pptx")
       ? await set(
           inspectStoredPresentation$,
           { storageKey: file.storageKey, sizeBytes: file.sizeBytes },
@@ -568,54 +546,32 @@ const fileMessageDetail$ = command(
   },
 );
 
-const resolveImmutableDeploymentSite$ = command(
-  async (
-    { get },
-    args: { readonly owner: Owner; readonly siteSlug?: string },
-    signal: AbortSignal,
-  ) => {
-    const dplMatch = args.siteSlug
-      ? IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(args.siteSlug)
-      : null;
-    if (!dplMatch?.[1]) {
-      return undefined;
-    }
-    const [dep] = await get(db$)
-      .select({ id: hostedDeployments.id, siteId: hostedDeployments.siteId })
-      .from(hostedDeployments)
-      .where(
-        and(
-          eq(hostedDeployments.id, dplMatch[1]),
-          eq(hostedDeployments.orgId, args.owner.orgId),
-          eq(hostedDeployments.userId, args.owner.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return dep;
-  },
-);
-
-const resolveOwnedLegacyShareTarget$ = command(
+/** Follow the selected publication to its catalog and current site, each by its own identity. */
+const resolveLegacyShareTarget$ = command(
   async (
     { get, set },
-    args: { readonly owner: Owner; readonly shareId: string },
+    owner: Owner,
+    shareId: string,
     signal: AbortSignal,
-  ) => {
+  ): Promise<{
+    readonly file?: Awaited<ReturnType<typeof fileById>>[number];
+    readonly siteId?: string;
+    readonly deploymentId?: string;
+  }> => {
     const policy = await set(
       probeLegacyArtifactSharePolicy$,
-      { shareId: args.shareId },
+      { shareId },
       signal,
     );
     if (
       !policy ||
-      policy.ownerId !== args.owner.userId ||
-      policy.orgId !== args.owner.orgId
+      policy.ownerId !== owner.userId ||
+      policy.orgId !== owner.orgId
     ) {
       return {};
     }
     if (policy.target.kind === "file") {
-      const [file] = await fileById(get(db$), args.owner, policy.target.id);
+      const [file] = await fileById(get(db$), owner, policy.target.id);
       signal.throwIfAborted();
       return { file };
     }
@@ -623,7 +579,28 @@ const resolveOwnedLegacyShareTarget$ = command(
   },
 );
 
-/** Follow the selected publication to its catalog and current site, each by its own identity. */
+const resolveOwnedSiteForMessage$ = command(
+  async (
+    { get },
+    owner: Owner,
+    target: {
+      readonly siteId?: string;
+      readonly hasFile: boolean;
+      readonly siteSlug?: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const [site] = target.siteId
+      ? await siteBy(db, owner, eq(hostedSites.id, target.siteId))
+      : !target.hasFile && target.siteSlug
+        ? await siteBy(db, owner, eq(hostedSites.publicSlug, target.siteSlug))
+        : [];
+    signal.throwIfAborted();
+    return site;
+  },
+);
+
 export const ownedMessageArtifact$ = command(
   async (
     { get, set },
@@ -631,34 +608,34 @@ export const ownedMessageArtifact$ = command(
     address: MessageAddress,
     signal: AbortSignal,
   ): Promise<MessageArtifactDetail | null> => {
-    const target = await set(referenceTarget$, owner, address, signal);
+    const target = await set(resolveReferenceTarget$, owner, address, signal);
     if (!target) {
       return null;
     }
-    const db = get(db$);
     let { siteId, deploymentId } = target;
-    if (!siteId) {
-      const dep = await set(
-        resolveImmutableDeploymentSite$,
-        { owner, siteSlug: address.siteSlug },
-        signal,
-      );
-      if (dep) {
-        siteId = dep.siteId;
-        deploymentId = dep.id;
-      }
+    const dplId =
+      !siteId && address.siteSlug
+        ? IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(address.siteSlug)?.[1]
+        : undefined;
+    const dep = dplId
+      ? await set(hostedDeploymentById$, owner, dplId, signal)
+      : undefined;
+    if (dep) {
+      siteId = dep.siteId;
+      deploymentId = dep.id;
     }
 
     let [file] =
       target.targetId && uuid().safeParse(target.targetId).success
-        ? await fileById(db, owner, target.targetId)
+        ? await fileById(get(db$), owner, target.targetId)
         : [];
     signal.throwIfAborted();
 
     if (!file && !siteId && target.shareId) {
       const legacy = await set(
-        resolveOwnedLegacyShareTarget$,
-        { owner, shareId: target.shareId },
+        resolveLegacyShareTarget$,
+        owner,
+        target.shareId,
         signal,
       );
       file = legacy.file;
@@ -667,12 +644,16 @@ export const ownedMessageArtifact$ = command(
     }
 
     // Hosted site branch (never uses file-table placeholder rows).
-    const [site] = siteId
-      ? await siteBy(db, owner, eq(hostedSites.id, siteId))
-      : !file && address.siteSlug
-        ? await siteBy(db, owner, eq(hostedSites.publicSlug, address.siteSlug))
-        : [];
-    signal.throwIfAborted();
+    const site = await set(
+      resolveOwnedSiteForMessage$,
+      owner,
+      {
+        siteId,
+        hasFile: Boolean(file),
+        siteSlug: address.siteSlug,
+      },
+      signal,
+    );
     if (site?.deletedAt || (siteId && !site)) {
       return null;
     }
@@ -689,7 +670,8 @@ export const ownedMessageArtifact$ = command(
     if (!file) {
       const resolved = await set(
         lookupCatalogFileByUrls$,
-        { owner, urls: address.urls },
+        owner,
+        address.urls,
         signal,
       );
       catalog = resolved.catalog;
@@ -715,36 +697,12 @@ export const messageArtifactDriveStatus$ = command(
     if (!(await set(ownedGoogleDriveThreadContext$, context, signal))) {
       return null;
     }
-    const db = get(db$);
-    const [file] = await db
-      .select({ id: files.id })
-      .from(files)
-      .where(
-        and(
-          eq(files.id, publicationId),
-          eq(files.orgId, owner.orgId),
-          eq(files.ownerUserId, owner.userId),
-          isNull(files.deletedAt),
-        ),
-      )
-      .limit(1);
+    const [file] = await fileById(get(db$), owner, publicationId);
     signal.throwIfAborted();
-    let driveFileId: string | null = file?.id ?? null;
-    if (!driveFileId) {
-      const [deployment] = await db
-        .select({ id: hostedDeployments.id })
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(hostedDeployments.id, publicationId),
-            eq(hostedDeployments.orgId, owner.orgId),
-            eq(hostedDeployments.userId, owner.userId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      driveFileId = deployment?.id ?? null;
-    }
+    const driveFileId =
+      file?.id ??
+      (await set(hostedDeploymentById$, owner, publicationId, signal))?.id ??
+      null;
     if (!driveFileId) {
       return null;
     }

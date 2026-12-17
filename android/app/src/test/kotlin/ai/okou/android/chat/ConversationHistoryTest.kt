@@ -20,6 +20,7 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
@@ -30,6 +31,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -127,6 +129,81 @@ internal abstract class ConversationHistoryTestFixture {
             return ReadState(CHAT_DATE)
         }
     }
+
+    protected suspend fun TestScope.withHistoryModel(
+        service: ConversationHistoryService = Service(),
+        lease: ChatCacheStore.Lease = cache().open(identity) { true },
+        onFailure: (Exception) -> Unit = {},
+        onRead: () -> Unit = {},
+        precedingReadWrite: (String) -> Job? = { null },
+        wallMillis: () -> Long = System::currentTimeMillis,
+        recentTimelineBudget: Long? = null,
+        runUsageService: ConversationRunUsageService? = null,
+        block: suspend (ConversationHistoryModel, ChatCacheStore.Lease) -> Unit,
+    ): ConversationHistoryModel {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var model: ConversationHistoryModel? = null
+        try {
+            val activeModel =
+                if (recentTimelineBudget != null) {
+                    ConversationHistoryModel(
+                        service,
+                        lease,
+                        backgroundScope,
+                        { true },
+                        onFailure,
+                        onRead,
+                        dispatcher,
+                        precedingReadWrite = precedingReadWrite,
+                        wallMillis = wallMillis,
+                        recentTimelineBudget = recentTimelineBudget,
+                        runUsageService = runUsageService,
+                    )
+                } else {
+                    ConversationHistoryModel(
+                        service,
+                        lease,
+                        backgroundScope,
+                        { true },
+                        onFailure,
+                        onRead,
+                        dispatcher,
+                        precedingReadWrite = precedingReadWrite,
+                        wallMillis = wallMillis,
+                        runUsageService = runUsageService,
+                    )
+                }
+            model = activeModel
+            block(activeModel, lease)
+        } finally {
+            model?.close()
+            lease.close()
+        }
+        return checkNotNull(model)
+    }
+
+    protected fun openLease(
+        store: ChatCacheStore = cache(),
+        scope: WorkspaceIdentity = identity,
+    ): ChatCacheStore.Lease = store.open(scope) { true }
+
+    protected fun ConversationHistoryModel.openVisit(
+        threadId: String = CHAT_PERSONAL,
+    ): ConversationReadSession {
+        open(thread(threadId))
+        return beginCurrentVisit(threadId)
+    }
+
+    protected suspend fun ConversationHistoryModel.openReady(
+        threadId: String = CHAT_PERSONAL,
+    ): ConversationUiState {
+        open(thread(threadId))
+        return uiState.first { it.thread?.id == threadId && it.phase == HistoryPhase.Ready }
+    }
+
+    protected fun ConversationHistoryModel.beginCurrentVisit(
+        threadId: String = CHAT_PERSONAL,
+    ): ConversationReadSession = checkNotNull(beginVisit(threadId, uiState.value.generation))
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -146,27 +223,15 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
                     return ConversationFollowup("Review next steps", ConversationFollowupKind.Talk)
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        suspend fun show(index: Int) {
-            val id = java.util.UUID(0, index.toLong()).toString()
-            model.open(thread(id))
-            model.uiState.first { it.thread?.id == id && it.phase == HistoryPhase.Ready }
-            val visit = checkNotNull(model.beginVisit(id, model.uiState.value.generation))
-            visit.showFollowup("event")
-            visit.followup.first { it?.followup != null }
-            model.endVisit(visit)
-        }
-        try {
+        withHistoryModel(service) { model, _ ->
+            suspend fun show(index: Int) {
+                val id = java.util.UUID(0, index.toLong()).toString()
+                model.openReady(id)
+                val visit = model.beginCurrentVisit(id)
+                visit.showFollowup("event")
+                visit.followup.first { it?.followup != null }
+                model.endVisit(visit)
+            }
             for (index in 1..16) show(index)
             val first = requests.first()
             val second = requests[1]
@@ -177,9 +242,6 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             assertEquals(18, requests.size)
             assertEquals(1, requests.count { it == first })
             assertEquals(2, requests.count { it == second })
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -217,9 +279,8 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
                 .also(models::add)
         }
         suspend fun ConversationHistoryModel.show(threadId: String, event: String) {
-            open(thread(threadId))
-            uiState.first { it.thread?.id == threadId && it.phase == HistoryPhase.Ready }
-            val visit = checkNotNull(beginVisit(threadId, uiState.value.generation))
+            openReady(threadId)
+            val visit = beginCurrentVisit(threadId)
             visit.showFollowup(event)
             val result = visit.followup.first { it != null }
             assertEquals("Follow up in $threadId on $event", result?.followup?.prompt)
@@ -234,13 +295,12 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             assertEquals(listOf(CHAT_PERSONAL to "event-1", CHAT_IN_PROJECT to "event-1"), requests)
 
             model.show(CHAT_PERSONAL, "event-2")
-            val visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+            val visit = model.beginCurrentVisit()
             visit.showFollowup("event-2")
             assertNotNull(visit.followup.value?.followup)
             service.threadStatus = 403
             model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Missing }
+            model.awaitPhase(HistoryPhase.Missing)
             assertNull(visit.followup.value)
             model.endVisit(visit)
 
@@ -282,23 +342,10 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
                         else -> suggestion
                     }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+        withHistoryModel(service) { model, _ ->
+            model.openReady()
             for (expected in listOf(null, null, suggestion, suggestion)) {
-                val visit =
-                    checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+                val visit = model.beginCurrentVisit()
                 visit.showFollowup(event)
                 assertEquals(
                     ConversationFollowupResult(event, expected),
@@ -307,9 +354,6 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
                 model.endVisit(visit)
             }
             assertEquals(3, requests)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 }
@@ -322,7 +366,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     fun readingPositionsEvictLeastRecentlyUsedThreadsAndPruneOnlyLegacyFiles() = runTest {
         val directory = temporary.newFolder()
         val store = cache(directory)
-        val lease = store.open(identity) { true }
+        val lease = openLease(store)
         val key = identity.workspaceStorageKey()
         val file = directory.resolve("reading-$key.json")
         val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
@@ -341,12 +385,12 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             Json.decodeFromString<Map<String, ConversationAnchor>>(file.readText()).size,
         )
         store.close()
-        val current = store.open(identity) { true }
+        val current = openLease(store)
         assertEquals(anchor, current.loadReadingAnchor("thread-1"))
         assertNull(current.loadReadingAnchor("thread-2"))
         assertEquals(anchor, current.loadReadingAnchor(CHAT_PERSONAL))
         current.deleteHistory(CHAT_PERSONAL)
-        val reopened = store.open(identity) { true }
+        val reopened = openLease(store)
         assertNull(reopened.loadReadingAnchor(CHAT_PERSONAL))
         assertEquals(anchor, reopened.loadReadingAnchor("thread-1"))
     }
@@ -356,21 +400,19 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         val directory = temporary.newFolder()
         val anchor = ConversationAnchor(HISTORY_LAST_EVENT, -27f)
         val original = cache(directory)
-        original.open(identity) { true }.saveReadingAnchor(CHAT_PERSONAL, anchor)
+        openLease(original).saveReadingAnchor(CHAT_PERSONAL, anchor)
         original.close()
 
         val reopened = cache(directory)
         assertNull(
-            reopened
-                .open(identity.copy(userId = "other-user")) { true }
+            openLease(reopened, identity.copy(userId = "other-user"))
                 .loadReadingAnchor(CHAT_PERSONAL),
         )
         assertNull(
-            reopened
-                .open(identity.copy(workspaceId = "other-workspace")) { true }
+            openLease(reopened, identity.copy(workspaceId = "other-workspace"))
                 .loadReadingAnchor(CHAT_PERSONAL),
         )
-        val lease = reopened.open(identity.copy(sessionId = "renewed")) { true }
+        val lease = openLease(reopened, identity.copy(sessionId = "renewed"))
         assertNull(lease.loadReadingAnchor(CHAT_IN_PROJECT))
         assertEquals(anchor, lease.loadReadingAnchor(CHAT_PERSONAL))
         lease.saveReadingAnchor(CHAT_PERSONAL, null)
@@ -387,21 +429,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                     throw ApiFailure.Http(503, null, null, 1L.takeIf { attempts.size == 1 })
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
+        withHistoryModel(service) { model, _ ->
             model.open(thread())
-            val visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+            val visit = model.beginCurrentVisit()
             model.uiState.first { it.consecutiveReadFailures == 1 }
             val round = checkNotNull(model.uiState.value.readRound)
             val start = attempts.single()
@@ -422,9 +452,6 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             runCurrent()
             assertEquals(9, attempts.size)
             assertNull(model.uiState.value.readRound)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -432,11 +459,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     fun interruptedSignedHistoryArchiveRecoversAndHonorsRetryAfter() = runTest {
         ChatListApiFixture().use { fixture ->
             val archiveBody = "${historyEventWire()}\n"
-            fixture.historySnapshot = {
-                jsonResponse(
-                    """{"url":"${fixture.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
-                )
-            }
+            fixture.stubSnapshot()
             fixture.historyArchive = {
                 MockResponse()
                     .setBody(archiveBody)
@@ -450,39 +473,27 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                         return fixture.service.historySnapshot(threadId)
                     }
                 }
-            val lease = cache().open(fixture.identity) { true }
-            val model =
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    backgroundScope,
-                    { true },
-                    {},
-                    {},
-                    StandardTestDispatcher(testScheduler),
-                )
-            try {
-                model.open(thread())
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-                val interrupted =
-                    model.uiState.first {
-                        it.phase != HistoryPhase.Loading || it.consecutiveReadFailures > 0
-                    }
-                assertEquals(HistoryPhase.Loading, interrupted.phase)
-                assertEquals(1, interrupted.consecutiveReadFailures)
-                assertNull(interrupted.transcript)
+            withHistoryModel(service, lease = openLease(scope = fixture.identity)) { model, lease ->
+                suspend fun awaitFailure(expected: Int) =
+                    model.uiState
+                        .first {
+                            it.phase != HistoryPhase.Loading ||
+                                it.consecutiveReadFailures >= expected
+                        }
+                        .also {
+                            assertEquals(HistoryPhase.Loading, it.phase)
+                            assertEquals(expected, it.consecutiveReadFailures)
+                        }
+
+                model.openVisit()
+                assertNull(awaitFailure(1).transcript)
 
                 fixture.historyArchive = {
                     MockResponse().setResponseCode(429).addHeader("Retry-After", "12")
                 }
                 advanceTimeBy(3_000)
                 runCurrent()
-                val throttled =
-                    model.uiState.first {
-                        it.phase != HistoryPhase.Loading || it.consecutiveReadFailures == 2
-                    }
-                assertEquals(HistoryPhase.Loading, throttled.phase)
-                assertEquals(2, throttled.consecutiveReadFailures)
+                awaitFailure(2)
 
                 fixture.historyArchive = {
                     MockResponse().setResponseCode(503).addHeader("Retry-After", "-1")
@@ -491,12 +502,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 assertEquals(listOf(0L, 3_000L), snapshotStarts)
                 advanceTimeBy(1)
                 runCurrent()
-                val invalidDelay =
-                    model.uiState.first {
-                        it.phase != HistoryPhase.Loading || it.consecutiveReadFailures == 3
-                    }
-                assertEquals(HistoryPhase.Loading, invalidDelay.phase)
-                assertEquals(3, invalidDelay.consecutiveReadFailures)
+                awaitFailure(3)
 
                 fixture.historyArchive = { MockResponse().setBody(archiveBody) }
                 advanceTimeBy(2_999)
@@ -512,9 +518,6 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                     HistoryCursor(HISTORY_LAST_EVENT, 37),
                     lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,
                 )
-            } finally {
-                model.close()
-                lease.close()
             }
         }
     }
@@ -523,11 +526,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     fun actualGzipNdjsonTransportAndCanonicalPairedTailDoNotLeakApiCredentials() = runTest {
         ChatListApiFixture().use { fixture ->
             val wire = historyEventWire()
-            fixture.historySnapshot = {
-                jsonResponse(
-                    """{"url":"${fixture.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
-                )
-            }
+            fixture.stubSnapshot()
             fixture.historyArchive = {
                 val compressed = Buffer()
                 GzipSink(compressed).buffer().use { it.writeUtf8("$wire\n") }
@@ -536,7 +535,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             val result = ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
             assertEquals(listOf(HISTORY_LAST_EVENT), result.rows.map { it.id })
             assertEquals(HistoryCursor(HISTORY_LAST_EVENT, 37), result.cursor)
-            val requests = List(4) { fixture.server.takeRequest() }
+            val requests = List(4) { fixture.server.requireRequest() }
             val signed = requests.single { it.path == "/history-archive" }
             assertNull(signed.getHeader("Authorization"))
             assertNull(signed.getHeader("X-Client-Type"))
@@ -565,20 +564,16 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         ChatListApiFixture().use { fixture ->
             val content = "界".repeat(800_000)
             val wire = historyEventWire(payload = """{"content":"$content"}""")
-            fixture.historySnapshot = {
-                jsonResponse(
-                    """{"url":"${fixture.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
-                )
-            }
+            fixture.stubSnapshot()
             fixture.historyArchive = { MockResponse().setBody("$wire\n") }
             val checkpoint =
                 ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
             val root = temporary.newFolder()
             val first = cache(root)
-            first.open(fixture.identity) { true }.saveHistory(checkpoint, 100)
+            openLease(first, fixture.identity).saveHistory(checkpoint, 100)
             first.close()
             val restored =
-                checkNotNull(cache(root).open(fixture.identity) { true }.loadHistory(CHAT_PERSONAL))
+                checkNotNull(openLease(cache(root), fixture.identity).loadHistory(CHAT_PERSONAL))
             assertEquals(
                 content,
                 projectHistory(restored.checkpoint).messages.single().blocks.single().text,
@@ -612,50 +607,35 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         runTest {
             val service = Service()
             var expired = true
+            val readSingle = singlePageRowsRead { row(thread = it) }
             service.rowsRead = { id, cursor ->
                 if (expired) {
                     expired = false
                     throw ApiFailure.Http(410, null, null, null)
                 }
-                if (cursor.seqId == 0L)
-                    HistoryPage(
-                        listOf(row(thread = id)),
-                        HistoryCursor(HISTORY_LAST_EVENT, 37),
-                        false,
-                    )
-                else HistoryPage(emptyList(), cursor, false)
+                readSingle(id, cursor)
             }
-            assertTrue(
-                ConversationHistorySync(service).synchronize(CHAT_PERSONAL, checkpoint()).replaced,
-            )
+            val sync = ConversationHistorySync(service)
+            assertTrue(sync.synchronize(CHAT_PERSONAL, checkpoint()).replaced)
             service.rowsRead = { _, _ -> throw ApiFailure.Http(410, null, null, null) }
-            try {
-                ConversationHistorySync(service).synchronize(CHAT_PERSONAL, null)
-                fail("An immediately expired snapshot is invalid")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
-            service.rowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, true) }
-            try {
-                ConversationHistorySync(service).synchronize(CHAT_PERSONAL, checkpoint())
-                fail("No-progress page must fail")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
-            service.rowsRead = { _, _ ->
-                HistoryPage(
-                    listOf(row(thread = CHAT_IN_PROJECT)),
-                    HistoryCursor(HISTORY_LAST_EVENT, 37),
-                    false,
-                )
+            assertIncompatible("An immediately expired snapshot is invalid") {
+                sync.synchronize(CHAT_PERSONAL, null)
             }
-            try {
-                ConversationHistorySync(service).synchronize(CHAT_PERSONAL, null)
-                fail("Wrong-thread data must fail")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
+            service.rowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, true) }
+            assertIncompatible("No-progress page must fail") {
+                sync.synchronize(CHAT_PERSONAL, checkpoint())
+            }
+            service.rowsRead = { _, _ -> page(row(thread = CHAT_IN_PROJECT)) }
+            assertIncompatible("Wrong-thread data must fail") {
+                sync.synchronize(CHAT_PERSONAL, null)
+            }
         }
 
     @Test
     fun historyUsesRealDiskReopenAndRetiredWorkspaceCannotReadIt() = runTest {
         val root = temporary.newFolder()
         val store = cache(root)
-        val lease = store.open(identity) { true }
+        val lease = openLease(store)
         val value =
             HistoryCheckpoint(
                 CHAT_PERSONAL,
@@ -666,21 +646,24 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         assertEquals(value.rows, lease.loadHistory(CHAT_PERSONAL)!!.checkpoint.rows)
         store.close()
         val reopened = cache(root)
-        val current = reopened.open(identity.copy(sessionId = "renewed")) { true }
+        val current = openLease(reopened, identity.copy(sessionId = "renewed"))
         assertEquals(value, current.loadHistory(CHAT_PERSONAL)!!.checkpoint)
-        val other = reopened.open(identity.copy(userId = "another")) { true }
-        assertNull(other.loadHistory(CHAT_PERSONAL))
+        assertNull(
+            openLease(reopened, identity.copy(userId = "another")).loadHistory(CHAT_PERSONAL),
+        )
         try {
             current.saveHistory(value, 200)
             fail("Retired lease cannot write")
         } catch (_: kotlinx.coroutines.CancellationException) {}
-        val revoked = reopened.open(identity.copy(authorizationScope = "changed")) { true }
-        assertNull(revoked.loadHistory(CHAT_PERSONAL))
+        assertNull(
+            openLease(reopened, identity.copy(authorizationScope = "changed"))
+                .loadHistory(CHAT_PERSONAL),
+        )
     }
 
     @Test
     fun exactReceiptsReuseCommittedRowsAndRequireReloadAfterARebuiltPrefix() = runTest {
-        val lease = cache().open(identity) { true }
+        val lease = openLease()
         val incoming = checkpoint().copy(replaced = true)
         val matching = checkNotNull(lease.saveHistory(incoming, 100))
         assertSame(incoming.rows, matching.checkpoint.rows)
@@ -714,7 +697,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
     @Test
     fun roomHistoryPreservesOrderedRowsAcrossBatches() = runTest {
-        val lease = cache().open(identity) { true }
+        val lease = openLease()
         fun rows(range: IntRange) = range.map { row(id = "event-$it", seq = 2L * it) }
         fun checkpoint(rows: List<HistoryEvent>, replaced: Boolean = false) =
             HistoryCheckpoint(
@@ -743,7 +726,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
     @Test
     fun laterRoomWriteBatchFailureRollsBackRowsAndCursor() = runTest {
-        val lease = cache().open(identity) { true }
+        val lease = openLease()
         val original = checkpoint()
         lease.saveHistory(original, 100)
         val rows =
@@ -770,19 +753,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                     response.await()
                 }
             }
-        val lease = cache().open(identity) { true }
-        lease.saveHistory(baseline, 100)
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
+        val lease = openLease().apply { saveHistory(baseline, 100) }
+        withHistoryModel(service, lease = lease) { model, _ ->
             model.open(thread())
             assertEquals(baseline.cursor, started.await())
             val cached = model.uiState.value
@@ -791,25 +763,21 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertNull(cached.confirmation)
 
             response.complete(HistoryPage(emptyList(), baseline.cursor, false))
-            val unchanged = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val unchanged = model.awaitPhase(HistoryPhase.Ready)
             assertSame(transcript, unchanged.transcript)
             assertEquals(ChatListSource.Network, unchanged.source)
             assertEquals(baseline.cursor, unchanged.confirmation?.cursor)
 
             val added = row(id = "tail-event", seq = 38)
             val cursor = HistoryCursor(added.id, added.seqId)
-            service.rowsRead = { _, _ -> HistoryPage(listOf(added), cursor, false) }
-            model.refresh()
-            val changed = model.uiState.first { it.phase == HistoryPhase.Ready }
+            service.rowsRead = { _, _ -> page(added) }
+            val changed = model.refreshReady()
             assertNotSame(transcript, changed.transcript)
             assertEquals(
                 listOf(HISTORY_LAST_EVENT, added.id),
                 changed.transcript?.messages?.map { it.id },
             )
             assertEquals(cursor, changed.confirmation?.cursor)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -819,37 +787,21 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         val archived = row(id = "archived-event", seq = 36)
         val warmed = baseline.copy(rows = listOf(archived) + baseline.rows, replaced = true)
         val service = Service()
-        val lease = cache().open(identity) { true }
-        lease.saveHistory(baseline, 100)
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            val initial = model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+        val lease = openLease().apply { saveHistory(baseline, 100) }
+        withHistoryModel(service, lease = lease) { model, _ ->
+            val initial = model.openReady()
+            model.openReady(CHAT_IN_PROJECT)
             lease.saveWarmedHistory(warmed, 200, lease.warmBaselineFor(CHAT_PERSONAL)) {
                 model.uiState.value.thread?.id
             }
 
             model.open(thread())
             assertSame(initial.transcript, model.uiState.value.transcript)
-            val published = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val published = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(baseline.cursor, service.requested.last())
             assertNotSame(initial.transcript, published.transcript)
             assertEquals(warmed.rows.map { it.id }, published.transcript?.messages?.map { it.id })
             assertEquals(baseline.cursor, published.confirmation?.cursor)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -865,22 +817,11 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 rowsRead = { _, _ ->
                     received.complete(Unit)
                     release.await()
-                    HistoryPage(listOf(older), HistoryCursor(older.id, older.seqId), false)
+                    page(older)
                 }
             }
-        val lease = cache().open(identity) { true }
-        lease.saveHistory(baseline, 100)
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
+        val lease = openLease().apply { saveHistory(baseline, 100) }
+        withHistoryModel(service, lease = lease) { model, _ ->
             model.open(thread())
             received.await()
             val stored =
@@ -890,37 +831,21 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 )
             lease.saveHistory(stored, 200)
             release.complete(Unit)
-            val published = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val published = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(stored.cursor, published.confirmation?.cursor)
             assertEquals(stored, model.checkpoint(CHAT_PERSONAL))
             assertEquals(stored, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun revisitingImmediatelyShowsTheConfirmedTimelineWhileCatchUpIsHeld() = runTest {
-        val lease = cache().open(identity) { true }
         val service = Service()
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
         val started = CompletableDeferred<HistoryCursor>()
         val response = CompletableDeferred<HistoryPage>()
-        try {
-            model.open(thread())
-            val original = model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+        withHistoryModel(service) { model, _ ->
+            val original = model.openReady()
+            model.openReady(CHAT_IN_PROJECT)
             val read = service.rowsRead
             service.rowsRead = { id, cursor ->
                 if (id == CHAT_PERSONAL) {
@@ -940,158 +865,103 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertEquals(0, service.markCount)
 
             response.completeExceptionally(IOException("history unavailable"))
-            val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+            val failed = model.awaitPhase(HistoryPhase.Failed)
             assertSame(original.transcript, failed.transcript)
             assertNull(failed.confirmation)
             service.rowsRead = read
-            model.refresh()
-            val refreshed = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val refreshed = model.refreshReady()
             assertEquals(revisited.generation, checkNotNull(refreshed.confirmation).generation)
             assertEquals(0, service.markCount)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun onlyRecentAccessibleTimelinesAreRestoredImmediately() = runTest {
-        val lease = cache().open(identity) { true }
         val service = Service()
         val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            for (id in listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, "third", "fourth", "fifth")) {
-                model.open(thread(id))
-                model.uiState.first { it.phase == HistoryPhase.Ready }
-            }
-            model.open(thread())
-            assertNull(model.uiState.value.transcript)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            val anchor = ConversationAnchor(HISTORY_LAST_EVENT, 28f)
-            model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
-            model.open(thread("fifth"))
-            assertNotNull(model.uiState.value.transcript)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
-            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
-            model.open(thread())
-            assertNull(model.uiState.value.transcript)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            withHistoryModel(service) { model, lease ->
+                for (id in listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, "third", "fourth", "fifth")) {
+                    model.openReady(id)
+                }
+                model.open(thread())
+                assertNull(model.uiState.value.transcript)
+                model.awaitPhase(HistoryPhase.Ready)
+                val anchor = ConversationAnchor(HISTORY_LAST_EVENT, 28f)
+                model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+                model.open(thread("fifth"))
+                assertNotNull(model.uiState.value.transcript)
+                model.awaitPhase(HistoryPhase.Ready)
+                model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
+                assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+                model.open(thread())
+                assertNull(model.uiState.value.transcript)
+                model.awaitPhase(HistoryPhase.Ready)
 
-            model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
-            assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
-            service.threadStatus = 403
-            model.refresh()
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Missing }.transcript)
-            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
-            model.open(thread("fifth"))
-            model.open(thread())
-            assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
-            assertNull(model.uiState.value.transcript)
-        } finally {
-            model.close()
-            lease.close()
-        }
+                model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+                assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
+                service.threadStatus = 403
+                model.refresh()
+                assertNull(model.awaitPhase(HistoryPhase.Missing).transcript)
+                assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+                model.open(thread("fifth"))
+                model.open(thread())
+                assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
+                assertNull(model.uiState.value.transcript)
+            }
         assertNull(model.uiState.value.transcript)
     }
 
     @Test
     fun heavyInactiveTimelinesAreEvictedAndReopenFromDisk() = runTest {
-        val lease = cache().open(identity) { true }
         val service =
             Service().apply {
-                rowsRead = { id, cursor ->
-                    if (cursor.seqId != 0L) HistoryPage(emptyList(), cursor, false)
-                    else {
-                        val size = if (id == "oversized") 12_000 else 3_000
-                        val row =
-                            HistoryEvent.decode(
-                                historyEventWire(
-                                    thread = id,
-                                    payload = """{"content":"${"x".repeat(size)}"}""",
-                                ),
-                            )
-                        HistoryPage(listOf(row), HistoryCursor(row.id, row.seqId), false)
-                    }
+                rowsRead = singlePageRowsRead { id ->
+                    val size = if (id == "oversized") 12_000 else 3_000
+                    HistoryEvent.decode(
+                        historyEventWire(
+                            thread = id,
+                            payload = """{"content":"${"x".repeat(size)}"}""",
+                        ),
+                    )
                 }
             }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-                recentTimelineBudget = 24 * 1024L,
-            )
-        try {
-            for (id in listOf("first", "second", "oversized")) {
-                model.open(thread(id))
-                model.uiState.first { it.phase == HistoryPhase.Ready }
-            }
+        withHistoryModel(service, recentTimelineBudget = 24 * 1024L) { model, _ ->
+            for (id in listOf("first", "second", "oversized")) model.openReady(id)
             model.open(thread("second"))
             assertNotNull(model.uiState.value.transcript)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
 
             model.open(thread("first"))
             assertNull(model.uiState.value.transcript)
             assertNotNull(model.uiState.first { it.transcript != null }.transcript)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
 
             model.open(thread("oversized"))
             assertNull(model.uiState.value.transcript)
             assertNotNull(model.uiState.first { it.transcript != null }.transcript)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun failedDiskWriteKeepsConfirmedMessagesAndRetriesWithoutADataLossFallback() = runTest {
         val root = temporary.newFile()
-        val lease = cache(root).open(identity) { true }
-        val service = Service()
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
+        withHistoryModel(lease = openLease(cache(root))) { model, lease ->
+            val unsaved = model.openReady()
+            assertNull(lease.loadHistory(CHAT_PERSONAL))
+            assertEquals(
+                "**Native history** reply",
+                unsaved.transcript!!.messages.single().blocks.single().text,
             )
-        model.open(thread())
-        val unsaved = model.uiState.first { it.phase == HistoryPhase.Ready }
-        assertNull(lease.loadHistory(CHAT_PERSONAL))
-        assertEquals(
-            "**Native history** reply",
-            unsaved.transcript!!.messages.single().blocks.single().text,
-        )
-        assertTrue(root.delete())
-        assertTrue(root.mkdir())
-        model.refresh()
-        val repaired = model.uiState.first { it.phase == HistoryPhase.Ready }
-        assertEquals(unsaved.transcript, repaired.transcript)
-        assertEquals(checkpoint().cursor, repaired.confirmation?.cursor)
-        assertEquals(
-            repaired.confirmation?.cursor,
-            lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,
-        )
-        model.close()
-        lease.close()
+            assertTrue(root.delete())
+            assertTrue(root.mkdir())
+            val repaired = model.refreshReady()
+            assertEquals(unsaved.transcript, repaired.transcript)
+            assertEquals(checkpoint().cursor, repaired.confirmation?.cursor)
+            assertEquals(
+                repaired.confirmation?.cursor,
+                lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,
+            )
+        }
     }
 
     @Test
@@ -1099,37 +969,24 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         val held = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
         val service = Service()
+        val readSingle = singlePageRowsRead { row(thread = it) }
         service.rowsRead = { id, cursor ->
             if (id == CHAT_PERSONAL)
                 withContext(NonCancellable) {
                     started.complete(Unit)
                     held.await()
                 }
-            if (cursor.seqId == 0L)
-                HistoryPage(listOf(row(thread = id)), HistoryCursor(HISTORY_LAST_EVENT, 37), false)
-            else HistoryPage(emptyList(), cursor, false)
+            readSingle(id, cursor)
         }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        model.open(thread())
-        started.await()
-        model.open(thread(CHAT_IN_PROJECT))
-        model.uiState.first { it.phase == HistoryPhase.Ready }
-        held.complete(Unit)
-        runCurrent()
-        assertEquals(CHAT_IN_PROJECT, model.uiState.value.thread!!.id)
-        assertEquals(0, service.markCount)
-        model.close()
-        lease.close()
+        withHistoryModel(service) { model, _ ->
+            model.open(thread())
+            started.await()
+            model.openReady(CHAT_IN_PROJECT)
+            held.complete(Unit)
+            runCurrent()
+            assertEquals(CHAT_IN_PROJECT, model.uiState.value.thread!!.id)
+            assertEquals(0, service.markCount)
+        }
     }
 }
 
@@ -1139,111 +996,130 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture() {
     private open class Service : ConversationHistoryTestFixture.Service() {
         init {
-            rowsRead = { id, cursor ->
-                if (cursor.seqId == 0L)
-                    HistoryPage(
-                        listOf(
-                            HistoryEvent.decode(
-                                historyEventWire(thread = id, type = "run.completed"),
-                            ),
-                        ),
-                        HistoryCursor(HISTORY_LAST_EVENT, 37),
-                        false,
-                    )
-                else HistoryPage(emptyList(), cursor, false)
+            rowsRead = singlePageRowsRead {
+                HistoryEvent.decode(historyEventWire(thread = it, type = "run.completed"))
             }
+        }
+    }
+
+    private val completedRunRow
+        get() = row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
+
+    private fun newReplyRow(threadId: String) =
+        row(
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            53,
+            threadId,
+            type = "run.completed",
+            payload = """{"content":"New reply"}""",
+        )
+
+    private suspend fun TestScope.withReadSession(
+        service: ConversationHistoryService,
+        preceding: () -> Job?,
+        block: suspend (ConversationReadSession, HistoryConfirmation) -> Unit,
+    ) {
+        val expected =
+            HistoryConfirmation(
+                1,
+                1,
+                HistoryCursor(HISTORY_LAST_EVENT, 37),
+                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
+            )
+        val visit =
+            ConversationReadSession(
+                CHAT_PERSONAL,
+                service,
+                backgroundScope,
+                { true },
+                { expected },
+                {},
+                {},
+                preceding,
+                markRead = { id, confirmation ->
+                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
+                    true
+                },
+            )
+        try {
+            block(visit, expected)
+        } finally {
+            visit.close()
         }
     }
 
     @Test
     fun delayedCacheAdoptionKeepsTheAgeAtTheStartOfTheHistoryRead() = runTest {
-        val lease = cache().open(identity) { true }
         val confirmedAt = 1_000_000L
-        lease.saveHistory(checkpoint(), confirmedAt)
+        val lease = openLease().apply { saveHistory(checkpoint(), confirmedAt) }
         var now = confirmedAt + 600_000L
         val requested = CompletableDeferred<HistoryCursor>()
         val release = CompletableDeferred<Unit>()
-        val service = Service()
-        service.rowsRead = { _, cursor ->
-            requested.complete(cursor)
-            release.await()
-            HistoryPage(emptyList(), cursor, false)
-        }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-                wallMillis = { now },
-            )
-        try {
-            model.open(thread())
-            // The clock crosses the boundary before the queued read can restore its cache.
-            now += 1_000
-            assertEquals(checkpoint().cursor, requested.await())
-            val reading = model.uiState.value
-            assertEquals(HistoryPhase.Loading, reading.phase)
-            assertEquals(ChatListSource.Cache, reading.source)
-            assertEquals("reply", reading.transcript?.messages?.single()?.blocks?.single()?.text)
-            assertFalse(reading.refreshStartedStale)
-            release.complete(Unit)
-            assertFalse(model.uiState.first { it.phase == HistoryPhase.Ready }.refreshStartedStale)
-        } finally {
-            release.complete(Unit)
-            model.close()
-            lease.close()
+        val service =
+            Service().apply {
+                rowsRead = { _, cursor ->
+                    requested.complete(cursor)
+                    release.await()
+                    HistoryPage(emptyList(), cursor, false)
+                }
+            }
+        withHistoryModel(service, lease = lease, wallMillis = { now }) { model, _ ->
+            try {
+                model.open(thread())
+                // The clock crosses the boundary before the queued read can restore its cache.
+                now += 1_000
+                assertEquals(checkpoint().cursor, requested.await())
+                val reading = model.uiState.value
+                assertEquals(HistoryPhase.Loading, reading.phase)
+                assertEquals(ChatListSource.Cache, reading.source)
+                assertEquals(
+                    "reply",
+                    reading.transcript?.messages?.single()?.blocks?.single()?.text,
+                )
+                assertFalse(reading.refreshStartedStale)
+                release.complete(Unit)
+                assertFalse(model.awaitPhase(HistoryPhase.Ready).refreshStartedStale)
+            } finally {
+                release.complete(Unit)
+            }
         }
     }
 
     @Test
     fun visibleReadEffectsAreSeparateFromLoadingAndThreadFailuresStayLocal() = runTest {
         val service = Service()
-        val lease = cache().open(identity) { true }
         val failures = mutableListOf<Exception>()
         var indicators = 0
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                { failures += it },
-                { indicators++ },
-                StandardTestDispatcher(testScheduler),
-            )
-        model.open(thread())
-        model.uiState.first { it.phase == HistoryPhase.Ready }
-        assertEquals(0, service.markCount)
-        assertEquals(CHAT_PERSONAL, model.uiState.value.thread!!.id)
-        val visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-        model.uiState.first { it.phase == HistoryPhase.Ready }
-        runCurrent()
-        assertEquals(0, service.markCount)
-        visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-        service.marked.await()
-        runCurrent()
-        assertEquals(1, service.markCount)
-        assertEquals(1, indicators)
-        visit.close()
-        service.threadStatus = 404
-        model.refresh()
-        model.uiState.first { it.phase == HistoryPhase.Missing }
-        assertNull(model.uiState.value.transcript)
-        assertTrue(failures.isEmpty())
-        model.close()
-        lease.close()
+        withHistoryModel(
+            service,
+            onFailure = { failures += it },
+            onRead = { indicators++ },
+        ) { model, _ ->
+            model.openReady()
+            assertEquals(0, service.markCount)
+            assertEquals(CHAT_PERSONAL, model.uiState.value.thread!!.id)
+            val visit = model.beginCurrentVisit()
+            model.awaitPhase(HistoryPhase.Ready)
+            runCurrent()
+            assertEquals(0, service.markCount)
+            visit.confirmCurrent(model)
+            service.marked.await()
+            runCurrent()
+            assertEquals(1, service.markCount)
+            assertEquals(1, indicators)
+            visit.close()
+            service.threadStatus = 404
+            model.refresh()
+            model.awaitPhase(HistoryPhase.Missing)
+            assertNull(model.uiState.value.transcript)
+            assertTrue(failures.isEmpty())
+        }
     }
 
     @Test
     fun deniedUsageKeepsLateThreadDetailsOutOfTheConversation() = runTest {
         val detailStarted = CompletableDeferred<Unit>()
         val releaseDetail = CompletableDeferred<Unit>()
-        val completed =
-            row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
         val service =
             object : Service() {
                 override suspend fun threadDetail(threadId: String): ThreadDetail {
@@ -1253,38 +1129,26 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 }
             }
         service.rowsRead = { _, cursor ->
-            if (cursor.seqId == 0L)
-                HistoryPage(listOf(row(), completed), HistoryCursor(completed.id, 38), false)
+            if (cursor.seqId == 0L) page(row(), completedRunRow)
             else HistoryPage(emptyList(), cursor, false)
         }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-                runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
-            )
-        try {
-            model.open(thread())
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            detailStarted.await()
-            checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
-            val denied = model.uiState.first { it.phase == HistoryPhase.Missing }
-            assertNull(denied.transcript)
+        withHistoryModel(
+            service,
+            runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
+        ) { model, _ ->
+            try {
+                model.openReady()
+                detailStarted.await()
+                checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
+                assertNull(model.awaitPhase(HistoryPhase.Missing).transcript)
 
-            releaseDetail.complete(Unit)
-            runCurrent()
-            assertNull(model.uiState.value.detail)
-            assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
-        } finally {
-            releaseDetail.complete(Unit)
-            model.close()
-            lease.close()
+                releaseDetail.complete(Unit)
+                runCurrent()
+                assertNull(model.uiState.value.detail)
+                assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
+            } finally {
+                releaseDetail.complete(Unit)
+            }
         }
     }
 
@@ -1294,8 +1158,6 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val releaseDetail = CompletableDeferred<Unit>()
         val secondHistoryStarted = CompletableDeferred<Unit>()
         val releaseHistory = CompletableDeferred<Unit>()
-        val completed =
-            row(id = "completed-event", seq = 38, type = "run.completed", payload = "null")
         var detailCalls = 0
         var historyCalls = 0
         var blockHistoryRefresh = false
@@ -1317,114 +1179,82 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 releaseHistory.await()
                 HistoryPage(emptyList(), cursor, false)
             } else if (cursor.seqId == 0L) {
-                HistoryPage(listOf(row(), completed), HistoryCursor(completed.id, 38), false)
+                page(row(), completedRunRow)
             } else {
                 HistoryPage(emptyList(), cursor, false)
             }
         }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-                runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
-            )
-        try {
-            model.open(thread())
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            firstDetailStarted.await()
-            val historyCallsBeforeRefresh = historyCalls
-            blockHistoryRefresh = true
-            model.refresh()
-            secondHistoryStarted.await()
-            // Queue both invalidations while reads are in flight, before usage confirms 404.
-            model.invalidate(CHAT_PERSONAL)
-            model.invalidateDetail(CHAT_PERSONAL)
-            runCurrent()
-            model.invalidate(CHAT_PERSONAL)
-            runCurrent()
+        withHistoryModel(
+            service,
+            runUsageService = { _, _ -> throw ApiFailure.Http(404, null, null, null) },
+        ) { model, _ ->
+            try {
+                model.openReady()
+                firstDetailStarted.await()
+                val historyCallsBeforeRefresh = historyCalls
+                blockHistoryRefresh = true
+                model.refresh()
+                secondHistoryStarted.await()
+                // Queue both invalidations while reads are in flight, before usage confirms 404.
+                model.invalidate(CHAT_PERSONAL)
+                model.invalidateDetail(CHAT_PERSONAL)
+                runCurrent()
+                model.invalidate(CHAT_PERSONAL)
+                runCurrent()
 
-            checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
-            model.uiState.first { it.phase == HistoryPhase.Missing }
-            runCurrent()
+                checkNotNull(model.runUsage).show(CHAT_PERSONAL, Any(), listOf(HISTORY_RUN))
+                model.awaitPhase(HistoryPhase.Missing)
+                runCurrent()
 
-            assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
-            assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
-            assertEquals(historyCallsBeforeRefresh + 1, historyCalls)
-            assertEquals(1, detailCalls)
-        } finally {
-            releaseDetail.complete(Unit)
-            releaseHistory.complete(Unit)
-            model.close()
-            lease.close()
+                assertEquals(HistoryPhase.Missing, model.uiState.value.phase)
+                assertEquals(ChatReadPhase.Failed, model.uiState.value.detailPhase)
+                assertEquals(historyCallsBeforeRefresh + 1, historyCalls)
+                assertEquals(1, detailCalls)
+            } finally {
+                releaseDetail.complete(Unit)
+                releaseHistory.complete(Unit)
+            }
         }
     }
 
     @Test
     fun cachedRunSubscribesBeforeNetworkAndOldVisitCleanupCannotRetireItsReplacement() = runTest {
         val held = CompletableDeferred<Unit>()
-        val service = Service()
-        service.rowsRead = { _, cursor ->
-            held.await()
-            HistoryPage(emptyList(), cursor, false)
-        }
-        val lease = cache().open(identity) { true }
-        lease.saveHistory(checkpoint(), 100)
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            val first =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.source == ChatListSource.Cache }
-            assertEquals(HISTORY_RUN, model.output.target.value?.runId)
-            held.complete(Unit)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(HISTORY_RUN, model.output.target.value?.runId)
-            val second =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            val target = model.output.target.value
-            assertEquals(ChatListSource.Network, model.uiState.value.source)
-            model.endVisit(first)
-            assertEquals(target, model.output.target.value)
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(target, model.output.target.value)
-            service.rowsRead = { id, cursor ->
-                if (cursor.seqId == 0L)
-                    HistoryPage(
-                        listOf(row(thread = id)),
-                        HistoryCursor(HISTORY_LAST_EVENT, 37),
-                        false,
-                    )
-                else HistoryPage(emptyList(), cursor, false)
+        val service =
+            Service().apply {
+                rowsRead = { _, cursor ->
+                    held.await()
+                    HistoryPage(emptyList(), cursor, false)
+                }
             }
-            model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertNull(model.output.target.value)
-            model.endVisit(second)
-            assertNull(model.output.target.value)
-            val third =
-                checkNotNull(model.beginVisit(CHAT_IN_PROJECT, model.uiState.value.generation))
-            assertEquals(CHAT_IN_PROJECT, model.output.target.value?.threadId)
-            model.endVisit(third)
-            assertNull(model.output.target.value)
-        } finally {
-            held.complete(Unit)
-            model.close()
-            lease.close()
+        val lease = openLease().apply { saveHistory(checkpoint(), 100) }
+        withHistoryModel(service, lease = lease) { model, _ ->
+            try {
+                val first = model.openVisit()
+                model.uiState.first { it.source == ChatListSource.Cache }
+                assertEquals(HISTORY_RUN, model.output.target.value?.runId)
+                held.complete(Unit)
+                model.awaitPhase(HistoryPhase.Ready)
+                assertEquals(HISTORY_RUN, model.output.target.value?.runId)
+                val second = model.beginCurrentVisit()
+                val target = model.output.target.value
+                assertEquals(ChatListSource.Network, model.uiState.value.source)
+                model.endVisit(first)
+                assertEquals(target, model.output.target.value)
+                model.awaitPhase(HistoryPhase.Ready)
+                assertEquals(target, model.output.target.value)
+                service.rowsRead = singlePageRowsRead { row(thread = it) }
+                model.openReady(CHAT_IN_PROJECT)
+                assertNull(model.output.target.value)
+                model.endVisit(second)
+                assertNull(model.output.target.value)
+                val third = model.beginCurrentVisit(CHAT_IN_PROJECT)
+                assertEquals(CHAT_IN_PROJECT, model.output.target.value?.threadId)
+                model.endVisit(third)
+                assertNull(model.output.target.value)
+            } finally {
+                held.complete(Unit)
+            }
         }
     }
 
@@ -1443,23 +1273,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     return super.markRead(threadId, throughEventId)
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            var visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+        withHistoryModel(service) { model, _ ->
+            var visit = model.openVisit()
+            model.awaitPhase(HistoryPhase.Ready)
+            visit.confirmCurrent(model)
             service.marked.await()
             runCurrent()
             assertEquals(CHAT_DATE, serverReadAt)
@@ -1468,8 +1285,8 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             visit.close()
             // The canonical mark-unread endpoint clears this without changing history rows.
             serverReadAt = null
-            visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            val refreshed = model.uiState.first { it.phase == HistoryPhase.Ready }
+            visit = model.beginCurrentVisit()
+            val refreshed = model.awaitPhase(HistoryPhase.Ready)
             val previousConfirmation = checkNotNull(previous.confirmation)
             val newConfirmation = checkNotNull(refreshed.confirmation)
             assertSame(previous.transcript, refreshed.transcript)
@@ -1480,12 +1297,9 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             runCurrent()
             assertEquals(CHAT_DATE, serverReadAt)
             assertEquals(2, service.markCount)
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            visit.confirmCurrent(model)
             runCurrent()
             assertEquals(2, service.markCount)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -1508,56 +1322,27 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     return ReadState(CHAT_DATE)
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                { firstConfirmed.complete(Unit) },
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            val visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            firstRead.await()
-            val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-            service.rowsRead = { id, _ ->
-                HistoryPage(
-                    listOf(
-                        row(
-                            nextId,
-                            53,
-                            id,
-                            type = "run.completed",
-                            payload = """{"content":"New reply"}""",
-                        ),
-                    ),
-                    HistoryCursor(nextId, 53),
-                    false,
+        withHistoryModel(service, onRead = { firstConfirmed.complete(Unit) }) { model, _ ->
+            try {
+                val visit = model.openVisit()
+                model.awaitPhase(HistoryPhase.Ready)
+                visit.confirmCurrent(model)
+                firstRead.await()
+                service.rowsRead = { id, _ -> page(newReplyRow(id)) }
+                model.refreshReady()
+                assertEquals(
+                    "New reply",
+                    model.uiState.value.transcript!!.messages.last().blocks.single().text,
                 )
+                visit.confirmCurrent(model)
+                assertEquals(1, service.markCount)
+                releaseRead.complete(Unit)
+                firstConfirmed.await()
+                runCurrent()
+                assertEquals(2, service.markCount)
+            } finally {
+                releaseRead.complete(Unit)
             }
-            model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(
-                "New reply",
-                model.uiState.value.transcript!!.messages.last().blocks.single().text,
-            )
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            assertEquals(1, service.markCount)
-            releaseRead.complete(Unit)
-            firstConfirmed.await()
-            runCurrent()
-            assertEquals(2, service.markCount)
-        } finally {
-            releaseRead.complete(Unit)
-            model.close()
-            lease.close()
         }
     }
 
@@ -1577,56 +1362,44 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     return super.markRead(threadId, throughEventId)
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-                precedingReadWrite = { if (started.isCompleted) explicitWrite else null },
-            )
-        try {
-            model.open(thread())
-            val visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            started.await()
-            val stopped = checkNotNull(visit.pendingAutomaticRead)
-            visit.stopAutomaticRead()
-            assertFalse(stopped.isCompleted)
+        withHistoryModel(
+            service,
+            precedingReadWrite = { if (started.isCompleted) explicitWrite else null },
+        ) { model, _ ->
+            try {
+                val visit = model.openVisit()
+                model.awaitPhase(HistoryPhase.Ready)
+                visit.confirmCurrent(model)
+                started.await()
+                val stopped = checkNotNull(visit.pendingAutomaticRead)
+                visit.stopAutomaticRead()
+                assertFalse(stopped.isCompleted)
 
-            val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-            service.rowsRead = { id, cursor ->
-                if (cursor.seqId >= 53) HistoryPage(emptyList(), cursor, false)
-                else HistoryPage(listOf(row(nextId, 53, id)), HistoryCursor(nextId, 53), false)
+                val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+                service.rowsRead = { id, cursor ->
+                    if (cursor.seqId >= 53) HistoryPage(emptyList(), cursor, false)
+                    else page(row(nextId, 53, id))
+                }
+                model.refreshReady()
+                visit.confirmCurrent(model)
+                release.complete(Unit)
+                stopped.join()
+                runCurrent()
+                assertEquals(1, service.markCount)
+
+                model.endVisit(visit)
+                val next = model.beginCurrentVisit()
+                model.awaitPhase(HistoryPhase.Ready)
+                next.confirmCurrent(model)
+                runCurrent()
+                assertEquals(1, service.markCount)
+                explicitWrite.complete(Unit)
+                runCurrent()
+                assertEquals(2, service.markCount)
+            } finally {
+                release.complete(Unit)
+                explicitWrite.complete(Unit)
             }
-            model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            release.complete(Unit)
-            stopped.join()
-            runCurrent()
-            assertEquals(1, service.markCount)
-
-            model.endVisit(visit)
-            val next = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            next.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            runCurrent()
-            assertEquals(1, service.markCount)
-            explicitWrite.complete(Unit)
-            runCurrent()
-            assertEquals(2, service.markCount)
-        } finally {
-            release.complete(Unit)
-            explicitWrite.complete(Unit)
-            model.close()
-            lease.close()
         }
     }
 
@@ -1645,79 +1418,40 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     return ReadState(CHAT_DATE)
                 }
             }
-        val lease = cache().open(identity) { true }
         val failures = mutableListOf<Exception>()
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                { failures += it },
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            val visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+        withHistoryModel(service, onFailure = { failures += it }) { model, _ ->
+            val visit = model.openVisit()
+            model.awaitPhase(HistoryPhase.Ready)
             val previous = checkNotNull(model.uiState.value.confirmation)
-            val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
             service.rowsRead = { id, cursor ->
-                if (cursor.seqId < 53)
-                    HistoryPage(
-                        listOf(
-                            row(
-                                nextId,
-                                53,
-                                id,
-                                type = "run.completed",
-                                payload = """{"content":"New reply"}""",
-                            ),
-                        ),
-                        HistoryCursor(nextId, 53),
-                        false,
-                    )
+                if (cursor.seqId < 53) page(newReplyRow(id))
                 else HistoryPage(emptyList(), cursor, false)
             }
-            model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.refreshReady()
             visit.confirmDisplayed(previous)
             runCurrent()
             assertEquals(0, service.markCount)
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            visit.confirmCurrent(model)
             visit.readState.first { it == HistoryReadState.Failed }
             runCurrent()
             assertEquals(1, service.markCount)
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            visit.confirmCurrent(model)
             runCurrent()
             assertEquals(1, service.markCount)
             assertTrue(failures.isEmpty())
             failRead = false
-            model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            model.refreshReady()
+            visit.confirmCurrent(model)
             service.marked.await()
             runCurrent()
             assertEquals(2, service.markCount)
             assertEquals(HistoryReadState.Confirmed, visit.readState.value)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun automaticReadRetriesSafeConnectionFailuresButYieldsToANewerExplicitWrite() = runTest {
         val explicit = CompletableDeferred<Unit>()
-        val expected =
-            HistoryConfirmation(
-                1,
-                1,
-                HistoryCursor(HISTORY_LAST_EVENT, 37),
-                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
-            )
         var preceding: Job? = null
         val service =
             object : Service() {
@@ -1731,119 +1465,67 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     )
                 }
             }
-        val visit =
-            ConversationReadSession(
-                CHAT_PERSONAL,
-                service,
-                backgroundScope,
-                { true },
-                { expected },
-                {},
-                {},
-                { preceding },
-                markRead = { id, confirmation ->
-                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
-                    true
-                },
-            )
-        try {
-            visit.confirmDisplayed(expected)
-            runCurrent()
-            assertEquals(1, service.markCount)
-            assertNull(visit.pendingAutomaticRead)
-            advanceTimeBy(2_999)
-            runCurrent()
-            assertEquals(1, service.markCount)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(2, service.markCount)
-            preceding = explicit
-            advanceTimeBy(3_000)
-            runCurrent()
-            assertEquals(2, service.markCount)
-            assertNull(visit.pendingAutomaticRead)
-            assertEquals(HistoryReadState.Idle, visit.readState.value)
-        } finally {
-            explicit.complete(Unit)
-            visit.close()
+        withReadSession(service, { preceding }) { visit, expected ->
+            try {
+                visit.confirmDisplayed(expected)
+                runCurrent()
+                assertEquals(1, service.markCount)
+                assertNull(visit.pendingAutomaticRead)
+                advanceTimeBy(2_999)
+                runCurrent()
+                assertEquals(1, service.markCount)
+                advanceTimeBy(1)
+                runCurrent()
+                assertEquals(2, service.markCount)
+                preceding = explicit
+                advanceTimeBy(3_000)
+                runCurrent()
+                assertEquals(2, service.markCount)
+                assertNull(visit.pendingAutomaticRead)
+                assertEquals(HistoryReadState.Idle, visit.readState.value)
+            } finally {
+                explicit.complete(Unit)
+            }
         }
     }
 
     @Test
     fun automaticReadYieldsToAnExplicitWriteRegisteredBeforeItsFirstSubmission() = runTest {
-        val expected =
-            HistoryConfirmation(
-                1,
-                1,
-                HistoryCursor(HISTORY_LAST_EVENT, 37),
-                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
-            )
         val service = Service()
         val explicit = CompletableDeferred<Unit>()
         var preceding: Job? = null
-        val visit =
-            ConversationReadSession(
-                CHAT_PERSONAL,
-                service,
-                backgroundScope,
-                { true },
-                { expected },
-                {},
-                {},
-                { preceding },
-                markRead = { id, confirmation ->
-                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
-                    true
-                },
-            )
-        try {
-            visit.confirmDisplayed(expected)
-            preceding = explicit
-            runCurrent()
-            assertEquals(0, service.markCount)
-            assertEquals(HistoryReadState.Idle, visit.readState.value)
-        } finally {
-            explicit.complete(Unit)
-            visit.close()
+        withReadSession(service, { preceding }) { visit, expected ->
+            try {
+                visit.confirmDisplayed(expected)
+                preceding = explicit
+                runCurrent()
+                assertEquals(0, service.markCount)
+                assertEquals(HistoryReadState.Idle, visit.readState.value)
+            } finally {
+                explicit.complete(Unit)
+            }
         }
     }
 
     @Test
     fun aDisplayReceiptFromAnEarlierSelectionCannotConfirmTheReopenedThread() = runTest {
         val service = Service()
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            var visit =
-                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+        withHistoryModel(service) { model, _ ->
+            var visit = model.openVisit()
+            model.awaitPhase(HistoryPhase.Ready)
             val previous = checkNotNull(model.uiState.value.confirmation)
             val earlierVisit = visit
             model.open(thread(CHAT_IN_PROJECT))
-            model.open(thread())
-            visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            earlierVisit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            visit = model.openVisit()
+            model.awaitPhase(HistoryPhase.Ready)
+            earlierVisit.confirmCurrent(model)
             visit.confirmDisplayed(previous)
             runCurrent()
             assertEquals(0, service.markCount)
-            visit.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
+            visit.confirmCurrent(model)
             service.marked.await()
             runCurrent()
             assertEquals(1, service.markCount)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -1871,51 +1553,39 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                     return ReadState(CHAT_DATE)
                 }
             }
-        val lease = cache().open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                { publications++ },
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-            model.open(thread())
-            val old = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            val transcript = model.uiState.value.transcript
-            old.confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
-            firstStarted.await()
-            model.endVisit(old)
-            val next = checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(transcript, model.uiState.value.transcript)
-            val displayed = checkNotNull(model.uiState.value.confirmation)
-            old.confirmDisplayed(displayed)
-            next.confirmDisplayed(displayed)
-            runCurrent()
-            assertEquals(1, service.markCount)
-            assertEquals(0, publications)
-            assertEquals(HistoryReadState.Idle, next.readState.value)
+        withHistoryModel(service, onRead = { publications++ }) { model, _ ->
+            try {
+                val old = model.openVisit()
+                model.awaitPhase(HistoryPhase.Ready)
+                val transcript = model.uiState.value.transcript
+                old.confirmCurrent(model)
+                firstStarted.await()
+                model.endVisit(old)
+                val next = model.beginCurrentVisit()
+                model.awaitPhase(HistoryPhase.Ready)
+                assertEquals(transcript, model.uiState.value.transcript)
+                val displayed = checkNotNull(model.uiState.value.confirmation)
+                old.confirmDisplayed(displayed)
+                next.confirmDisplayed(displayed)
+                runCurrent()
+                assertEquals(1, service.markCount)
+                assertEquals(0, publications)
+                assertEquals(HistoryReadState.Idle, next.readState.value)
 
-            firstReceipt.complete(Unit)
-            nextStarted.await()
-            assertEquals(1, publications)
-            assertEquals(2, service.markCount)
-            assertEquals(HistoryReadState.Pending, next.readState.value)
+                firstReceipt.complete(Unit)
+                nextStarted.await()
+                assertEquals(1, publications)
+                assertEquals(2, service.markCount)
+                assertEquals(HistoryReadState.Pending, next.readState.value)
 
-            nextReceipt.complete(Unit)
-            next.readState.first { it == HistoryReadState.Confirmed }
-            runCurrent()
-            assertEquals(2, publications)
-        } finally {
-            firstReceipt.complete(Unit)
-            nextReceipt.complete(Unit)
-            model.close()
-            lease.close()
+                nextReceipt.complete(Unit)
+                next.readState.first { it == HistoryReadState.Confirmed }
+                runCurrent()
+                assertEquals(2, publications)
+            } finally {
+                firstReceipt.complete(Unit)
+                nextReceipt.complete(Unit)
+            }
         }
     }
 }
@@ -1924,8 +1594,17 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixture() {
+    private fun project(vararg events: HistoryEvent) =
+        projectHistory(
+            HistoryCheckpoint(
+                CHAT_PERSONAL,
+                events.toList(),
+                HistoryCursor(events.last().id, events.last().seqId),
+            ),
+        )
+
     @Test
-    fun projectionPreservesStructuredUnknownsRejectionsAndRevocationAndMarkdownCode() {
+    fun projectionPreservesStructuredUnknownsRejectionsAndRevocation() {
         val input =
             row(
                 "input",
@@ -1945,22 +1624,12 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
             )
         val stopped =
             row(seq = 17, type = "run.cancelled", payload = """{"error":"Stopped by user"}""")
-        val result =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(input, rejected, stopped),
-                    HistoryCursor(HISTORY_LAST_EVENT, 17),
-                ),
-            )
+        val result = project(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
         assertEquals(HistoryExecution.Cancelled, result.execution)
         assertEquals("run.cancelled", result.messages.last().status)
-        val raw =
-            projectHistory(
-                HistoryCheckpoint(CHAT_PERSONAL, listOf(input), HistoryCursor("input", 2)),
-            )
+        val raw = project(input)
         assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
         assertTrue(raw.messages.single().blocks.last().text.contains("future"))
         val terminal =
@@ -1973,39 +1642,13 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}""",
             )
-        val content =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(budget, terminal),
-                    HistoryCursor(HISTORY_LAST_EVENT, 17),
-                ),
-            )
+        val content = project(budget, terminal)
         assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
         val usage = row(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
-        val usageOnly =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(usage),
-                    HistoryCursor(HISTORY_LAST_EVENT, 37),
-                ),
-            )
+        val usageOnly = project(usage)
         assertTrue(usageOnly.messages.isEmpty())
         assertEquals(setOf(usage.id), usageOnly.persistedIds)
         assertTrue(usage.archiveJson().contains("\"futureMetric\":5"))
-        val rendered =
-            renderHistoryMarkdown(
-                "# Heading\n\n**bold** and `code`\n\n```kotlin\nval x = 1\n```\n<script>literal</script>",
-            )
-        assertTrue(rendered.text.contains("Heading"))
-        assertTrue(rendered.text.contains("val x = 1"))
-        assertTrue(rendered.text.contains("<script>literal</script>"))
-        assertTrue(rendered.spanStyles.isNotEmpty())
-        val numbered = renderHistoryMarkdown("3. first\n    7. nested\n4. second\n")
-        assertTrue(numbered.text.contains("3. first"))
-        assertTrue(numbered.text.contains("7. nested"))
-        assertTrue(numbered.text.contains("4. second"))
         val table =
             conversationMarkdownForCopy("| Check | Status |\n| --- | --- |\n| Links | |", "Image")
         assertEquals("Check\tStatus\nLinks\t", table)
@@ -2056,15 +1699,64 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
     }
 
     @Test
-    fun artifactMarkdownKeepsTightListsAndParagraphBreaks() {
-        val source = "1. First\n2. Second\n\nA paragraph.\n\nAnother paragraph."
+    fun artifactMarkdownIndexesNestedCodeAndGalleryTargetsInDocumentOrder() {
+        val doc =
+            ArtifactMarkdownDocument(
+                "> ~~~kotlin\n> val number = 1\n> ~~~\n\n" +
+                    "1. ![First](/artifacts/thumbnail1.png)\n" +
+                    "2. [![Linked](/artifacts/thumbnail1.png)](https://example.org)\n\n" +
+                    "| Chart |\n| --- |\n| ![Last](/artifacts/thumbnail1.png) |\n\n" +
+                    "    indented block\n",
+            )
         assertEquals(
-            "1. First\n2. Second\n\nA paragraph.\n\nAnother paragraph.",
-            renderHistoryMarkdown(source, compactLists = true).text,
+            ConversationCodeSource("kotlin", "val number = 1\n", closed = true),
+            doc.codeAt(ConversationCodeTarget("document", 0, "0/0")),
         )
-        assertTrue(renderHistoryMarkdown(source).text.contains("First\n\n2. Second"))
-        assertTrue(
-            renderHistoryMarkdown("# Checklist", compactLists = true).spanStyles.isNotEmpty(),
+        assertEquals(
+            "indented block\n",
+            doc.codeAt(ConversationCodeTarget("document", 0, "3"))?.text,
+        )
+        assertEquals(listOf("First", "Last"), doc.images.map { it.second.description })
+        assertNotEquals(doc.images.first().first, doc.images.last().first)
+    }
+}
+
+private fun page(vararg events: HistoryEvent): HistoryPage =
+    HistoryPage(
+        events.toList(),
+        HistoryCursor(events.last().id, events.last().seqId),
+        false,
+    )
+
+private fun singlePageRowsRead(
+    eventFor: (String) -> HistoryEvent,
+): suspend (String, HistoryCursor) -> HistoryPage = { id, cursor ->
+    if (cursor.seqId == 0L) page(eventFor(id)) else HistoryPage(emptyList(), cursor, false)
+}
+
+private fun ChatListApiFixture.stubSnapshot() {
+    historySnapshot = {
+        jsonResponse(
+            """{"url":"${server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
         )
     }
 }
+
+private suspend fun assertIncompatible(message: String, block: suspend () -> Unit) {
+    try {
+        block()
+        fail(message)
+    } catch (_: ApiFailure.IncompatibleResponse) {}
+}
+
+private suspend fun ConversationHistoryModel.awaitPhase(
+    phase: HistoryPhase,
+): ConversationUiState = uiState.first { it.phase == phase }
+
+private suspend fun ConversationHistoryModel.refreshReady(): ConversationUiState {
+    refresh()
+    return awaitPhase(HistoryPhase.Ready)
+}
+
+private fun ConversationReadSession.confirmCurrent(model: ConversationHistoryModel) =
+    confirmDisplayed(checkNotNull(model.uiState.value.confirmation))

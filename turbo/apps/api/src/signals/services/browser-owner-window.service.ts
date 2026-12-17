@@ -199,15 +199,20 @@ export const createBrowserOwnerWindow$ = command(
       cleanup.publicationUncertain = false;
       return published;
     })();
-    const result = await settleIncludingAbort(creationWork);
-    if (signal.aborted) {
-      await settleIncludingAbort(
+    const runCleanup = () => {
+      // This cleanup owns its deadline; even expiry cannot replace admission's
+      // result. An unreferenced residual window is reclaimed at Browser stop.
+      return settleIncludingAbort(
         set(
           cleanupWindowCandidate$,
           cleanup,
           AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
         ),
       );
+    };
+    const result = await settleIncludingAbort(creationWork);
+    if (signal.aborted) {
+      await runCleanup();
       signal.throwIfAborted();
     }
     const accepted =
@@ -216,18 +221,9 @@ export const createBrowserOwnerWindow$ = command(
       result.value.window?.primaryWindowId ===
         cleanup.candidate?.primaryWindowId;
     if (!accepted) {
-      // This cleanup owns its deadline; even expiry cannot replace admission's
-      // result. An unreferenced residual window is reclaimed at Browser stop.
-      await settleIncludingAbort(
-        set(
-          cleanupWindowCandidate$,
-          cleanup,
-          AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-        ),
-      );
+      await runCleanup();
       signal.throwIfAborted();
     }
-    signal.throwIfAborted();
     if (!result.ok) {
       if (cleanup.publicationUncertain) {
         throw new BrowserUseProviderError(

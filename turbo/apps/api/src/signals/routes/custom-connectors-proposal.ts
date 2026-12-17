@@ -24,7 +24,6 @@ const saveProposalInner$ = command(
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        isAdmin: auth.orgRole === "admin",
         proposal: bodyResult.data.proposal,
         values: bodyResult.data.values,
       },
@@ -42,7 +41,11 @@ export const customConnectorProposalRoutes: readonly RouteEntry[] = [
   {
     route: customConnectorProposalContract.save,
     handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
+      {
+        requireOrganization: true,
+        requiredCapability: "connector:write",
+        missingOrganizationStatus: 401,
+      },
       saveProposalInner$,
     ),
   },

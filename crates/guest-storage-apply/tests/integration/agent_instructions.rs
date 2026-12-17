@@ -2,8 +2,7 @@ use guest_contracts::agent_instructions::{
     InstructionApplication, InstructionCheck, SOURCE_FILENAME, instruction_paths,
 };
 use guest_storage_apply::{
-    ApplyFailure, apply_agent_instructions, apply_agent_instructions_with_result,
-    check_agent_instructions, run_manifest_bytes,
+    ApplyFailure, apply_agent_instructions, check_agent_instructions, run_manifest_bytes,
 };
 use std::{fs, io, path::Path};
 
@@ -56,10 +55,10 @@ fn storage_delivered_instructions_replace_exact_bytes_and_preserve_native_histor
         for content in ["\u{feff} raw\r\n目录 🦉\n".as_bytes(), b""] {
             fs::write(target.join(filename), b"local edit").unwrap();
             let staging = stage(home.path(), framework, content).unwrap();
-            assert!(apply_agent_instructions(
-                home.path(),
-                &metadata(framework).unwrap()
-            ));
+            assert_eq!(
+                apply_agent_instructions(home.path(), &metadata(framework).unwrap()),
+                Ok(())
+            );
             assert_eq!(fs::read(target.join(filename)).unwrap(), content);
             assert_eq!(
                 fs::read(target.join("native-history")).unwrap(),
@@ -90,7 +89,7 @@ fn unsafe_or_missing_instruction_source_preserves_the_current_managed_file() {
             std::os::unix::fs::symlink(external, &source).unwrap();
         }
         assert_eq!(
-            apply_agent_instructions_with_result(home.path(), &metadata("codex").unwrap()),
+            apply_agent_instructions(home.path(), &metadata("codex").unwrap()),
             Err(ApplyFailure::Failed)
         );
         assert_eq!(fs::read(target).unwrap(), b"current instructions");
@@ -105,7 +104,7 @@ fn instruction_application_refuses_symlinked_framework_parents() {
     std::os::unix::fs::symlink(outside.path(), home.path().join(".codex")).unwrap();
     stage(home.path(), "codex", b"replacement").unwrap();
     assert_eq!(
-        apply_agent_instructions_with_result(home.path(), &metadata("codex").unwrap()),
+        apply_agent_instructions(home.path(), &metadata("codex").unwrap()),
         Err(ApplyFailure::TargetUnavailable)
     );
     assert_eq!(
@@ -114,12 +113,19 @@ fn instruction_application_refuses_symlinked_framework_parents() {
     );
 }
 
+fn check_metadata(framework: &str, check_memory_root: bool) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(&InstructionCheck {
+        framework: framework.into(),
+        check_memory_root,
+    })
+}
+
 #[test]
 fn instruction_presence_checks_preserve_local_files_and_do_not_create_missing_paths() {
     for framework in ["claude-code", "codex", "pi", "antigravity"] {
         let home = tempfile::tempdir().unwrap();
         let paths = instruction_paths(home.path(), framework).unwrap();
-        let input = metadata(framework).unwrap();
+        let input = check_metadata(framework, false).unwrap();
         assert!(
             !check_agent_instructions(home.path(), &input)
                 .unwrap()
@@ -151,6 +157,7 @@ fn instruction_presence_checks_preserve_local_files_and_do_not_create_missing_pa
 
 #[test]
 fn instruction_presence_checks_reject_unsafe_targets() {
+    let input = check_metadata("codex", false).unwrap();
     for kind in ["parent-symlink", "file-symlink", "directory"] {
         let home = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -167,7 +174,12 @@ fn instruction_presence_checks_reject_unsafe_targets() {
                 fs::create_dir(&paths.target).unwrap();
             }
         }
-        assert!(check_agent_instructions(home.path(), &metadata("codex").unwrap()).is_err());
+        let error = check_agent_instructions(home.path(), &input).unwrap_err();
+        assert_eq!(
+            ApplyFailure::from_target_io(&error),
+            ApplyFailure::TargetUnavailable,
+            "{kind}: {error}"
+        );
         assert_eq!(
             fs::read(outside.path().join("AGENTS.md")).unwrap(),
             b"outside"
@@ -181,12 +193,9 @@ fn reused_instructions_report_memory_root_without_creating_it() {
     let paths = instruction_paths(home.path(), "codex").unwrap();
     fs::create_dir_all(paths.target.parent().unwrap()).unwrap();
     fs::write(&paths.target, b"local instructions").unwrap();
-    let memory = home.path().join(".codex/memories");
-    let input = serde_json::to_vec(&InstructionCheck {
-        framework: "codex".into(),
-        check_memory_root: true,
-    })
-    .unwrap();
+    let memory = home.path().join(".agents/memory");
+    fs::create_dir_all(memory.parent().unwrap()).unwrap();
+    let input = check_metadata("codex", true).unwrap();
 
     let missing = check_agent_instructions(home.path(), &input).unwrap();
     assert!(missing.instructions_current);
@@ -200,8 +209,21 @@ fn reused_instructions_report_memory_root_without_creating_it() {
             .memory_root_present
     );
     fs::remove_file(&memory).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), &memory).unwrap();
+    assert!(
+        !check_agent_instructions(home.path(), &input)
+            .unwrap()
+            .memory_root_present
+    );
+    fs::remove_file(&memory).unwrap();
     fs::create_dir(&memory).unwrap();
     let present = check_agent_instructions(home.path(), &input).unwrap();
     assert!(present.instructions_current);
     assert!(present.memory_root_present);
+
+    let input = check_metadata("codex", false).unwrap();
+    let unchecked = check_agent_instructions(home.path(), &input).unwrap();
+    assert!(unchecked.instructions_current);
+    assert!(!unchecked.memory_root_present);
 }

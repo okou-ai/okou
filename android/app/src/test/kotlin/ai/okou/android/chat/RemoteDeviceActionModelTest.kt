@@ -3,21 +3,15 @@ package ai.okou.android.chat
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.RemoteDevice
-import ai.okou.android.api.generated.RemoteDeviceDirectory
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicy
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
-import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
+import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -25,79 +19,71 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.*
+import kotlinx.coroutines.withContext
+import org.junit.Assert.*
 import org.junit.Test
+
+internal typealias RemoteWireServiceItem = RemoteDeviceDirectoryDevicesItemServicesItem
+
+internal typealias RemoteWireService = RemoteDeviceDirectoryDevicesItemServicesItemService
+
+internal typealias RemoteWireAction = RemoteDeviceDirectoryDevicesItemServicesItemAction
+
+internal typealias RemoteWireResourceAction = RemoteDeviceDirectoryDevicesItemResourcePolicyAction
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     @Test
-    fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runTest {
-        withFixture { fixture ->
-            val model = fixture.model
-            val holdGrant = CompletableDeferred<Unit>()
-            fixture.beforeGrant = { holdGrant.await() }
-            val inFlight = request.copy(callbackPrompt = null)
-            model.activate(inFlight)
-            runCurrent()
-            model.allow(inFlight)
-            runCurrent()
-            model.deactivate(inFlight)
-            assertEquals(ApprovalState.Unconfirmed, model.recoveryEntries().single().approval)
+    fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runFixture { fixture ->
+        val model = fixture.model
+        val holdGrant = CompletableDeferred<Unit>()
+        fixture.beforeGrant = { holdGrant.await() }
+        val inFlight = noFollowupRequest()
+        fixture.activate(inFlight)
+        fixture.allow(inFlight)
+        model.deactivate(inFlight)
+        assertEquals(ApprovalState.Submitting, fixture.entry(inFlight)?.approval)
 
-            val cards = (1..65).map { inFlight.copy(actionId = "card-$it") }
-            for (card in cards.take(64)) {
-                model.activate(card)
-                model.cancel(card)
-                model.deactivate(card)
-                runCurrent()
-            }
-            model.activate(cards.first())
-            model.deactivate(cards.first())
-            val newest = cards.last()
-            model.activate(newest)
-            model.cancel(newest)
-            model.deactivate(newest)
+        fun cancelOffscreen(card: RemoteDeviceRequest) {
+            model.activate(card)
+            model.cancel(card)
+            model.deactivate(card)
             runCurrent()
-            assertEquals(
-                ApprovalState.Cancelled,
-                model.state.value.entries[cards.first().key]?.approval,
-            )
-            assertEquals(null, model.state.value.entries[cards[1].key])
-            assertEquals(ApprovalState.Writing, model.state.value.entries[inFlight.key]?.approval)
-
-            holdGrant.complete(Unit)
-            runCurrent()
-            assertEquals(null, model.state.value.entries[inFlight.key])
-            assertEquals(64, model.state.value.entries.size)
         }
+        val cards = (1..65).map { inFlight.copy(actionId = "card-$it") }
+        cards.take(64).forEach(::cancelOffscreen)
+        model.activate(cards.first())
+        model.deactivate(cards.first())
+        cancelOffscreen(cards.last())
+        assertEquals(ApprovalState.Cancelled, fixture.entry(cards.first())?.approval)
+        assertNull(fixture.entry(cards[1]))
+        assertEquals(ApprovalState.Submitting, fixture.entry(inFlight)?.approval)
+
+        holdGrant.complete(Unit)
+        runCurrent()
+        assertNull(fixture.entry(inFlight))
+        assertEquals(64, model.state.value.entries.size)
     }
 
     @Test
-    fun oneGrantAndContinuationSurviveDuplicateTapsAndReopening() = runTest {
-        withFixture { fixture ->
+    fun oneGrantAndContinuationSurviveDuplicateTapsAndReopeningWithRecordedHistory() =
+        runFixture { fixture ->
             val holdGrant = CompletableDeferred<Unit>()
             fixture.beforeGrant = { holdGrant.await() }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            fixture.model.allow(request)
-            runCurrent()
+            fixture.activate(request)
+            fixture.allow(request, request)
             assertEquals(Status.Approving, fixture.status(request))
             fixture.model.cancel(request)
             holdGrant.complete(Unit)
             runCurrent()
 
-            assertEquals(Status.Continued, fixture.status(request))
+            assertAllowedAndSent(fixture, request)
             assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
             val sent = fixture.sends.single()
             assertEquals(request.threadId, sent.threadId)
@@ -106,42 +92,41 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals(request.callbackPrompt, sent.prompt)
             assertEquals(listOf(request.threadId), fixture.refreshedChats)
 
+            fixture.history.value = historyWithInput(request.threadId, request.actionId)
             val reopened = fixture.newOwner()
             reopened.activate(request)
             runCurrent()
             assertEquals(
-                Status.Continued,
-                reopened.currentState(request, fixture.clock.now()).status,
+                FollowupState.Sent,
+                reopened.currentState(request, fixture.clock.now()).followup,
             )
             reopened.allow(request)
             runCurrent()
             assertEquals(1, fixture.grants.size)
             assertEquals(1, fixture.sends.size)
         }
-    }
 
     @Test
-    fun backoffReusesTheOriginalInputAndSettlesALostReceipt() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.Continuing, fixture.status(request))
-            fixture.model.allow(request)
-            assertEquals(1, fixture.grants.size)
+    fun failedFollowupRemainsRetryableWithSameIdempotentIdAndReportsSessionFailure() =
+        runFixture { fixture ->
+            val unauthorized = httpError(401)
+            val reported = mutableListOf<ApiFailure>()
+            fixture.onSessionFailure = { reported += it }
+            fixture.beforeSend = { throw unauthorized }
+            fixture.activate(request)
+            fixture.allow(request)
 
-            fixture.beforeSend = {
-                fixture.recorded += request.actionId
-                throw ApiFailure.Network(IOException("receipt lost"))
-            }
-            advanceTimeBy(4_999)
-            runCurrent()
+            assertEquals(Status.Allowed, fixture.status(request))
+            assertEquals(FollowupState.Failed, fixture.followup(request))
+            assertTrue(fixture.state(request).canContinue)
+            assertEquals(listOf(unauthorized), reported)
+            assertEquals(1, fixture.grants.size)
             assertEquals(1, fixture.sends.size)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
+            assertTrue(fixture.refreshedChats.isEmpty())
+
+            fixture.beforeSend = {}
+            fixture.continueAccess(request)
+            assertAllowedAndSent(fixture, request)
             assertEquals(1, fixture.grants.size)
             assertEquals(
                 listOf(request.actionId, request.actionId),
@@ -149,842 +134,479 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             )
             assertEquals(listOf(request.threadId), fixture.refreshedChats)
         }
-    }
 
     @Test
-    fun refusedFollowupDoesNotReplayAfterRefreshOrReactivation() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Http(403, null, null, null) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.FollowupRefused, fixture.status(request))
-
-            fixture.model.deactivate(request)
-            fixture.model.activate(request)
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.FollowupRefused, fixture.status(request))
-            assertEquals(1, fixture.sends.size)
-            assertEquals(1, fixture.grants.size)
-            assertTrue(fixture.refreshedChats.isEmpty())
-        }
-    }
-
-    @Test
-    fun rejectedAndRevokedReceiptsSettleWithoutGrantOrSuccess() = runTest {
-        for ((status, expected) in
-            listOf(
-                TextDisposition.Rejected to Status.FollowupRejected,
-                TextDisposition.Revoked to Status.FollowupRevoked,
-            )) {
-            withFixture { fixture ->
-                fixture.disposition = status
-                fixture.recorded += request.actionId
-                fixture.model.activate(request)
-                runCurrent()
-                fixture.model.allow(request)
-                runCurrent()
-                assertEquals(expected, fixture.status(request))
-                assertTrue(fixture.sends.isEmpty())
-                assertTrue(fixture.grants.isEmpty())
-                assertTrue(fixture.refreshedChats.isEmpty())
+    fun rejectedAndRevokedHistoryReceiptsSettleWithoutGrantOrSend() = runTest {
+        listOf(
+                FollowupDelivery.Rejected to FollowupState.Rejected,
+                FollowupDelivery.Revoked to FollowupState.Revoked,
+            )
+            .forEach { (delivery, expected) ->
+                withFixture { fixture ->
+                    fixture.history.value =
+                        historyWithInput(request.threadId, request.actionId, delivery)
+                    fixture.activate(request)
+                    fixture.allow(request)
+                    assertEquals("delivery=$delivery", expected, fixture.followup(request))
+                    assertNoWrites(fixture, "delivery=$delivery")
+                    assertTrue("delivery=$delivery", fixture.refreshedChats.isEmpty())
+                }
             }
-        }
     }
 
     @Test
-    fun repeatedUnauthorizedSendsKeepTheGrantForForegroundRecovery() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Http(401, null, null, null) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-
-            assertEquals(Status.FollowupUnconfirmed, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            val originalSend = fixture.sends.first()
-            assertEquals(request.actionId, originalSend.clientEventId)
-            assertEquals(listOf(originalSend, originalSend), fixture.sends)
-            assertTrue(fixture.recorded.isEmpty())
-
-            fixture.beforeSend = {}
-            fixture.model.deactivate(request)
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            assertEquals(listOf(originalSend, originalSend, originalSend), fixture.sends)
-            assertEquals(setOf(request.actionId), fixture.recorded)
+    fun failedGrantRemainsRetryableAndRecoversOnRetryOrExternalGrant() = runTest {
+        fun Fixture.failInitialGrant() {
+            beforeGrant = { throw networkError("grant receipt lost") }
+            activate(request)
+            allow(request)
+            assertEquals(Status.ApprovalFailed, status(request))
         }
-    }
-
-    @Test
-    fun unauthorizedStatusAfterUncertainSendReportsTheSessionFailure() = runTest {
         withFixture { fixture ->
-            val unauthorized = ApiFailure.Http(401, null, null, null)
-            val reported = mutableListOf<ApiFailure>()
-            fixture.onSessionFailure = { reported += it }
-            fixture.beforeSend = {
-                fixture.beforeObservation = { throw unauthorized }
-                throw ApiFailure.Network(IOException("receipt lost"))
-            }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-
-            assertEquals(listOf(unauthorized), reported)
-            assertEquals(1, fixture.grants.size)
-            assertEquals(1, fixture.sends.size)
-        }
-    }
-
-    @Test
-    fun reopeningAfterADeferredReceiptReconcilesWithoutGrantingOrSendingAgain() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Network(IOException("connection lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.Continuing, fixture.status(request))
-            fixture.model.deactivate(request)
-            advanceTimeBy(60_000)
-            runCurrent()
-            assertEquals(Status.FollowupUnconfirmed, fixture.status(request))
-            assertEquals(1, fixture.sends.size)
-
-            fixture.recorded += request.actionId
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            assertEquals(1, fixture.sends.size)
-            assertEquals(listOf(request.threadId), fixture.refreshedChats)
-        }
-    }
-
-    @Test
-    fun revokedGrantStopsTheAutomaticResend() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Network(IOException("connection lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.Continuing, fixture.status(request))
-
-            fixture.readDirectory = { fixture.directory("Desktop", granted = false) }
-            advanceTimeBy(3_000)
-            runCurrent()
-
-            assertEquals(Status.Ready, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            assertEquals(1, fixture.sends.size)
-        }
-    }
-
-    @Test
-    fun uncertainGrantStaysUnconfirmedAndNeverSendsOrRepeatsTheGrant() = runTest {
-        withFixture { fixture ->
-            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(request))
-
-            fixture.model.deactivate(request)
-            fixture.model.activate(request)
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(request))
+            fixture.failInitialGrant()
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            assertEquals(1, fixture.directoryReads)
             assertEquals(1, fixture.grants.size)
             assertTrue(fixture.sends.isEmpty())
+
+            fixture.beforeGrant = {}
+            fixture.allow(request)
+            assertAllowedAndSent(fixture, request)
+            assertEquals(2, fixture.grants.size)
+            assertEquals(request.actionId, fixture.sends.single().clientEventId)
         }
-    }
-
-    @Test
-    fun realtimeConfirmationLetsTheUserContinueAnUncertainGrant() = runTest {
         withFixture { fixture ->
-            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(request))
-
-            val reads = fixture.observations.size
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
+            fixture.failInitialGrant()
+            fixture.setDirectory(granted = true)
+            fixture.emitDirectoryChange()
             assertEquals(Status.Allowed, fixture.status(request))
-            assertEquals(reads + 1, fixture.observations.size)
             assertTrue(fixture.sends.isEmpty())
 
-            fixture.model.continueAccess(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
+            fixture.continueAccess(request)
+            assertAllowedAndSent(fixture, request)
             assertEquals(request.actionId, fixture.sends.single().clientEventId)
             assertEquals(1, fixture.grants.size)
         }
     }
 
     @Test
-    fun confirmedGrantClearsAnOffscreenUnconfirmedApprovalBeforeExpiry() = runTest {
-        withFixture { fixture ->
-            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(request))
+    fun continueDoesNotSendOrGrantAfterTheExistingGrantExpires() = runFixture { fixture ->
+        fixture.setDirectory(granted = true, expiry = fixture.clock.now() + 1.seconds)
+        val observed = mutableListOf<RemoteDeviceActionModel.CardState>()
+        val collector = launch { fixture.model.observe(request).collect { observed += it } }
+        fixture.activate(request)
+        assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(Status.Allowed, observed.last().status)
+        fixture.advance(1_000)
+        fixture.continueAccess(request)
 
-            val sibling = request.copy(actionId = "44444444-4444-4444-8444-444444444444")
-            fixture.model.activate(sibling)
-            fixture.model.deactivate(request)
-            val reads = fixture.observations.count { it == request.actionId }
-            val expiry = fixture.clock.now() + 1.seconds
-            fixture.readDirectory = {
-                fixture.directory("Desktop", granted = true, expiry = expiry)
-            }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(sibling))
-            assertEquals(reads, fixture.observations.count { it == request.actionId })
-
-            advanceTimeBy(1_000)
-            runCurrent()
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            assertTrue(fixture.sends.isEmpty())
-        }
+        assertEquals(Status.Ready, observed.last().status)
+        assertEquals(Status.Ready, fixture.status(request))
+        assertFalse(fixture.state(request).canContinue)
+        assertNoWrites(fixture)
+        collector.cancel()
     }
 
     @Test
-    fun allowWaitsForTheRefreshingDirectoryAndUsesItsGrantDecision() = runTest {
-        for (alreadyGranted in listOf(false, true)) {
-            withFixture { fixture ->
-                fixture.model.activate(request)
-                runCurrent()
-                val receipt = CompletableDeferred<Unit>()
-                fixture.beforeObservation = { receipt.await() }
-                fixture.model.allow(request)
-                runCurrent()
-
-                val directory = CompletableDeferred<Unit>()
-                fixture.readDirectory = {
-                    directory.await()
-                    fixture.directory("Desktop", granted = alreadyGranted)
-                }
-                fixture.directoryChanges.emit(Unit)
-                runCurrent()
-                receipt.complete(Unit)
-                runCurrent()
-                assertEquals(Status.Approving, fixture.status(request))
-                assertTrue(fixture.grants.isEmpty())
-
-                directory.complete(Unit)
-                runCurrent()
-                assertEquals(Status.Continued, fixture.status(request))
-                assertEquals(request.actionId, fixture.sends.single().clientEventId)
-                assertEquals(if (alreadyGranted) 0 else 1, fixture.grants.size)
-            }
-        }
-    }
-
-    @Test
-    fun continueDoesNotGrantAccessIfTheExistingGrantExpiresWhileChecking() = runTest {
-        withFixture { fixture ->
-            val expiry = fixture.clock.now() + 1.seconds
-            fixture.readDirectory = {
-                fixture.directory("Desktop", granted = true, expiry = expiry)
-            }
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(request))
-            val receipt = CompletableDeferred<Unit>()
-            fixture.beforeObservation = { receipt.await() }
-            fixture.model.continueAccess(request)
-            runCurrent()
-            advanceTimeBy(1_000)
-            receipt.complete(Unit)
-            runCurrent()
-
-            assertEquals(Status.Ready, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-        }
-    }
-
-    @Test
-    fun unavailableCardDoesNotPreventVisibleSiblingFromRefreshingAFailedDirectory() = runTest {
-        withFixture { fixture ->
+    fun unavailableCardDoesNotPreventVisibleSiblingFromRefreshingAFailedDirectory() =
+        runFixture { fixture ->
             val valid = request.copy(actionId = "44444444-4444-4444-8444-444444444444")
-            fixture.beforeGrant = {
-                throw ApiFailure.Http(404, null, null, retryAfterSeconds = null)
-            }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
+            fixture.beforeGrant = { throw httpError(404) }
+            fixture.activate(request)
+            fixture.allow(request)
             assertEquals(Status.Unavailable, fixture.status(request))
             fixture.model.deactivate(request)
 
-            fixture.readDirectory = {
-                throw ApiFailure.Http(400, null, null, retryAfterSeconds = null)
-            }
-            fixture.model.activate(valid)
-            runCurrent()
-            assertEquals(
-                RemoteDeviceActionModel.DirectoryStatus.Failed,
-                fixture.model.state.value.directoryStatus,
-            )
+            fixture.readDirectory = { throw httpError(400) }
+            fixture.activate(valid)
+            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
             fixture.model.deactivate(valid)
 
-            fixture.readDirectory = { fixture.directory("Updated desktop") }
+            fixture.setDirectory("Updated desktop")
             val previousReads = fixture.directoryReads
             fixture.model.activate(request)
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
+            fixture.emitDirectoryChange()
             assertEquals(previousReads, fixture.directoryReads)
-            fixture.model.activate(valid)
-            runCurrent()
+            fixture.activate(valid)
             assertEquals(Status.Unavailable, fixture.status(request))
-            assertEquals(
-                "Updated desktop",
-                fixture.model.state.value.devices[request.deviceId]?.displayName,
-            )
+            assertEquals("Updated desktop", fixture.deviceName())
         }
+
+    @Test
+    fun cancellationAndConflictingCopiesCannotActOnTheSameRequest() = runFixture { fixture ->
+        val noFollowup = noFollowupRequest()
+        val conflicting = noFollowup.copy(deviceId = "another-device")
+        fixture.activate(noFollowup, conflicting)
+        assertEquals(Status.Ready, fixture.status(noFollowup))
+        assertEquals(Status.Unavailable, fixture.status(conflicting))
+        fixture.model.cancel(noFollowup)
+        fixture.allow(noFollowup, conflicting)
+        assertEquals(Status.Cancelled, fixture.status(noFollowup))
+        assertNoWrites(fixture)
     }
 
     @Test
-    fun cancellationAndConflictingCopiesCannotActOnTheSameRequest() = runTest {
-        withFixture { fixture ->
-            val noFollowup = request.copy(callbackPrompt = null)
-            val conflicting = noFollowup.copy(deviceId = "another-device")
-            fixture.model.activate(noFollowup)
-            fixture.model.activate(conflicting)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(noFollowup))
-            assertEquals(Status.Unavailable, fixture.status(conflicting))
-            fixture.model.cancel(noFollowup)
-            fixture.model.allow(noFollowup)
-            fixture.model.allow(conflicting)
-            runCurrent()
-            assertEquals(Status.Cancelled, fixture.status(noFollowup))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-        }
-    }
-
-    @Test
-    fun directoryInvalidationDuringAReadFetchesTheNewDirectoryAndNoReadOccursBeforeUse() = runTest {
-        withFixture { fixture ->
+    fun directoryInvalidationDuringAReadFetchesTheNewDirectoryAndNoReadOccursBeforeUse() =
+        runFixture { fixture ->
             val firstRead = CompletableDeferred<RemoteDeviceDirectory>()
             fixture.readDirectory = { firstRead.await() }
             runCurrent()
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
+            fixture.emitDirectoryChange()
             assertEquals(0, fixture.directoryReads)
 
-            val noFollowup = request.copy(callbackPrompt = null)
-            fixture.model.activate(noFollowup)
-            runCurrent()
+            val noFollowup = noFollowupRequest()
+            fixture.activate(noFollowup)
             assertEquals(1, fixture.directoryReads)
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            fixture.readDirectory = { fixture.directory("Renamed desktop") }
+            fixture.emitDirectoryChange()
+            fixture.setDirectory("Renamed desktop")
             firstRead.complete(fixture.directory("Desktop"))
             runCurrent()
 
             assertEquals(2, fixture.directoryReads)
-            assertEquals(
-                "Renamed desktop",
-                fixture.model.state.value.devices[request.deviceId]?.displayName,
-            )
-            fixture.model.allow(noFollowup)
-            runCurrent()
+            assertEquals("Renamed desktop", fixture.deviceName())
+            fixture.allow(noFollowup)
             assertEquals(Status.Allowed, fixture.status(noFollowup))
             assertTrue(fixture.sends.isEmpty())
         }
+
+    @Test
+    fun visibleCardReflectsGrantExpiryAndRevocationWithoutWriting() = runFixture { fixture ->
+        fixture.activate(request)
+        assertEquals(Status.Ready, fixture.status(request))
+
+        val second = request.copy(actionId = "44444444-4444-4444-8444-444444444444")
+        fixture.activate(second)
+        assertEquals(1, fixture.directoryReads)
+
+        fixture.setDirectory(granted = true, expiry = fixture.clock.now() + 1.seconds)
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Allowed, fixture.status(request))
+        fixture.advance(1_000)
+        assertEquals(Status.Ready, fixture.status(request))
+        assertEquals(Status.Ready, fixture.status(second))
+        assertEquals(2, fixture.directoryReads)
+
+        fixture.setDirectory()
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Ready, fixture.status(request))
+
+        fixture.model.deactivate(request)
+        fixture.model.deactivate(second)
+        fixture.emitDirectoryChange()
+        assertEquals(3, fixture.directoryReads)
+        assertNoWrites(fixture)
     }
 
     @Test
-    fun visibleCardReflectsGrantExpiryAndRevocationWithoutWriting() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(request))
+    fun olderDirectoryReadCannotReplaceConfirmedGrant() = runFixture { fixture ->
+        val noFollowup = noFollowupRequest()
+        fixture.activate(noFollowup)
 
-            val second = request.copy(actionId = "44444444-4444-4444-8444-444444444444")
-            fixture.model.activate(second)
-            runCurrent()
-            assertEquals(1, fixture.directoryReads)
+        val approve = CompletableDeferred<Unit>()
+        fixture.beforeGrant = { approve.await() }
+        fixture.allow(noFollowup)
+        assertEquals(Status.Approving, fixture.status(noFollowup))
 
-            val expiry = fixture.clock.now() + 1.seconds
-            fixture.readDirectory = {
-                fixture.directory("Desktop", granted = true, expiry = expiry)
-            }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(request))
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(request))
-            assertEquals(Status.Ready, fixture.status(second))
-            assertEquals(2, fixture.directoryReads)
+        val oldDirectory = CompletableDeferred<RemoteDeviceDirectory>()
+        fixture.readDirectory = { oldDirectory.await() }
+        fixture.emitDirectoryChange()
+        approve.complete(Unit)
+        runCurrent()
+        assertEquals(Status.Allowed, fixture.status(noFollowup))
 
-            fixture.readDirectory = { fixture.directory("Desktop") }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(request))
+        oldDirectory.complete(fixture.directory("Desktop"))
+        runCurrent()
+        assertEquals(Status.Allowed, fixture.status(noFollowup))
+        assertEquals(2, fixture.directoryReads)
 
-            fixture.model.deactivate(request)
-            fixture.model.deactivate(second)
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(3, fixture.directoryReads)
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-        }
+        fixture.setDirectory()
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Ready, fixture.status(noFollowup))
+        assertEquals(3, fixture.directoryReads)
+        assertEquals(1, fixture.grants.size)
     }
 
-    @Test
-    fun olderDirectoryReadCannotReplaceConfirmedGrant() = runTest {
-        withFixture { fixture ->
-            val noFollowup = request.copy(callbackPrompt = null)
-            fixture.model.activate(noFollowup)
-            runCurrent()
+    private fun assertAllowedAndSent(fixture: Fixture, request: RemoteDeviceRequest) {
+        assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(FollowupState.Sent, fixture.followup(request))
+    }
 
-            val approve = CompletableDeferred<Unit>()
-            fixture.beforeGrant = { approve.await() }
-            fixture.model.allow(noFollowup)
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(noFollowup))
-
-            val oldDirectory = CompletableDeferred<RemoteDeviceDirectory>()
-            fixture.readDirectory = { oldDirectory.await() }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            approve.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(noFollowup))
-
-            val currentDirectory = CompletableDeferred<RemoteDeviceDirectory>()
-            fixture.readDirectory = { currentDirectory.await() }
-            oldDirectory.complete(fixture.directory("Desktop"))
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(noFollowup))
-            assertEquals(3, fixture.directoryReads)
-
-            currentDirectory.complete(fixture.directory("Desktop"))
-            runCurrent()
-            assertEquals(Status.Ready, fixture.status(noFollowup))
-            assertEquals(1, fixture.grants.size)
-        }
+    private fun assertNoWrites(fixture: Fixture, label: String = "") {
+        assertTrue(label, fixture.grants.isEmpty())
+        assertTrue(label, fixture.sends.isEmpty())
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     @Test
-    fun reopeningAnUncertainApprovalChecksTheReceiptWhenTheDirectoryConfirmsAccess() = runTest {
-        withFixture { fixture ->
-            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.ApprovalUnconfirmed, fixture.status(request))
-            fixture.model.deactivate(request)
-
-            val directory = CompletableDeferred<RemoteDeviceDirectory>()
-            fixture.readDirectory = { directory.await() }
-            fixture.recorded += request.actionId
-            val reads = fixture.observations.size
-            fixture.model.activate(request)
-            runCurrent()
-            directory.complete(fixture.directory("Desktop", granted = true))
-            runCurrent()
-
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(reads + 1, fixture.observations.size)
-            assertEquals(1, fixture.grants.size)
-            assertTrue(fixture.sends.isEmpty())
-        }
-    }
-
-    @Test
-    fun externalConfirmationDuringAnUncertainApprovalSettlesAfterTheWriteReturns() = runTest {
-        withFixture { fixture ->
-            val approval = CompletableDeferred<Unit>()
-            fixture.beforeGrant = {
-                approval.await()
-                throw ApiFailure.Network(IOException("grant receipt lost"))
-            }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            val reads = fixture.observations.size
-
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.recorded += request.actionId
-            fixture.directoryChanges.emit(Unit)
-            fixture.history.value = historyWithInput(request.threadId, request.actionId)
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(request))
-            assertEquals(reads, fixture.observations.size)
-            approval.complete(Unit)
-            runCurrent()
-
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(reads + 1, fixture.observations.size)
-            assertEquals(1, fixture.grants.size)
-            assertTrue(fixture.sends.isEmpty())
-        }
-    }
-
-    @Test
-    fun sameChatReceiptSettlesBeforeOrAfterTheGrantWithoutAnotherDeviceSignal() = runTest {
+    fun sameChatHistoryReceiptSettlesBeforeOrAfterTheGrantWithoutWriting() = runTest {
         for (grantFirst in listOf(true, false)) {
+            val label = "grantFirst=$grantFirst"
             withFixture { fixture ->
-                fixture.model.activate(request)
-                runCurrent()
+                fixture.activate(request)
                 if (grantFirst) {
-                    fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-                    fixture.directoryChanges.emit(Unit)
-                    runCurrent()
-                    assertEquals(Status.Allowed, fixture.status(request))
+                    fixture.setDirectory(granted = true)
+                    fixture.emitDirectoryChange()
+                    assertEquals(label, Status.Allowed, fixture.status(request))
                 }
-                val reads = fixture.observations.size
-                fixture.history.value = historyWithInput("other-chat", request.actionId)
-                runCurrent()
-                fixture.history.value = historyWithInput(request.threadId, "other-input")
-                runCurrent()
-                assertEquals(reads, fixture.observations.size)
+                fixture.recordHistory(threadId = "other-chat")
+                fixture.recordHistory(actionId = "other-input")
+                assertEquals(
+                    label,
+                    if (grantFirst) Status.Allowed else Status.Ready,
+                    fixture.status(request),
+                )
 
-                fixture.recorded += request.actionId
-                fixture.history.value = historyWithInput(request.threadId, request.actionId)
-                runCurrent()
-                assertEquals(Status.Continued, fixture.status(request))
+                fixture.recordHistory()
+                assertEquals(label, FollowupState.Sent, fixture.followup(request))
                 if (!grantFirst) {
-                    fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-                    fixture.directoryChanges.emit(Unit)
-                    runCurrent()
+                    fixture.setDirectory(granted = true)
+                    fixture.emitDirectoryChange()
                 }
-                assertEquals(Status.Continued, fixture.status(request))
-                assertEquals(reads + 1, fixture.observations.size)
-                assertTrue(fixture.sends.isEmpty())
-                assertTrue(fixture.grants.isEmpty())
+                assertEquals(label, FollowupState.Sent, fixture.followup(request))
+                assertTrue(label, fixture.grants.isEmpty())
+                assertTrue(label, fixture.sends.isEmpty())
             }
         }
     }
 
     @Test
-    fun finalStatusTakesPriorityOverAnOlderQueuedRow() = runTest {
-        withFixture { fixture ->
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Sent)
-            fixture.recorded += request.actionId
-            fixture.disposition = TextDisposition.Rejected
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.FollowupRejected, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.refreshedChats.isEmpty())
-        }
+    fun sentResponseCannotUndoARevocationReceivedDuringThePost() = runFixture { fixture ->
+        val response = CompletableDeferred<Unit>()
+        fixture.beforeSend = { response.await() }
+        fixture.activate(request)
+        fixture.allow(request)
+        assertEquals(request.actionId, fixture.sends.single().clientEventId)
+        fixture.recordHistory(delivery = FollowupDelivery.Revoked)
+        response.complete(Unit)
+        runCurrent()
+        assertEquals(FollowupState.Revoked, fixture.followup(request))
+        assertEquals(FollowupState.Revoked, fixture.entry(request)?.followup)
+        assertTrue(fixture.refreshedChats.isEmpty())
+        assertEquals(1, fixture.grants.size)
     }
 
     @Test
-    fun receiptDuringTheGrantCheckPreventsAnotherSend() = runTest {
-        withFixture { fixture ->
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(request))
-            fixture.readDirectory = {
+    fun directoryRetriesStopAfterTheLastCardLeavesAndRecoverOnReentry() = runFixture { fixture ->
+        fixture.activate(request)
+        fixture.readDirectory = { throw networkError("Offline") }
+        fixture.emitDirectoryChange()
+        assertEquals(2, fixture.directoryReads)
+        fixture.model.deactivate(request)
+        fixture.advance(10.seconds)
+        assertEquals(2, fixture.directoryReads)
+
+        fixture.setDirectory(granted = true)
+        fixture.activate(request)
+        assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(3, fixture.directoryReads)
+        assertTrue(fixture.grants.isEmpty())
+        assertTrue(fixture.sends.isEmpty())
+    }
+
+    @Test
+    fun receiptDuringFailingGrantOrDirectoryRefreshSettlesWithoutLockingUnavailable() = runTest {
+        for (mode in listOf("legacy-404", "unified-404", "unified-refresh-failed")) {
+            val label = "mode=$mode"
+            withFixture { fixture ->
+                val gate = CompletableDeferred<Unit>()
+                if (mode != "legacy-404") {
+                    fixture.enableUnified(
+                        services =
+                            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK)),
+                    )
+                }
+                when (mode) {
+                    "legacy-404" -> fixture.beforeGrant = {
+                            gate.await()
+                            throw httpError(404)
+                        }
+                    "unified-404" -> fixture.beforeServiceGrant = {
+                            gate.await()
+                            throw httpError(404)
+                        }
+                    "unified-refresh-failed" -> fixture.beforeServiceGrant = {
+                            fixture.readDirectory = {
+                                gate.await()
+                                throw networkError("Offline")
+                            }
+                        }
+                }
+                fixture.activate(request)
+                fixture.allow(request)
+                assertEquals(label, Status.Approving, fixture.status(request))
+
                 fixture.history.value =
-                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Rejected)
-                fixture.directory("Desktop", granted = true)
+                    historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+                gate.complete(Unit)
+                fixture.advance(10.seconds)
+
+                assertEquals(label, FollowupState.Revoked, fixture.followup(request))
+                val entry = checkNotNull(fixture.entry(request))
+                assertEquals(label, ApprovalState.Idle, entry.approval)
+                assertEquals(label, FollowupState.Revoked, entry.followup)
+                assertTrue(label, fixture.sends.isEmpty())
             }
-            fixture.model.continueAccess(request)
-            runCurrent()
-            assertEquals(Status.FollowupRejected, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.refreshedChats.isEmpty())
         }
     }
 
     @Test
-    fun receiptWhileWaitingForTheDirectoryPreventsGrantAndSend() =
-        checkDirectoryReceipt(leaveChat = false)
-
-    @Test
-    fun switchingChatsDuringTheDirectoryCheckCannotReopenAnObservedGrantRequest() =
-        checkDirectoryReceipt(leaveChat = true)
-
-    private fun checkDirectoryReceipt(leaveChat: Boolean) = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            val observation = CompletableDeferred<Unit>()
-            fixture.beforeObservation = { observation.await() }
-            fixture.model.allow(request)
-            runCurrent()
-            val directory = CompletableDeferred<RemoteDeviceDirectory>()
-            fixture.readDirectory = { directory.await() }
-            fixture.directoryChanges.emit(Unit)
-            observation.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(request))
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-            if (leaveChat) {
-                runCurrent()
-                fixture.model.deactivate(request)
-                fixture.history.value = ConversationUiState()
-                runCurrent()
-            }
-            directory.complete(fixture.directory("Desktop", granted = false))
-            runCurrent()
-            assertEquals(Status.FollowupRevoked, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
+    fun failedApprovalAndFollowupSurviveOffscreenTransitions() = runFixture { fixture ->
+        val holdGrant = CompletableDeferred<Unit>()
+        val approvalCard = request.copy(actionId = "offscreen-approval-failed")
+        fixture.beforeGrant = {
+            holdGrant.await()
+            throw httpError(503)
         }
-    }
+        fixture.activate(approvalCard)
+        fixture.allow(approvalCard)
+        fixture.model.deactivate(approvalCard)
+        holdGrant.complete(Unit)
+        runCurrent()
 
-    @Test
-    fun sentResponseCannotUndoARevocationReceivedDuringThePost() =
-        checkRevocationDuringSend(leaveChat = false)
+        fixture.activate(approvalCard)
+        assertEquals(Status.ApprovalFailed, fixture.status(approvalCard))
+        fixture.model.deactivate(approvalCard)
 
-    @Test
-    fun leavingTheChatBeforeThePostReturnsPreservesAnObservedRevocation() =
-        checkRevocationDuringSend(leaveChat = true)
-
-    private fun checkRevocationDuringSend(leaveChat: Boolean) = runTest {
-        withFixture { fixture ->
-            val response = CompletableDeferred<Unit>()
-            fixture.beforeSend = { response.await() }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(request.actionId, fixture.sends.single().clientEventId)
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-            runCurrent()
-            if (leaveChat) {
-                fixture.model.deactivate(request)
-                fixture.history.value =
-                    historyWithInput("other-chat", request.actionId, FollowupDelivery.Sent)
-                runCurrent()
-            }
-            response.complete(Unit)
-            runCurrent()
-            assertEquals(Status.FollowupRevoked, fixture.status(request))
-            assertEquals(FollowupState.Revoked, fixture.model.recoveryEntries().single().followup)
-            assertTrue(fixture.refreshedChats.isEmpty())
-            assertEquals(1, fixture.grants.size)
+        val holdSend = CompletableDeferred<Unit>()
+        val followupCard = request.copy(actionId = "offscreen-followup-failed")
+        fixture.beforeGrant = {}
+        fixture.beforeSend = {
+            holdSend.await()
+            throw httpError(503)
         }
-    }
+        fixture.activate(followupCard)
+        fixture.allow(followupCard)
+        fixture.model.deactivate(followupCard)
+        holdSend.complete(Unit)
+        runCurrent()
 
-    @Test
-    fun recordedInputWinsEvenWhenTheGrantCheckLosesAccess() = runTest {
-        withFixture { fixture ->
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.model.activate(request)
-            runCurrent()
-            val check = CompletableDeferred<RemoteDeviceDirectory>()
-            fixture.readDirectory = { check.await() }
-            fixture.model.continueAccess(request)
-            runCurrent()
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Rejected)
-            runCurrent()
-            check.complete(fixture.directory("Desktop", granted = false))
-            runCurrent()
-            assertEquals(Status.FollowupRejected, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.refreshedChats.isEmpty())
-        }
-    }
-
-    @Test
-    fun matchingRevocationDuringBackoffStopsReplayWhileStatusIsUnavailable() = runTest {
-        withFixture { fixture ->
-            fixture.beforeSend = { throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5) }
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.model.allow(request)
-            runCurrent()
-            assertEquals(Status.Continuing, fixture.status(request))
-            fixture.beforeObservation = { throw ApiFailure.Http(503, null, null, null) }
-            fixture.history.value =
-                historyWithInput("other-chat", request.actionId, FollowupDelivery.Revoked)
-            advanceTimeBy(5_000)
-            runCurrent()
-            assertEquals(Status.Continuing, fixture.status(request))
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-            runCurrent()
-            assertEquals(Status.FollowupRevoked, fixture.status(request))
-            fixture.model.deactivate(request)
-            fixture.beforeObservation = {}
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.FollowupRevoked, fixture.status(request))
-            assertEquals(1, fixture.grants.size)
-            assertEquals(request.actionId, fixture.sends.single().clientEventId)
-            assertTrue(fixture.refreshedChats.isEmpty())
-        }
-    }
-
-    @Test
-    fun visibleCallbackRecoversFromReadFailureAndSettlesWithoutWriting() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.beforeObservation = { throw ApiFailure.IncompatibleResponse() }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.CheckFailed, fixture.status(request))
-
-            fixture.beforeObservation = {}
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(request))
-            fixture.recorded += request.actionId
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(List(4) { request.actionId }, fixture.observations)
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun directoryRetriesStopAfterTheLastCardLeavesAndRecoverOnReentry() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.readDirectory = { throw ApiFailure.Network(IOException("Offline")) }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(2, fixture.directoryReads)
-            fixture.model.deactivate(request)
-            advanceTimeBy(10.seconds)
-            runCurrent()
-            assertEquals(2, fixture.directoryReads)
-            assertEquals(1, fixture.observations.size)
-
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Allowed, fixture.status(request))
-            assertEquals(3, fixture.directoryReads)
-            assertEquals(2, fixture.observations.size)
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun aPendingAllowStillReceivesTheDirectoryAfterTheCardLeaves() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            val receipt = CompletableDeferred<Unit>()
-            fixture.beforeObservation = { receipt.await() }
-            fixture.model.allow(request)
-            runCurrent()
-            fixture.readDirectory = { throw ApiFailure.Network(IOException("Offline")) }
-            fixture.directoryChanges.emit(Unit)
-            receipt.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(request))
-
-            fixture.model.deactivate(request)
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            advanceTimeBy(10.seconds)
-            runCurrent()
-            assertEquals(3, fixture.directoryReads)
-            assertEquals(true, fixture.model.state.value.devices[request.deviceId]?.accessAllowed)
-            fixture.recorded += request.actionId
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun hidingTheCardStopsReceiptRetriesUntilReentry() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.beforeObservation = { throw ApiFailure.Network(IOException("Offline")) }
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            assertEquals(Status.Checking, fixture.status(request))
-            val reads = fixture.observations.size
-
-            fixture.model.deactivate(request)
-            advanceTimeBy(10.seconds)
-            runCurrent()
-            assertEquals(reads, fixture.observations.size)
-
-            fixture.beforeObservation = {}
-            fixture.recorded += request.actionId
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertEquals(reads + 1, fixture.observations.size)
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun deviceChangesDuringTheInitialReceiptReadCoalesceAndIgnoreHiddenCallbacks() = runTest {
-        withFixture { fixture ->
-            val first = CompletableDeferred<Unit>()
-            fixture.beforeObservation = { first.await() }
-            val hidden = request.copy(actionId = "other")
-            fixture.model.activate(request)
-            fixture.model.activate(hidden)
-            runCurrent()
-            fixture.model.deactivate(hidden)
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            fixture.directoryChanges.emit(Unit)
-            fixture.directoryChanges.emit(Unit)
-            runCurrent()
-            fixture.recorded += request.actionId
-            first.complete(Unit)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
+        repeat(2) { pass ->
+            if (pass > 0) fixture.model.deactivate(followupCard)
+            fixture.activate(followupCard)
+            assertEquals("pass=$pass status", Status.Allowed, fixture.status(followupCard))
             assertEquals(
-                listOf(request.actionId, hidden.actionId, request.actionId),
-                fixture.observations,
+                "pass=$pass followup",
+                FollowupState.Failed,
+                fixture.followup(followupCard),
             )
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
         }
+
+        fixture.beforeSend = {}
+        fixture.continueAccess(followupCard)
+        assertEquals(Status.Allowed, fixture.status(followupCard))
+        assertEquals(FollowupState.Sent, fixture.followup(followupCard))
+    }
+
+    @Test
+    fun initialDirectoryFailureHidesCancelUntilDirectoryLoads() = runFixture { fixture ->
+        var failDirectory = true
+        fixture.readDirectory = {
+            if (failDirectory) throw httpError(503, retryAfterSeconds = 0)
+            fixture.directory("Desktop", granted = false)
+        }
+        fun assertFlags(
+            label: String,
+            loaded: Boolean,
+            failed: Boolean,
+            allow: Boolean,
+            cancel: Boolean,
+        ) {
+            val state = fixture.state(request)
+            assertEquals("$label loaded", loaded, state.hasLoadedDirectory)
+            assertEquals("$label failed", failed, state.directoryFailed)
+            assertEquals("$label allow", allow, state.canAllow)
+            assertEquals("$label cancel", cancel, state.canCancel)
+        }
+
+        fixture.model.activate(request)
+        fixture.advance(10.seconds)
+        assertFlags("initial failure", loaded = false, failed = true, allow = false, cancel = false)
+
+        // Once directory loads, Cancel and Allow become available.
+        failDirectory = false
+        fixture.emitDirectoryChange()
+        assertFlags("loaded", loaded = true, failed = false, allow = true, cancel = true)
+
+        // Subsequent refresh failure keeps Cancel available because directory was loaded.
+        failDirectory = true
+        fixture.directoryChanges.emit(Unit)
+        fixture.advance(10.seconds)
+        assertFlags("later failure", loaded = true, failed = true, allow = false, cancel = true)
+    }
+
+    @Test
+    fun concurrentWritesForSameKeySerializeViaExclusiveSlot() = runFixture { fixture ->
+        val holdGrant = CompletableDeferred<Unit>()
+        fixture.beforeGrant = { holdGrant.await() }
+        fixture.activate(request)
+        fixture.allow(request)
+        assertEquals(Status.Approving, fixture.status(request))
+
+        // Concurrent allow/continue on the same key are ignored while exclusive job runs.
+        fixture.model.allow(request)
+        fixture.continueAccess(request)
+        assertEquals(1, fixture.grants.size)
+        assertTrue(fixture.sends.isEmpty())
+
+        holdGrant.complete(Unit)
+        runCurrent()
+        assertEquals(1, fixture.grants.size)
+        assertEquals(1, fixture.sends.size)
+        assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(FollowupState.Sent, fixture.followup(request))
+    }
+
+    @Test
+    fun cancelledDirectoryReadFailureDoesNotClobberReactivatedRefresh() = runFixture { fixture ->
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        fixture.readDirectory = {
+            when (++calls) {
+                1 -> fixture.directory("Desktop", granted = false)
+                2 -> {
+                    firstStarted.complete(Unit)
+                    withContext(NonCancellable) {
+                        releaseFirst.await()
+                        throw httpError(503, retryAfterSeconds = 0)
+                    }
+                }
+                else -> {
+                    secondStarted.complete(Unit)
+                    releaseSecond.await()
+                    fixture.directory("Desktop Fresh", granted = false)
+                }
+            }
+        }
+        fixture.activate(request)
+        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+
+        // Start refresh #2, then deactivate before it completes.
+        fixture.emitDirectoryChange()
+        firstStarted.await()
+        assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+
+        fixture.model.deactivate(request)
+        runCurrent()
+        assertEquals(DirectoryStatus.Initial, fixture.directoryStatus)
+
+        // Reactivate to start refresh #3, then let cancelled refresh #2 throw ApiFailure.
+        fixture.activate(request)
+        secondStarted.await()
+        assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+
+        releaseFirst.complete(Unit)
+        runCurrent()
+        assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+
+        releaseSecond.complete(Unit)
+        runCurrent()
+        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+        assertEquals("Desktop Fresh", fixture.state(request).deviceName)
     }
 }
 
@@ -999,22 +621,21 @@ internal abstract class RemoteDeviceActionFixture {
             "Continue the device check",
         )
 
-    protected class Fixture(private val request: RemoteDeviceRequest, val clock: Clock) :
-        RemoteDeviceActionService, ChatComposerService by TestChatComposerService(), AutoCloseable {
+    protected class Fixture(
+        private val request: RemoteDeviceRequest,
+        val clock: Clock,
+        private val scope: TestScope? = null,
+    ) : RemoteDeviceActionService, ChatComposerService by TestChatComposerService(), AutoCloseable {
         private val owners = ViewModelStore()
         val directoryChanges = MutableSharedFlow<Unit>()
         val history = MutableStateFlow(ConversationUiState())
         val grants = mutableListOf<Pair<String, String>>()
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
         val sends = mutableListOf<SendRequestVariant1>()
-        val recorded = mutableSetOf<String>()
-        val observations = mutableListOf<String>()
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
         var beforeServiceGrant: suspend (RemoteDeviceAccessTarget) -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
-        var disposition = TextDisposition.Queued
-        var beforeObservation: suspend () -> Unit = {}
         var onSessionFailure: (ApiFailure) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
@@ -1035,19 +656,90 @@ internal abstract class RemoteDeviceActionFixture {
         private var ownerCount = 0
         val model = newOwner()
 
-        fun newOwner() =
-            RemoteDeviceActionModel(
-                    this,
-                    this,
-                    directoryChanges,
-                    { refreshedChats += it },
-                    { onSessionFailure(it) },
-                    clock = clock,
-                    history = history,
-                )
-                .also { owners.put("owner-${ownerCount++}", it) }
+        fun newOwner(): RemoteDeviceActionModel {
+            val cards =
+                ConversationActionCards.forTesting(
+                    directoryChanges.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                this,
+                                this,
+                                scope,
+                                { refreshedChats += it },
+                                { onSessionFailure(it) },
+                                clock = clock,
+                                history = history,
+                            ),
+                    )
+                }
+            owners.put("owner-${ownerCount++}", cards)
+            return checkNotNull(cards.remoteDeviceActions)
+        }
 
-        fun status(request: RemoteDeviceRequest) = model.currentState(request, clock.now()).status
+        fun state(request: RemoteDeviceRequest) = model.currentState(request, clock.now())
+
+        fun status(request: RemoteDeviceRequest) = state(request).status
+
+        fun followup(request: RemoteDeviceRequest) = state(request).followup
+
+        fun entry(request: RemoteDeviceRequest) = model.state.value.entries[request.key]
+
+        val directoryStatus: DirectoryStatus
+            get() = model.state.value.directoryStatus
+
+        fun deviceName(deviceId: String = request.deviceId) =
+            model.state.value.devices[deviceId]?.displayName
+
+        fun run() = checkNotNull(scope).runCurrent()
+
+        fun advance(millis: Long) {
+            checkNotNull(scope).advanceTimeBy(millis)
+            run()
+        }
+
+        fun advance(duration: Duration) {
+            checkNotNull(scope).advanceTimeBy(duration)
+            run()
+        }
+
+        fun activate(vararg requests: RemoteDeviceRequest) {
+            requests.forEach(model::activate)
+            run()
+        }
+
+        fun allow(vararg requests: RemoteDeviceRequest) {
+            requests.forEach(model::allow)
+            run()
+        }
+
+        fun continueAccess(request: RemoteDeviceRequest) {
+            model.continueAccess(request)
+            run()
+        }
+
+        suspend fun emitDirectoryChange() {
+            directoryChanges.emit(Unit)
+            run()
+        }
+
+        fun recordHistory(
+            threadId: String = request.threadId,
+            actionId: String = request.actionId,
+            delivery: FollowupDelivery = FollowupDelivery.Sent,
+        ) {
+            history.value = historyWithInput(threadId, actionId, delivery)
+            run()
+        }
+
+        fun setDirectory(
+            name: String = "Desktop",
+            granted: Boolean = false,
+            expiry: Instant? = null,
+        ) {
+            readDirectory = { directory(name, granted = granted, expiry = expiry) }
+        }
 
         fun directory(
             name: String,
@@ -1100,73 +792,99 @@ internal abstract class RemoteDeviceActionFixture {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()
-            if (target == RemoteDeviceAccessTarget.MAC) {
+            if (target != RemoteDeviceAccessTarget.RESOURCES) {
                 servicePolicies = servicePolicies?.map { policy ->
-                    policy.copy(
-                        action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                        expiresAt = expiresAt,
-                    )
+                    val matched =
+                        when (target) {
+                            RemoteDeviceAccessTarget.MAC -> true
+                            RemoteDeviceAccessTarget.CONTROL ->
+                                policy.service != RemoteWireService.FORWARD
+                            RemoteDeviceAccessTarget.EXEC ->
+                                policy.service == RemoteWireService.EXEC
+                            RemoteDeviceAccessTarget.FS -> policy.service == RemoteWireService.FS
+                            RemoteDeviceAccessTarget.FORWARD ->
+                                policy.service == RemoteWireService.FORWARD
+                            RemoteDeviceAccessTarget.DESKTOP ->
+                                policy.service == RemoteWireService.DESKTOP
+                            RemoteDeviceAccessTarget.RESOURCES -> false
+                        }
+                    if (matched) {
+                        policy.copy(action = RemoteWireAction.ALLOW, expiresAt = expiresAt)
+                    } else policy
                 }
+            }
+            if (
+                target == RemoteDeviceAccessTarget.MAC ||
+                    target == RemoteDeviceAccessTarget.CONTROL ||
+                    target == RemoteDeviceAccessTarget.RESOURCES
+            ) {
                 resourcePolicy =
                     resourcePolicy?.copy(
-                        action = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
+                        action = RemoteWireResourceAction.ALLOW,
                         expiresAt = expiresAt,
                     )
-                return
             }
-            if (target == RemoteDeviceAccessTarget.RESOURCES) {
-                resourcePolicy =
-                    resourcePolicy?.copy(
-                        action = RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW,
-                        expiresAt = expiresAt,
-                    )
-                return
-            }
-            val wireService =
-                when (target) {
-                    RemoteDeviceAccessTarget.EXEC ->
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC
-                    RemoteDeviceAccessTarget.FS ->
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.FS
-                    RemoteDeviceAccessTarget.FORWARD ->
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
-                    RemoteDeviceAccessTarget.DESKTOP ->
-                        RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
-                    RemoteDeviceAccessTarget.RESOURCES,
-                    RemoteDeviceAccessTarget.MAC -> error("Handled above")
-                }
-            servicePolicies = servicePolicies?.map { policy ->
-                if (policy.service == wireService) {
-                    policy.copy(
-                        action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
-                        expiresAt = expiresAt,
-                    )
-                } else {
-                    policy
-                }
-            }
-        }
-
-        override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
-            observations += eventId
-            val recordedAtRead = eventId in recorded
-            beforeObservation()
-            return InputObservation(
-                threadId,
-                eventId,
-                disposition.takeIf { recordedAtRead },
-            )
         }
 
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
             sends += request
             beforeSend()
-            recorded += checkNotNull(request.clientEventId)
             return AcceptedInput(checkNotNull(request.threadId))
         }
 
         override fun close() = owners.clear()
     }
+
+    protected fun runFixture(block: suspend TestScope.(Fixture) -> Unit) = runTest {
+        withFixture { block(it) }
+    }
+
+    protected fun noFollowupRequest(actionId: String = request.actionId) =
+        request.copy(actionId = actionId, callbackPrompt = null)
+
+    protected fun serviceRequest(
+        service: RemoteDeviceService = RemoteDeviceService.EXEC,
+        callbackPrompt: String? = request.callbackPrompt,
+        actionId: String = request.actionId,
+    ) = request.copy(actionId = actionId, callbackPrompt = callbackPrompt, service = service)
+
+    protected fun servicePolicy(
+        service: RemoteWireService,
+        action: RemoteWireAction,
+        expiresAt: String? = null,
+    ) = RemoteDeviceDirectoryDevicesItemServicesItem(service, action, expiresAt)
+
+    protected fun resourcePolicy(
+        action: RemoteWireResourceAction,
+        expiresAt: String? = null,
+    ) = RemoteDeviceDirectoryDevicesItemResourcePolicy(action, expiresAt)
+
+    protected fun unifiedPolicies(
+        action: RemoteWireAction = RemoteWireAction.ASK,
+        expiresAt: String? = null,
+    ) =
+        listOf(
+                RemoteWireService.EXEC,
+                RemoteWireService.FS,
+                RemoteWireService.FORWARD,
+                RemoteWireService.DESKTOP,
+            )
+            .map { servicePolicy(it, action, expiresAt) }
+
+    protected fun Fixture.enableUnified(
+        services: List<RemoteWireServiceItem>? = unifiedPolicies(),
+        resource: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
+    ) {
+        unifiedAccess = true
+        servicePolicies = services
+        resourcePolicy = resource
+    }
+
+    protected fun httpError(code: Int, message: String? = null, retryAfterSeconds: Long? = null) =
+        ApiFailure.Http(code, null, message, retryAfterSeconds)
+
+    protected fun networkError(message: String = "offline") =
+        ApiFailure.Network(IOException(message))
 
     protected suspend fun TestScope.withFixture(block: suspend (Fixture) -> Unit) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -1176,7 +894,7 @@ internal abstract class RemoteDeviceActionFixture {
                 object : Clock {
                     override fun now() = start + testScheduler.currentTime.milliseconds
                 }
-            Fixture(request, clock).use { block(it) }
+            Fixture(request, clock, this).use { block(it) }
         } finally {
             Dispatchers.resetMain()
         }

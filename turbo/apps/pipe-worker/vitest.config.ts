@@ -5,5 +5,6 @@ export default defineConfig({
     name: "@okouai/pipe-worker",
     globals: true,
     environment: "node",
+    isolate: false,
   },
 });

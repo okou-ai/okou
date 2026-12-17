@@ -173,7 +173,7 @@ export const sendPendingAgentPhoneContactCard$ = command(
 
     // Record uncertainty before starting the external effect. Only this atomic
     // transition may send; another callback can reconcile but never replay it.
-    const [attempt] = await set(writeDb$)
+    const attempt = await set(writeDb$)
       .update(agentphoneContactCardDeliveries)
       .set({
         status: "unknown",
@@ -187,10 +187,9 @@ export const sendPendingAgentPhoneContactCard$ = command(
           eq(agentphoneContactCardDeliveries.status, "pending"),
           sql`${agentphoneContactCardDeliveries.attemptMessageId} IS DISTINCT FROM ${target.messageId}`,
         ),
-      )
-      .returning({ userLinkId: agentphoneContactCardDeliveries.userLinkId });
+      );
     signal.throwIfAborted();
-    if (!attempt) {
+    if (!attempt.rowCount) {
       return;
     }
 

@@ -1,7 +1,7 @@
+import { reverify$ } from "../reverification.ts";
 import { command, computed, state } from "ccstate";
 import type {
   ApplyUserPermissionGrant,
-  UserPermissionGrantApplyMode,
   UserPermissionGrantExpiresIn,
   UserPermissionGrantAction,
 } from "@okouai/api-contracts/validators/user-permission-grants";
@@ -34,6 +34,8 @@ import { firewallPermissionMetadataByConnector } from "../firewall-permission-me
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   isActiveUserPermissionGrant,
+  permissionChangeRequiresVerification,
+  supportsUnknownEndpoints,
   resolveActiveUserPermissionGrantPolicy,
 } from "../user-permission-grants.ts";
 import { parseUserPermissionGrantExpiresIn } from "./permission-grant-expiration.ts";
@@ -111,6 +113,9 @@ export function findPermissionInMetadata(
   name: string,
 ): Permission | null {
   if (name === UNKNOWN_PERMISSION_GRANT) {
+    if (!supportsUnknownEndpoints(metadata)) {
+      return null;
+    }
     return {
       name: UNKNOWN_PERMISSION_GRANT,
       description: i18n.t(($) => {
@@ -130,6 +135,14 @@ export function findPermissionInMetadata(
 // ---------------------------------------------------------------------------
 
 const internalUserPermissionGrantsReload$ = state(0);
+
+/** Newly approved tools can add names to the member’s catalog. */
+export function permissionMetadataForApproval(connectorSlug: string) {
+  return computed((get) => {
+    get(internalUserPermissionGrantsReload$);
+    return get(firewallPermissionMetadataByConnector({ connectorSlug }));
+  });
+}
 
 const onPermissionUpdated$ = command(({ set }) => {
   set(internalUserPermissionGrantsReload$, (version) => {
@@ -203,7 +216,7 @@ export const permissionAllowFirewallPermissionMetadata$ = computed(
     if (!connectorSlug) {
       return null;
     }
-    return await get(firewallPermissionMetadataByConnector({ connectorSlug }));
+    return await get(permissionMetadataForApproval(connectorSlug));
   },
 );
 
@@ -212,24 +225,33 @@ export const applyUserPermissionGrants$ = command(
     { get, set },
     params: {
       owner?: PermissionActionOwner;
-      connectorSlug: string;
-      mode: UserPermissionGrantApplyMode;
+      metadata: PlatformConnectorPermissionMetadata;
       grants: readonly ApplyUserPermissionGrant[];
     },
     signal: AbortSignal,
-  ): Promise<readonly PlatformUserPermissionGrant[]> => {
+  ): Promise<readonly PlatformUserPermissionGrant[] | null> => {
     signal.throwIfAborted();
+    const body = {
+      target: {
+        kind: "builtin" as const,
+        connectorSlug: params.metadata.connectorSlug,
+      },
+      mode: "patch" as const,
+      grants: [...params.grants],
+    };
+    if (permissionChangeRequiresVerification(body)) {
+      if (!(await set(reverify$, signal))) {
+        return null;
+      }
+    }
     const options =
       params.owner?.kind === "member"
         ? memberPermissionClientOptions(await get(clerk$), params.owner)
         : undefined;
+    signal.throwIfAborted();
     const result = await accept(
       get(apiClient$)(connectorPermissionsContract, options).apply({
-        body: {
-          target: { kind: "builtin", connectorSlug: params.connectorSlug },
-          mode: params.mode,
-          grants: [...params.grants],
-        },
+        body,
         fetchOptions: { signal },
       }),
       [200],
@@ -243,14 +265,14 @@ export const applyUserPermissionGrants$ = command(
         });
       })
       .map((grant) => {
-        return { connectorSlug: params.connectorSlug, ...grant };
+        return { connectorSlug: params.metadata.connectorSlug, ...grant };
       });
   },
 );
 
 interface ApplyUserPermissionGrantParams {
+  metadata: PlatformConnectorPermissionMetadata;
   owner?: PermissionActionOwner;
-  connectorSlug: string;
   permission: string;
   action: UserPermissionGrantAction;
   expiresIn?: UserPermissionGrantExpiresIn;
@@ -261,13 +283,12 @@ export const applyUserPermissionGrant$ = command(
     { set },
     params: ApplyUserPermissionGrantParams,
     signal: AbortSignal,
-  ): Promise<PlatformUserPermissionGrant> => {
+  ): Promise<PlatformUserPermissionGrant | null> => {
     const grants = await set(
       applyUserPermissionGrants$,
       {
         owner: params.owner,
-        connectorSlug: params.connectorSlug,
-        mode: "patch",
+        metadata: params.metadata,
         grants: [
           params.action === "allow"
             ? {
@@ -283,6 +304,9 @@ export const applyUserPermissionGrant$ = command(
       },
       signal,
     );
+    if (!grants) {
+      return null;
+    }
     const grant = grants[0];
     if (
       !grant ||
@@ -316,6 +340,9 @@ export const applyPermissionAndResumeChat$ = command(
     }
     const grant = await set(applyUserPermissionGrant$, params, signal);
     signal.throwIfAborted();
+    if (!grant) {
+      return null;
+    }
     if (callback.receipt && get(callback.receipt.status$)) {
       return grant;
     }

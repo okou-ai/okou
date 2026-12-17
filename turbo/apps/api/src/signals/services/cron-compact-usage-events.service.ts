@@ -143,16 +143,15 @@ function rollupGrainColumns(aliasName: string): SQL {
   `;
 }
 
-function rollupGrainOrder(aliasName: string): SQL {
-  const source = sql.identifier(aliasName);
+function rollupGrainOrder(): SQL {
   return sql`
-    ${source}.processed_hour ASC,
-    ${source}.org_id ASC,
-    ${source}.user_id ASC,
-    ${source}.thread_id ASC NULLS FIRST,
-    ${source}.kind ASC,
-    ${source}.provider ASC,
-    ${source}.category ASC
+    raw_seed_grains.processed_hour ASC,
+    raw_seed_grains.org_id ASC,
+    raw_seed_grains.user_id ASC,
+    raw_seed_grains.thread_id ASC NULLS FIRST,
+    raw_seed_grains.kind ASC,
+    raw_seed_grains.provider ASC,
+    raw_seed_grains.category ASC
   `;
 }
 
@@ -186,7 +185,7 @@ function candidateCtes(args: {
     selected_grains AS MATERIALIZED (
       SELECT ${rollupGrainColumns("raw_seed_grains")}
       FROM raw_seed_grains
-      ORDER BY ${rollupGrainOrder("raw_seed_grains")}
+      ORDER BY ${rollupGrainOrder()}
     )
   `;
 }

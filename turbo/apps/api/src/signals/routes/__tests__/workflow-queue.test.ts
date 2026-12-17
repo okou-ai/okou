@@ -244,11 +244,7 @@ async function setupWebhookAutomation(
         runId,
         exitCode: 0,
         ...(args.assistantText === undefined ? {} : { lastEventSequence: 2 }),
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: sessionId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       sandboxHeaders,
       [200],
@@ -606,9 +602,7 @@ describe("workflow queue", () => {
       ).toBeFalsy();
 
       const secondExec = await runsApi.executionInput(secondRunId);
-      expect(secondExec.nativeContinuation.sessionId).toBe(
-        `workflow-queue-cli-${setup.firstRunId}`,
-      );
+      expect(secondExec.continueSession).toBeTruthy();
 
       await setup.completeRun(secondRunId, {
         assistantText: "done",
@@ -624,9 +618,7 @@ describe("workflow queue", () => {
       }
       const thirdRunId = userPrompt.runId;
       const thirdExec = await runsApi.executionInput(thirdRunId);
-      expect(thirdExec.nativeContinuation.sessionId).toBe(
-        `workflow-queue-cli-${secondRunId}`,
-      );
+      expect(thirdExec.continueSession).toBeTruthy();
 
       await setup.completeRun(thirdRunId, {
         assistantText: "done",

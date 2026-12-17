@@ -3,7 +3,7 @@ import Foundation
 
 public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public struct Connection: Decodable, Sendable, Identifiable, Equatable {
-    public enum Kind: String, Decodable, Sendable { case desktop, ios }
+    public enum Kind: String, Decodable, Sendable { case desktop }
 
     public let id: UUID
     public let kind: Kind
@@ -13,43 +13,60 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
 
   public let id: UUID
   public let displayName: String
-  public let accessAllowed: Bool
-  public let accessExpiresAt: Date?
   public let connections: [Connection]
+  public struct Grant: Decodable, Sendable, Equatable {
+    public let service: String?
+    public let action: String
+    public let expiresAt: Date?
+  }
+
+  public let services: [Grant]?
+  public let resourcePolicy: Grant?
+  public let accessDurations: [String]?
+
+  public var availablePolicies: [ChatRemoteDevices.Policy] {
+    let policies = ChatRemoteDevices.Policy.allCases
+    guard services != nil, let accessDurations else { return policies }
+    return policies.filter { $0 == .denied || accessDurations.contains($0.rawValue) }
+  }
+
+  public var control: [Grant] {
+    var grants = (services ?? []).filter { $0.service != "forward" }
+    if let resourcePolicy { grants.append(resourcePolicy) }
+    return grants
+  }
+
+  public func permitsRequest(_ action: ChatRemoteDeviceApprovalAction) -> Bool {
+    guard let services else { return false }
+    let grants = action.service == .network ? services.filter { $0.service == "forward" } : control
+    return !grants.isEmpty && !grants.contains { $0.action == "deny" }
+  }
 }
 
 public struct ChatRemoteDevices: Sendable {
-  public enum Policy: Sendable, CaseIterable, Hashable {
-    case always, oneHour, twentyFourHours, sevenDays, denied
-
-    fileprivate var body: PolicyBody {
-      switch self {
-      case .always: PolicyBody(mode: "always")
-      case .oneHour: PolicyBody(mode: "for", hours: 1)
-      case .twentyFourHours: PolicyBody(mode: "for", hours: 24)
-      case .sevenDays: PolicyBody(mode: "for", hours: 168)
-      case .denied: PolicyBody(mode: "denied")
-      }
-    }
+  public enum Policy: String, Sendable, CaseIterable, Hashable {
+    case always
+    case oneHour = "1h"
+    case twentyFourHours = "24h"
+    case sevenDays = "7d"
+    case denied
   }
 
-  fileprivate struct PolicyBody: Encodable {
-    let mode: String
-    var hours: Int?
-  }
   private struct Directory: Decodable, Sendable { let devices: [ChatRemoteDevice] }
   private struct Create: Encodable {
     let id: UUID
     let displayName: String
   }
   private struct Rename: Encodable { let displayName: String }
-  private struct Approval: Encodable { let deviceId: UUID }
   private let client: APIClient
 
   public init(client: APIClient) { self.client = client }
 
   public func list() async throws -> [ChatRemoteDevice] {
-    try await client.request("/api/remote-devices/directory", as: Directory.self).devices
+    try await client.request(
+      "/api/remote-devices/directory", headers: ["X-Okou-Service-Access": "1"],
+      as: Directory.self
+    ).devices
   }
 
   public func create(id: UUID, displayName: String) async throws {
@@ -70,17 +87,38 @@ public struct ChatRemoteDevices: Sendable {
       "/api/remote-devices/\(deviceID.uuidString.lowercased())", method: "DELETE")
   }
 
-  public func setPolicy(_ policy: Policy, deviceID: UUID) async throws {
-    try await client.data(
-      "/api/remote-devices/\(deviceID.uuidString.lowercased())/access", method: "PUT",
-      body: JSONEncoder().encode(policy.body))
+  private struct ServiceChange: Encodable {
+    let service: String
+    let action: String
+    var expiresIn: String?
+    var threadId: UUID?
   }
 
-  public func approve(deviceID: UUID, threadID: UUID) async throws {
+  private func change(_ body: ServiceChange, deviceID: UUID) async throws {
+    if body.action == "allow" || body.action == "approve" { try await client.reverify() }
     try await client.data(
-      "/api/chat-threads/\(threadID.uuidString.lowercased())/remote-connection-approval",
-      method: "POST",
-      body: JSONEncoder().encode(Approval(deviceId: deviceID)))
+      "/api/remote-devices/\(deviceID.uuidString.lowercased())/service-access", method: "PUT",
+      body: JSONEncoder().encode(body))
+  }
+
+  public func setControl(_ policy: Policy?, deviceID: UUID) async throws {
+    let duration = policy == .denied ? nil : policy?.rawValue
+    let action = policy == nil ? "ask" : (policy == .denied ? "deny" : "allow")
+    try await change(
+      ServiceChange(service: "control", action: action, expiresIn: duration), deviceID: deviceID)
+  }
+
+  public func approve(_ action: ChatRemoteDeviceApprovalAction, on device: ChatRemoteDevice)
+    async throws
+  {
+    guard device.id == action.deviceID, device.permitsRequest(action) else {
+      throw URLError(.noPermissionsToReadFile)
+    }
+    try await change(
+      ServiceChange(
+        service: action.service == .network ? "forward" : "control", action: "approve",
+        threadId: action.threadID),
+      deviceID: device.id)
   }
 }
 
@@ -90,6 +128,8 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
   public let threadID: UUID
   public let reason: String
   public let callbackPrompt: String?
+  public enum Service: Sendable, Hashable { case control, network }
+  public let service: Service?
 
   public static func parse(_ value: String, webURL: URL, threadID: String) -> Self? {
     guard let url = URL(string: value, relativeTo: webURL)?.absoluteURL,
@@ -105,6 +145,16 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
       of: "+", with: "%20")
     let queries = components.queryItems ?? []
     func query(_ name: String) -> String? { queries.first { $0.name == name }?.value }
+    let scoped = queries.filter { $0.name == "remoteService" }
+    guard scoped.count <= 1, queries.filter({ $0.name == "remoteConnectionApproval" }).count == 1
+    else { return nil }
+    let service: Service?
+    switch query("remoteService") {
+    case "control", "exec", "fs", "resources", "desktop": service = .control
+    case "network", "forward": service = .network
+    case nil where scoped.isEmpty: service = nil
+    default: return nil
+    }
     guard let deviceID = query("remoteConnectionApproval").flatMap(UUID.init(uuidString:)),
       let actionID = query("actionId").flatMap(UUID.init(uuidString:)),
       let reason = query("reason")?.trimmingCharacters(in: .ecmaScriptWhitespace),
@@ -120,6 +170,6 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
     }
     return Self(
       id: actionID, deviceID: deviceID, threadID: originThreadID, reason: reason,
-      callbackPrompt: callback)
+      callbackPrompt: callback, service: service)
   }
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -280,6 +281,10 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             compose.onNode(auto).assertIsNotEnabled()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.voice_record))
+                .assertIsDisplayed()
+                .assertIsEnabled()
             input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
 
@@ -291,12 +296,12 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             }
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
-            // The draft override was consumed, but this editor now targets the accepted chat.
-            compose.onNode(selector).assertDoesNotExist()
+            // Keep the accepted chat's submitted override visible and disabled until list sync.
+            compose.onNode(auto).assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithTag("chat-options-button").performClick()
             val row = hasTestTag("chat-options-model")
             compose.waitUntilExactlyOneExists(row, 8_000)
-            compose.onNode(row).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNode(row).assertIsDisplayed().assertIsNotEnabled().assertTextContains("Okou")
             compose.onNode(row and hasText("GPT 5.6 Sol")).assertDoesNotExist()
             compose
                 .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
@@ -908,7 +913,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         compose.onNodeWithText("No messages yet").assertExists()
         val input = compose.onNodeWithTag("message_input").assertIsEnabled()
-        val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        val mic = compose.onNodeWithContentDescription(app.getString(R.string.voice_record))
+        mic.assertIsDisplayed().assertIsEnabled()
+        val emptyWidth = input.getUnclippedBoundsInRoot().width
+        val send = compose.onNodeWithContentDescription("Send")
+        send.assertDoesNotExist()
 
         // Block AtomicFile from creating either a journal or its temporary file.
         val directory = app.journalDirectory
@@ -919,6 +928,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Sent with failed local draft storage"
             input.performTextInput(prompt)
             input.assertTextContains(prompt)
+            mic.assertDoesNotExist()
+            assertEquals(emptyWidth, input.getUnclippedBoundsInRoot().width)
             compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
@@ -992,7 +1003,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
             input.performTextReplacement(draft)
             val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val text = layouts.single()
             assertEquals(draft, text.layoutInput.text.text)
             assertEquals(draft, 2, text.lineCount)
@@ -1164,7 +1177,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val reopenedDraft = "Draft edited after reopening"
             input.performTextInput(firstChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithText("New chat").performClick()
+            compose
+                .onNode(hasText("New chat") and !hasTestTag("chat_${pending.threadId}"))
+                .performClick()
             input.assertIsDisplayed().performTextInput(newChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("chat_${pending.threadId}").assertIsDisplayed().performClick()
@@ -1268,7 +1283,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             awaitConversation {
                 val state = editor?.uiState?.value
                 state?.entry(ComposerTarget())?.createdThreadId == pending.threadId &&
-                    state?.persistence == ComposerPersistence.Durable
+                    state.persistence == ComposerPersistence.Durable
             }
             compose.activityRule.scenario.close()
             compose.waitUntil(10_000) {
@@ -1338,6 +1353,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @Test
     fun firstInputKeepsItsEditorWhenTheChatRowAndHistoryArriveBeforeTheReceipt() {
         val app = compose.activity.application as ComposerRootApplication
+        // An in-flight list refresh can expose the row and confirm the input through history
+        // even while the send response is held. Let the user edit the pending chat first.
+        val releaseList = CountDownLatch(1)
+        app.fixture.beforeListReturn = { containsCreatedChat ->
+            if (containsCreatedChat) check(releaseList.await(10, TimeUnit.SECONDS))
+        }
         app.contextGate.countDown()
         try {
             compose.onNodeWithText("New chat").performClick()
@@ -1357,8 +1378,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+            compose.waitUntil("first input is visible before list confirmation", 10_000) {
+                messageText(pending.eventId, prompt).isDisplayed()
+            }
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             compose.onNodeWithTag("message_input").performTextInput("Keep this newer draft")
+            releaseList.countDown()
             compose.runOnIdle { chats.refreshList() }
             awaitConversation {
                 pending.eventId in chats.history.uiState.value.transcript?.persistedIds.orEmpty()
@@ -1379,6 +1404,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
+            releaseList.countDown()
             app.sendGate.countDown()
         }
     }

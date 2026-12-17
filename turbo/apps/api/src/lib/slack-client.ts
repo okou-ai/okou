@@ -1,5 +1,5 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { array, boolean, object, string } from "zod";
+import { array, boolean, enum as zEnum, object, string } from "zod";
 import {
   slackHistoryMessageSchema,
   type SlackChannelListQuery,
@@ -11,6 +11,23 @@ interface SlackApiError {
   ok: false;
   error: string;
 }
+
+const slackTransportCause = object({
+  code: zEnum([
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "EAI_AGAIN",
+    "ENOTFOUND",
+    "ENETUNREACH",
+    "EPIPE",
+    "ETIMEDOUT",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+  ]),
+});
+
+export class SlackTransportError extends Error {}
 
 class SlackApiClientError extends Error {
   constructor(
@@ -72,6 +89,13 @@ async function callSlackApi<T>(
   ]);
   if (responseResult.status === "rejected") {
     const error: unknown = responseResult.reason;
+    signal?.throwIfAborted();
+    if (
+      error instanceof TypeError &&
+      slackTransportCause.safeParse(error.cause).success
+    ) {
+      throw new SlackTransportError("Slack request failed", { cause: error });
+    }
     if (!(error instanceof HttpStatusError)) {
       throw error;
     }
@@ -211,18 +235,15 @@ export async function readSlackRepliesPage(
 export async function listSharedSlackChannels(
   token: string,
   slackUserId: string,
-  signal?: AbortSignal,
 ): Promise<{ id: string; name: string }[]> {
   const channels: { id: string; name: string }[] = [];
   let cursor: string | undefined;
 
   do {
-    const result = await listSharedSlackChannelsPage(
-      token,
-      slackUserId,
-      { limit: 200, cursor },
-      signal,
-    );
+    const result = await listSharedSlackChannelsPage(token, slackUserId, {
+      limit: 200,
+      cursor,
+    });
 
     channels.push(
       ...result.channels.map((channel) => {

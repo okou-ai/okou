@@ -13,6 +13,7 @@ from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_provider_flow_helpers import (
     make_model_provider_sse_flow,
     make_model_provider_usage_reporting_flow,
+    model_usage_source_entries,
 )
 
 
@@ -600,11 +601,34 @@ class TestReportModelProviderUsage:
             },
         )
         flow.id = "flow-uuid-xyz-123"
+        run_id = "run-websocket"
 
         with usage_webhook_api() as webhook:
-            usage.report_model_provider_usage(flow, "run-websocket")
-            usage.report_model_provider_usage(flow, "run-websocket")
+            reported = usage.report_model_provider_usage(flow, run_id, transport="websocket")
+            assert reported is True
+            initial_entries = model_usage_source_entries(flow)
+
+            replayed = usage.report_model_provider_usage(flow, run_id, transport="websocket")
+            assert replayed is True
+            replay_entries = model_usage_source_entries(flow)[len(initial_entries) :]
             usage.flush_usage_events(trigger="test")
+
+        expected = [("resp_ws_1", 10), ("resp_ws_2", 3)]
+        source_keys = set()
+        for (response_id, quantity), first, replay in zip(
+            expected, initial_entries, replay_entries, strict=True
+        ):
+            assert first["provider_response_id"] == replay["provider_response_id"] == response_id
+            assert first["source_id"] == replay["source_id"] == f"{flow.id}:{response_id}"
+            [accepted] = first["usage_events"]
+            [duplicate] = replay["usage_events"]
+            assert accepted["quantity"] == duplicate["quantity"] == quantity
+            assert accepted["buffer_accepted"] is True
+            assert duplicate["buffer_accepted"] is False
+            key = accepted["source_idempotency_key"]
+            assert duplicate["source_idempotency_key"] == key
+            source_keys.add(uuid.UUID(key))
+        assert len(source_keys) == 2
 
         assert webhook.request_count == 1
         assert webhook.requests[0].path == "/api/webhooks/run/usage-event"
@@ -620,7 +644,7 @@ class TestReportModelProviderUsage:
                 "quantity": 13,
             }
         ]
-        uuid.UUID(usage_body["events"][0]["idempotencyKey"])
+        assert uuid.UUID(usage_body["events"][0]["idempotencyKey"]) not in source_keys
 
     def test_source_dedupe_separates_billing_sources_by_response_model_without_context_model(
         self, tmp_path, real_flow, usage_webhook_api

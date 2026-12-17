@@ -4,12 +4,10 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.InteractiveLifecycleStartEffect
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LivePageHost
-import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -25,11 +23,12 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
-import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -53,8 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -65,35 +64,51 @@ internal fun ChatArtifactLinkPreview(
     onClose: () -> Unit,
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConfirmedChat) -> Unit)? = null,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
+    scopeTitle: String? = null,
     handleSystemBack: Boolean = true,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
-    val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
+    val resolvedScopeTitle =
+        scopeTitle
+            ?: stringResource(
+                when {
+                    parsePreviewTarget(link) is PreviewTarget.ChatAttachment ->
+                        R.string.chat_attachments
+                    threadId != null -> R.string.artifact_scope_reply_content
+                    else -> R.string.artifact_title
+                },
+            )
+    val initialMode =
+        remember(model, link, threadId) {
+            model.knownArtifactKind(link, threadId)?.previewMode() ?: ArtifactPreviewMode.Standard
+        }
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, link) {
-        model.select(link)
-        model.setActive(true, showCatalog = false)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, link, threadId) {
+            model.select(link, sourceChatId = threadId)
+            model.setActive(true, showCatalog = false)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
-            state,
-            page,
-            link,
-            wide,
-            saveLauncher,
-            onClose,
-            R.string.back,
+            page = page,
+            selectedId = link,
+            wide = wide,
+            saveLauncher = saveLauncher,
+            onBack = onClose,
+            backLabel = UiR.string.back,
             threads = threads,
             onSource = onSource,
-            openingIsImage = initialKind == ArtifactKind.Image,
-            openingIsVideo = initialKind == ArtifactKind.Video,
+            scopeTitle = resolvedScopeTitle,
+            openingMode = initialMode,
+            chatReturn = chatReturn,
         )
     }
 }
@@ -108,22 +123,19 @@ internal fun ChatArtifactResources(
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
     threads: List<ConfirmedChat>,
-    onSource: (ConfirmedChat) -> Unit,
+    onSource: (ArtifactChatSourceRequest) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
-    viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
+    chatReturn: ArtifactChatReturnChannel? = null,
+    retainedPreviewVisit: ArtifactPreviewVisit? = null,
 ) {
-    val current by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
-    val state =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || current.query == query,
-            current,
-        )
+    val state by
+        remember(model, query) { model.observeCatalog(query) }.collectAsStateWithLifecycle()
     val page = rememberArtifactPageState { id ->
-        model.state.value.preview(id)?.info?.item?.kind
+        model.observePreview(id).value?.info?.item?.kind
     }
     val focusReturn = remember(model, threadId) { DirectoryReturnFocus() }
     val inputMode = LocalInputModeManager.current
@@ -139,8 +151,11 @@ internal fun ChatArtifactResources(
                 failure == ArtifactCatalogFailure.Missing -> failure
             else -> null
         }
+    val interactive = LocalDestinationInteractive.current
     val selected = page.selectedId.takeIf { unavailable == null }
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
+    val gallery =
+        (if (interactive) model.previewVisit else retainedPreviewVisit ?: model.previewVisit)
+            ?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
@@ -150,15 +165,18 @@ internal fun ChatArtifactResources(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
+            chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
         }
     }
-    InteractiveLifecycleStartEffect(model, threadId) {
-        model.setActive(true, query)
-        onStopOrDispose { model.setActive(false) }
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, threadId) {
+            model.setActive(true, query)
+            onPauseOrDispose { model.setActive(false) }
+        }
     }
-    LaunchedWhenInteractive(model, selected, gallery) {
-        if (gallery == null) model.select(selected)
+    LaunchedWhenInteractive(model, selected, gallery, threadId) {
+        if (gallery == null) model.select(selected, sourceChatId = threadId)
     }
     LaunchedWhenInteractive(model, threadId, workflowIds) {
         model.relatedWorkflowIds(threadId, workflowIds)
@@ -191,6 +209,7 @@ internal fun ChatArtifactResources(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
+            chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -203,29 +222,37 @@ internal fun ChatArtifactResources(
             selected != null ->
                 ResourcesPage.Preview(
                     selected,
-                    opensImage = opening?.isImage ?: (gallery?.opensImage == true),
-                    opensVideo = opening?.isVideo == true,
+                    openingMode =
+                        opening?.mode
+                            ?: if (gallery?.opensImage == true) ArtifactPreviewMode.Image
+                            else ArtifactPreviewMode.Standard,
                 )
             else -> ResourcesPage.List
         }
+    val backStack =
+        if (destination is ResourcesPage.Preview) listOf(ResourcesPage.List, destination)
+        else listOf(destination)
     val showingPreview = destination is ResourcesPage.Preview
     LiveDestinationBackHandler(enabled = handleRootBack && !showingPreview, onBack = ::back)
-    LivePageHost<ResourcesPage>(
-        destination,
-        viewport,
-        Modifier.fillMaxSize(),
+    OkouNavDisplay<ResourcesPage>(
+        backStack = backStack,
+        modifier = Modifier.fillMaxSize(),
         // Opening-kind metadata chooses motion without changing the preview's state identity.
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
+        onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        predictiveBack =
-            if (showingPreview) LivePredictiveBackSpec(ResourcesPage.List, onBack = ::back)
-            else null,
         transition = { from, to ->
             when {
                 from == ResourcesPage.List && to is ResourcesPage.Preview ->
-                    artifactPreviewTransition(WorkspacePageDirection.Push, to.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Push,
+                        to.openingMode == ArtifactPreviewMode.Image,
+                    )
                 from is ResourcesPage.Preview && to == ResourcesPage.List ->
-                    artifactPreviewTransition(WorkspacePageDirection.Pop, from.opensImage)
+                    artifactPreviewTransition(
+                        WorkspacePageDirection.Pop,
+                        from.openingMode == ArtifactPreviewMode.Image,
+                    )
                 else -> null
             }
         },
@@ -242,18 +269,18 @@ internal fun ChatArtifactResources(
             is ResourcesPage.Preview ->
                 ArtifactSelectionPreview(
                     model,
-                    state,
-                    page,
-                    entry.id,
-                    wide,
-                    saveLauncher,
-                    ::back,
-                    R.string.chat_resources_back,
+                    page = page,
+                    selectedId = entry.id,
+                    wide = wide,
+                    saveLauncher = saveLauncher,
+                    onBack = ::back,
+                    backLabel = R.string.chat_resources_back,
                     threads = threads,
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
-                    openingIsImage = entry.opensImage,
-                    openingIsVideo = entry.opensVideo,
+                    openingMode = entry.openingMode,
+                    chatReturn = chatReturn,
+                    retainedPreviewVisit = retainedPreviewVisit,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(
@@ -281,8 +308,7 @@ private sealed interface ResourcesPage {
 
     data class Preview(
         val id: String,
-        val opensImage: Boolean,
-        val opensVideo: Boolean = false,
+        val openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     ) : ResourcesPage
 
     data class Unavailable(val failure: ArtifactCatalogFailure) : ResourcesPage
@@ -307,7 +333,7 @@ private fun UnavailableResources(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(R.string.back),
+            backLabel = stringResource(UiR.string.back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
@@ -350,13 +376,6 @@ private fun ChatResourcesList(
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
-    val refreshSnackbar =
-        rememberResourcesRefreshFeedback(
-            state.refreshFailure.takeIf { matchesQuery },
-            workflows?.refreshFailure,
-            related?.refreshFailure,
-            refreshAnnouncements,
-        )
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
         rememberContentReadSkeleton(
@@ -379,7 +398,7 @@ private fun ChatResourcesList(
         }
     val relatedError =
         when (related?.failure) {
-            RelatedChatReadFailure.Temporary -> R.string.chat_resources_related_load_failed
+            RelatedChatReadFailure.Temporary -> ArtifactsR.string.chat_resources_related_load_failed
             RelatedChatReadFailure.AccessLost -> R.string.chat_resources_related_access_lost
             null -> null
         }
@@ -394,14 +413,15 @@ private fun ChatResourcesList(
         references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
     val dates = rememberLocalActivityDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
+    val confirmedRelated = related?.confirmed
     val allResourcesEmpty =
         result?.items?.isEmpty() == true &&
             result.nextCursor == null &&
             references != null &&
             externalTitle == null &&
             forwarded == null &&
-            related?.confirmed?.created != null &&
-            related.confirmed.communicating != null &&
+            confirmedRelated?.created != null &&
+            confirmedRelated.communicating != null &&
             relatedRows.isEmpty() &&
             relatedError == null &&
             (workflowIds.isEmpty() ||
@@ -474,12 +494,19 @@ private fun ChatResourcesList(
                         val stillPresent =
                             when {
                                 key.startsWith("workflow:") ->
-                                    model.state.value.workflows.confirmed?.items?.any { item ->
-                                        item.id in workflowIds && "workflow:${item.id}" == key
-                                    } == true
+                                    model
+                                        .observeCatalog(query)
+                                        .value
+                                        .workflows
+                                        .confirmed
+                                        ?.items
+                                        ?.any { item ->
+                                            item.id in workflowIds && "workflow:${item.id}" == key
+                                        } == true
                                 key.startsWith("related:") -> {
                                     val relatedId = key.substringAfter(':')
-                                    val latestRelated = model.state.value.relatedChats
+                                    val latestRelated =
+                                        model.observeCatalog(query).value.relatedChats
                                     val forwardedStillPresent =
                                         forwarded?.threadId == relatedId &&
                                             relatedId in availableRelatedChats &&
@@ -528,7 +555,7 @@ private fun ChatResourcesList(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(R.string.back),
+            backLabel = stringResource(UiR.string.back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
@@ -601,7 +628,7 @@ private fun ChatResourcesList(
                 if (result?.items?.isEmpty() == true) {
                     item {
                         ArtifactReadNotice(
-                            R.string.artifact_empty,
+                            ArtifactsR.string.artifact_empty,
                             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
@@ -632,7 +659,7 @@ private fun ChatResourcesList(
                     ChatResourceRow(
                         item.title,
                         stringResource(
-                            R.string.artifact_metadata,
+                            UiR.string.artifact_metadata,
                             stringResource(item.kind.label()),
                             dates.timestamp(checkNotNull(item.createdAt)),
                         ),
@@ -643,15 +670,10 @@ private fun ChatResourcesList(
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
                         model.showArtifactVisit(visit)
-                        page.catalogOpening =
-                            ArtifactCatalogOpening(
-                                query,
-                                item.kind == ArtifactKind.Image,
-                                item.kind == ArtifactKind.Video,
-                            )
+                        page.catalogOpening = ArtifactCatalogOpening(query, item.kind.previewMode())
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null
-                        model.select(item.id, item)
+                        model.select(item.id, item, sourceChatId = threadId)
                     }
                 }
                 if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
@@ -685,10 +707,10 @@ private fun ChatResourcesList(
                             externalTitle,
                             null,
                             if (external.kind == "mcp") R.drawable.ic_extension
-                            else R.drawable.ic_chat_bubble,
+                            else UiR.drawable.okou_ic_chat_bubble,
                             SegmentedRowPosition(0, 1),
                             resourceRowFocus("origin-external", clickable = link != null),
-                            trailingIcon = R.drawable.ic_open_in_new,
+                            trailingIcon = UiR.drawable.okou_ic_open_in_new,
                             onClick =
                                 link?.let {
                                     {
@@ -714,9 +736,11 @@ private fun ChatResourcesList(
                         workflow ->
                         val key = "workflow:${workflow.id}"
                         ChatResourceRow(
-                            workflow.title.ifBlank { stringResource(R.string.workspace_workflows) },
-                            stringResource(R.string.workflow_automations),
-                            R.drawable.ic_account_tree,
+                            workflow.title.ifBlank {
+                                stringResource(WorkflowsR.string.workspace_workflows)
+                            },
+                            stringResource(WorkflowsR.string.workflow_automations),
+                            UiR.drawable.okou_ic_account_tree,
                             SegmentedRowPosition(index, workflowRows.size),
                             resourceRowFocus(key),
                         ) {
@@ -734,7 +758,7 @@ private fun ChatResourcesList(
                     if (workflows?.failed == true)
                         item(key = "workflows-read-failure") {
                             ArtifactReadNotice(
-                                R.string.chat_resources_workflows_load_failed,
+                                ArtifactsR.string.chat_resources_workflows_load_failed,
                                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
@@ -761,9 +785,9 @@ private fun ChatResourcesList(
                             ChatResourceRow(
                                 availableRelatedChats[forwarded.threadId]?.takeIf {
                                     it.isNotBlank()
-                                } ?: stringResource(R.string.chat_untitled),
+                                } ?: stringResource(UiR.string.composer_new),
                                 stringResource(R.string.chat_resources_origin),
-                                R.drawable.ic_chat,
+                                UiR.drawable.okou_ic_chat,
                                 SegmentedRowPosition(0, relatedCount),
                                 resourceRowFocus(key),
                             ) {
@@ -781,9 +805,9 @@ private fun ChatResourcesList(
                         val key = "related:${peer.threadId}"
                         ChatResourceRow(
                             peer.title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.chat_untitled),
+                                ?: stringResource(UiR.string.composer_new),
                             null,
-                            R.drawable.ic_chat,
+                            UiR.drawable.okou_ic_chat,
                             SegmentedRowPosition(index + relatedOffset, relatedCount),
                             resourceRowFocus(key),
                         ) {
@@ -827,7 +851,13 @@ private fun ChatResourcesList(
                             historyStale,
                 )
             }
-            ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
+            ResourcesRefreshFeedbackHost(
+                artifactFailure = state.refreshFailure.takeIf { matchesQuery },
+                workflowFailure = workflows?.refreshFailure,
+                relatedFailure = related?.refreshFailure,
+                announcements = refreshAnnouncements,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
@@ -893,7 +923,7 @@ private fun ChatResourceRow(
     @androidx.annotation.DrawableRes icon: Int,
     position: SegmentedRowPosition,
     modifier: Modifier,
-    @androidx.annotation.DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
+    @androidx.annotation.DrawableRes trailingIcon: Int = UiR.drawable.okou_ic_chevron_right,
     onClick: (() -> Unit)?,
 ) {
     WorkspaceToolDirectoryRow(

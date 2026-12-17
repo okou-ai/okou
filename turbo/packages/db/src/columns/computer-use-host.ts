@@ -8,6 +8,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   ComputerUseHostPersonalSkills,
+  ComputerUseIrohTransport,
   ComputerUsePermissions,
   ComputerUseSupportedCapabilities,
 } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -19,6 +20,8 @@ export function computerUseHostColumns() {
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
     installationId: uuid("installation_id"),
+    // Existing installations and older API versions have no assigned plan slot.
+    planSlot: integer("plan_slot"),
     displayName: text("display_name").notNull(),
     nameCustomized: boolean("name_customized").default(false).notNull(),
     accessAllowed: boolean("access_allowed").default(false).notNull(),
@@ -45,6 +48,7 @@ export function computerUseHostColumns() {
     lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
     localPort: integer("local_port"),
     localToken: text("local_token"),
+    irohTransport: jsonb("iroh_transport").$type<ComputerUseIrohTransport>(),
     personalSkills: jsonb("personal_skills")
       .$type<ComputerUseHostPersonalSkills>()
       .default([])

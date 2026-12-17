@@ -86,6 +86,13 @@ class _ModelProviderUsageSource:
     usage: dict
 
 
+@dataclass(frozen=True, slots=True)
+class _TerminalUsageGroup:
+    source: _ModelProviderUsageSource
+    provider: str
+    events: list[UsageEvent]
+
+
 _MODEL_USAGE_LONG_CONTEXT_CATEGORY_BY_BASE = {
     MODEL_USAGE_CATEGORY_INPUT: _MODEL_USAGE_CATEGORY_INPUT_LONG_CONTEXT,
     MODEL_USAGE_CATEGORY_OUTPUT: _MODEL_USAGE_CATEGORY_OUTPUT_LONG_CONTEXT,
@@ -135,7 +142,7 @@ def report_model_provider_usage(
     flow: http.HTTPFlow,
     run_id: str,
     *,
-    accepted_source_keys: set[str] | None = None,
+    transport: _ModelUsageTransport | None = None,
 ) -> bool:
     """Buffer billable token usage for model-provider responses if available.
 
@@ -156,11 +163,8 @@ def report_model_provider_usage(
     delivery completed. Process-local source-key deduplication can therefore
     admit zero events even when this function returns ``True``.
 
-    When provided, ``accepted_source_keys`` receives only source payload keys
-    newly admitted by the buffer during this call. It is the per-call source
-    of truth for which payload keys were admitted. This reporting-path status
-    is consumed by ``terminal_usage.report_model_provider_usage_once``
-    separately from those per-call admission keys.
+    Terminal hooks supply ``transport`` to log each source against the keys
+    admitted by this call.
 
     Terminal reporting classifies each source independently. Providers with a
     long-context threshold (the registry's API-captured
@@ -190,20 +194,36 @@ def report_model_provider_usage(
         return False
     if not flow_metadata.is_firewall_billable(flow.metadata):
         return False
-    events = _build_model_provider_usage_events(
-        flow,
-        run_id,
-        USAGE_EVENT_NAMESPACE_MODEL,
-    )
-    if not events:
+    groups = _prepare_terminal_usage(flow, run_id)
+    if not groups:
         return False
-    return _buffer_model_provider_usage_events(
-        flow,
+    context = usage_reporting_context(flow)
+    if not context.is_complete:
+        log_usage_reporting_context_missing(context, run_id, firewall_name)
+        return False
+
+    admitted: set[str] = set()
+    buffer_usage_events(
+        context.usage_event_url(),
+        context.sandbox_token,
         run_id,
-        firewall_name,
-        events,
-        accepted_source_keys=accepted_source_keys,
+        [event for group in groups for event in group.events],
+        context.proxy_log_path,
+        accepted_source_keys=admitted,
     )
+    if transport is not None:
+        for group in groups:
+            _log_model_provider_usage_source(
+                flow,
+                run_id,
+                group.source,
+                group.provider,
+                group.events,
+                accepted_usage_keys=admitted,
+                transport=transport,
+                buffer_mode="aggregate",
+            )
+    return True
 
 
 def report_model_provider_usage_source(
@@ -324,66 +344,9 @@ def log_ignored_model_provider_usage_source(
     )
 
 
-def log_terminal_model_provider_usage_sources(
-    flow: http.HTTPFlow,
-    run_id: str,
-    *,
-    accepted_usage_keys: set[str],
-    transport: _ModelUsageTransport,
-) -> None:
-    """Log aggregate-buffer admission for terminal model usage sources."""
-    for source in _iter_model_provider_usage_sources(flow):
-        provider = _reported_model(flow, source.usage)
-        usage_events: list[UsageEvent] = []
-        billing_tier = _model_usage_tier(flow, provider, source.usage)
-        if billing_tier is not None:
-            usage_events = _build_usage_events(
-                run_id,
-                source.source_id,
-                provider,
-                source.usage,
-                USAGE_EVENT_NAMESPACE_MODEL,
-                billing_tier,
-                _model_service_tier(source.usage),
-            )
-        _log_model_provider_usage_source(
-            flow,
-            run_id,
-            source,
-            provider,
-            usage_events,
-            accepted_usage_keys=accepted_usage_keys,
-            transport=transport,
-            buffer_mode="aggregate",
-        )
-
-
 def release_model_provider_usage_tiers(flow: http.HTTPFlow) -> None:
     """Release bounded WebSocket response tier decisions at terminal cleanup."""
     flow.metadata.pop(metadata_keys.MODEL_PROVIDER_USAGE_TIERS, None)
-
-
-def _buffer_model_provider_usage_events(
-    flow: http.HTTPFlow,
-    run_id: str,
-    firewall_name: str,
-    events: list[UsageEvent],
-    *,
-    accepted_source_keys: set[str] | None,
-) -> bool:
-    context = usage_reporting_context(flow)
-    if not context.is_complete:
-        log_usage_reporting_context_missing(context, run_id, firewall_name)
-        return False
-    buffer_usage_events(
-        context.usage_event_url(),
-        context.sandbox_token,
-        run_id,
-        events,
-        context.proxy_log_path,
-        accepted_source_keys=accepted_source_keys,
-    )
-    return True
 
 
 def _buffer_source_model_provider_usage_events(
@@ -446,12 +409,11 @@ def _model_input_partition_source_key(
     )
 
 
-def _build_model_provider_usage_events(
+def _prepare_terminal_usage(
     flow: http.HTTPFlow,
     run_id: str,
-    namespace: uuid.UUID,
-) -> list[UsageEvent]:
-    events: list[UsageEvent] = []
+) -> list[_TerminalUsageGroup]:
+    groups: list[_TerminalUsageGroup] = []
     for source in _iter_model_provider_usage_sources(flow):
         provider = _reported_model(flow, source.usage)
         billing_tier = _model_usage_tier(flow, provider, source.usage)
@@ -459,18 +421,18 @@ def _build_model_provider_usage_events(
             if has_positive_model_provider_usage(source.usage):
                 _log_model_usage_tier_unresolved(flow, run_id, provider)
             continue
-        events.extend(
-            _build_usage_events(
-                run_id,
-                source.source_id,
-                provider,
-                source.usage,
-                namespace,
-                billing_tier,
-                _model_service_tier(source.usage),
-            )
+        events = _build_usage_events(
+            run_id,
+            source.source_id,
+            provider,
+            source.usage,
+            USAGE_EVENT_NAMESPACE_MODEL,
+            billing_tier,
+            _model_service_tier(source.usage),
         )
-    return events
+        if events:
+            groups.append(_TerminalUsageGroup(source, provider, events))
+    return groups
 
 
 def _iter_model_provider_usage_sources(flow: http.HTTPFlow) -> Iterator[_ModelProviderUsageSource]:
@@ -508,9 +470,6 @@ def _log_model_provider_usage_source(
     transport: _ModelUsageTransport,
     buffer_mode: _ModelUsageBufferMode,
 ) -> None:
-    if not usage_events:
-        return
-
     url_projection = project_url_for_proxy_log(flow_metadata.original_url(flow.metadata))
     log_proxy_entry(
         flow_metadata.proxy_log_path(flow.metadata),

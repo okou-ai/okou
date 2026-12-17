@@ -19,7 +19,6 @@ import {
 import {
   ArrowRightLeft,
   ChevronRight,
-  ClipboardList,
   Coins,
   Cpu,
   DatabaseBackup,
@@ -32,7 +31,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { assistantName$ } from "../../signals/branding.ts";
-import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { handleAccountAction$ } from "../../signals/okou-page/nav.ts";
 import { pwaMeSubscriptionUsageRows$ } from "../../signals/okou-page/pwa-me-page.ts";
@@ -92,7 +90,7 @@ function MeLink({
 }: {
   readonly icon: LucideIcon;
   readonly children: ReactNode;
-  readonly pathname: "/workflows" | "/works" | "/export" | "/audit";
+  readonly pathname: "/workflows" | "/works" | "/export";
   readonly target?: "_blank";
 }) {
   return (
@@ -214,7 +212,6 @@ function MeNavigation({
 
   const subscriptionEntry = useSubscriptionLinkingEntry();
 
-  const auditEnabled = useLastResolved(auditEventsEnabled$) === true;
   return (
     <div className={surfaceVariants({ className: "flex flex-col gap-1 p-1" })}>
       {subscriptionEntry.available && (
@@ -237,13 +234,6 @@ function MeNavigation({
           return $.appShell.sidebar.navigation.workflows;
         })}
       </MeLink>
-      {auditEnabled && (
-        <MeLink icon={ClipboardList} pathname={ROUTES.audit}>
-          {t(($) => {
-            return $.appShell.sidebar.navigation.audit;
-          })}
-        </MeLink>
-      )}
       <MeLink icon={LayoutGrid} pathname={ROUTES.works}>
         {t(
           ($) => {

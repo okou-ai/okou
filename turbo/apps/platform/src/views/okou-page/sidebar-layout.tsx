@@ -1,7 +1,11 @@
+import { workspaceNode } from "../../signals/remote-node.ts";
+import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
+  workspaceRemoteTarget$,
+  closeWorkspaceRemote$,
   activeThreadSidebar$,
   activeThreadSidebarFullscreen$,
   threadSidebarLayoutRootRef$,
@@ -279,7 +283,6 @@ function MobileTopBar() {
               {breadcrumb.sectionPath ? (
                 <Link
                   pathname={breadcrumb.sectionPath}
-                  options={breadcrumb.sectionOptions}
                   className="hover:opacity-70 no-underline text-inherit"
                 >
                   {breadcrumb.section}
@@ -324,13 +327,28 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   // A route can change before its setup releases the previous thread graph.
   const active = route === "chat" ? threadSidebar : null;
   const fullscreen = active !== null && threadFullscreen;
+  const target = useGet(workspaceRemoteTarget$);
+  const close = useSet(closeWorkspaceRemote$);
+  const node = route === "home" || route === "project" ? target : null;
   return (
     <PageLayout
       leftSidebar={<ChatListColumn />}
       rightSidebar={{
-        open: active !== null,
-        content: active ? <ChatThreadSidebarPane /> : null,
-        widthKey: active?.target.type,
+        open: active !== null || node !== null,
+        content: active ? (
+          <ChatThreadSidebarPane />
+        ) : node ? (
+          <RemoteNodeSidebar
+            key={node.connectionId + node.type}
+            slot={workspaceNode}
+            initial={node.type}
+            name={node.name}
+            connectionId={node.connectionId}
+            cwd={node.cwd}
+            onClose={close}
+          />
+        ) : null,
+        widthKey: active?.target.type ?? node?.type,
         animateEntry: active?.animateEntry,
         fullscreen,
       }}

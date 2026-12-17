@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise required download consumers with controlled external CLI processes."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -32,6 +33,11 @@ with log.open("a") as output:
         "retry_mode": os.environ["AWS_RETRY_MODE"],
         "error_format": os.environ["AWS_CLI_ERROR_FORMAT"]}) + "\n")
 mode = os.environ["FIXTURE_MODE"]
+if os.environ.get("FIXTURE_RECORD_SIGDISP"):
+    with (root / "sigdisp").open("a") as output:
+        output.write(
+            f"aws:{int(signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)}\n"
+        )
 stage = os.environ.get("FIXTURE_STAGE", "")
 if stage and not key.endswith(stage):
     mode = "success"
@@ -89,11 +95,17 @@ os.execv(os.environ["REAL_TIMEOUT"], ["timeout", *args])
 """
 
 SLEEP = r"""#!/usr/bin/env python3
-import os, pathlib, sys, time
+import os, pathlib, signal, sys, time
 root = pathlib.Path(os.environ["FIXTURE_ROOT"])
 with (root / "backoff").open("a") as output:
     output.write(sys.argv[1] + "\n")
+if os.environ.get("FIXTURE_RECORD_SIGDISP"):
+    with (root / "sigdisp").open("a") as output:
+        output.write(
+            f"sleep:{int(signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)}\n"
+        )
 if os.environ.get("FIXTURE_CANCEL_BACKOFF"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     with (root / "ready").open("w") as ready:
         ready.write(str(os.getpid()) + "\n")
     time.sleep(300)
@@ -316,7 +328,8 @@ class DownloadTests(unittest.TestCase):
         for backoff in (False, True):
             for interrupt in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 with self.subTest(backoff=backoff, interrupt=interrupt):
-                    (self.root / "requests").unlink(missing_ok=True)
+                    for log_name in ("requests", "backoff", "deadlines"):
+                        (self.root / log_name).unlink(missing_ok=True)
                     ready = self.root / "ready"
                     os.mkfifo(ready)
                     descriptor = os.open(ready, os.O_RDONLY | os.O_NONBLOCK)
@@ -339,15 +352,28 @@ class DownloadTests(unittest.TestCase):
                     try:
                         self.assertTrue(
                             select.select([descriptor], [], [], 5)[0],
-                            "download/backoff did not reach its cancellation barrier",
+                            f"download/backoff did not reach its cancellation barrier "
+                            f"(backoff={backoff}, interrupt={interrupt.name})",
                         )
                         child = int(os.read(descriptor, 100).strip())
                         child_group = os.getpgid(child)
                         child_descriptor = os.pidfd_open(child)
                         process.send_signal(interrupt)
-                        stdout, stderr = process.communicate(timeout=5)
-                        self.assertEqual(process.returncode, 128 + interrupt, stderr)
+                        try:
+                            stdout, stderr = process.communicate(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            self.fail(
+                                f"cancellation timed out after 5s "
+                                f"(backoff={backoff}, interrupt={interrupt.name})"
+                            )
                         self.assertNotIn(SECRET, stdout + stderr)
+                        self.assertEqual(
+                            process.returncode,
+                            128 + interrupt,
+                            f"unexpected cancellation exit status "
+                            f"(backoff={backoff}, interrupt={interrupt.name}, "
+                            f"returncode={process.returncode})",
+                        )
                         self.assertEqual(len(self.requests()), 1)
                         self.assertFalse(self.output.exists())
                         self.assertEqual(
@@ -358,24 +384,256 @@ class DownloadTests(unittest.TestCase):
                         )
                         self.assertTrue(
                             select.select([child_descriptor], [], [], 5)[0],
-                            "cancelled download/backoff is still running",
+                            f"cancelled download/backoff is still running "
+                            f"(backoff={backoff}, interrupt={interrupt.name})",
                         )
                     finally:
                         # Contain fixtures even when a cancellation assertion fails.
                         for group in (child_group, process.pid):
                             if group is not None:
-                                try:
+                                with contextlib.suppress(ProcessLookupError):
                                     os.killpg(group, signal.SIGKILL)
-                                except ProcessLookupError:
-                                    # Normal cancellation may already have removed
-                                    # this fixture's process group.
-                                    pass
                         if process.poll() is None:
                             process.communicate()
+                        for leftover in (
+                            *self.root.glob("runner-binary-cache.*"),
+                            *self.root.glob("runner-binary-transport.*"),
+                        ):
+                            shutil.rmtree(leftover, ignore_errors=True)
                         if child_descriptor is not None:
                             os.close(child_descriptor)
                         os.close(descriptor)
                         ready.unlink()
+
+    def test_early_cancellation_after_fork_retires_owned_children(self):
+        # Inject SIGTERM right after background fork (before download_pid=$!)
+        # via Bash's DEBUG trap for both GET attempts and retry backoff.
+        driver = r"""
+set -euo pipefail
+source "$1"
+phase=$2
+object_key=$3
+destination=$4
+go=$5
+temp_marker=$6
+trap 'rm -f "$temp_marker"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+: >"$temp_marker"
+injected=0
+first_bg_pid=''
+inject_after_fork() {
+  local current_bg=${!:-}
+  if [ "$injected" -ne 0 ] || [ -z "$current_bg" ]; then
+    return
+  fi
+  if [ "$phase" = backoff ]; then
+    if [ -z "$first_bg_pid" ]; then
+      first_bg_pid=$current_bg
+      return
+    fi
+    if [ "$current_bg" = "$first_bg_pid" ]; then
+      return
+    fi
+  fi
+  injected=1
+  trap - DEBUG
+  read -r _ <"$go"
+  kill -TERM "$$"
+}
+set -T
+trap inject_after_fork DEBUG
+runner_binary_download "early-${phase}" "$object_key" bytes=0-65536 "$destination" 60 198
+"""
+        for phase in ("get", "backoff"):
+            with self.subTest(phase=phase):
+                for log_name in ("requests", "backoff", "deadlines"):
+                    (self.root / log_name).unlink(missing_ok=True)
+                ready = self.root / "ready"
+                go = self.root / f"early-go-{phase}"
+                temp_marker = self.root / f"early-temp-{phase}"
+                destination = self.root / f"early-dest-{phase}"
+                os.mkfifo(ready)
+                os.mkfifo(go)
+                ready_fd = os.open(ready, os.O_RDONLY | os.O_NONBLOCK)
+                go_fd = os.open(go, os.O_RDWR | os.O_NONBLOCK)
+                child_descriptor = None
+                child_group = None
+                env = {
+                    **self.env,
+                    "FIXTURE_MODE": "service" if phase == "backoff" else "cancel",
+                }
+                if phase == "backoff":
+                    env["FIXTURE_CANCEL_BACKOFF"] = "1"
+                process = subprocess.Popen(
+                    [
+                        "bash",
+                        "-c",
+                        driver,
+                        "fixture",
+                        str(SCRIPTS / "runner-binary-download.sh"),
+                        phase,
+                        self.reference["objectKey"],
+                        str(destination),
+                        str(go),
+                        str(temp_marker),
+                    ],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    start_new_session=True,
+                )
+                try:
+                    self.assertTrue(
+                        select.select([ready_fd], [], [], 5)[0],
+                        f"early-cancellation child did not become ready (phase={phase})",
+                    )
+                    child = int(os.read(ready_fd, 100).strip())
+                    child_group = os.getpgid(child)
+                    child_descriptor = os.pidfd_open(child)
+                    os.write(go_fd, b"go\n")
+                    try:
+                        stdout, stderr = process.communicate(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        self.fail(
+                            f"early cancellation timed out after 8s (phase={phase})"
+                        )
+                    self.assertNotIn(SECRET, stdout + stderr)
+                    self.assertEqual(
+                        process.returncode,
+                        128 + signal.SIGTERM,
+                        f"unexpected early-cancellation exit status "
+                        f"(phase={phase}, returncode={process.returncode})",
+                    )
+                    self.assertIn(
+                        f"R2 GET operation=early-{phase} "
+                        f"target={self.env['EXPECTED_TARGET']} "
+                        f"category=cancelled exit=143",
+                        stderr,
+                    )
+                    self.assertTrue(
+                        select.select([child_descriptor], [], [], 3)[0],
+                        f"owned child survived early cancellation "
+                        f"(phase={phase}, returncode={process.returncode})",
+                    )
+                    self.assertEqual(len(self.requests()), 1)
+                    self.assertFalse(temp_marker.exists())
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(list(self.root.glob("runner-r2-get.*")), [])
+                finally:
+                    for group in (child_group, process.pid):
+                        if group is not None:
+                            with contextlib.suppress(ProcessLookupError):
+                                os.killpg(group, signal.SIGKILL)
+                    if process.poll() is None:
+                        process.communicate()
+                    for leftover in self.root.glob("runner-r2-get.*"):
+                        shutil.rmtree(leftover, ignore_errors=True)
+                    if child_descriptor is not None:
+                        os.close(child_descriptor)
+                    os.close(ready_fd)
+                    os.close(go_fd)
+                    ready.unlink(missing_ok=True)
+                    go.unlink(missing_ok=True)
+                    temp_marker.unlink(missing_ok=True)
+                    destination.unlink(missing_ok=True)
+
+    def test_normal_return_preserves_caller_traps_without_sig_dfl_gap(self):
+        # Verify children inherit SIG_DFL for SIGTERM (no SIG_IGN leakage) and
+        # caller traps never drop to SIG_DFL during normal success/failure return.
+        driver = r"""
+set -euo pipefail
+source "$1"
+object_key=$2
+destination=$3
+trap_mode=$4
+case "$trap_mode" in
+  custom)
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    ;;
+  ignored)
+    trap '' INT
+    trap '' TERM
+    trap '' HUP
+    ;;
+  default)
+    trap - INT TERM HUP
+    ;;
+esac
+expected_int=$(trap -p INT)
+expected_term=$(trap -p TERM)
+expected_hup=$(trap -p HUP)
+gap_seen=0
+check_no_gap() {
+  if [ "$trap_mode" != default ]; then
+    if [ -z "$(trap -p INT)" ] || [ -z "$(trap -p TERM)" ] || [ -z "$(trap -p HUP)" ]; then
+      gap_seen=1
+    fi
+  fi
+}
+set -T
+trap check_no_gap DEBUG
+status=0
+runner_binary_download trap-check "$object_key" bytes=0-65536 "$destination" 60 198 || status=$?
+trap - DEBUG
+printf 'status=%s gap=%s int_ok=%s term_ok=%s hup_ok=%s\n' \
+  "$status" "$gap_seen" \
+  "$([ "$(trap -p INT)" = "$expected_int" ] && echo 1 || echo 0)" \
+  "$([ "$(trap -p TERM)" = "$expected_term" ] && echo 1 || echo 0)" \
+  "$([ "$(trap -p HUP)" = "$expected_hup" ] && echo 1 || echo 0)"
+"""
+        for trap_mode in ("custom", "ignored", "default"):
+            for fixture_mode in ("service-once", "missing"):
+                with self.subTest(trap_mode=trap_mode, fixture_mode=fixture_mode):
+                    for log_name in ("requests", "backoff", "deadlines", "sigdisp"):
+                        (self.root / log_name).unlink(missing_ok=True)
+                    destination = self.root / f"trap-{trap_mode}-{fixture_mode}"
+                    try:
+                        result = subprocess.run(
+                            [
+                                "bash",
+                                "-c",
+                                driver,
+                                "fixture",
+                                str(SCRIPTS / "runner-binary-download.sh"),
+                                self.reference["objectKey"],
+                                str(destination),
+                                trap_mode,
+                            ],
+                            env={
+                                **self.env,
+                                "FIXTURE_MODE": fixture_mode,
+                                "FIXTURE_RECORD_SIGDISP": "1",
+                            },
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                            check=False,
+                        )
+                        self.assertNotIn(SECRET, result.stdout + result.stderr)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        expected_status = (
+                            "0" if fixture_mode == "service-once" else "254"
+                        )
+                        self.assertEqual(
+                            result.stdout.strip(),
+                            f"status={expected_status} gap=0 int_ok=1 term_ok=1 hup_ok=1",
+                            result.stderr,
+                        )
+                        if trap_mode != "ignored":
+                            records = (self.root / "sigdisp").read_text().splitlines()
+                            self.assertIn("aws:1", records)
+                            if fixture_mode == "service-once":
+                                self.assertIn("sleep:1", records)
+                        self.assertEqual(list(self.root.glob("runner-r2-get.*")), [])
+                    finally:
+                        for leftover in self.root.glob("runner-r2-get.*"):
+                            shutil.rmtree(leftover, ignore_errors=True)
+                        destination.unlink(missing_ok=True)
 
     def test_total_budget_prevents_another_attempt(self):
         # Exercise the same sourced entry point with a small caller budget:

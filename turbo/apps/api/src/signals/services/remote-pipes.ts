@@ -1,5 +1,14 @@
 import { command } from "ccstate";
-import { and, eq, gt, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  arrayOverlaps,
+  eq,
+  gt,
+  inArray,
+  lte,
+  or,
+  type SQL,
+} from "drizzle-orm";
 import { remotePipes as pipes } from "@okouai/db/schema/remote-sharing";
 import { nowDate } from "../../lib/time";
 import { pipeRevocation } from "./pipe-grant";
@@ -93,14 +102,12 @@ export function servicePipes(
   orgId: string,
   connectionId: string,
   userId: string,
-  service: string,
+  services: string[],
 ) {
   return and(
     eq(pipes.orgId, orgId),
     eq(pipes.connectionId, connectionId),
     eq(pipes.userId, userId),
-    service === "mac"
-      ? sql`cardinality(${pipes.services}) > 0`
-      : sql`${service} = ANY(${pipes.services})`,
+    arrayOverlaps(pipes.services, services),
   );
 }

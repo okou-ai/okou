@@ -89,7 +89,7 @@ export const notifyFeishuConnect$ = command(
 );
 
 export const retryPendingFeishuConnectWelcomes$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const rows = await db
       .select({
@@ -103,7 +103,6 @@ export const retryPendingFeishuConnectWelcomes$ = command(
       .limit(WELCOME_RETRY_LIMIT);
     signal.throwIfAborted();
 
-    let delivered = 0;
     for (const row of rows) {
       const result = await settle(
         set(
@@ -118,15 +117,12 @@ export const retryPendingFeishuConnectWelcomes$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (result.ok) {
-        delivered++;
-      } else {
+      if (!result.ok) {
         L.warn("Failed to retry Feishu connect welcome", {
           connectionId: row.connectionId,
           error: result.error,
         });
       }
     }
-    return delivered;
   },
 );

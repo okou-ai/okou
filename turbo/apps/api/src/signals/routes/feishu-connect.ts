@@ -1,7 +1,7 @@
 import { env } from "../../lib/env";
 import { feishuRequestPlatform$ as feishuPlatform$ } from "../context/feishu-platform";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
-import { command, computed } from "ccstate";
+import { command, computed, type Command, type Computed } from "ccstate";
 import { eq } from "drizzle-orm";
 import {
   feishuConnectContract,
@@ -31,32 +31,8 @@ import {
   updateFeishuInstallationAgent$,
 } from "../services/feishu-connect.service";
 
-function adminRequired(platformName: string) {
-  return {
-    status: 403 as const,
-    body: {
-      error: {
-        message: `Only organization admins can manage ${platformName} bots`,
-        code: "FORBIDDEN" as const,
-      },
-    },
-  };
-}
-
 const feishuPlatformName$ = computed((get) => {
   return FEISHU_PLATFORMS[get(feishuPlatform$)].name;
-});
-
-const feishuIntegrationDisabled$ = computed((get) => {
-  return Object.freeze({
-    status: 403 as const,
-    body: Object.freeze({
-      error: Object.freeze({
-        message: `${get(feishuPlatformName$)} integration is not enabled`,
-        code: "FORBIDDEN" as const,
-      }),
-    }),
-  });
 });
 
 const feishuIntegrationEnabled$ = computed(async (get) => {
@@ -74,280 +50,268 @@ function appIdInUse(platformName: string) {
   );
 }
 
-const getStatus$ = computed(async (get) => {
-  if (!(await get(feishuIntegrationEnabled$))) {
-    return get(feishuIntegrationDisabled$);
-  }
-  const auth = get(organizationAuthContext$);
-  const body = await get(
-    feishuConnectStatus({
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      userId: auth.userId,
-      isAdmin: auth.orgRole === "admin",
-    }),
-  );
-  return { status: 200 as const, body };
-});
+type ComputedValue<T> = T extends Computed<infer Value> ? Value : never;
 
-const checkAppId$ = computed(async (get) => {
-  if (!(await get(feishuIntegrationEnabled$))) {
-    return get(feishuIntegrationDisabled$);
-  }
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired(get(feishuPlatformName$));
-  }
-  const query = get(queryOf(feishuConnectContract.checkAppId));
-  const [installation] = await get(db$)
-    .select({ id: feishuOrgInstallations.id })
-    .from(feishuOrgInstallations)
-    .where(eq(feishuOrgInstallations.appId, query.appId))
-    .limit(1);
-  return installation || query.appId === env("LARK_OFFICIAL_APP_ID")
-    ? appIdInUse(get(feishuPlatformName$))
-    : { status: 200 as const, body: { available: true as const } };
-});
+interface FeishuRouteContext {
+  readonly auth: ComputedValue<typeof organizationAuthContext$>;
+  readonly platform: ComputedValue<typeof feishuPlatform$>;
+  readonly platformName: string;
+  readonly isAdmin: boolean;
+}
 
-const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(feishuIntegrationEnabled$))) {
-    return get(feishuIntegrationDisabled$);
-  }
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired(get(feishuPlatformName$));
-  }
-  const bodyResult = await get(bodyResultOf(feishuConnectContract.setup));
-  signal.throwIfAborted();
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-  const configured = await settle(
-    set(
-      configureFeishuInstallation$,
-      {
-        orgId: auth.orgId,
-        platform: get(feishuPlatform$),
-        userId: auth.userId,
-        ...bodyResult.data,
-      },
-      signal,
-    ),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!configured.ok) {
-    if (configured.error instanceof InvalidFeishuCredentialsError) {
-      return badRequestMessage(
-        `Invalid App ID or App Secret. Check the credentials in ${get(feishuPlatformName$)} and try again.`,
-      );
-    }
-    throw configured.error;
-  }
-  const result: ConfigureFeishuResult = configured.value;
-  if (result.kind === "installation_not_found") {
-    return notFound(`${get(feishuPlatformName$)} integration not found`);
-  }
-  if (result.kind === "app_identity_mismatch") {
-    return conflict(
-      `A configured ${get(feishuPlatformName$)} installation cannot be changed to a different App ID. Add a separate installation instead.`,
-    );
-  }
-  if (result.kind === "app_in_use") {
-    return appIdInUse(get(feishuPlatformName$));
-  }
-  if (result.kind === "installation_exists") {
-    return conflict(
-      `This workspace already has a ${get(feishuPlatformName$)} bot`,
-    );
-  }
-  const status = await get(
-    feishuConnectStatus({
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      userId: auth.userId,
-      isAdmin: auth.orgRole === "admin",
-      preferredInstallationId: result.installationId,
-    }),
-  );
-  signal.throwIfAborted();
-  return { status: 200 as const, body: status };
-});
-
-const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(feishuIntegrationEnabled$))) {
-    return get(feishuIntegrationDisabled$);
-  }
-  const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired(get(feishuPlatformName$));
-  }
-  const status = await get(
-    feishuConnectStatus({
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      userId: auth.userId,
-      isAdmin: true,
-    }),
-  );
-  signal.throwIfAborted();
-  if (!status.installationId) {
-    return notFound(`${get(feishuPlatformName$)} integration not found`);
-  }
-  const removed = await set(
-    removeFeishuInstallation$,
-    {
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      installationId: status.installationId,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  return removed
-    ? { status: 200 as const, body: { success: true as const } }
-    : notFound(`${get(feishuPlatformName$)} integration not found`);
-});
-
-const updateInstallation$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+function feishuGuardedCommand<Result>(
+  options: { readonly requireAdmin?: boolean },
+  run$: Command<Promise<Result>, [FeishuRouteContext, AbortSignal]>,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const platform = get(feishuPlatform$);
+    const platformName = get(feishuPlatformName$);
     if (!(await get(feishuIntegrationEnabled$))) {
-      return get(feishuIntegrationDisabled$);
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            message: `${platformName} integration is not enabled`,
+            code: "FORBIDDEN" as const,
+          },
+        },
+      };
     }
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired(get(feishuPlatformName$));
-    }
-    const params = get(pathParamsOf(feishuConnectContract.updateInstallation));
-    const bodyResult = await get(
-      bodyResultOf(feishuConnectContract.updateInstallation),
-    );
     signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
+    const auth = get(organizationAuthContext$);
+    const isAdmin = auth.orgRole === "admin";
+    if (options.requireAdmin && !isAdmin) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            message: `Only organization admins can manage ${platformName} bots`,
+            code: "FORBIDDEN" as const,
+          },
+        },
+      };
     }
-    const updated = await set(
-      updateFeishuInstallationAgent$,
-      {
-        orgId: auth.orgId,
-        platform: get(feishuPlatform$),
-        userId: auth.userId,
-        installationId: params.installationId,
-        setupCompleted: bodyResult.data.setupCompleted,
-      },
-      signal,
-    );
-    if (updated.kind === "installation_not_found") {
-      return notFound(`${get(feishuPlatformName$)} integration not found`);
-    }
-    if (updated.kind === "bot_identity_mismatch") {
-      return conflict(
-        `The ${get(feishuPlatformName$)} app now resolves to a different bot identity. Restore the original app credentials or configure a separate installation.`,
-      );
-    }
-    const status = await get(
+    return await set(run$, { auth, platform, platformName, isAdmin }, signal);
+  });
+}
+
+const loadConnectStatus$ = command(
+  ({ get }, feishu: FeishuRouteContext, preferredInstallationId?: string) => {
+    return get(
       feishuConnectStatus({
-        orgId: auth.orgId,
-        platform: get(feishuPlatform$),
-        userId: auth.userId,
-        isAdmin: auth.orgRole === "admin",
-        preferredInstallationId: params.installationId,
+        orgId: feishu.auth.orgId,
+        platform: feishu.platform,
+        userId: feishu.auth.userId,
+        isAdmin: feishu.isAdmin,
+        ...(preferredInstallationId !== undefined
+          ? { preferredInstallationId }
+          : {}),
       }),
     );
-    signal.throwIfAborted();
-    const installation = status.installations?.find((item) => {
-      return item.id === params.installationId;
-    });
-    return installation
-      ? { status: 200 as const, body: installation }
-      : notFound(`${get(feishuPlatformName$)} integration not found`);
   },
 );
 
-const removeInstallation$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!(await get(feishuIntegrationEnabled$))) {
-      return get(feishuIntegrationDisabled$);
-    }
-    const auth = get(organizationAuthContext$);
-    if (auth.orgRole !== "admin") {
-      return adminRequired(get(feishuPlatformName$));
-    }
-    const params = get(pathParamsOf(feishuConnectContract.removeInstallation));
-    const removed = await set(
-      removeFeishuInstallation$,
-      {
-        orgId: auth.orgId,
-        platform: get(feishuPlatform$),
-        installationId: params.installationId,
-      },
-      signal,
-    );
+const getStatus$ = feishuGuardedCommand(
+  {},
+  command(async ({ set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+    const body = await set(loadConnectStatus$, feishu);
     signal.throwIfAborted();
-    return removed
-      ? { status: 200 as const, body: { success: true as const } }
-      : notFound(`${get(feishuPlatformName$)} integration not found`);
-  },
+    return { status: 200 as const, body };
+  }),
 );
 
-const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await get(feishuIntegrationEnabled$))) {
-    return get(feishuIntegrationDisabled$);
-  }
-  const auth = get(organizationAuthContext$);
-  const status = await get(
-    feishuConnectStatus({
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      userId: auth.userId,
-      isAdmin: auth.orgRole === "admin",
-    }),
-  );
-  signal.throwIfAborted();
-  if (!status.installationId) {
-    return notFound(`${get(feishuPlatformName$)} connection not found`);
-  }
-  const disconnected = await set(
-    disconnectFeishuConnection$,
-    {
-      orgId: auth.orgId,
-      platform: get(feishuPlatform$),
-      userId: auth.userId,
-      installationId: status.installationId,
+const checkAppId$ = feishuGuardedCommand(
+  { requireAdmin: true },
+  command(async ({ get }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+    const query = get(queryOf(feishuConnectContract.checkAppId));
+    const [installation] = await get(db$)
+      .select({ id: feishuOrgInstallations.id })
+      .from(feishuOrgInstallations)
+      .where(eq(feishuOrgInstallations.appId, query.appId))
+      .limit(1);
+    signal.throwIfAborted();
+    return installation || query.appId === env("LARK_OFFICIAL_APP_ID")
+      ? appIdInUse(feishu.platformName)
+      : { status: 200 as const, body: { available: true as const } };
+  }),
+);
+
+const setup$ = feishuGuardedCommand(
+  { requireAdmin: true },
+  command(
+    async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+      const bodyResult = await get(bodyResultOf(feishuConnectContract.setup));
+      signal.throwIfAborted();
+      if (!bodyResult.ok) {
+        return bodyResult.response;
+      }
+      const configured = await settle(
+        set(
+          configureFeishuInstallation$,
+          {
+            orgId: feishu.auth.orgId,
+            platform: feishu.platform,
+            userId: feishu.auth.userId,
+            ...bodyResult.data,
+          },
+          signal,
+        ),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!configured.ok) {
+        if (configured.error instanceof InvalidFeishuCredentialsError) {
+          return badRequestMessage(
+            `Invalid App ID or App Secret. Check the credentials in ${feishu.platformName} and try again.`,
+          );
+        }
+        throw configured.error;
+      }
+      const result: ConfigureFeishuResult = configured.value;
+      if (result.kind === "installation_not_found") {
+        return notFound(`${feishu.platformName} integration not found`);
+      }
+      if (result.kind === "app_identity_mismatch") {
+        return conflict(
+          `A configured ${feishu.platformName} installation cannot be changed to a different App ID. Add a separate installation instead.`,
+        );
+      }
+      if (result.kind === "app_in_use") {
+        return appIdInUse(feishu.platformName);
+      }
+      if (result.kind === "installation_exists") {
+        return conflict(
+          `This workspace already has a ${feishu.platformName} bot`,
+        );
+      }
+      const status = await set(
+        loadConnectStatus$,
+        feishu,
+        result.installationId,
+      );
+      signal.throwIfAborted();
+      return { status: 200 as const, body: status };
     },
-    signal,
-  );
-  signal.throwIfAborted();
-  return disconnected
-    ? { status: 200 as const, body: { success: true as const } }
-    : notFound(`${get(feishuPlatformName$)} connection not found`);
-});
-
-const disconnectInstallation$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!(await get(feishuIntegrationEnabled$))) {
-      return get(feishuIntegrationDisabled$);
-    }
-    const auth = get(organizationAuthContext$);
-    const params = get(
-      pathParamsOf(feishuConnectContract.disconnectInstallation),
-    );
-    const disconnected = await set(
-      disconnectFeishuConnection$,
-      {
-        orgId: auth.orgId,
-        platform: get(feishuPlatform$),
-        userId: auth.userId,
-        installationId: params.installationId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return disconnected
-      ? { status: 200 as const, body: { success: true as const } }
-      : notFound(`${get(feishuPlatformName$)} connection not found`);
-  },
+  ),
 );
+
+function removeInstallationHandler(usePathParam: boolean) {
+  return feishuGuardedCommand(
+    { requireAdmin: true },
+    command(
+      async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+        const installationId = usePathParam
+          ? get(pathParamsOf(feishuConnectContract.removeInstallation))
+              .installationId
+          : (await set(loadConnectStatus$, feishu)).installationId;
+        signal.throwIfAborted();
+        if (!installationId) {
+          return notFound(`${feishu.platformName} integration not found`);
+        }
+        const removed = await set(
+          removeFeishuInstallation$,
+          {
+            orgId: feishu.auth.orgId,
+            platform: feishu.platform,
+            installationId,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        return removed
+          ? { status: 200 as const, body: { success: true as const } }
+          : notFound(`${feishu.platformName} integration not found`);
+      },
+    ),
+  );
+}
+
+const remove$ = removeInstallationHandler(false);
+const removeInstallation$ = removeInstallationHandler(true);
+
+const updateInstallation$ = feishuGuardedCommand(
+  { requireAdmin: true },
+  command(
+    async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+      const params = get(
+        pathParamsOf(feishuConnectContract.updateInstallation),
+      );
+      const bodyResult = await get(
+        bodyResultOf(feishuConnectContract.updateInstallation),
+      );
+      signal.throwIfAborted();
+      if (!bodyResult.ok) {
+        return bodyResult.response;
+      }
+      const updated = await set(
+        updateFeishuInstallationAgent$,
+        {
+          orgId: feishu.auth.orgId,
+          platform: feishu.platform,
+          userId: feishu.auth.userId,
+          installationId: params.installationId,
+          setupCompleted: bodyResult.data.setupCompleted,
+        },
+        signal,
+      );
+      if (updated.kind === "installation_not_found") {
+        return notFound(`${feishu.platformName} integration not found`);
+      }
+      if (updated.kind === "bot_identity_mismatch") {
+        return conflict(
+          `The ${feishu.platformName} app now resolves to a different bot identity. Restore the original app credentials or configure a separate installation.`,
+        );
+      }
+      const status = await set(
+        loadConnectStatus$,
+        feishu,
+        params.installationId,
+      );
+      signal.throwIfAborted();
+      const installation = status.installations?.find((item) => {
+        return item.id === params.installationId;
+      });
+      return installation
+        ? { status: 200 as const, body: installation }
+        : notFound(`${feishu.platformName} integration not found`);
+    },
+  ),
+);
+
+function disconnectInstallationHandler(usePathParam: boolean) {
+  return feishuGuardedCommand(
+    {},
+    command(
+      async ({ get, set }, feishu: FeishuRouteContext, signal: AbortSignal) => {
+        const installationId = usePathParam
+          ? get(pathParamsOf(feishuConnectContract.disconnectInstallation))
+              .installationId
+          : (await set(loadConnectStatus$, feishu)).installationId;
+        signal.throwIfAborted();
+        if (!installationId) {
+          return notFound(`${feishu.platformName} connection not found`);
+        }
+        const disconnected = await set(
+          disconnectFeishuConnection$,
+          {
+            orgId: feishu.auth.orgId,
+            platform: feishu.platform,
+            userId: feishu.auth.userId,
+            installationId,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        return disconnected
+          ? { status: 200 as const, body: { success: true as const } }
+          : notFound(`${feishu.platformName} connection not found`);
+      },
+    ),
+  );
+}
+
+const disconnect$ = disconnectInstallationHandler(false);
+const disconnectInstallation$ = disconnectInstallationHandler(true);
 
 const auth = {
   requireOrganization: true,

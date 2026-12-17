@@ -11,12 +11,12 @@ export const disableIneligibleWorkflowWebhookAutomationsForOrg$ = command(
     { set },
     args: { readonly orgId: string },
     signal: AbortSignal,
-  ): Promise<number> => {
+  ): Promise<void> => {
     // Keep complete entitlement validation ahead of the original Abort checkpoint.
     const capabilities = await set(loadOrgPlanCapabilities$, args.orgId);
     signal.throwIfAborted();
     if (capabilities?.workflowWebhookAutomationAllowed === true) {
-      return 0;
+      return;
     }
 
     const db = set(writeDb$);
@@ -37,27 +37,17 @@ export const disableIneligibleWorkflowWebhookAutomationsForOrg$ = command(
         )
         .returning({ id: workflowAutomations.id }),
     );
-    const marked = db.$with("marked_workflow_webhooks").as(
-      db
-        .update(workflowWebhookAutomations)
-        .set({ disabledReason: "paid_plan_required", updatedAt: currentTime })
-        .where(
-          inArray(
-            workflowWebhookAutomations.automationId,
-            db.select({ id: disabled.id }).from(disabled),
-          ),
-        )
-        .returning({ automationId: workflowWebhookAutomations.automationId }),
-    );
-    // Exhaust the dependent write while retaining the true parent result,
-    // including a parent whose configuration was concurrently removed.
-    const rows = await db
-      .with(disabled, marked)
-      .select({ id: disabled.id })
-      .from(disabled)
-      .leftJoin(marked, eq(marked.automationId, disabled.id));
+    await db
+      .with(disabled)
+      .update(workflowWebhookAutomations)
+      .set({ disabledReason: "paid_plan_required", updatedAt: currentTime })
+      .where(
+        inArray(
+          workflowWebhookAutomations.automationId,
+          db.select({ id: disabled.id }).from(disabled),
+        ),
+      );
     // Cancellation propagates after the coherent pair has committed.
     signal.throwIfAborted();
-    return rows.length;
   },
 );

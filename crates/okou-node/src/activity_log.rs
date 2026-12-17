@@ -11,6 +11,10 @@ use crate::config::{ensure_private_dir, home_dir};
 
 static LOG_OPTIONS: OnceLock<(bool, bool)> = OnceLock::new();
 
+pub(crate) fn options() -> (bool, bool) {
+    LOG_OPTIONS.get().copied().unwrap_or((false, true))
+}
+
 pub fn configure(enabled: bool, shareable: bool) {
     let _ = LOG_OPTIONS.set((enabled, shareable));
 }
@@ -178,13 +182,12 @@ fn compact_if_needed(path: &Path) {
 }
 
 pub(crate) fn read_bounded_preview(path: &Path, max_bytes: usize) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let mut buf = vec![0u8; max_bytes];
-    let n = file.read(&mut buf).ok()?;
-    if n == 0 {
+    let file = File::open(path).ok()?;
+    let mut buf = Vec::new();
+    file.take(max_bytes as u64).read_to_end(&mut buf).ok()?;
+    if buf.is_empty() {
         return None;
     }
-    buf.truncate(n);
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
@@ -267,5 +270,24 @@ mod tests {
         assert_eq!(val["threadTitle"], "Desktop Logs");
         assert_eq!(val["exitCode"], 0);
         assert_eq!(val["stdout"], "hi\n");
+    }
+
+    #[test]
+    fn read_bounded_preview_handles_empty_short_and_truncated_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let empty = dir.path().join("empty.log");
+        fs::write(&empty, b"").expect("write empty");
+        assert_eq!(read_bounded_preview(&empty, 64), None);
+
+        let short = dir.path().join("short.log");
+        fs::write(&short, b"hello world").expect("write short");
+        assert_eq!(
+            read_bounded_preview(&short, 64),
+            Some("hello world".to_string())
+        );
+
+        let long = dir.path().join("long.log");
+        fs::write(&long, "a".repeat(200)).expect("write long");
+        assert_eq!(read_bounded_preview(&long, 50), Some("a".repeat(50)));
     }
 }

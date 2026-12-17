@@ -1,6 +1,11 @@
 import type { BuiltinTemplatesResponse } from "@okouai/api-contracts/contracts/builtin-templates";
 import { DOCUMENT_TEMPLATE_ITEMS } from "./document-template-items";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "./illustration-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+  TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+  type IllustrationTemplateItem,
+} from "./illustration-template-items";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "./presentation-template-items";
 import { WEBSITE_TEMPLATE_ITEMS } from "./website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "./workflow-template-items";
@@ -37,18 +42,9 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
         previewPages: [...item.previewPages],
       };
     }),
-    illustrations: ILLUSTRATION_TEMPLATE_ITEMS.map((item) => {
-      return {
-        slug: item.slug,
-        title: item.title,
-        illustrationStyleId: item.illustrationStyleId,
-        previewImage: item.previewImage,
-        previewImages: [...item.previewImages],
-        cardPreviewImage: item.cardPreviewImage,
-        width: item.width,
-        height: item.height,
-      };
-    }),
+    illustrations: ILLUSTRATION_TEMPLATE_ITEMS.map(imageTemplate),
+    posters: POSTER_TEMPLATE_ITEMS.map(imageTemplate),
+    technicalImages: TECHNICAL_IMAGE_TEMPLATE_ITEMS.map(imageTemplate),
     websites: WEBSITE_TEMPLATE_ITEMS.map((item) => {
       return {
         id: item.id,
@@ -57,6 +53,7 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
         description: item.description,
         templateId: item.templateId,
         previewUrl: item.previewUrl,
+        ...(item.previewVideoUrl && { previewVideoUrl: item.previewVideoUrl }),
         previewImageUrl: item.previewImageUrl,
       };
     }),
@@ -70,5 +67,18 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
         connectorSlugs: [...item.connectorSlugs],
       };
     }),
+  };
+}
+
+function imageTemplate(item: IllustrationTemplateItem) {
+  return {
+    slug: item.slug,
+    title: item.title,
+    illustrationStyleId: item.illustrationStyleId,
+    previewImage: item.previewImage,
+    previewImages: [...item.previewImages],
+    cardPreviewImage: item.cardPreviewImage,
+    width: item.width,
+    height: item.height,
   };
 }

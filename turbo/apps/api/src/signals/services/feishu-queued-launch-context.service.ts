@@ -15,16 +15,40 @@ import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import {
   feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
   isFeishuInstallationFeatureEnabled,
 } from "./feishu-config";
 
 import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
 import { buildFeishuSystemPrompt } from "./feishu-dispatch.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  type IntegrationLaunchSource,
+  requireNonNullFields,
+} from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { contextJsonProjection, contextJsonRows } from "./context-rowset";
-import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
+import {
+  featureSwitchContextFromRows,
+  ORG_SENTINEL_USER_ID,
+} from "./feature-switch-scope";
+
+const REQUIRED_FEISHU_LAUNCH_FIELDS = [
+  "conversationHistory",
+  "messageText",
+  "messageFiles",
+  "chatType",
+  "tenantKey",
+  "chatId",
+  "messageId",
+  "threadId",
+  "replyInThread",
+  "senderOpenId",
+  "connectionId",
+  "connectorSourceId",
+  "installationId",
+] as const;
 
 type FeishuLaunchContextRow = Pick<
   typeof chatFeishuContext.$inferSelect,
@@ -49,52 +73,11 @@ type FeishuLaunchContextRow = Pick<
 };
 
 function requiredFeishuLaunchContext(row: FeishuLaunchContextRow | undefined) {
-  if (
-    !row ||
-    row.conversationHistory === null ||
-    row.messageText === null ||
-    row.messageFiles === null ||
-    row.chatType === null ||
-    row.tenantKey === null ||
-    row.chatId === null ||
-    row.messageId === null ||
-    row.threadId === null ||
-    row.replyInThread === null ||
-    row.senderOpenId === null ||
-    row.connectionId === null ||
-    row.connectorSourceId === null ||
-    row.installationId === null
-  ) {
-    return null;
-  }
-  return {
-    ...row,
-    conversationHistory: row.conversationHistory,
-    messageText: row.messageText,
-    messageFiles: row.messageFiles,
-    chatType: row.chatType,
-    tenantKey: row.tenantKey,
-    chatId: row.chatId,
-    messageId: row.messageId,
-    threadId: row.threadId,
-    replyInThread: row.replyInThread,
-    senderOpenId: row.senderOpenId,
-    connectionId: row.connectionId,
-    connectorSourceId: row.connectorSourceId,
-    installationId: row.installationId,
-  };
-}
-
-interface FeishuLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly contextId?: string;
+  return requireNonNullFields(row, REQUIRED_FEISHU_LAUNCH_FIELDS);
 }
 
 type FeishuLaunchInput =
-  FeishuLaunchSource | Computed<Promise<FeishuLaunchSource | null>>;
+  IntegrationLaunchSource | Computed<Promise<IntegrationLaunchSource | null>>;
 
 export type FeishuThreadContext = ReturnType<
   typeof requiredFeishuLaunchContext
@@ -191,9 +174,9 @@ function createFeishuStoredLaunchContext(
       .from(chatEvents)
       .innerJoin(
         chatFeishuContext,
-        and(
-          eq(chatFeishuContext.id, chatEvents.contextId),
-          eq(chatFeishuContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatFeishuContext.id,
+          chatFeishuContext.chatThreadId,
         ),
       )
       .innerJoin(
@@ -226,22 +209,13 @@ function createFeishuStoredLaunchContext(
           feishuAccountOwnerCondition(args),
         ),
       )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "feishu"),
-          args.contextId === undefined
-            ? undefined
-            : eq(chatFeishuContext.id, args.contextId),
-        ),
-      )
+      .where(chatEventLaunchWhere(args, "feishu", chatFeishuContext.id))
       .limit(1);
     return row ? { row, args } : undefined;
   });
 }
 
-export function createFeishuRecoveryContext(args: FeishuLaunchSource) {
+export function createFeishuRecoveryContext(args: IntegrationLaunchSource) {
   const stored$ = createFeishuStoredLaunchContext(args, "recovery");
   return computed(async (get): Promise<FeishuThreadContext> => {
     const stored = await get(stored$);
@@ -282,9 +256,13 @@ export function createFeishuLaunchContext(
       );
       return enabled ? requiredFeishuLaunchContext(row) : null;
     }
-    return feishuInstallationEnabledFromRows(
-      availability.scope,
-      row.installerOverrides,
+    return isFeishuInstallationFeatureEnabled(
+      availability.scope.installationType,
+      featureSwitchContextFromRows(
+        availability.scope.orgId,
+        availability.scope.userId,
+        row.installerOverrides,
+      ),
     )
       ? requiredFeishuLaunchContext(row)
       : null;

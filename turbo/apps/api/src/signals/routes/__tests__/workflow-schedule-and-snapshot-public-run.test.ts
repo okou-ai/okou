@@ -121,11 +121,7 @@ async function workflowOwner() {
                 ...(failureReason ? { failureReason } : {}),
               }
             : {
-                completion: {
-                  cliAgentType: "claude-code",
-                  cliAgentSessionId: `workflow-${execution.runId}`,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               }),
         },
         { authorization: `Bearer ${execution.sandboxToken}` },

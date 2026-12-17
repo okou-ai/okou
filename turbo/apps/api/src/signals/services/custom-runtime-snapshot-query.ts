@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -14,9 +15,14 @@ import {
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
+  zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { connectorCatalogSkillSourceVersionId } from "./connector-catalog-columns";
-import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
+import {
+  currentCatalogSchema,
+  connectorCatalogRuntimeColumns,
+  connectorCatalogSkillSourceVersionId,
+  nullableHttpFirewallSchema,
+} from "./connector-catalog-columns";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
@@ -184,7 +190,7 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("catalog_skillSourceVersionId"),
   catalog_firewall: sql`NULL::jsonb`
-    .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.firewall))
+    .mapWith(zodDriverValueDecoder(nullableHttpFirewallSchema))
     .as("catalog_firewall"),
   account_authMethod: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -308,6 +314,7 @@ function customRuntimeSnapshotReadPlan(args: CustomRuntimeSnapshotInput) {
       .where(
         and(
           eq(orgCustomConnectors.orgId, args.scope.orgId),
+          customConnectorVisibleTo(args.scope.userId),
           eq(orgCustomConnectors.enabled, true),
           inArray(orgCustomConnectors.id, customConnectorIds),
         ),
@@ -386,7 +393,6 @@ function customRuntimeSnapshotReadPlan(args: CustomRuntimeSnapshotInput) {
     dependencies,
     storage,
     storedValues,
-    customConnectorIds,
     sourceIds,
   };
 }
@@ -466,7 +472,8 @@ function customRuntimeCatalogRows(
       catalog_skillSourceVersionId: connectorCatalogSkillSourceVersionId.as(
         "catalog_skillSourceVersionId",
       ),
-      catalog_firewall: connectorCatalogEntries.firewall,
+      catalog_firewall:
+        connectorCatalogRuntimeColumns.firewall.as("catalog_firewall"),
     })
     .from(connectorCatalog)
     .leftJoin(
@@ -481,7 +488,7 @@ function customRuntimeCatalogRows(
         ),
       ),
     )
-    .where(connectorCatalogCurrentWhere());
+    .where(currentCatalogSchema);
 }
 
 function customRuntimeAccountRows(

@@ -7,7 +7,7 @@ import {
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -52,6 +52,7 @@ const LOAD_CODE_ASSIST =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
 const RETRIEVE_USER_QUOTA_SUMMARY =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+const AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 interface QuotaSummaryBucketFixture {
   readonly bucketId: string;
@@ -169,20 +170,12 @@ function authHeaders() {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function connectGoogleAccount(): Promise<{
-  readonly orgId: string;
-  readonly userId: string;
-}> {
-  const actor = {
-    orgId: createUniqueStaffOrgIdFixture(),
-    userId: `user_agy_usage_${randomUUID().slice(0, 8)}`,
-  };
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.GeminiAntigravity]: true,
-  });
-  mocks.clerk.session(actor.userId, actor.orgId);
+async function completeGoogleSignIn(modelProviderId?: string): Promise<void> {
   const started = await accept(
-    deviceAuthClient.start({ headers: authHeaders(), body: {} }),
+    deviceAuthClient.start({
+      headers: authHeaders(),
+      body: modelProviderId ? { mode: "reconnect", modelProviderId } : {},
+    }),
     [200],
   );
   const redirect = new URL("http://localhost:51121/oauth-callback");
@@ -201,6 +194,21 @@ async function connectGoogleAccount(): Promise<{
     }),
     [200],
   );
+}
+
+async function connectGoogleAccount(): Promise<{
+  readonly orgId: string;
+  readonly userId: string;
+}> {
+  const actor = {
+    orgId: createUniqueStaffOrgIdFixture(),
+    userId: `user_agy_usage_${randomUUID().slice(0, 8)}`,
+  };
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.GeminiAntigravity]: true,
+  });
+  mocks.clerk.session(actor.userId, actor.orgId);
+  await completeGoogleSignIn();
   return actor;
 }
 
@@ -345,7 +353,9 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("backs off after the optional sign-in read is denied and permits explicit refresh", async () => {
+  it("backs off for 60 minutes after the optional sign-in read is denied and permits explicit refresh", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
     const { quotaRequests } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
@@ -405,6 +415,19 @@ describe("Google AI subscription usage", () => {
     });
     expect(deniedQuotaRequests).toBe(0);
     expect(quotaRequests).toHaveLength(0);
+
+    // Ordinary reads stay backed off past the old 60-second window up to 60m - 1ms.
+    mockNow(baseTimeMs + AUTH_RETRY_AFTER_MS - 1);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(deniedQuotaRequests).toBe(0);
+    expect(quotaRequests).toHaveLength(0);
+
+    // Explicit refresh bypasses backoff; another 403 extends backoff for a fresh 60 minutes.
     const manual = await accept(
       providersListClient.list({
         headers: authHeaders(),
@@ -416,6 +439,15 @@ describe("Google AI subscription usage", () => {
       expect.objectContaining({ id: account.id, needsReconnect: false }),
     );
     expect(deniedQuotaRequests).toBe(1);
+    mockNow(baseTimeMs + 2 * AUTH_RETRY_AFTER_MS - 2);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: account.id,
+      needsReconnect: false,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Single-account detail probe bypasses backoff and clears it on 200 recovery.
     const recovered = await accept(
       subscriptionsClient.get({
         headers: authHeaders(),
@@ -432,7 +464,7 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
-  it("clears the quota denial cooldown when a forced refresh succeeds with plan-only metadata", async () => {
+  it("clears the quota denial backoff when a forced refresh succeeds with plan-only metadata", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
     const { quotaRequests } = mockGoogle({
@@ -461,7 +493,8 @@ describe("Google AI subscription usage", () => {
     );
     await connectGoogleAccount();
 
-    // Still inside the 60s cooldown: an ordinary read skips Cloud Code.
+    // Still inside the 60-minute backoff (past the old 60s window): an ordinary read skips Cloud Code.
+    mockNow(baseTimeMs + 5 * 60_000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: null,
       subscriptionUsage: null,
@@ -469,8 +502,8 @@ describe("Google AI subscription usage", () => {
     });
     expect(quotaRequests).toHaveLength(0);
 
-    // Forced refresh succeeds with 200 plan-only metadata, clearing cooldown.
-    mockNow(baseTimeMs + 10_000);
+    // Forced refresh succeeds with 200 plan-only metadata, clearing backoff.
+    mockNow(baseTimeMs + 10 * 60_000);
     server.use(
       http.post(
         RETRIEVE_USER_QUOTA_SUMMARY,
@@ -495,8 +528,8 @@ describe("Google AI subscription usage", () => {
       }),
     );
 
-    // Next ordinary read before the old 60s deadline probes again and picks up quota.
-    mockNow(baseTimeMs + 20_000);
+    // Next ordinary read before the old 60-minute deadline probes again and picks up quota.
+    mockNow(baseTimeMs + 11 * 60_000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
@@ -504,7 +537,7 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(1);
   });
 
-  it("shares a quota denial after token renewal across both automatic list routes", async () => {
+  it("shares a 60-minute quota denial backoff after token renewal across both automatic list routes", async () => {
     const baseTimeMs = now();
     mockNow(baseTimeMs);
     const { quotaRequests, refreshRequests } = mockGoogle({
@@ -546,7 +579,7 @@ describe("Google AI subscription usage", () => {
     expect(deniedQuotaRequests).toBe(1);
     expect(refreshRequests).toHaveLength(1);
 
-    mockNow(firstRefreshMs + 59_999);
+    mockNow(firstRefreshMs + AUTH_RETRY_AFTER_MS - 1);
     const [listed, provider] = await Promise.all([
       accept(
         thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
@@ -559,13 +592,117 @@ describe("Google AI subscription usage", () => {
     );
     expect(provider).toMatchObject(fallback);
     expect(quotaRequests).toHaveLength(1);
+    expect(refreshRequests).toHaveLength(1);
 
-    mockNow(firstRefreshMs + 60_000);
-    await expect(listGoogleAccount()).resolves.toMatchObject({
+    const recoveredAt = firstRefreshMs + AUTH_RETRY_AFTER_MS;
+    mockNow(recoveredAt);
+    const recovered = await listGoogleAccount();
+    if (!recovered) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(recovered).toMatchObject({
       planType: "pro",
       subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
     });
     expect(quotaRequests).toHaveLength(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    // A 403 during refresh must not clear tokenExpiresAt, so a detail probe
+    // while the cached access token is still valid reuses it without refreshing.
+    mockNow(recoveredAt + 6 * 60_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          deniedQuotaRequests += 1;
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await expect(listGoogleAccount()).resolves.toMatchObject(fallback);
+    expect(deniedQuotaRequests).toBe(2);
+    expect(refreshRequests).toHaveLength(2);
+
+    const probed = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: recovered.id },
+      }),
+      [200],
+    );
+    expect(probed.body).toMatchObject({
+      id: recovered.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
+  });
+
+  it("clears an active 60-minute quota denial backoff when the account reconnects", async () => {
+    const baseTimeMs = now();
+    mockNow(baseTimeMs);
+    const { quotaRequests } = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.8,
+            },
+          ],
+        },
+      ],
+    });
+    server.use(
+      http.post(
+        LOAD_CODE_ASSIST,
+        () => {
+          return HttpResponse.text("Forbidden", { status: 403 });
+        },
+        { once: true },
+      ),
+    );
+    await connectGoogleAccount();
+
+    mockNow(baseTimeMs + 5 * 60_000);
+    const denied = await listGoogleAccount();
+    if (!denied) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(denied).toMatchObject({
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(quotaRequests).toHaveLength(0);
+
+    // Reconnecting with a 200 plan-only read clears the active backoff immediately.
+    mockNow(baseTimeMs + 10 * 60_000);
+    server.use(
+      http.post(
+        RETRIEVE_USER_QUOTA_SUMMARY,
+        () => {
+          return HttpResponse.json({ groups: [] });
+        },
+        { once: true },
+      ),
+    );
+    await completeGoogleSignIn(denied.id);
+
+    mockNow(baseTimeMs + 11 * 60_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: denied.id,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(quotaRequests).toHaveLength(1);
   });
 
   it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {
@@ -732,18 +869,32 @@ describe("Google AI subscription usage", () => {
     google.setTier({ id: "pro", name: "Pro" });
     const first = listGoogleAccount();
     await entered.promise;
+    // Google stays pending for every poll. Claude may still be publishing.
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
     const other = await settleIncludingAbort(
-      accept(
-        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
-        [200],
-      ),
+      vi.waitUntil(async () => {
+        const { body } = await accept(
+          thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+          [200],
+        );
+        const claudeRow = body.subscriptions.find((row) => {
+          return row.type === "claude-code-oauth-token";
+        });
+        if (claudeRow?.subscriptionUsageCachedAt === null) {
+          return undefined;
+        }
+        return { claudeRow, subscriptions: body.subscriptions };
+      }),
     );
     release.resolve();
     const result = await first;
     if (!other.ok) {
       throw other.error;
     }
-    const subscriptions = other.value.body.subscriptions;
+    const { subscriptions, claudeRow } = other.value;
     expect(
       subscriptions.find((row) => {
         return row.type === "antigravity";
@@ -751,11 +902,7 @@ describe("Google AI subscription usage", () => {
     ).toMatchObject({
       subscriptionUsageCachedAt: null,
     });
-    expect(
-      subscriptions.find((row) => {
-        return row.type === "claude-code-oauth-token";
-      }),
-    ).toMatchObject({
+    expect(claudeRow).toMatchObject({
       subscriptionUsage: { fiveHour: { usedPercent: 12 } },
       subscriptionUsageCachedAt: new Date(refreshAt).toISOString(),
     });
@@ -954,5 +1101,419 @@ describe("Google AI subscription usage", () => {
       subscriptionUsageCachedAt: new Date(baseTimeMs).toISOString(),
     });
     expect(google.quotaRequests).toHaveLength(2);
+  });
+
+  it("sends the shipped Antigravity CLI User-Agent and applies bounded 429 backoff on connect and refresh", async () => {
+    const start = Date.UTC(2030, 0, 10, 12, 0, 0);
+    mockNow(start);
+    const expectedUserAgent =
+      "antigravity/cli/1.5.31 (aidev_client; os_type=linux; arch=amd64; cl=1044443475; auth_method=consumer)";
+    const loadHeaders: Headers[] = [];
+    const quotaHeaders: Headers[] = [];
+    let loadMode:
+      | { readonly kind: "ok" }
+      | { readonly kind: "429"; readonly retryAfter?: string } = {
+      kind: "429",
+      retryAfter: "180",
+    };
+    let quotaMode:
+      | { readonly kind: "ok"; readonly remainingFraction: number }
+      | { readonly kind: "429"; readonly retryAfter?: string } = {
+      kind: "ok",
+      remainingFraction: 0.75,
+    };
+
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [],
+    });
+    server.use(
+      http.post(LOAD_CODE_ASSIST, ({ request }) => {
+        loadHeaders.push(request.headers);
+        if (loadMode.kind === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                loadMode.retryAfter !== undefined
+                  ? { "retry-after": loadMode.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        return HttpResponse.json({
+          cloudaicompanionProject: "agy-project-429",
+          currentTier: { id: "standard-tier", name: "Standard" },
+          paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+        });
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, ({ request }) => {
+        quotaHeaders.push(request.headers);
+        if (quotaMode.kind === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                quotaMode.retryAfter !== undefined
+                  ? { "retry-after": quotaMode.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction: quotaMode.remainingFraction,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    // 1. Connect-time 429 with Retry-After: 180 seeds 180s backoff.
+    await connectGoogleAccount();
+    expect(loadHeaders).toHaveLength(1);
+    expect(quotaHeaders).toHaveLength(0);
+
+    mockNow(start + 179_000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(1);
+
+    // At 180s, automatic read retries and succeeds with aligned headers on both calls.
+    loadMode = { kind: "ok" };
+    mockNow(start + 180_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+    });
+    expect(loadHeaders).toHaveLength(2);
+    expect(quotaHeaders).toHaveLength(1);
+    for (const captured of [...loadHeaders, ...quotaHeaders]) {
+      expect(captured.get("user-agent")).toBe(expectedUserAgent);
+      expect(captured.get("content-type")).toBe("application/json");
+    }
+
+    // 2. Runtime 429 on retrieveUserQuotaSummary without Retry-After applies 60s floor.
+    const tFloor = start + 180_000 + 6 * 60_000;
+    mockNow(tFloor);
+    quotaMode = { kind: "429" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(3);
+    expect(quotaHeaders).toHaveLength(2);
+
+    mockNow(tFloor + 59_000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(3);
+    expect(quotaHeaders).toHaveLength(2);
+
+    // 3. Runtime 429 on loadCodeAssist with Retry-After: 7200 clamps to 60m cap.
+    const tCap = tFloor + 60_000;
+    mockNow(tCap);
+    loadMode = { kind: "429", retryAfter: "7200" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(4);
+
+    mockNow(tCap + AUTH_RETRY_AFTER_MS - 1000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(4);
+
+    // Explicit refresh=true bypasses the active 429 cooldown and recovers on 200.
+    loadMode = { kind: "ok" };
+    quotaMode = { kind: "ok", remainingFraction: 0.6 };
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(
+      forced.body.modelProviders.find((provider) => {
+        return provider.type === "antigravity";
+      }),
+    ).toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 60 } },
+    });
+    expect(loadHeaders).toHaveLength(5);
+    expect(quotaHeaders).toHaveLength(3);
+
+    // Another 429 with Retry-After: 7200 automatically retries at the 60-minute cap.
+    const tCapAuto = tCap + AUTH_RETRY_AFTER_MS - 1000 + 6 * 60_000;
+    mockNow(tCapAuto);
+    loadMode = { kind: "429", retryAfter: "7200" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(6);
+
+    mockNow(tCapAuto + AUTH_RETRY_AFTER_MS);
+    loadMode = { kind: "ok" };
+    quotaMode = { kind: "ok", remainingFraction: 0.5 };
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 50 } },
+    });
+    expect(loadHeaders).toHaveLength(7);
+    expect(quotaHeaders).toHaveLength(4);
+  });
+
+  it("skips quota summary and backs off for 60 minutes when loadCodeAssist reports ineligibleTiers", async () => {
+    const baseTimeMs = Date.UTC(2030, 8, 1, 10, 0, 0);
+    mockNow(baseTimeMs);
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [],
+    });
+
+    let loadCalls = 0;
+    let quotaCalls = 0;
+    let loadBody: Record<string, unknown> = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [
+        {
+          reasonCode: "INELIGIBLE_ACCOUNT",
+          reasonMessage: "Your account is not eligible for this service.",
+        },
+      ],
+    };
+    let remainingFraction = 0.8;
+
+    server.use(
+      http.post(LOAD_CODE_ASSIST, () => {
+        loadCalls += 1;
+        return HttpResponse.json(loadBody);
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, () => {
+        quotaCalls += 1;
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    // Connect-time ineligible response skips retrieveUserQuotaSummary and arms 60m backoff.
+    await connectGoogleAccount();
+    expect(loadCalls).toBe(1);
+    expect(quotaCalls).toBe(0);
+
+    mockNow(baseTimeMs + AUTH_RETRY_AFTER_MS - 1000);
+    const [thirdParty, provider] = await Promise.all([
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
+      listGoogleAccount(),
+    ]);
+    if (!provider) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    const unavailable = {
+      id: provider.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    };
+    expect(provider).toMatchObject(unavailable);
+    expect(thirdParty.body.subscriptions).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(loadCalls).toBe(1);
+    expect(quotaCalls).toBe(0);
+
+    // Explicit refresh=true bypasses backoff, skips quota summary again, and re-arms 60m cooldown.
+    const forcedAt = baseTimeMs + 10 * 60_000;
+    mockNow(forcedAt);
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(forced.body.modelProviders).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(loadCalls).toBe(2);
+    expect(quotaCalls).toBe(0);
+
+    mockNow(forcedAt + AUTH_RETRY_AFTER_MS - 1000);
+    await expect(listGoogleAccount()).resolves.toMatchObject(unavailable);
+    expect(loadCalls).toBe(2);
+    expect(quotaCalls).toBe(0);
+
+    // Detail probe bypasses cooldown and recovers once loadCodeAssist has empty ineligibleTiers.
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [],
+    };
+    const detail = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: provider.id },
+      }),
+      [200],
+    );
+    expect(detail.body).toMatchObject({
+      id: provider.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(loadCalls).toBe(3);
+    expect(quotaCalls).toBe(1);
+
+    // Runtime transition back to ineligible skips quota summary, backs off 60m, and auto-recovers after expiry.
+    const staleAt = forcedAt + AUTH_RETRY_AFTER_MS - 1000 + 6 * 60_000;
+    mockNow(staleAt);
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "free-tier", name: "Free" },
+      ineligibleTiers: [{}],
+    };
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: provider.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(loadCalls).toBe(4);
+    expect(quotaCalls).toBe(1);
+
+    mockNow(staleAt + AUTH_RETRY_AFTER_MS - 1000);
+    await listGoogleAccount();
+    expect(loadCalls).toBe(4);
+    expect(quotaCalls).toBe(1);
+
+    mockNow(staleAt + AUTH_RETRY_AFTER_MS);
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [],
+    };
+    remainingFraction = 0.55;
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: provider.id,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 55 } },
+    });
+    expect(loadCalls).toBe(5);
+    expect(quotaCalls).toBe(2);
+  });
+
+  it("skips quota summary and backs off when loadCodeAssist returns an un-onboarded payload without an active tier", async () => {
+    const baseTimeMs = Date.UTC(2030, 8, 2, 10, 0, 0);
+    mockNow(baseTimeMs);
+    mockGoogle({
+      tier: { id: "free-tier", name: "Free" },
+      groups: [],
+    });
+
+    let loadCalls = 0;
+    const quotaBodies: unknown[] = [];
+    let loadBody: Record<string, unknown> = {
+      allowedTiers: [{ id: "free-tier", isDefault: true }],
+    };
+
+    server.use(
+      http.post(LOAD_CODE_ASSIST, () => {
+        loadCalls += 1;
+        return HttpResponse.json(loadBody);
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, async ({ request }) => {
+        quotaBodies.push(await request.json());
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction: 0.7,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    await connectGoogleAccount();
+    expect(loadCalls).toBe(1);
+    expect(quotaBodies).toHaveLength(0);
+
+    mockNow(baseTimeMs + 5 * 60_000);
+    const unonboarded = await listGoogleAccount();
+    if (!unonboarded) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(unonboarded).toMatchObject({
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(loadCalls).toBe(1);
+    expect(quotaBodies).toHaveLength(0);
+
+    // After 60m cooldown, an empty {} loadCodeAssist response also skips quota summary and re-arms backoff.
+    const retryAt = baseTimeMs + AUTH_RETRY_AFTER_MS;
+    mockNow(retryAt);
+    loadBody = {};
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: unonboarded.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+    });
+    expect(loadCalls).toBe(2);
+    expect(quotaBodies).toHaveLength(0);
+
+    mockNow(retryAt + 5 * 60_000);
+    await listGoogleAccount();
+    expect(loadCalls).toBe(2);
+    expect(quotaBodies).toHaveLength(0);
+
+    // Reconnecting after onboarding with an active tier (even without cloudaicompanionProject) recovers immediately.
+    loadBody = {
+      currentTier: { id: "free-tier", name: "Free" },
+    };
+    await completeGoogleSignIn(unonboarded.id);
+    expect(loadCalls).toBe(3);
+    expect(quotaBodies).toStrictEqual([{}]);
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: unonboarded.id,
+      needsReconnect: false,
+      planType: "free",
+      subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+    });
   });
 });

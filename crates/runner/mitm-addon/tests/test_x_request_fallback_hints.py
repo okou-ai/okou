@@ -277,7 +277,9 @@ def _query_for_count(case: _PolicyBoundaryCase, count: int) -> str:
 
 def _parse_boundary_case(case: _PolicyBoundaryCase, count: int) -> dict:
     query = _query_for_count(case, count)
-    return _parse_request_query_fallback_hints(f"https://api.x.com{case.concrete_path}?{query}")
+    return _parse_request_query_fallback_hints(
+        f"https://api.x.com{case.concrete_path}?{query}", original_path=case.concrete_path
+    )
 
 
 def _expected_hints(case: _PolicyBoundaryCase, count: int) -> dict:

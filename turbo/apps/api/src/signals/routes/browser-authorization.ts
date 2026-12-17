@@ -83,6 +83,19 @@ const createAuthorizationRequestInner$ = command(
   },
 );
 
+function mapAuthorizationLookupError(
+  status: "not_found" | "expired" | "scope_not_found",
+) {
+  if (status === "expired") {
+    return expired();
+  }
+  return notFound(
+    status === "scope_not_found"
+      ? "Cloud browser authorization scope not found"
+      : "Cloud browser authorization request not found",
+  );
+}
+
 const getAuthorizationRequestInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -96,22 +109,11 @@ const getAuthorizationRequestInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "not_found") {
-      return notFound("Cloud browser authorization request not found");
+    if (result.status !== "found") {
+      return mapAuthorizationLookupError(result.status);
     }
-    if (result.status === "expired") {
-      return expired();
-    }
-    return {
-      status: 200 as const,
-      body: {
-        id: result.id,
-        chatThreadId: result.chatThreadId,
-        expiresAt: result.expiresAt,
-        completedAt: result.completedAt,
-        cloudBrowserEnabled: result.cloudBrowserEnabled,
-      },
-    };
+    const { status: _status, ...body } = result;
+    return { status: 200 as const, body };
   },
 );
 
@@ -133,14 +135,8 @@ const applyAuthorizationRequestInner$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result.status === "not_found") {
-      return notFound("Cloud browser authorization request not found");
-    }
-    if (result.status === "expired") {
-      return expired();
-    }
-    if (result.status === "scope_not_found") {
-      return notFound("Cloud browser authorization scope not found");
+    if (result.status !== "applied") {
+      return mapAuthorizationLookupError(result.status);
     }
     return {
       status: 200 as const,

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
@@ -33,6 +34,7 @@ class ChatComposerModel(
     projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
+    internal val canStageAttachments = service == null || service.attachmentService != null
     internal val mentionSource =
         chatList
             ?.uiState
@@ -73,14 +75,54 @@ class ChatComposerModel(
             workflowCatalog,
             onMessageAccepted,
         )
+    internal val voiceService: VoiceService? =
+        (service?.voiceService as? CanonicalVoiceService)?.withReadGate(connection::current)
+            ?: service?.voiceService
     private val owner = store.attach(identity, connection)
+
+    internal fun isVoiceAuthorized(): Boolean = connection.current()
+
+    internal fun reportVoiceFailure(error: Exception): Boolean {
+        if (!connection.current() || !error.isWorkspaceSessionFailure()) return false
+        connection.onFailure(error)
+        return true
+    }
+
     val uiState = owner.uiState
     internal val firstSendFeedback = connection.firstSendFeedback
-    internal var draftImageVisit by mutableStateOf<ChatDraftImageVisit?>(null)
+    internal var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
         private set
 
-    internal fun showDraftImages(visit: ChatDraftImageVisit?) {
-        draftImageVisit = visit
+    internal var draftPreviewReturn by mutableStateOf<ChatDraftPreviewReturn?>(null)
+        private set
+
+    internal fun showDraftPreview(visit: ChatDraftPreviewVisit?) {
+        draftPreviewVisit = visit
+        if (visit != null) draftPreviewReturn = null
+    }
+
+    internal fun closeDraftPreview(restoreFocus: Boolean = false) {
+        val current = draftPreviewVisit
+        draftPreviewVisit = null
+        draftPreviewReturn =
+            if (restoreFocus && current != null) {
+                ChatDraftPreviewReturn(
+                    targetKey = current.targetKey,
+                    draftKey = current.draftKey,
+                    returnKey = current.target.returnKey,
+                    restoreKeyboard = current.restoreKeyboard,
+                )
+            } else null
+    }
+
+    internal fun consumeDraftPreviewReturn(
+        targetKey: String,
+        draftKey: String,
+    ): ChatDraftPreviewReturn? {
+        val pending = draftPreviewReturn ?: return null
+        if (pending.targetKey != targetKey || pending.draftKey != draftKey) return null
+        draftPreviewReturn = null
+        return pending
     }
 
     init {
@@ -120,15 +162,40 @@ class ChatComposerModel(
     internal var replyFork by mutableStateOf<ComposerTarget?>(null)
         private set
 
-    internal fun startFork(thread: ConfirmedChat, reply: HistoryMessage): Boolean {
+    private var nextFocusToken = 1L
+
+    internal var blockFocusRequest by mutableStateOf<ComposerBlockFocusRequest?>(null)
+        private set
+
+    private fun requestBlockFocus(targetKey: String, blockId: String?) {
+        blockFocusRequest = ComposerBlockFocusRequest(targetKey, blockId, nextFocusToken++)
+    }
+
+    internal fun consumeBlockFocus(token: Long) {
+        if (blockFocusRequest?.token == token) blockFocusRequest = null
+    }
+
+    internal fun startFork(
+        thread: ConfirmedChat,
+        reply: HistoryMessage,
+        initialFeedback: ComposerFeedbackSelection? = null,
+    ): Boolean {
         if (replyFork != null || !reply.canFork()) return false
-        replyFork = owner.beginFork(connection, thread, reply) ?: return false
+        val target = owner.beginFork(connection, thread, reply, initialFeedback) ?: return false
+        replyFork = target
+        if (initialFeedback != null) {
+            uiState.value.draft(target)?.feedbackBlocks?.lastOrNull()?.id?.let { blockId ->
+                requestBlockFocus(target.key, blockId)
+            }
+        }
         return true
     }
 
     internal fun closeFork(target: ComposerTarget) {
         if (replyFork != target) return
         replyFork = null
+        if (blockFocusRequest?.targetKey == target.key) blockFocusRequest = null
+        if (draftPreviewVisit?.targetKey == target.key) closeDraftPreview(restoreFocus = false)
         owner.closeFork(target)
     }
 
@@ -170,26 +237,65 @@ class ChatComposerModel(
     internal fun edit(target: ComposerTarget, text: String, mentions: List<ComposerInlineMention>) =
         owner.edit(connection, target, text, mentions)
 
+    internal fun addFeedback(
+        target: ComposerTarget,
+        selection: ComposerFeedbackSelection,
+    ): Boolean {
+        val blockId = owner.addFeedback(connection, target, selection) ?: return false
+        requestBlockFocus(target.key, blockId)
+        return true
+    }
+
+    internal fun editBlock(
+        target: ComposerTarget,
+        blockId: String,
+        text: String,
+        mentions: List<ComposerInlineMention> = emptyList(),
+    ) = owner.editBlock(connection, target, blockId, text, mentions)
+
+    internal fun removeFeedback(
+        target: ComposerTarget,
+        blockId: String,
+        focusedBlockId: String? = null,
+    ) {
+        val result = owner.removeFeedback(connection, target, blockId, focusedBlockId) ?: return
+        requestBlockFocus(target.key, result.nextFocusBlockId)
+    }
+
     internal fun receiveShare(text: String, uris: List<Uri>) =
         owner.receiveShare(connection, text, uris)
 
+    internal fun draftInput(key: String, source: String) = owner.draftInput(key, source)
+
     internal fun addAttachments(
-        draftKey: String,
-        source: String,
+        selection: DraftInput,
         uris: List<Uri>,
         replacing: String? = null,
-    ) = owner.addAttachments(connection, draftKey, source, uris, replacing)
+    ) = owner.addAttachments(connection, selection, uris, replacing)
+
+    internal fun addVoice(input: DraftInput, wav: ByteArray) =
+        owner.addVoice(connection, input, wav)
 
     internal fun addCapturedPhoto(
-        draftKey: String,
-        source: String,
+        selection: DraftInput,
         file: File,
         filename: String,
-    ): Boolean = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
+    ): Boolean = owner.addCapturedPhoto(connection, selection, file, filename)
 
-    internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
+    internal fun addAttachmentSources(
+        draftKey: String,
+        source: String,
+        incoming: List<IncomingAttachmentSource>,
+        replacing: String? = null,
+    ) = owner.addAttachmentSources(connection, DraftInput(draftKey, source), incoming, replacing)
+
+    internal fun removeAttachment(key: String, source: String? = null) =
+        owner.removeAttachment(connection, key, source)
 
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)
+
+    internal suspend fun checkFailedUploads(draftKey: String, failed: List<DraftChatAttachment>) =
+        owner.checkFailedUploads(connection, draftKey, failed)
 
     internal fun attachmentFile(key: String) = owner.attachmentFile(key)
 

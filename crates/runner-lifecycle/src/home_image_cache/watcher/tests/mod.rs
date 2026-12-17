@@ -4,17 +4,14 @@ use std::sync::Arc;
 use nix::sys::inotify::InotifyEvent;
 use tokio::sync::Notify;
 
-use super::super::fs::allocated_bytes;
-use super::super::metadata::{HomeCacheMetadata, HomeCacheState, HomeImageFileIdentity, HomeTrust};
-use super::super::{CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeCacheTerminalStatus};
+use super::super::CACHE_FORMAT_VERSION;
+use super::super::metadata::{HomeCacheMetadata, HomeImageFileIdentity};
 use super::*;
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_host::paths::{HomePaths, RunnerPaths};
 use runner_types::ids::RunId;
 
 const TEST_PROFILE_NAME: &str = "vm0/default";
-const TEST_WORKING_DIR: &str = "/home/user/workspace";
-const TEST_ROOTFS: &str = "test-rootfs";
 
 struct ExpectedRootEvent {
     cache_key: String,
@@ -108,22 +105,11 @@ async fn commit_entry(cache: &HomeImageCache, reuse_key: &str) -> String {
                 format_version: CACHE_FORMAT_VERSION,
                 cache_scope: cache.inner.cache_scope.clone(),
                 profile_name: TEST_PROFILE_NAME.into(),
-                rootfs_hash: TEST_ROOTFS.into(),
-                fingerprint_scope: "/home/user".into(),
                 image_generation: run_id.to_string(),
-                history_proof: None,
                 reuse_key: reuse_key.into(),
-                working_dir: TEST_WORKING_DIR.into(),
                 last_completed_at: "2026-05-01T00:00:00.000Z".into(),
-                last_used_at: "2026-05-01T00:00:00.000Z".into(),
-                last_terminal_status: HomeCacheTerminalStatus::Success,
-                home_trust: HomeTrust::Clean,
-                logical_image_size_bytes: current_metadata.len(),
-                allocated_bytes: allocated_bytes(&current_metadata),
                 current_image: HomeImageFileIdentity::from_metadata(&current_metadata),
-                drive_layout: HOME_DRIVE_LAYOUT.into(),
                 storage_fingerprints: StorageFingerprints::default(),
-                state: HomeCacheState::Current,
             },
         )
         .await

@@ -1,9 +1,9 @@
-import { buildWorkspaceSettingsBlock } from "./slack-connect-blocks";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 
 import type {
   SlackAnyBlock,
+  SlackKnownBlock,
   SlackView,
 } from "../signals/external/slack-block-kit";
 import { env } from "./env";
@@ -16,19 +16,61 @@ import {
 type SlackBlocks = SlackAnyBlock[];
 
 interface AppHomeOptions {
+  readonly appUrl?: string;
   readonly isLinked: boolean;
   readonly isInstalled?: boolean;
   readonly userId?: string;
   readonly userEmail?: string;
   readonly loginUrl?: string;
   readonly botUserId: string;
+  readonly subtitle?: string;
 }
 
-function appUrl(): string {
-  return env("APP_URL");
+function appUrl(override?: string): string {
+  return override ?? env("APP_URL");
 }
 
-function buildAppHomeHeaderBlocks(): SlackBlocks {
+function commandsMrkdwn(): string {
+  const { assistantName } = BRAND_PRESENTATION;
+  return `*Commands*\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} help\` - Show available commands\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} connect\` - Connect to ${assistantName}\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} disconnect\` - Disconnect from ${assistantName}`;
+}
+
+function buildConnectButtonBlocks(
+  text: string,
+  loginUrl: string,
+  actionId: string,
+): SlackBlocks {
+  return [
+    { type: "section", text: { type: "mrkdwn", text } },
+    {
+      type: "actions",
+      elements: [
+        {
+          type: "button",
+          text: { type: "plain_text", text: "Connect" },
+          url: loginUrl,
+          action_id: actionId,
+          style: "primary",
+        },
+      ],
+    },
+  ];
+}
+
+function buildWorkspaceSettingsBlock(baseAppUrl: string): SlackKnownBlock {
+  return {
+    type: "section",
+    text: { type: "mrkdwn", text: "Manage your workspace connections." },
+    accessory: {
+      type: "button",
+      text: { type: "plain_text", text: "Settings" },
+      url: `${baseAppUrl}/works`,
+      action_id: "home_environment_setup",
+    },
+  };
+}
+
+function buildAppHomeHeaderBlocks(subtitle?: string): SlackBlocks {
   const { assistantName } = BRAND_PRESENTATION;
   return [
     {
@@ -42,14 +84,16 @@ function buildAppHomeHeaderBlocks(): SlackBlocks {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: "Chat with Okou in Slack through direct messages and mentions.",
+        text:
+          subtitle ??
+          "Chat with Okou in Slack through direct messages and mentions.",
       },
     },
     { type: "divider" },
   ];
 }
 
-function buildAppHomeNotInstalledBlocks(): SlackBlocks {
+function buildAppHomeNotInstalledBlocks(baseAppUrl: string): SlackBlocks {
   const { brandName } = BRAND_PRESENTATION;
   return [
     {
@@ -65,7 +109,7 @@ function buildAppHomeNotInstalledBlocks(): SlackBlocks {
         {
           type: "button",
           text: { type: "plain_text", text: `Open ${brandName} Settings` },
-          url: `${appUrl()}${INTEGRATION_SETTINGS_PATHS.slack}`,
+          url: `${baseAppUrl}${INTEGRATION_SETTINGS_PATHS.slack}`,
           action_id: "home_open_settings",
           style: "primary",
         },
@@ -75,41 +119,17 @@ function buildAppHomeNotInstalledBlocks(): SlackBlocks {
 }
 
 function buildAppHomeDisconnectedBlocks(loginUrl?: string): SlackBlocks {
-  const blocks: SlackBlocks = [
-    {
-      type: "section",
-      text: { type: "mrkdwn", text: ":x: *Account not connected*" },
-    },
-  ];
-  if (!loginUrl) {
-    return blocks;
+  if (loginUrl) {
+    return buildConnectButtonBlocks(
+      ":x: *Account not connected*",
+      loginUrl,
+      "home_login_prompt",
+    );
   }
-  blocks.push({
-    type: "actions",
-    elements: [
-      {
-        type: "button",
-        text: { type: "plain_text", text: "Connect" },
-        url: loginUrl,
-        action_id: "home_login_prompt",
-        style: "primary",
-      },
-    ],
-  });
-  return blocks;
-}
-
-function buildAppHomeAccountBlock(options: AppHomeOptions): SlackBlocks {
-  const { assistantName } = BRAND_PRESENTATION;
   return [
     {
       type: "section",
-      text: {
-        type: "mrkdwn",
-        text: `:white_check_mark: *Connected to ${assistantName}*\nAccount: ${
-          options.userEmail || options.userId
-        }`,
-      },
+      text: { type: "mrkdwn", text: ":x: *Account not connected*" },
     },
   ];
 }
@@ -125,13 +145,7 @@ function buildAppHomeUsageBlocks(options: AppHomeOptions): SlackBlocks {
         text: ":bulb: *Here are some things you can do:*",
       },
     },
-    {
-      type: "section",
-      text: {
-        type: "mrkdwn",
-        text: `*Commands*\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} help\` - Show available commands\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} connect\` - Connect to ${assistantName}\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} disconnect\` - Disconnect from ${assistantName}`,
-      },
-    },
+    { type: "section", text: { type: "mrkdwn", text: commandsMrkdwn() } },
     {
       type: "section",
       text: {
@@ -169,12 +183,13 @@ function buildAppHomeUsageBlocks(options: AppHomeOptions): SlackBlocks {
 }
 
 export function buildAppHomeView(options: AppHomeOptions): SlackView {
-  const blocks = buildAppHomeHeaderBlocks();
+  const blocks = buildAppHomeHeaderBlocks(options.subtitle);
+  const baseAppUrl = appUrl(options.appUrl);
 
   if (options.isInstalled === false) {
     return {
       type: "home",
-      blocks: [...blocks, ...buildAppHomeNotInstalledBlocks()],
+      blocks: [...blocks, ...buildAppHomeNotInstalledBlocks(baseAppUrl)],
     };
   }
 
@@ -185,57 +200,60 @@ export function buildAppHomeView(options: AppHomeOptions): SlackView {
     };
   }
 
+  const { assistantName } = BRAND_PRESENTATION;
   return {
     type: "home",
     blocks: [
       ...blocks,
-      ...buildAppHomeAccountBlock(options),
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `:white_check_mark: *Connected to ${assistantName}*\nAccount: ${
+            options.userEmail || options.userId
+          }`,
+        },
+      },
       { type: "divider" },
-      buildWorkspaceSettingsBlock(appUrl()),
+      buildWorkspaceSettingsBlock(baseAppUrl),
       { type: "divider" },
       ...buildAppHomeUsageBlocks(options),
     ],
   };
 }
 
-export function buildErrorMessage(error: string): SlackBlocks {
-  return [
-    {
-      type: "section",
-      text: { type: "mrkdwn", text: `:x: *Error*\n${error}` },
-    },
-  ];
-}
-
-export function buildLoginPromptMessage(loginUrl: string): SlackBlocks {
-  const { assistantName } = BRAND_PRESENTATION;
+export function buildWelcomeMessage(botUserId: string): SlackBlocks {
   return [
     {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `To use ${assistantName} in Slack, please connect your account first.`,
+        text: `:wave: *Hi! I'm ${officialSlackBotMention(botUserId)}.*\n\nSend me a message or mention me in a channel to get started.`,
       },
     },
+  ];
+}
+
+export function buildNotConnectedErrorMessage(): SlackBlocks {
+  return [
     {
-      type: "actions",
-      elements: [
-        {
-          type: "button",
-          text: { type: "plain_text", text: "Connect" },
-          url: loginUrl,
-          action_id: "login_prompt",
-          style: "primary",
-        },
-      ],
+      type: "section",
+      text: { type: "mrkdwn", text: ":x: *Error*\nYou are not connected." },
     },
   ];
+}
+
+export function buildLoginPromptMessage(loginUrl: string): SlackBlocks {
+  return buildConnectButtonBlocks(
+    `To use ${BRAND_PRESENTATION.assistantName} in Slack, please connect your account first.`,
+    loginUrl,
+    "login_prompt",
+  );
 }
 
 export function buildHelpMessage(opts?: {
   readonly botUserId?: string;
 }): SlackBlocks {
-  const { assistantName } = BRAND_PRESENTATION;
   const botMention = opts?.botUserId
     ? officialSlackBotMention(opts.botUserId)
     : undefined;
@@ -250,13 +268,7 @@ export function buildHelpMessage(opts?: {
       },
     },
     { type: "divider" },
-    {
-      type: "section",
-      text: {
-        type: "mrkdwn",
-        text: `*Commands*\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} help\` - Show available commands\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} connect\` - Connect to ${assistantName}\n\u2022 \`${OFFICIAL_SLACK_PRIMARY_COMMAND} disconnect\` - Disconnect from ${assistantName}`,
-      },
-    },
+    { type: "section", text: { type: "mrkdwn", text: commandsMrkdwn() } },
     {
       type: "section",
       text: {
@@ -279,26 +291,9 @@ export function buildSuccessMessage(message: string): SlackBlocks {
 }
 
 export function buildLoginMessage(loginUrl: string): SlackBlocks {
-  const { assistantName } = BRAND_PRESENTATION;
-  return [
-    {
-      type: "section",
-      text: {
-        type: "mrkdwn",
-        text: `Please connect your account to use ${assistantName} in this workspace.`,
-      },
-    },
-    {
-      type: "actions",
-      elements: [
-        {
-          type: "button",
-          text: { type: "plain_text", text: "Connect" },
-          url: loginUrl,
-          action_id: "login",
-          style: "primary",
-        },
-      ],
-    },
-  ];
+  return buildConnectButtonBlocks(
+    `Please connect your account to use ${BRAND_PRESENTATION.assistantName} in this workspace.`,
+    loginUrl,
+    "login",
+  );
 }

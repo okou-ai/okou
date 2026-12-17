@@ -1,3 +1,5 @@
+import { sidebarActiveThreadIds$ } from "../chat-page/chat-thread-indicators.ts";
+import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { command, computed, state } from "ccstate";
 import { runsQueueContract } from "@okouai/api-contracts/client/run-routes";
 import { apiClient$ } from "../api-client.ts";
@@ -16,5 +18,12 @@ export const queueData$ = computed(async (get) => {
 export const reloadQueueData$ = command(({ set }) => {
   set(queueDataReload$, (value) => {
     return value + 1;
+  });
+});
+
+export const activeComputerThreads$ = computed(async (get) => {
+  const activeIds = await get(sidebarActiveThreadIds$);
+  return get(eventDrivenChatThreads$).filter((thread) => {
+    return activeIds.has(thread.id);
   });
 });

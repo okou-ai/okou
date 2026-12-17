@@ -56,6 +56,7 @@ import {
 import {
   disconnectTeamsOrg$,
   teamsOrgData$,
+  lastTeamsStatus$,
   showTeamsUninstallDialog$,
   setShowTeamsUninstallDialog$,
   uninstallTeamsOrg$,
@@ -76,7 +77,8 @@ import { WechatCard } from "./wechat-card.tsx";
 import { WhatsappCard } from "./whatsapp-card.tsx";
 import { AgentPhoneCard } from "./agentphone-card.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { FeishuCard } from "./feishu-card.tsx";
 import type { DiscordOrgStatus } from "@okouai/api-contracts/contracts/integrations-discord";
 import { DiscordMark } from "./components/discord-mark.tsx";
@@ -94,10 +96,10 @@ import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connec
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { ChannelAppDownloads } from "./channel-app-downloads.tsx";
 
-const slackIconImg = settingsIconAssetUrl("slack");
-const teamsIconImg = settingsIconAssetUrl("teams");
-const githubIconImg = settingsIconAssetUrl("github");
-const telegramIconImg = settingsIconAssetUrl("telegram");
+const slackIcon = settingsIcon("slack");
+const teamsIcon = settingsIcon("teams");
+const githubIcon = settingsIcon("github");
+const telegramIcon = settingsIcon("telegram");
 
 type ProviderCardActionsProps = {
   isConnected: boolean;
@@ -330,10 +332,9 @@ function SlackCard({ displayName }: SlackCardProps) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={slackDataLoadable.state === "loading"}
           actionsPlacement={isConnected ? "footer" : "header"}
-          icon={
-            <img src={slackIconImg} alt="" className="size-5 scale-[2.2]" />
-          }
+          icon={<ConnectorIcon icon={slackIcon} size={20} />}
           title={t(($) => {
             return $.works.slack.title;
           })}
@@ -545,6 +546,7 @@ function DiscordCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={status.state === "loading"}
           actionsPlacement={data?.isConnected ? "footer" : "header"}
           showDescription={!data?.isConnected || !data.isAvailable}
           icon={<DiscordMark size={20} />}
@@ -618,8 +620,13 @@ function TeamsCard({ displayName }: { displayName: string }) {
   // Keep the settled status visible while realtime refreshes are in flight so
   // a connected card does not collapse into its loading layout and back.
   const teamsDataLoadable = useLastLoadable(teamsOrgData$);
+  const snapshot = useGet(lastTeamsStatus$);
   const teamsData =
-    teamsDataLoadable.state === "hasData" ? teamsDataLoadable.data : null;
+    teamsDataLoadable.state === "hasData"
+      ? teamsDataLoadable.data
+      : teamsDataLoadable.state === "loading"
+        ? snapshot
+        : null;
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectTeamsOrg$);
   const disconnecting = disconnectLoadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
@@ -634,13 +641,9 @@ function TeamsCard({ displayName }: { displayName: string }) {
     ? t(($) => {
         return $.works.channelExamples.teams;
       })
-    : teamsDataLoadable.state === "hasError"
-      ? t(($) => {
-          return $.connectors.providerConnect.teams.statusFailed;
-        })
-      : t(($) => {
-          return $.connectors.providerConnect.common.checkingTitle;
-        });
+    : t(($) => {
+        return $.connectors.providerConnect.teams.statusFailed;
+      });
 
   const cardActions = (
     <ProviderCardActions
@@ -683,8 +686,9 @@ function TeamsCard({ displayName }: { displayName: string }) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={teamsDataLoadable.state === "loading" && !teamsData}
           actionsPlacement={isConnected ? "footer" : "header"}
-          icon={<img src={teamsIconImg} alt="" className="size-5" />}
+          icon={<ConnectorIcon icon={teamsIcon} size={20} />}
           title={t(($) => {
             return $.works.teams.title;
           })}
@@ -751,9 +755,10 @@ function GithubCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        loading={githubDataLoadable.state === "loading"}
         actionsPlacement={githubData?.isConnected ? "footer" : "header"}
         showDescription={!githubData?.isConnected || adminInstallRequired}
-        icon={<img src={githubIconImg} alt="" className="size-5" />}
+        icon={<ConnectorIcon icon={githubIcon} size={20} />}
         title={t(($) => {
           return $.works.github.title;
         })}
@@ -888,7 +893,6 @@ function TelegramCard() {
   );
   const connecting = connectLoadable.state === "loading";
   const disconnecting = disconnectLoadable.state === "loading";
-  const loading = botsLoadable.state === "loading";
   const configured = bot && bot.official?.configured !== false;
   const connectedDetail = telegramConnectedDetail(bot);
 
@@ -898,9 +902,10 @@ function TelegramCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        loading={botsLoadable.state === "loading"}
         actionsPlacement={bot?.isConnected ? "footer" : "header"}
         showDescription={!bot?.isConnected || !configured}
-        icon={<img src={telegramIconImg} alt="" className="size-5" />}
+        icon={<ConnectorIcon icon={telegramIcon} size={20} />}
         title={t(($) => {
           return $.works.telegram.title;
         })}
@@ -909,7 +914,7 @@ function TelegramCard() {
             ? t(($) => {
                 return $.connectors.providerSettings.telegram.loadError;
               })
-            : !loading && !configured
+            : !configured
               ? t(($) => {
                   return $.connectors.providerSettings.telegram.officialMissing;
                 })
@@ -980,7 +985,7 @@ function TelegramCard() {
                 aria-label={t(($) => {
                   return $.works.actions.connect;
                 })}
-                disabled={loading || !configured || connecting}
+                disabled={!configured || connecting}
                 onClick={() => {
                   detach(
                     connect(OFFICIAL_TELEGRAM_BOT_ID, "works", pageSignal),
@@ -1009,8 +1014,6 @@ export function WorksPage() {
   // over to a newly selected organization or user.
   const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
-  const showAppDownloads =
-    features?.[FeatureSwitchKey.ChannelAppDownloads] ?? false;
   const larkEnabled =
     (features?.[FeatureSwitchKey.LarkIntegration] ?? false) ||
     (features?.[FeatureSwitchKey.LarkOfficialBot] ?? false);
@@ -1030,9 +1033,7 @@ export function WorksPage() {
           <p className="hidden md:block mt-0.5 text-sm text-muted-foreground">
             {t(
               ($) => {
-                return showAppDownloads
-                  ? $.works.apps.description
-                  : $.works.header.description;
+                return $.works.apps.description;
               },
               { displayName: assistantName },
             )}
@@ -1042,18 +1043,14 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
-          {showAppDownloads ? (
-            <div className="mx-auto mb-5 max-w-[900px]">
-              <ChannelAppDownloads />
-            </div>
-          ) : null}
-          {showAppDownloads ? (
-            <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
-              {t(($) => {
-                return $.works.apps.otherChannels;
-              })}
-            </h2>
-          ) : null}
+          <div className="mx-auto mb-5 max-w-[900px]">
+            <ChannelAppDownloads />
+          </div>
+          <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
+            {t(($) => {
+              return $.works.apps.otherChannels;
+            })}
+          </h2>
           {/* Reserve two-line setup space before the first statuses arrive. */}
           <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <SlackCard displayName={assistantName} />
@@ -1067,9 +1064,7 @@ export function WorksPage() {
             <TelegramCard key={`telegram:${owner}`} />
             <AgentPhoneCard />
             <EmailCard />
-            {features?.[FeatureSwitchKey.WhatsappIntegration] ? (
-              <WhatsappCard />
-            ) : null}
+            <WhatsappCard />
             {features?.[FeatureSwitchKey.WechatIntegration] ? (
               <WechatCard />
             ) : null}

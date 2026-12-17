@@ -205,7 +205,7 @@ describe("public Link wallet access and purchase history", () => {
       });
       expect(execution.appendSystemPrompt).toContain("okou wallet guide");
       expect(execution.appendSystemPrompt).toContain(
-        "Account consent is not purchase approval; approved is not paid",
+        "Require separate approval per purchase.",
       );
       expect(
         Object.keys(executionEnvironment(execution)).filter((key) => {

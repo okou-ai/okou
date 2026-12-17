@@ -1,18 +1,20 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.initialLocale
 import ai.okou.android.artifacts.ArtifactMediaCache
+import ai.okou.android.artifacts.ArtifactMediaHost
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.initialLocale
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
+import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.push.AndroidNotificationReconciler
@@ -25,6 +27,7 @@ import ai.okou.android.push.FirebasePushTokenProvider
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushDiagnostics
 import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.push.PushMessagingHost
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.SystemNotificationTrayStore
 import ai.okou.android.settings.DefaultModelStore
@@ -35,7 +38,9 @@ import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.os.Process
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -48,6 +53,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,13 +64,59 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
-open class OkouApplication : Application(), SingletonImageLoader.Factory {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+open class OkouApplication :
+    Application(), SingletonImageLoader.Factory, PushMessagingHost, ArtifactMediaHost {
+    internal val installedVersion by lazy { readInstalledVersion(this) }
+
+    protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    private val applicationScope by lazy {
+        CoroutineScope(SupervisorJob() + applicationDispatcher())
+    }
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
     // The first image transfer clears working files left by a previous process.
     private val imageReadDirectory by lazy {
         cacheDir.resolve("image_reads").apply { deleteRecursively() }
     }
+    // The first PDF transfer clears working files left by a previous process.
+    private val pdfReadDirectory by lazy {
+        cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
+    }
+    // Process-scoped working directory avoids racing startup cleanup against active ZIP views.
+    private val zipRunDirName = "run-${UUID.randomUUID()}"
+    private val zipRunDirectory: File
+        get() = File(cacheDir.resolve("zip_reads"), zipRunDirName)
+
+    private val pdfDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(pdfCacheDirectory().toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    override val pdfDiskCache: DiskCache
+        get() = pdfDiskCacheLazy.value
+
+    protected open fun pdfCacheDirectory(): File = cacheDir.resolve("pdf_cache")
+
+    internal fun shutdownPdfDiskCacheIfInitialized() {
+        if (pdfDiskCacheLazy.isInitialized()) pdfDiskCacheLazy.value.shutdown()
+    }
+
+    private val zipDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(zipCacheDirectory().toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    override val zipDiskCache: DiskCache
+        get() = zipDiskCacheLazy.value
+
+    protected open fun zipCacheDirectory(): File = cacheDir.resolve("zip_cache")
+
+    internal fun shutdownZipDiskCacheIfInitialized() {
+        if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
+    }
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
@@ -81,13 +134,15 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             )
             .build()
     }
-    private val mediaCacheLazy = lazy { ArtifactMediaCache(this, mediaCacheDirectory()) }
+    private val mediaCacheLazy = lazy {
+        ArtifactMediaCache(this, mediaCacheDirectory(), allowLoopbackCleartext = BuildConfig.DEBUG)
+    }
     internal val mediaCache: ArtifactMediaCache
         get() = mediaCacheLazy.value
 
     protected open fun mediaCacheDirectory(): File = cacheDir.resolve("media_cache")
 
-    internal open fun createMediaPlayer(context: Context, video: Boolean): Player =
+    override fun createMediaPlayer(context: Context, video: Boolean): Player =
         mediaCache.createPlayer(context, video)
 
     internal fun releaseMediaCacheIfInitialized() {
@@ -99,25 +154,39 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: Context): ImageLoader = imageLoader
 
-    internal fun createImageReadFile(): File {
+    override fun createImageReadFile(): File {
         // Android can reclaim the directory between transfers in the same process.
         imageReadDirectory.mkdirs()
         return File.createTempFile("read-", ".image", imageReadDirectory)
     }
+
+    override fun createPdfReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        pdfReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".pdf", pdfReadDirectory)
+    }
+
+    override fun createZipReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        zipRunDirectory.mkdirs()
+        return File.createTempFile("read-", ".zip", zipRunDirectory)
+    }
+
+    override fun createZipExtractDir(layerId: Long): File = File(zipRunDirectory, "layer-$layerId")
 
     open val updates by lazy {
         AppUpdates(
             AndroidUpdateClient(
                 this,
                 BuildConfig.API_ORIGIN.toHttpUrl(),
-                BuildConfig.VERSION_NAME,
+                installedVersion.name,
                 File(cacheDir, "updates"),
             ),
             FileUpdateStore(
                 File(noBackupFilesDir, "updates"),
                 legacyDirectory = File(filesDir, "updates"),
             ),
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             Build.VERSION.SDK_INT,
             clock = MemorySnapshotClock,
         )
@@ -145,19 +214,25 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     val incomingShares = IncomingShareInbox()
     val notificationTaps = NotificationTapInbox()
     val runControlOwners by lazy { RunControlOwners() }
-    val authentication by lazy { createAuthentication() }
-    val pushForeground = PushForegroundTracker()
-    internal val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
+    override val authentication by lazy { createAuthentication() }
+    override val pushForeground = PushForegroundTracker()
+    override val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
     private val pushService by lazy {
         CanonicalAndroidPushService(
             BuildConfig.API_ORIGIN,
             authentication,
+            appVersion = installedVersion.name,
             onUpdateRequired = updates::requireUpdate,
+            allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     }
-    open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
-    internal val notificationTray by lazy {
-        AndroidNotificationTray(authentication, SystemNotificationTrayStore(this), pushForeground)
+    override val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
+    override val notificationTray by lazy {
+        AndroidNotificationTray(
+            authentication,
+            SystemNotificationTrayStore(this) { Intent(it, MainActivity::class.java) },
+            pushForeground,
+        )
     }
     open val notificationReconciler: AndroidNotificationReconciler by lazy {
         createNotificationReconciler()
@@ -171,7 +246,8 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             noBackupFilesDir.resolve("$name.preferences_pb")
         }
 
-    open fun createAuthentication(): Authentication = ClerkAuthentication(this)
+    open fun createAuthentication(): Authentication =
+        ClerkAuthentication(this, BuildConfig.CLERK_PUBLISHABLE_KEY)
 
     protected open fun createPushRegistrar(): AndroidPushRegistrar {
         val store =
@@ -182,7 +258,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             authentication = authentication,
             store = store,
             service = pushService,
-            tokenProvider = FirebasePushTokenProvider(this),
+            tokenProvider = FirebasePushTokenProvider(this, BuildConfig.APPLICATION_ID),
             apiOrigin = BuildConfig.API_ORIGIN,
             applicationId =
                 FirebasePushConfigs.forApplicationId(BuildConfig.APPLICATION_ID)?.apiApplicationId,
@@ -216,18 +292,26 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             identity,
             tokens,
             imageContext = { this },
+            appVersion = installedVersion.name,
             // Locale.getDefault() may be the previous member's app language, not the device
             // language.
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),
             onUpdateRequired = updates::requireUpdate,
         )
 
+    protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()
+
     override fun onCreate() {
         super.onCreate()
+        TrustedPlatformUrls.configureDefaults(BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+        if (isIsolatedProcess()) return
         applicationScope.launch {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
+            cacheDir.resolve("zip_reads").listFiles()?.forEach { child ->
+                if (child.name != zipRunDirName) child.deleteRecursively()
+            }
             chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()

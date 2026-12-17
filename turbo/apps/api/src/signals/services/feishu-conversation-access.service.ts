@@ -359,8 +359,11 @@ interface FeishuConversationAccessArgs {
 
 const requireFeishuAccessBinding$ = command(
   async ({ get }, args: FeishuConversationAccessArgs, signal: AbortSignal) => {
-    const [binding] = await get(db$)
-      .select({ openId: feishuOrgConnections.feishuOpenId })
+    const [row] = await get(db$)
+      .select({
+        openId: feishuOrgConnections.feishuOpenId,
+        installation: feishuOrgInstallations,
+      })
       .from(feishuOrgConnections)
       .innerJoin(
         feishuOrgInstallations,
@@ -375,18 +378,10 @@ const requireFeishuAccessBinding$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!binding) {
+    if (!row) {
       return denied();
     }
-    const [installation] = await get(db$)
-      .select()
-      .from(feishuOrgInstallations)
-      .where(eq(feishuOrgInstallations.id, args.installationId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return denied();
-    }
+    const { installation } = row;
     const source =
       installation.orgId === args.orgId
         ? undefined
@@ -395,7 +390,7 @@ const requireFeishuAccessBinding$ = command(
     if (installation.orgId !== args.orgId && !source) {
       return denied();
     }
-    return { binding, installation, source };
+    return { binding: { openId: row.openId }, installation, source };
   },
 );
 

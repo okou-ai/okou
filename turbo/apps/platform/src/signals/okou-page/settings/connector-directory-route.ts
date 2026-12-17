@@ -15,6 +15,9 @@ export function isRemoteAccessScope(
 const CONNECTORS_SCOPE_PARAM = "scope";
 
 export const connectorsScope$ = computed((get): ConnectorsScope => {
+  if (get(pathname$) === "/computers") {
+    return "remote-control";
+  }
   const params = get(searchParams$);
   const raw = params.get(CONNECTORS_SCOPE_PARAM);
   if (raw === "connected" || raw === "custom" || raw === "remote-control") {
@@ -36,6 +39,10 @@ export function connectorsScopeSearchParams(
   for (const key of [
     "type",
     "setup",
+    "terminal",
+    "desktop",
+    "sidebar",
+    "session",
     "remoteDevice",
     "connectionSearch",
     "remoteResource",
@@ -110,5 +117,12 @@ export const focusCreatedDirectoryConnector$ = onRef(
       element.focus({ preventScroll: true });
       set(createdConnectorId$, null);
     }
+  }),
+);
+
+// Translated labels and account counts can still overflow a compact toolbar.
+export const revealRemoteScope$ = onRef(
+  command((_context, element: HTMLElement, _signal: AbortSignal) => {
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
   }),
 );

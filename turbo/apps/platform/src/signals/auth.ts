@@ -263,12 +263,14 @@ export function resolveAuthBrandContext(): AuthBrandContext {
 
 export function buildSignupRedirectUrl(
   signUpSearch: string,
-  allowedRedirectOrigins: readonly AllowedAuthRedirectOrigin[] = getAllowedAuthRedirectOriginsForCurrentPage(),
   signUpHash = "",
 ): string {
   const appUrl = resolveAppUrl();
   const params = readAuthRedirectParams(signUpSearch, signUpHash);
-  const redirectUrl = readAllowedRedirectUrl(params, allowedRedirectOrigins);
+  const redirectUrl = readAllowedRedirectUrl(
+    params,
+    getAllowedAuthRedirectOriginsForCurrentPage(),
+  );
   if (redirectUrl) {
     return redirectUrl.toString();
   }
@@ -278,24 +280,24 @@ export function buildSignupRedirectUrl(
 
 export function buildSignInRedirectUrl(
   signInSearch: string,
-  allowedRedirectOrigins: readonly AllowedAuthRedirectOrigin[] = getAllowedAuthRedirectOriginsForCurrentPage(),
   signInHash = "",
 ): string {
   const params = readAuthRedirectParams(signInSearch, signInHash);
-  const redirectUrl = readAllowedRedirectUrl(params, allowedRedirectOrigins);
+  const redirectUrl = readAllowedRedirectUrl(
+    params,
+    getAllowedAuthRedirectOriginsForCurrentPage(),
+  );
 
   return redirectUrl?.toString() ?? resolveAppUrl();
 }
 
 export function buildAuthModeSwitchUrl(
-  path: "/sign-in" | "/sign-up",
   authSearch: string,
-  allowedRedirectOrigins: readonly AllowedAuthRedirectOrigin[] = getAllowedAuthRedirectOriginsForCurrentPage(),
   authHash = "",
 ): string {
   const redirectUrl = readAllowedRedirectUrl(
     readAuthRedirectParams(authSearch, authHash),
-    allowedRedirectOrigins,
+    getAllowedAuthRedirectOriginsForCurrentPage(),
   );
   const searchParams = new URLSearchParams(authSearch);
   if (searchParams.has("redirect_url")) {
@@ -323,7 +325,7 @@ export function buildAuthModeSwitchUrl(
   }
 
   const search = searchParams.toString();
-  return `${path}${search ? `?${search}` : ""}${hash}`;
+  return `/sign-in${search ? `?${search}` : ""}${hash}`;
 }
 
 const clerkRuntime$ = computed(() => {

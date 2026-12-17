@@ -87,7 +87,7 @@ function createThinkingSummaryDemand(
     return data;
   });
 
-  return { demandSummaries$, runId$, subscribe$: subscription.subscribe$ };
+  return { demandSummaries$, subscribe$: subscription.subscribe$ };
 }
 
 export function createThreadActivitySummarySignals(
@@ -113,6 +113,5 @@ export function createThreadActivitySummarySignals(
   return {
     subscribe$: demand.subscribe$,
     thinkingSummaries$: demand.demandSummaries$,
-    thinkingRunId$: demand.runId$,
   };
 }

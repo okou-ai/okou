@@ -1,4 +1,5 @@
 import {
+  billingCreditCheckoutContract,
   billingStatusContract,
   billingUsagePackMigrationContract,
 } from "@okouai/api-contracts/contracts/billing";
@@ -83,10 +84,17 @@ test("billing-plans-entry-003 Plan selection precedes catalog availability and s
   );
   await openWorkspace(context, "/");
   click(await screen.findByText("Get Pro"));
-  const pending = await screen.findByRole("dialog", { name: "Billing" });
-  expect(within(pending).getByRole("status")).toBeInTheDocument();
-  eligibility.resolve();
   const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  const [pro, team] = within(chooser).getAllByRole("article");
+  expect(pro).toHaveAccessibleName("Pro plan");
+  expect(team).toHaveAccessibleName("Team plan");
+  expect(findAction("Start with Pro", chooser)).toBeUndefined();
+  const close = await action("Close", chooser);
+  close.focus();
+  eligibility.resolve();
+  await within(chooser).findByText("Step 1 of 2");
+  expect(close).toHaveFocus();
+  expect(chooser).not.toHaveTextContent("$20/month");
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
   catalog.resolve();
   click(await action("Start with Pro", chooser));
@@ -108,8 +116,14 @@ test("billing-plans-entry-005 Closing during eligibility leaves chat available f
     return respond(200, free);
   });
   await openWorkspace(context, plans);
-  const pending = await screen.findByRole("dialog", { name: "Billing" });
-  expect(within(pending).getByRole("status")).toBeInTheDocument();
+  const pending = await screen.findByRole("dialog", { name: "Choose a plan" });
+  expect(
+    within(pending).getByRole("article", { name: "Pro plan" }),
+  ).toBeInTheDocument();
+  expect(
+    within(pending).getByRole("article", { name: "Team plan" }),
+  ).toBeInTheDocument();
+  expect(findAction("Start with Pro", pending)).toBeUndefined();
   click(await action("Close", pending));
   await waitFor(() => {
     return expect(pending).not.toBeInTheDocument();
@@ -177,4 +191,56 @@ test("billing-plans-entry-010 Sidebar upgrade card renders from org tier without
   context.mocks.data.org({ tier: "pro" });
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
+});
+test("billing-plans-entry-011 Free admin can open the $5 pay-as-you-go dialog and start checkout from the sidebar tray", async () => {
+  const requests: { credits: number }[] = [];
+  context.mocks.data.org({ tier: "limited-free-1" });
+  setBilling(context, () => {
+    return billing("limited-free-1", { canBuyCredits: true });
+  });
+  packages(context);
+  context.mocks.api(
+    billingCreditCheckoutContract.create,
+    ({ body, respond }) => {
+      requests.push({ credits: body.credits });
+      return respond(200, { url: "https://checkout.stripe.com/payg-5" });
+    },
+  );
+  await openWorkspace(context, "/");
+  click(await screen.findByText("Top up from $5"));
+  const dialog = await screen.findByRole("dialog", { name: "Pay as you go" });
+  expect(within(dialog).getByText("5,000 credits")).toBeInTheDocument();
+  expect(within(dialog).getByText("$5")).toBeInTheDocument();
+  click(await action("Compare plans", dialog));
+  await expect(
+    screen.findByRole("dialog", { name: "Choose a plan" }),
+  ).resolves.toBeInTheDocument();
+  click(await action("Close"));
+  await waitFor(() => {
+    return expect(
+      screen.queryByRole("dialog", { name: "Choose a plan" }),
+    ).not.toBeInTheDocument();
+  });
+  click(await screen.findByText("Top up from $5"));
+  const payg = await screen.findByRole("dialog", { name: "Pay as you go" });
+  click(await action("Continue with $5", payg));
+  await waitFor(() => {
+    return expect(requests).toStrictEqual([{ credits: 5000 }]);
+  });
+});
+test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot be purchased or on Pro", async () => {
+  context.mocks.data.org({ tier: "limited-free-1" });
+  setBilling(context, () => {
+    return billing("limited-free-1", { canBuyCredits: false });
+  });
+  await openWorkspace(context, "/");
+  await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
+  context.mocks.data.org({ tier: "pro" });
+  setBilling(context, () => {
+    return billing("pro", { canBuyCredits: true });
+  });
+  context.mocks.ably.trigger("billing:changed", {});
+  await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
 });

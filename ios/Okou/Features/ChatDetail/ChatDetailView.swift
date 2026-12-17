@@ -22,6 +22,7 @@ struct ChatDetailView: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.openChatSource) private var openChatSource
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
   @State private var activityOwner = UUID()
@@ -130,6 +131,7 @@ struct ChatDetailView: View {
           .environment(\.openURL, openURL)
           .environment(\.openChatSource, openChatSource)
           .environment(\.permissionWorkspaceName, workspaceName)
+          .environment(\.aiDataSharingGate, requireAIDataSharing)
       }
     )
     .ignoresSafeArea(.container, edges: .vertical)
@@ -274,11 +276,18 @@ struct ChatDetailView: View {
     .task(id: thread.id) { await conversation.refresh() }
   }
 
+  private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
+    MessageActionContext(
+      threadID: conversation.thread.id,
+      isStreaming: transcript.streamed.contains { $0.eventID == message.id },
+      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true)
+  }
+
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {
     let assistant = message.role == .assistant
     return .init(
       webURL: conversation.webURL,
-      action: assistant ? messageActionContext(message, conversation: conversation) : nil,
+      action: assistant ? messageActionContext(message) : nil,
       permissionMember: conversation.permissionActions.member,
       artifacts: assistant ? conversation.artifacts : nil)
   }
@@ -302,11 +311,10 @@ struct ChatDetailView: View {
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
       .padding(.top, topSpacing)
-    case .failure(let message, let state, let showsAvatar, let topSpacing, let providerMessage):
+    case .failure(let message, let state, let showsAvatar, let topSpacing):
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
-        AssistantFailureRecoveryCard(
-          failure: state.failure, conversation: conversation, providerMessage: providerMessage)
+        AssistantFailureRecoveryCard(failure: state.failure, conversation: conversation)
       }
       .background {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }
@@ -459,7 +467,7 @@ struct ChatDetailView: View {
         MessageBodyView(
           text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
           actionContext: message.role == .assistant
-            ? messageActionContext(message, conversation: conversation) : nil,
+            ? messageActionContext(message) : nil,
           connectorActions: conversation.connectorActions,
           permissionActions: conversation.permissionActions,
           approvals: message.role == .assistant ? conversation.approvals : nil,
@@ -509,7 +517,9 @@ struct ChatDetailView: View {
         return conversation.webURL.appending(path: "share/threads/\(id)")
       })
   }
+}
 
+extension ChatDetailView {
   private func deliveryFailure(_ message: ChatMessage, isSending: Bool) -> some View {
     HStack {
       Text(conversation.deliveryFailureText(message.id))
@@ -518,15 +528,13 @@ struct ChatDetailView: View {
         guard let pending = conversation.pending.first(where: { $0.id == message.id }) else {
           return
         }
-        Task { await conversation.retry(pending) }
+        requireAIDataSharing { Task { await conversation.retry(pending) } }
       }
       .font(.okou(.caption))
       .disabled(isSending)
     }
   }
-}
 
-extension ChatDetailView {
   private func sharingRow(
     _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
     loadsAttachments: Bool
@@ -671,13 +679,4 @@ private struct NamedModelChangeLabel: View {
     ConversationModelChangeLabel.label(
       change, configuration: (snapshot ?? models.snapshot).configuration)
   }
-}
-
-@MainActor
-private func messageActionContext(_ message: ChatMessage, conversation: ConversationStore)
-  -> MessageActionContext
-{
-  MessageActionContext(
-    threadID: conversation.thread.id,
-    isStreaming: conversation.streamedOutputs.contains { $0.eventID == message.id })
 }

@@ -21,3 +21,19 @@ export function runPlatformEnvironment(run: {
     OKOU_CHAT_THREAD_ID: run.chatThreadId,
   };
 }
+
+// Admit interactive Runs and their agent-to-agent messages. New trigger types
+// must opt in. Scheduled, event-driven and Proactive work stays off the network.
+export const sandboxNodeSources: readonly string[] = Object.freeze([
+  "web",
+  "agent",
+  "slack",
+  "discord",
+  "wechat",
+  "teams",
+  "feishu",
+  "lark",
+  "email",
+  "telegram",
+  "agentphone",
+]);

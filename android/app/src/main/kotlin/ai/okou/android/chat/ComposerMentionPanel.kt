@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.retainSearchResultsWhileComposing
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,7 +86,14 @@ internal fun ComposerMentionPickerContent(
         "composer-mention-search",
         mentionRowHeight(),
     ) {
-        ComposerMentionRows(displayed, candidates, picker.position, null, true, select)
+        ComposerMentionRows(
+            displayed,
+            candidates,
+            picker.position,
+            null,
+            focusableRows = true,
+            select = select,
+        )
     }
 }
 
@@ -96,6 +104,7 @@ internal fun ComposerMentionRows(
     position: LazyListState,
     highlighted: ComposerMentionTarget?,
     focusableRows: Boolean,
+    interactive: Boolean = true,
     select: (ComposerMentionTarget) -> Unit,
 ) {
     if (candidates.isEmpty()) {
@@ -122,7 +131,7 @@ internal fun ComposerMentionRows(
                 }
             },
         ) { item ->
-            MentionRow(item, item.target == highlighted, focusableRows, select)
+            MentionRow(item, item.target == highlighted, focusableRows, interactive, select)
         }
     }
 }
@@ -132,6 +141,7 @@ private fun MentionRow(
     candidate: MentionCandidate,
     highlighted: Boolean,
     focusable: Boolean,
+    interactive: Boolean,
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val target = candidate.target
@@ -168,9 +178,12 @@ private fun MentionRow(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable }
+                .focusProperties { canFocus = focusable && interactive }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(role = Role.Button) { select(target) }
+                .then(
+                    if (interactive) Modifier.clickable(role = Role.Button) { select(target) }
+                    else Modifier,
+                )
                 .semantics {
                     contentDescription = description
                     selected = highlighted
@@ -180,7 +193,9 @@ private fun MentionRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                painterResource(if (project) R.drawable.ic_folder else R.drawable.ic_chat_bubble),
+                painterResource(
+                    if (project) UiR.drawable.okou_ic_folder else UiR.drawable.okou_ic_chat_bubble,
+                ),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,

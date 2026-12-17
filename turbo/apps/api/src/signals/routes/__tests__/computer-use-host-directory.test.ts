@@ -1,3 +1,8 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { createDesktopUpdatePublicApi } from "./helpers/desktop-update-public";
+import { countPublishedTo } from "./helpers/realtime-publications";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -78,6 +83,80 @@ async function setDeviceAccess(
 }
 
 describe("standalone Computer Use host directory", () => {
+  it("keeps the eligible Desktop release available when the Node manifest is invalid", async () => {
+    const desktop = createDesktopUpdatePublicApi(context);
+    desktop.mockDesktopUpdateManifest(
+      desktop.stableManifest("1.27.0", {
+        "1.27.0": desktop.darwinArm64Release(
+          "1.27.0",
+          desktop.okouZipUrl("1.27.0"),
+        ),
+      }),
+    );
+    server.use(
+      http.get(
+        "https://raw.githubusercontent.com/okou-ai/okou/main/.release-please-manifest.json",
+        () => {
+          return HttpResponse.json({ "crates/okou-node": "1.28.0-beta.1" });
+        },
+      ),
+    );
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const headers = sessionHeaders(context, createBddApi(context).user());
+    const { body } = await accept(client.releases({ headers }), [200]);
+    expect(body).toStrictEqual({ desktop: "1.27.0", node: null });
+  });
+
+  it("sends an update only to the owner's current, online, update-capable installation", async () => {
+    const bdd = createBddApi(context);
+    const api = createComputerUseBddApi(context);
+    const owner = bdd.user({ orgRole: "org:member" });
+    const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    await publicPlanLifecycle(context, owner).update("active");
+    const host = await api.startComputerUseHost(owner, {
+      appVersion: "1.27.0",
+      supportedCapabilities: ["node.tunnel.v2", "node.update.v1"],
+    });
+    const legacy = await api.startComputerUseHost(owner, {
+      appVersion: "1.27.0",
+    });
+    expect(
+      (await findDesktopDevice(context, owner, host.hostId)).software,
+    ).toStrictEqual({
+      product: "desktop",
+      version: "1.27.0",
+      supportsRemoteUpdate: true,
+    });
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const request = (
+      actor: ApiTestUser,
+      deviceId: string,
+      currentVersion = "1.27.0",
+    ) => {
+      return client.update({
+        headers: sessionHeaders(context, actor),
+        params: { deviceId },
+        body: { currentVersion },
+      });
+    };
+    await accept(request(peer, host.hostId), [404]);
+    await accept(request(owner, legacy.hostId), [409]);
+    await accept(request(owner, host.hostId, "1.26.0"), [409]);
+    await accept(request(owner, host.hostId), [202]);
+    await api.stopComputerUseHost(host.connection);
+    await accept(request(owner, host.hostId), [409]);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: host.commandNotifications.channelName,
+        topic: "updateRequested",
+      }),
+    ).toBe(1);
+  });
+
   it("computer-use-host-directory-002 returns the complete ordered online, stale and stopped-installation directory without foreign hosts", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
@@ -87,6 +166,7 @@ describe("standalone Computer Use host directory", () => {
     const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
     const foreign = bdd.user({ orgRole: "org:member" });
 
+    await publicPlanLifecycle(context, member).update("active");
     const stale = await api.startComputerUseHost(member, {
       hostName: "Stale Desktop",
     });
@@ -166,13 +246,6 @@ describe("standalone Computer Use host directory", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
 
-      await api.startComputerUseHost(member, {
-        hostName: "Other Online Desktop",
-      });
-      const boundHost = await api.startComputerUseHost(member, {
-        hostName: "Bound Offline Desktop",
-      });
-
       bdd.acceptStorageWrites();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();
@@ -181,6 +254,14 @@ describe("standalone Computer Use host directory", () => {
         deliverOrganizationCreated(context, member),
         runs.configureRunnerGroup(),
       ]);
+
+      await publicPlanLifecycle(context, member).update("active");
+      await api.startComputerUseHost(member, {
+        hostName: "Other Online Desktop",
+      });
+      const boundHost = await api.startComputerUseHost(member, {
+        hostName: "Bound Offline Desktop",
+      });
 
       const sent = await chat.requestSendEvent(
         member,
@@ -267,6 +348,7 @@ describe("standalone Computer Use host directory", () => {
     const owner = createBddApi(context).user({ orgRole: "org:member" });
     const api = createComputerUseBddApi(context);
     const installationId = randomUUID();
+    await publicPlanLifecycle(context, owner).update("active");
     const first = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Studio",

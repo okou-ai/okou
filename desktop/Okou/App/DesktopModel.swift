@@ -37,12 +37,19 @@ final class DesktopModel: ObservableObject {
   @Published var compatibility: DesktopCompatibility
   @Published var upgradePhase: DesktopUpgradePhase = .checking
   @Published var compatibilityChecking = false
+  var showAccessWindow: (() -> Void)?
   var requestRequiredUpdate: (() -> Void)?
   var checkForUpdates: (() -> Void)?
+  var requestRemoteUpdate: (() -> Void)?
   private var compatibilityTask: Task<Void, Never>?
   private var drainTask: Task<Void, Never>?
   private var compatibilityRevision = 0
   @Published var preparing = true
+  var connectionNotice: String? {
+    guard let state = sessionCoordinator?.state, state.retryingConnection, state.error == error
+    else { return nil }
+    return "Can’t reach Okou. Check your network connection. Retrying automatically…"
+  }
   @Published var signedIn = false
   @Published var email = ""
   @Published var organizationID: String?
@@ -60,6 +67,10 @@ final class DesktopModel: ObservableObject {
   @Published var error: String?
   @Published var busy = false
   @Published var keepAwake = false
+  @Published var antigravityAvailable = false
+  @Published var subscriptionSyncing = false
+  @Published var subscriptionSyncMessage: String?
+  @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
   @Published var windowMode: WindowMode = .status
@@ -84,6 +95,8 @@ final class DesktopModel: ObservableObject {
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
   private var refreshTask: Task<Void, Never>?
+  private var subscriptionSyncTask: Task<Void, Never>?
+  private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
   var permissionsReady: Bool {
@@ -139,12 +152,18 @@ final class DesktopModel: ObservableObject {
         appVersion: version))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
+    let remoteUpdate: (@MainActor @Sendable () -> Void)?
+    if Bundle.main.object(forInfoDictionaryKey: "OkouUpdatesEnabled") as? Bool == true {
+      remoteUpdate = { [weak self] in self?.requestRemoteUpdate?() }
+    } else {
+      remoteUpdate = nil
+    }
     host = HostRuntime(
       api: api, executor: executor, installationId: installationId, hostName: deviceName,
       version: version,
-      notifications: AblyCommandNotifications(),
       enableWorkspaceIndexing: true,
       enableRemoteAccessSync: true,
+      requestUpdate: remoteUpdate,
       tokenProvider: { [weak self] forceRefresh in
         guard let self else { throw CancellationError() }
         return try await self.sessionToken(forceRefresh: forceRefresh)
@@ -177,12 +196,22 @@ final class DesktopModel: ObservableObject {
       stopHost: { [weak self] in await self?.host.stop() },
       onChange: { [weak self] state in
         guard let self else { return }
+        let identityChanged = self.lastSessionIdentity != state.identity
+        self.lastSessionIdentity = state.identity
         self.preparing = !self.startupComplete || state.preparing
         self.signedIn = state.signedIn
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
+        self.antigravityAvailable = state.antigravityAvailable
         self.error = state.error
+        if identityChanged || !state.antigravityAvailable {
+          self.subscriptionSyncTask?.cancel()
+          self.subscriptionSyncTask = nil
+          self.subscriptionSyncing = false
+          self.subscriptionSyncMessage = nil
+          self.subscriptionSyncError = nil
+        }
         if state.updateRequired {
           self.compatibilityRevision += 1
           self.compatibility.reject(minimum: state.minimumSupportedVersion)
@@ -295,7 +324,7 @@ final class DesktopModel: ObservableObject {
     requestRequiredUpdate?()
     didChange?()
   }
-  private func startHostIfSupported() async {
+  func startHostIfSupported() async {
     guard !preparing, wantsOnline, ready, !online else { return }
     await checkCompatibility()
     guard !preparing, wantsOnline, ready, !online else { return }
@@ -315,6 +344,7 @@ final class DesktopModel: ObservableObject {
     await drainTask?.value
     await host.stop()
   }
+  func waitForUpdateWindow() async -> Bool { await host.waitForUpdateWindow() }
   func stopForUpdate() async { await host.stop() }
   func downloadLatest() {
     let route = ApiRoutes.desktopProductDmgDownload(
@@ -347,9 +377,15 @@ final class DesktopModel: ObservableObject {
         self.didChange?()
       }
       do {
-        _ = try await self.host.updateAccess(option)
+        let identity = self.sessionCoordinator.state.identity
+        _ = try await self.host.updateAccess(option) {
+          self.showAccessWindow?()
+          try await ClerkSessionSource.reverifyAccess(for: identity)
+        }
         self.accessNow = Date()
         self.scheduleAccessTick()
+      } catch is CancellationError {
+        return
       } catch {
         self.accessError = error.localizedDescription
       }
@@ -471,6 +507,53 @@ final class DesktopModel: ObservableObject {
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
+  func syncAntigravitySubscription() {
+    guard !subscriptionSyncing, !busy, antigravityAvailable, signedIn, organizationID != nil else {
+      return
+    }
+    let expectedIdentity = sessionCoordinator.state.identity
+    subscriptionSyncing = true
+    subscriptionSyncMessage = nil
+    subscriptionSyncError = nil
+    didChange?()
+    subscriptionSyncTask?.cancel()
+    subscriptionSyncTask = Task { [weak self] in
+      guard let self else { return }
+      let syncer = AntigravitySubscriptionSyncer(api: self.api) { [weak self] forceRefresh in
+        guard let self else { throw CancellationError() }
+        return try await self.sessionToken(forceRefresh: forceRefresh)
+      }
+      do {
+        let outcome = try await syncer.sync()
+        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
+          return
+        }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        if let email = outcome.accountEmail, !email.isEmpty {
+          self.subscriptionSyncMessage =
+            outcome.created ? "Added \(email)" : "Updated \(email)"
+        } else {
+          self.subscriptionSyncMessage =
+            outcome.created ? "Antigravity subscription added" : "Antigravity subscription updated"
+        }
+        self.didChange?()
+      } catch is CancellationError {
+        guard self.sessionCoordinator.state.identity == expectedIdentity else { return }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        self.didChange?()
+      } catch {
+        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
+          return
+        }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        self.subscriptionSyncError = error.localizedDescription
+        self.didChange?()
+      }
+    }
+  }
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode else { return }
     windowMode = mode
@@ -553,6 +636,8 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    subscriptionSyncTask?.cancel()
+    subscriptionSyncTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityRefreshTask?.cancel()

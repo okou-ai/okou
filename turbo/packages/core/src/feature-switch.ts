@@ -15,7 +15,11 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
+import {
+  STAFF_ORG_ID_FINGERPRINTS,
+  STAFF_ORG_ID_HASHES,
+  fnv1a,
+} from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -44,49 +48,70 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ChannelAppDownloads]: {
-    maintainer: "yuma@okou.ai",
-    description: "Show the iOS and macOS app download entries in Channels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.AuditEvents]: {
-    maintainer: "yuma@okou.ai",
+  [FeatureSwitchKey.ForYouReflection]: {
+    maintainer: "ethan@okou.ai",
     description:
-      "Review your connector and remote device audit history in the current workspace.",
+      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerPlaceholder]: {
+  [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
-    description: "Show a default prompt in the empty web chat composer.",
+    description:
+      "Browse posters, illustrations and custom image templates by category in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.WebsiteMotionPreviews]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Play muted previews of visible website templates in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerWebsiteCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse website examples by purpose and search them in the composer tray.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.Computers]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.RemoteComputerUpdates]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let agents update your own Desktop and Node installations through okou remote update.",
     enabled: true,
   },
-  [FeatureSwitchKey.ComposerImageModelPicker]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Choose the default image generation model from the chat composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ComposerTrayCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Drop the composer tray's capability tabs: Create and Workflow show their kinds as tabs only when opened as a whole, document templates browse by category, and website examples by purpose.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.WebTerminal]: {
+  [FeatureSwitchKey.PiDelegation]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Open persistent local shells on computers you own or that are shared with you.",
+      "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.ChatForms]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.ChatRunActivity]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show live plans and subagent progress in the thinking popover, plus tasks and resources beside wide chats.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.NodeWebRtc]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.RunEstimate]: {
+    maintainer: "bingjie@okou.ai",
     description:
-      "Race a direct WebRTC connection with Pipe for authorized node tunnels.",
+      "Show estimated time and credits while an Okou Auto artifact task runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -95,17 +120,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
-  },
-  [FeatureSwitchKey.PhoneUse]: {
-    maintainer: "lancy@okou.ai",
-    description: "Internal cloud-controlled iOS device automation.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.ChatConnectionsSidebar]: {
-    maintainer: "ethan@okou.ai",
-    description: "Manage connectors and remote devices in the chat sidebar.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -120,29 +134,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.McpFormElicitation]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Answer MCP tool forms in chat or on a standalone page.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationDeliveryActions]: {
+  [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatResponseFeedback]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Rate assistant responses and save optional feedback in your chats.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.HideEmptyForYou]: {
-    maintainer: "ethan@okou.ai",
-    description: "Show For you in the chat list only when the feed has cards.",
+      "Show new presentation templates in the composer template shelf.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -156,9 +151,15 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.MarkdownHtmlPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+      "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.WorkflowRecap]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show workflow recap cards instead of Mermaid diagrams in chat and an overview with triggers and the recap flow on workflow detail pages.",
+    enabled: true,
   },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",
@@ -186,6 +187,25 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
+  [FeatureSwitchKey.PresentationTemplatePage]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Open Presentation templates as a full page above the composer. Clicking a template previews it; its hover Use button adds it to the message.",
+    enabled: false,
+    enabledUserHashes: ["4b458f22"],
+  },
+  [FeatureSwitchKey.EnterprisePlanCard]: {
+    maintainer: "ming@okou.ai",
+    description: "Show the Enterprise plan and sales link in the plan chooser.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.AuditPermissions]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Show current connector and device permissions in Settings under Access history.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",
     description:
@@ -203,6 +223,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Dummy]: {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ComputerAccessLimit]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let Team admins limit how long members can grant computer access.",
     enabled: true,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
@@ -256,6 +282,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the test-oauth connector, a synthetic OAuth 2.0 provider used only for automated tests. Off in prod.",
     enabled: false,
   },
+  [FeatureSwitchKey.GoogleOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description: "Reserved for upcoming Google OAuth changes.",
+    enabled: false,
+    enabledUserHashes: ["c91680c4"],
+  },
   [FeatureSwitchKey.ZoomConnector]: {
     maintainer: "yuma@okou.ai",
     description:
@@ -287,13 +319,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
   },
-  [FeatureSwitchKey.WhatsappIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect WhatsApp to Okou through the shared AgentPhone number.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.LarkOfficialBot]: {
     maintainer: "yuma@okou.ai",
     description: "Connect to the Okou Official Lark bot.",
@@ -312,6 +337,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.NodeTunnelV3]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Enable Okou Tunnel v3 (native iroh QUIC and pure-browser iroh-wasm) for hosts advertising node.tunnel.v3.",
+    enabled: false,
   },
 };
 
@@ -403,6 +434,16 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
+}
+
+/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
+export function staffRolloutFingerprints(key: FeatureSwitchKey) {
+  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
+  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
+    return hashes?.includes(hash);
+  }).map(({ sha256 }) => {
+    return sha256;
+  });
 }
 
 /**

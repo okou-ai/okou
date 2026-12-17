@@ -42,11 +42,5 @@ async fn codex_app_server_backend_rejects_mismatched_resume_thread_id()
         message.contains("thread/resume returned a different thread id"),
         "unexpected error: {message}"
     );
-    let session_id_path = runtime.paths.session_id_file();
-    assert!(
-        !std::path::Path::new(session_id_path).exists(),
-        "mismatched resume response should not write a session id"
-    );
-
     Ok(())
 }

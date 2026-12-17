@@ -109,9 +109,14 @@ export const consumeMcpElicitation$ = command(
       owner,
     );
     signal.throwIfAborted();
-    const invocation = mcpElicitationInvocationSchema.parse(
+    // Tool confirmations share this table but only their member flow may answer them.
+    const parsed = mcpElicitationInvocationSchema.safeParse(
       JSON.parse(plaintext),
     );
+    if (!parsed.success) {
+      return unavailable;
+    }
+    const invocation = parsed.data;
     if (
       invocation.endpoint !== binding.endpoint ||
       invocation.toolName !== binding.toolName ||
@@ -140,17 +145,16 @@ export const consumeMcpElicitation$ = command(
     } else {
       validatedAnswer = answer;
     }
-    const [claimed] = await db
+    const claimed = await db
       .delete(mcpElicitations)
       .where(
         and(
           ownedPendingElicitation(owner, requestId, binding.connectionId),
           eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
         ),
-      )
-      .returning({ id: mcpElicitations.id });
+      );
     signal.throwIfAborted();
-    return claimed
+    return claimed.rowCount
       ? { status: 200 as const, body: { invocation, answer: validatedAnswer } }
       : unavailable;
   },

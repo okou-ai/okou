@@ -1181,46 +1181,21 @@ fn non_failure_codex_event_has_no_failure_diagnostic() {
     assert_eq!(codex_failure_diagnostic(&event), None);
 }
 
-// Note: end-to-end coverage of session metadata capture (including both
-// the Claude `system/init` branch and the codex `thread.started`
-// branch) lives in the integration test suites:
-//   - `tests/integration_cases/events.rs::send_event_extracts_claude_session_id`
-//   - `tests/codex_client_cases/codex_session_resume.rs` (codex variant)
-// The Claude/Codex helpers are private; their contracts are
-// exercised transitively through `send_event`.
-
 #[test]
-fn antigravity_init_captures_conversation_and_history_source() {
-    let temp = tempfile::tempdir().unwrap();
+fn claude_diagnostics_use_first_valid_init_event() {
     let store = SessionMetadataStore::default();
-    let conversations_dir = "/home/user/.gemini/antigravity-cli/conversations".to_string();
-    let capture = SessionMetadataCapture::new(
-        SessionHistoryLaunchSource::Antigravity {
-            conversations_dir: Some(conversations_dir.clone()),
-        },
-        store.clone(),
-        temp.path().join("session-id").to_str().unwrap(),
-    );
-    let conversation_id = "8d7b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d";
-
-    capture.capture_event(&serde_json::json!({
-        "type": "system",
-        "subtype": "init",
-        "session_id": conversation_id,
-        "model": "gemini-4-neon-medium"
-    }));
-
-    let captured = store
-        .captured()
-        .expect("the projected init should identify the session");
-    assert_eq!(captured.cli_agent_session_id(), conversation_id);
-    assert_eq!(
-        captured.history_source(),
-        Some(
-            &guest_contracts::session_history_identity::SessionHistorySourceRef::Antigravity {
-                conversations_dir,
-                session_id: conversation_id.to_string(),
-            }
-        )
-    );
+    let first = "8d7b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d";
+    for id in ["../ignored", first, "f97b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d"] {
+        capture_session(
+            &store,
+            Framework::ClaudeCode,
+            &serde_json::json!({"type":"system","subtype":"init","session_id":id}),
+        );
+    }
+    let captured = store.captured().unwrap();
+    assert_eq!(captured.cli_agent_session_id(), first);
+    assert!(matches!(
+        captured.source(),
+        Some(crate::session_metadata::SessionSource::ClaudeCode(id)) if id == first
+    ));
 }

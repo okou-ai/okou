@@ -1,11 +1,5 @@
-import {
-  OrgCreditExpirationConflict,
-  orgCreditExpirationOutcome as expirationOutcome,
-  orgCreditExpirationOutcomeRow as expRow,
-  orgCreditExpirationSql as expSql,
-  pendingOrgCreditExpirationQuery,
-  requireCompleteOrgCreditExpiration,
-} from "./org-credit-expiration";
+import { OrgCreditExpirationConflict } from "./org-credit-expiration";
+import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 import {
   usageCashQueries,
   usageCashExpiryLotsQuery,
@@ -29,8 +23,8 @@ import {
   UsageSettlementSnapshotConflict,
   requiredSettlementDebit,
   type PreparedUsageBatch,
-  reportCommittedSettlementPricing,
 } from "./credit-usage-batch";
+import { priceUsageEvents } from "./credit-usage-pricing";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
@@ -134,11 +128,10 @@ const commitUsageBatch$ = command(
       const events = await tx
         .update(usageEvent)
         .set({ status: "processed", creditsCharged: 0, processedAt: at })
-        .where(claimWhere(orgId, batch.events))
-        .returning();
-      requireCompleteUsageClaim(batch.events.length, events.length);
-      Object.assign(work, { pendingEvents: events.length });
-      if (events.length === 0) {
+        .where(claimWhere(orgId, batch.events));
+      requireCompleteUsageClaim(batch.events.length, events.rowCount ?? 0);
+      Object.assign(work, { pendingEvents: events.rowCount ?? 0 });
+      if ((events.rowCount ?? 0) === 0) {
         return emptySettlementReceipt(work);
       }
       const { priced, charges } = financial;
@@ -151,17 +144,7 @@ const commitUsageBatch$ = command(
       if (deduction.sharedCredits > 0) {
         // Cash writers acquire the wallet before grant/expiry-lot locks.
         await tx.select().from(cash.wallet);
-        const rows = parseRows(expRow, await tx.execute(expSql(orgId, at)));
-        const outcome = expirationOutcome(rows);
-        // A later statement snapshot distinguishes remaining expired lots
-        // from a concurrent clear or extension that completed expiration.
-        const [remaining] =
-          outcome.cleared === outcome.expected
-            ? []
-            : await tx
-                .select()
-                .from(pendingOrgCreditExpirationQuery(orgId, at));
-        requireCompleteOrgCreditExpiration(orgId, outcome, remaining);
+        await expireOrgCreditsInTx(tx, orgId, at);
       }
       requirePackDebt(
         parseRows(debtRow, await tx.execute(packDebtSql({ orgId }, at))),
@@ -240,7 +223,7 @@ export const settleOrgUsage$ = command(
     }
     const { result, startedAt } = outcome.value;
     if (result.work.pendingEvents) {
-      reportCommittedSettlementPricing(args.orgId, batch);
+      priceUsageEvents(batch.records, batch.prices, args.orgId);
     }
     return completeSettlementReceipt(result, startedAt);
   },

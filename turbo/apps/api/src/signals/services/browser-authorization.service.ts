@@ -94,7 +94,7 @@ const resolveChatThreadId$ = command(
   },
 );
 
-const loadRequestByToken$ = command(
+const loadAuthorizedRequest$ = command(
   async (
     { get },
     args: {
@@ -102,6 +102,7 @@ const loadRequestByToken$ = command(
       readonly userId: string;
       readonly requestToken: string;
       readonly now: Date;
+      readonly requireOrgOnThread: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -109,12 +110,25 @@ const loadRequestByToken$ = command(
         readonly status: "found";
         readonly request: BrowserAuthorizationRequestRow;
       }
-    | { readonly status: "not_found" }
-    | { readonly status: "expired" }
+    | { readonly status: "not_found" | "expired" | "scope_not_found" }
   > => {
-    const [request] = await get(db$)
-      .select()
+    const db = get(db$);
+    const [row] = await db
+      .select({
+        request: browserAuthorizationRequests,
+        threadId: chatThreads.id,
+      })
       .from(browserAuthorizationRequests)
+      .leftJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, browserAuthorizationRequests.chatThreadId),
+          eq(chatThreads.userId, args.userId),
+          args.requireOrgOnThread
+            ? eq(chatThreads.orgId, args.orgId)
+            : undefined,
+        ),
+      )
       .where(
         and(
           eq(
@@ -127,13 +141,18 @@ const loadRequestByToken$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!request) {
+    if (!row) {
       return { status: "not_found" };
     }
-    if (request.expiresAt.getTime() <= args.now.getTime()) {
+    if (row.request.expiresAt.getTime() <= args.now.getTime()) {
       return { status: "expired" };
     }
-    return { status: "found", request };
+    if (!row.threadId) {
+      return {
+        status: args.requireOrgOnThread ? "scope_not_found" : "not_found",
+      };
+    }
+    return { status: "found", request: row.request };
   },
 );
 
@@ -150,11 +169,11 @@ export const createBrowserAuthorizationRequest$ = command(
     const db = set(writeDb$);
     const chatThreadId = await set(resolveChatThreadId$, args, signal);
     signal.throwIfAborted();
-    if (chatThreadId === "run_not_found") {
-      return { status: "run_not_found" };
-    }
-    if (chatThreadId === "unsupported_context") {
-      return { status: "unsupported_context" };
+    if (
+      chatThreadId === "run_not_found" ||
+      chatThreadId === "unsupported_context"
+    ) {
+      return { status: chatThreadId };
     }
 
     const requestToken = generateOpaqueToken();
@@ -184,7 +203,7 @@ export const createBrowserAuthorizationRequest$ = command(
 
 export const readBrowserAuthorizationRequest$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -193,28 +212,15 @@ export const readBrowserAuthorizationRequest$ = command(
     signal: AbortSignal,
   ): Promise<ReadBrowserAuthorizationRequestResult> => {
     const loaded = await set(
-      loadRequestByToken$,
-      { ...args, now: nowDate() },
+      loadAuthorizedRequest$,
+      { ...args, now: nowDate(), requireOrgOnThread: false },
       signal,
     );
     signal.throwIfAborted();
     if (loaded.status !== "found") {
-      return loaded;
-    }
-
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, loaded.request.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      return { status: "not_found" };
+      return loaded.status === "expired"
+        ? { status: "expired" }
+        : { status: "not_found" };
     }
     return {
       status: "found",
@@ -239,26 +245,14 @@ export const applyBrowserAuthorizationRequest$ = command(
   ): Promise<ApplyBrowserAuthorizationRequestResult> => {
     const db = set(writeDb$);
     const now = nowDate();
-    const loaded = await set(loadRequestByToken$, { ...args, now }, signal);
+    const loaded = await set(
+      loadAuthorizedRequest$,
+      { ...args, now, requireOrgOnThread: true },
+      signal,
+    );
     signal.throwIfAborted();
     if (loaded.status !== "found") {
       return loaded;
-    }
-
-    const [thread] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, loaded.request.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      return { status: "scope_not_found" };
     }
 
     await db

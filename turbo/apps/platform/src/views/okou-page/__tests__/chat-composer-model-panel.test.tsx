@@ -107,6 +107,7 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
   await setupPage({
     context,
     path: "/",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const panel = await openModelPanel("GPT 6.1 Sol");
   const ui = within(panel);
@@ -118,6 +119,14 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
   await expect(
     findFastControl("radio", "Ultrafast", panel),
   ).resolves.toBeChecked();
+  await closeModelPanel();
+  const notice = await screen.findByRole("group", {
+    name: "Model for this chat",
+  });
+  expect(
+    within(notice).getByText("GPT 6.1 Sol · Ultrafast"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Use this for future chats")).toBeNull();
 });
 
 test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {

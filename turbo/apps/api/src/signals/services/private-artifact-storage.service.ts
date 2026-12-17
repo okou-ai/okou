@@ -6,7 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { CURRENT_LINK_LAYOUT } from "@okouai/api-contracts/contracts/link-layout";
 import { command } from "ccstate";
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { uuid } from "zod";
 import { files, type FileOrigin } from "@okouai/db/schema/file";
 
@@ -27,10 +27,6 @@ import { upsertFileArtifact$ } from "./artifact-catalog.service";
 
 export type PrivateArtifactPurpose =
   "artifact" | "hosted-preview" | "browser-screenshot" | "marketing-handoff";
-
-export type PrivateArtifactUploadProtocol =
-  | { readonly kind: "fixed-size-put-v1"; readonly size: number }
-  | { readonly kind: "multipart-v1" };
 
 export function fileOriginForPrivateArtifact(
   purpose: PrivateArtifactPurpose | undefined,
@@ -223,7 +219,6 @@ export const allocatePrivateArtifactLocation$ = command(
     args: {
       readonly id: string;
       readonly filename: string;
-      readonly purpose?: PrivateArtifactPurpose;
     },
     signal: AbortSignal,
   ) => {
@@ -239,7 +234,6 @@ export const allocatePrivateArtifactLocation$ = command(
       key: `private-artifacts/${id}/${sanitizeArtifactFilename(filename)}`,
       bucket,
       url: privateArtifactReferenceUrl(artifactReference, filename),
-      artifactReference,
       layout: CURRENT_LINK_LAYOUT,
       metadata: { "artifact-id": id },
     };
@@ -254,12 +248,10 @@ export const allocatePrivateArtifact$ = command(
       readonly orgId: string;
       readonly filename: string;
       readonly contentType: string;
-      readonly size: number;
       readonly checksumSha256?: string;
       readonly id?: string;
       readonly purpose?: PrivateArtifactPurpose;
       readonly runId?: string;
-      readonly uploadProtocol?: PrivateArtifactUploadProtocol;
     },
     signal: AbortSignal,
   ) => {
@@ -269,14 +261,13 @@ export const allocatePrivateArtifact$ = command(
       {
         id,
         filename: args.filename,
-        ...(args.purpose ? { purpose: args.purpose } : {}),
       },
       signal,
     );
     const { key } = location;
     const origin = fileOriginForPrivateArtifact(args.purpose, args.runId);
     const db = set(writeDb$);
-    const [created] = await db
+    const created = await db
       .insert(files)
       .values({
         id,
@@ -289,10 +280,9 @@ export const allocatePrivateArtifact$ = command(
         checksumSha256: args.checksumSha256 ?? null,
         origin,
       })
-      .onConflictDoNothing({ target: files.id })
-      .returning({ id: files.id });
+      .onConflictDoNothing({ target: files.id });
     signal.throwIfAborted();
-    if (!created) {
+    if (!created.rowCount) {
       const [existing] = await db
         .select()
         .from(files)
@@ -367,6 +357,29 @@ export function privateArtifactFromRow<
 export type PrivateArtifactRecord = NonNullable<
   ReturnType<typeof privateArtifactFromRow<typeof files.$inferSelect>>
 >;
+
+export const privateArtifactRecords$ = command(
+  async ({ get }, input: readonly string[], signal: AbortSignal) => {
+    const ids = [...new Set(input)].filter((id) => {
+      return uuid().safeParse(id).success;
+    });
+    const records = new Map<string, PrivateArtifactRecord>();
+    if (ids.length) {
+      const rows = await get(db$)
+        .select()
+        .from(files)
+        .where(and(inArray(files.id, ids), isNull(files.deletedAt)));
+      signal.throwIfAborted();
+      for (const row of rows) {
+        const record = privateArtifactFromRow(row);
+        if (record) {
+          records.set(record.id, record);
+        }
+      }
+    }
+    return records;
+  },
+);
 
 export const privateArtifactRecord$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {

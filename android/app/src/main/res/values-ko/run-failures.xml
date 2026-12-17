@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">워크스페이스 요금제 또는 크레딧 잔액을 확인하세요.</string>
     <string name="run_failure_account_verification_required_title">Claude 계정 인증이 필요합니다</string>
     <string name="run_failure_account_verification_required_description">현재 Claude 계정에서 응답을 받을 수 없습니다. Anthropic Verification Portal에서 다음 단계를 확인하세요.</string>
+    <string name="run_failure_google_account_verification_required_title">Google 계정 인증이 필요합니다</string>
+    <string name="run_failure_google_account_verification_required_description">같은 Google 계정으로 Antigravity를 열고 인증을 완료한 후 다시 시도하세요.</string>
     <string name="run_failure_provider_bad_request_title">모델 제공업체에서 오류를 반환했습니다</string>
     <string name="run_failure_provider_bad_request_description">다시 시도하거나 다른 모델로 전환하여 계속하세요.</string>
     <string name="run_failure_provider_model_restricted_title">선택한 모델을 사용할 수 없습니다</string>

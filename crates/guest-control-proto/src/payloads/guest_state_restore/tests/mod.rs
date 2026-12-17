@@ -6,10 +6,16 @@ fn entropy() -> [u8; GUEST_STATE_RESTORE_ENTROPY_BYTES] {
 
 #[test]
 fn request_round_trip_preserves_fixed_inputs() {
-    for timezone in [
-        GuestStateRestoreTimezone::None,
-        GuestStateRestoreTimezone::BestEffort("Asia/Shanghai"),
-        GuestStateRestoreTimezone::Required("Etc/GMT+1"),
+    for (timezone, wire_timezone) in [
+        (GuestStateRestoreTimezone::None, b"\x00\x00\x00".as_slice()),
+        (
+            GuestStateRestoreTimezone::BestEffort("Asia/Shanghai"),
+            b"\x01\x00\x0dAsia/Shanghai",
+        ),
+        (
+            GuestStateRestoreTimezone::Required("Etc/GMT+1"),
+            b"\x02\x00\x09Etc/GMT+1",
+        ),
     ] {
         let entropy = entropy();
         let payload = encode_guest_state_restore_request(
@@ -20,6 +26,16 @@ fn request_round_trip_preserves_fixed_inputs() {
             timezone,
         )
         .unwrap();
+
+        let expected = [
+            300_000_u32.to_be_bytes().as_slice(),
+            &1_778_000_000_u64.to_be_bytes(),
+            &123_000_000_u32.to_be_bytes(),
+            wire_timezone,
+            &entropy,
+        ]
+        .concat();
+        assert_eq!(payload, expected);
 
         let decoded = decode_guest_state_restore_request(&payload).unwrap();
 

@@ -1,16 +1,14 @@
-//! Real CLI process boundaries select retained native history before adding
-//! the API-owned recovery item. Config is owned; no process env is mutated.
-
 #![cfg(target_os = "linux")]
 
 use crate::common;
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use cli_test_support::json_fixture::read_json_lines;
 
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
-use guest_contracts::env::{NativeContinuation, RunPayload};
+use guest_contracts::env::RunPayload;
 use serde_json::{Value, json};
 use shell_quote::quote_shell_arg;
 use std::collections::HashMap;
@@ -20,21 +18,10 @@ use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const BASE_PROMPT: &str = "Your name is Okou.";
-const RECOVERY: &str =
-    "Before responding, run okou chat messages --output-dir threads and read the earlier messages.";
-
 fn executable(path: &Path, text: &str) -> TestResult {
     std::fs::write(path, text)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
     Ok(())
-}
-
-fn native(id: Option<&str>, later: bool) -> NativeContinuation {
-    NativeContinuation {
-        session_id: id.map(str::to_owned),
-        generation_run_id: id.map(|_| uuid::Uuid::new_v4().to_string()),
-        recovery_prompt: later.then(|| RECOVERY.to_owned()),
-    }
 }
 
 fn runtime(
@@ -42,18 +29,21 @@ fn runtime(
     server: &common::RecordingServer,
     framework: &str,
     binary: &Path,
-    native: NativeContinuation,
+    continue_session: bool,
     pi_id: &str,
     user_env: HashMap<String, String>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
+    let memory = home.join(".agents/memory");
+    std::fs::create_dir_all(&memory)?;
     let run_id = uuid::Uuid::new_v4().to_string();
     let paths = GuestPaths::from_home(home, &run_id)?;
     let payload = common::write_run_payload_file_for_test(
         paths.runtime_dir(),
         &RunPayload {
             prompt: "true".into(),
+            artifacts: json!([{"name":"memory", "storageId":"shared", "versionId":"v1", "mountPath": memory}]).to_string(),
             append_system_prompt: BASE_PROMPT.into(),
-            native_continuation: serde_json::to_string(&native)?,
+            continue_session,
             pi_launch_config: "{\"schemaVersion\":2}".into(),
             pi_model_config: "{}".into(),
             pi_session_id: pi_id.into(),
@@ -104,61 +94,12 @@ async fn execute(runtime: &GuestRuntime) -> TestResult {
 }
 
 #[tokio::test]
-async fn claude_resumes_only_matching_history_and_recovers_later_misses() -> TestResult {
+async fn claude_uses_continue_only_for_same_family() -> TestResult {
     common::ensure_canonical_workspace_for_test()?;
     let mock = common::build_and_locate_mock()?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    for case in [
-        "first",
-        "resumed",
-        "dense",
-        "corrupt-tail",
-        "conflicting-tail",
-        "missing",
-        "foreign",
-        "header-only",
-        "framework-switch",
-    ] {
+    for same_family in [false, true] {
         let home = tempfile::tempdir()?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let history = home.path().join(".claude/projects/-home-user-workspace");
-        std::fs::create_dir_all(&history)?;
-        if matches!(
-            case,
-            "resumed" | "dense" | "corrupt-tail" | "conflicting-tail" | "foreign" | "header-only"
-        ) {
-            std::fs::write(
-                history.join(format!("{id}.jsonl")),
-                format!(
-                    "{}\n",
-                    json!({"sessionId": if case == "foreign" { "foreign" } else { &id }})
-                ),
-            )?;
-        }
-        if matches!(
-            case,
-            "resumed" | "dense" | "corrupt-tail" | "conflicting-tail"
-        ) {
-            let mut history_file = std::fs::OpenOptions::new()
-                .append(true)
-                .open(history.join(format!("{id}.jsonl")))?;
-            use std::io::Write as _;
-            writeln!(
-                history_file,
-                "{}",
-                json!({"type":"user","sessionId":id,"message":{"role":"user","content":"Earlier context"}})
-            )?;
-            match case {
-                "dense" => writeln!(
-                    history_file,
-                    "{{\"unused\":[{}{{\"x\":0}}]}}",
-                    "{\"x\":0},".repeat(1024)
-                )?,
-                "corrupt-tail" => writeln!(history_file, "{{\"unused\":[0,]}}")?,
-                "conflicting-tail" => writeln!(history_file, "{{\"sessionId\":\"foreign\"}}")?,
-                _ => {}
-            }
-        }
         let argv = home.path().join("argv");
         let binary = home.path().join("claude");
         executable(
@@ -169,42 +110,58 @@ async fn claude_resumes_only_matching_history_and_recovers_later_misses() -> Tes
                 quote_shell_arg(&mock.to_string_lossy()),
             ),
         )?;
-        let requested = (!matches!(case, "first" | "framework-switch")).then_some(id.as_str());
         let run = runtime(
             home.path(),
             &server,
             "claude-code",
             &binary,
-            native(requested, case != "first"),
+            same_family,
             "",
             HashMap::new(),
         )?;
         execute(&run).await?;
         let args = std::fs::read_to_string(argv)?;
+        assert_eq!(args.lines().any(|arg| arg == "--continue"), same_family);
+        let settings = args
+            .lines()
+            .skip_while(|a| *a != "--settings")
+            .nth(1)
+            .unwrap();
+        let settings: Value = serde_json::from_str(settings)?;
+        let hooks = &settings["hooks"]["SessionStart"];
+        if same_family {
+            let hook = &hooks[0];
+            assert_eq!(hook["matcher"], "startup");
+            let action = &hook["hooks"][0];
+            assert_eq!(action["type"], "command");
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(action["command"].as_str().unwrap())
+                .output()?;
+            assert!(output.status.success());
+            let response: Value = serde_json::from_slice(&output.stdout)?;
+            assert_eq!(
+                response["hookSpecificOutput"],
+                json!({"hookEventName": "SessionStart", "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT})
+            );
+        } else {
+            assert!(hooks.is_null());
+        }
         assert_eq!(
-            args.lines().any(|arg| arg == "--resume"),
-            matches!(case, "resumed" | "dense"),
-            "{case}"
+            settings["autoMemoryDirectory"],
+            home.path()
+                .join(".agents/memory")
+                .to_string_lossy()
+                .as_ref()
         );
-        let appended = std::fs::read_to_string(run.paths.claude_append_system_prompt_file())?;
-        assert_eq!(
-            appended.contains(RECOVERY),
-            !matches!(case, "first" | "resumed" | "dense"),
-            "{case}"
-        );
-        assert!(appended.starts_with(BASE_PROMPT));
     }
     Ok(())
 }
 
-#[tokio::test]
-async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResult {
-    common::ensure_canonical_workspace_for_test()?;
+fn capture_codex_rpc(home: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let home = tempfile::tempdir()?;
-    let capture = home.path().join("rpc");
-    let binary = home.path().join("codex");
+    let capture = home.join("rpc");
+    let binary = home.join("codex");
     executable(
         &binary,
         &format!(
@@ -213,6 +170,15 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
             quote_shell_arg(&mock.to_string_lossy()),
         ),
     )?;
+    Ok((binary, capture))
+}
+
+#[tokio::test]
+async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResult {
+    common::ensure_canonical_workspace_for_test()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let home = tempfile::tempdir()?;
+    let (binary, capture) = capture_codex_rpc(home.path())?;
     let user_env = HashMap::from([(
         "MOCK_CODEX_SESSION_TIMESTAMP".to_owned(),
         "2026-10-14T00:00:00Z".to_owned(),
@@ -222,11 +188,22 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
         &server,
         "codex",
         &binary,
-        native(None, false),
+        false,
         "",
         user_env.clone(),
     )?;
+    let memory_file = home.path().join(".agents/memory/MEMORY.md");
+    std::fs::write(&memory_file, "earlier framework")?;
     execute(&first).await?;
+    assert!(!std::fs::read_to_string(&capture)?.contains("thread/inject_items"));
+    let alias = home.path().join(".codex/memories");
+    assert!(alias.is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(alias.join("MEMORY.md"))?,
+        "earlier framework"
+    );
+    std::fs::write(alias.join("MEMORY.md"), "Codex edit")?;
+    assert_eq!(std::fs::read_to_string(&memory_file)?, "Codex edit");
     let sessions = home.path().join(".codex/sessions/2026/10/14");
     let history_path = std::fs::read_dir(sessions)?
         .next()
@@ -237,252 +214,86 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
     let id = header["payload"]["id"]
         .as_str()
         .ok_or("native identity absent")?;
-    let second = runtime(
-        home.path(),
-        &server,
-        "codex",
-        &binary,
-        native(Some(id), true),
-        "",
-        user_env,
-    )?;
+    // The lexically first rollout is older. An even newer one belongs to a different cwd.
+    for (name, cwd, modified) in [
+        (
+            "000-old.jsonl",
+            "/home/user/workspace",
+            std::time::UNIX_EPOCH,
+        ),
+        (
+            "999-elsewhere.jsonl",
+            "/other",
+            std::time::SystemTime::now() + Duration::from_secs(30),
+        ),
+    ] {
+        let path = home.path().join(".codex/sessions").join(name);
+        std::fs::write(&path,json!({"type":"session_meta","payload":{"id":uuid::Uuid::new_v4().to_string(),"cwd":cwd}}).to_string())?;
+        std::fs::File::open(path)?.set_modified(modified)?;
+    }
+    let second = runtime(home.path(), &server, "codex", &binary, true, "", user_env)?;
     execute(&second).await?;
     let messages = read_json_lines(capture)?;
+    assert!(
+        messages
+            .iter()
+            .all(|m| m["method"] != "thread/inject_items")
+    );
     let resumed = messages
         .iter()
         .find(|message| message["method"] == "thread/resume")
         .ok_or("second turn did not resume native history")?;
     assert_eq!(resumed["params"]["threadId"], id);
-    assert!(
-        !resumed["params"]["developerInstructions"]
-            .as_str()
-            .ok_or("developer instructions absent")?
-            .contains(RECOVERY)
-    );
-    assert!(
-        !messages
-            .iter()
-            .any(|message| message["method"] == "thread/start")
+    let list = messages
+        .iter()
+        .find(|m| m["method"] == "thread/list")
+        .unwrap();
+    assert_eq!(
+        list["params"],
+        json!({"cwd":"/home/user/workspace","sortKey":"updated_at","sortDirection":"desc","limit":1})
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn codex_resumes_exact_rollout_and_recovers_missing_or_ambiguous_history() -> TestResult {
+async fn codex_injects_history_before_the_turn_when_continuation_starts_fresh() -> TestResult {
     common::ensure_canonical_workspace_for_test()?;
-    let mock = common::build_and_locate_mock_codex()?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    for case in [
-        "first",
-        "resumed",
-        "missing",
-        "duplicate",
-        "header-only",
-        "foreign",
-        "framework-switch",
-        "rpc-missing",
-        "rpc-error",
-    ] {
-        let home = tempfile::tempdir()?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let sessions = home.path().join(".codex/sessions/2026/10/14");
-        std::fs::create_dir_all(&sessions)?;
-        if matches!(
-            case,
-            "resumed" | "duplicate" | "foreign" | "header-only" | "rpc-missing" | "rpc-error"
-        ) {
-            let mut header = format!(
-                "{}\n",
-                json!({"type":"session_meta","payload":{"id":if case == "foreign" { "019dce97-c703-7b91-8b8b-e7a7dd145918" } else { &id }}})
+    let home = tempfile::tempdir()?;
+    let (binary, capture) = capture_codex_rpc(home.path())?;
+    // First the list is empty. Then the listed rollout disappears before resume.
+    for missing_rollout in [false, true] {
+        let mut env = HashMap::new();
+        if missing_rollout {
+            env.insert(
+                "MOCK_CODEX_APP_SERVER_SCENARIO".into(),
+                "resume-rollout-missing".into(),
             );
-            if case != "header-only" {
-                header.push_str(&format!("{}\n", json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Earlier context"}]}})));
-            }
-            std::fs::write(
-                sessions.join(format!("rollout-2026-10-14T00-00-00-{id}.jsonl")),
-                &header,
-            )?;
-            if case == "duplicate" {
-                std::fs::write(
-                    sessions.join(format!("rollout-2026-10-14T00-00-01-{id}.jsonl")),
-                    &header,
-                )?;
-            }
         }
-        let capture = home.path().join("rpc");
-        let binary = home.path().join("codex");
-        let scenario = match case {
-            "rpc-missing" => "MOCK_CODEX_APP_SERVER_SCENARIO=resume-rollout-missing ",
-            "rpc-error" => "MOCK_CODEX_APP_SERVER_SCENARIO=resume-rpc-error-with-thread-id ",
-            _ => "",
-        };
-        executable(
-            &binary,
-            &format!(
-                "#!/bin/sh\nset -eu\ntee {} | {scenario}{} \"$@\"\n",
-                quote_shell_arg(&capture.to_string_lossy()),
-                quote_shell_arg(&mock.to_string_lossy()),
-            ),
-        )?;
-        let requested = (!matches!(case, "first" | "framework-switch")).then_some(id.as_str());
-        let run = runtime(
-            home.path(),
-            &server,
-            "codex",
-            &binary,
-            native(requested, case != "first"),
-            "",
-            HashMap::new(),
-        )?;
-        if case == "rpc-error" {
-            let result = tokio::time::timeout(
-                Duration::from_secs(10),
-                common::execute_cli_for_runtime(&run, None),
-            )
-            .await?;
-            assert!(
-                match result {
-                    Ok(result) => result.exit_code != 0,
-                    Err(_) => true,
-                },
-                "an unrelated resume RPC failure must remain visible"
-            );
-            let requests = read_json_lines(&capture)?;
-            assert!(
-                !requests
-                    .iter()
-                    .any(|message| message["method"] == "thread/start")
-            );
-            continue;
-        }
+        let run = runtime(home.path(), &server, "codex", &binary, true, "", env)?;
         execute(&run).await?;
-        let messages = read_json_lines(capture)?;
-        let thread_request = messages
+        let messages = read_json_lines(&capture)?;
+        let methods: Vec<_> = messages
             .iter()
-            .rev()
-            .find(|message| {
-                matches!(
-                    message["method"].as_str(),
-                    Some("thread/start" | "thread/resume")
-                )
-            })
-            .ok_or("thread request absent")?;
+            .filter_map(|m| m["method"].as_str())
+            .collect();
+        assert_eq!(methods.contains(&"thread/resume"), missing_rollout);
+        let start = methods.iter().position(|m| *m == "thread/start").unwrap();
         assert_eq!(
-            thread_request["method"],
-            if case == "resumed" {
-                "thread/resume"
-            } else {
-                "thread/start"
-            },
-            "{case}"
+            &methods[start..start + 3],
+            ["thread/start", "thread/inject_items", "turn/start"]
         );
-        let prompt = thread_request["params"]["developerInstructions"]
-            .as_str()
-            .ok_or("developer instructions absent")?;
+        let inject = messages
+            .iter()
+            .find(|m| m["method"] == "thread/inject_items")
+            .unwrap();
         assert_eq!(
-            prompt.contains(RECOVERY),
-            !matches!(case, "first" | "resumed"),
-            "{case}"
+            inject["params"]["items"],
+            json!([{
+                "type": "message", "role": "developer",
+                "content": [{"type":"input_text", "text":NATIVE_CONTEXT_RECOVERY_PROMPT}]
+            }])
         );
-        assert!(prompt.starts_with(BASE_PROMPT));
-    }
-    Ok(())
-}
-
-struct PiFiles(Vec<PathBuf>);
-impl Drop for PiFiles {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
-
-#[tokio::test]
-async fn pi_keeps_matching_history_and_quarantines_corrupt_history_before_fresh_launch()
--> TestResult {
-    common::ensure_canonical_workspace_for_test()?;
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let root =
-        Path::new(api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR);
-    std::fs::create_dir_all(root)?;
-    for case in [
-        "first",
-        "resumed",
-        "missing",
-        "corrupt",
-        "wrong-version",
-        "header-only",
-        "duplicate",
-        "framework-switch",
-    ] {
-        let home = tempfile::tempdir()?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let path = root.join(format!("2026-10-14T00-00-00_{id}.jsonl"));
-        let duplicate = root.join(format!("2026-10-14T00-00-01_{id}.jsonl"));
-        let mut files = PiFiles(vec![path.clone(), duplicate.clone()]);
-        if matches!(
-            case,
-            "resumed" | "corrupt" | "wrong-version" | "duplicate" | "header-only"
-        ) {
-            let mut history = if case == "corrupt" {
-                "not JSON".into()
-            } else {
-                format!(
-                    "{}\n",
-                    json!({"type":"session","version":if case == "wrong-version" { 4 } else { 3 },"id":id})
-                )
-            };
-            if matches!(case, "resumed" | "duplicate" | "wrong-version") {
-                history.push_str(&format!("{}\n", json!({"type":"message","id":"00000001","parentId":null,"message":{"role":"user","content":"Earlier context"}})));
-            }
-            std::fs::write(&path, &history)?;
-            if case == "duplicate" {
-                std::fs::write(&duplicate, &history)?;
-            }
-        }
-        let bin = home.path().join("bin");
-        std::fs::create_dir(&bin)?;
-        let capture = home.path().join("pi-launch.json");
-        executable(
-            &bin.join("okou"),
-            &format!(
-                "#!/bin/sh\nset -eu\ncat \"$OKOU_PI_LAUNCH_PAYLOAD_FILE\" > {}\nIFS= read -r state\nprintf '%s\\n' '{}' | sed \"s/__RUN__/$OKOU_RUN_ID/g\"\nIFS= read -r prompt\nprintf '{{\"id\":\"%s:pi:initial-prompt\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true}}\\n' \"$OKOU_RUN_ID\"\nprintf '%s\\n' '{{\"type\":\"agent_settled\"}}'\ncat >/dev/null\n",
-                quote_shell_arg(&capture.to_string_lossy()),
-                json!({"id":"__RUN__:pi:get-state","type":"response","command":"get_state","success":true,"data":{"sessionId":id,"sessionFile":path}}),
-            ),
-        )?;
-        let requested = (!matches!(case, "first" | "framework-switch")).then_some(id.as_str());
-        let run = runtime(
-            home.path(),
-            &server,
-            "pi",
-            &bin.join("okou"),
-            native(requested, case != "first"),
-            &id,
-            HashMap::from([("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()))]),
-        )?;
-        for original in [&path, &duplicate] {
-            files.0.push(original.with_file_name(format!(
-                    "{}.unresumed-{}",
-                    original
-                        .file_name()
-                        .ok_or("Pi filename absent")?
-                        .to_string_lossy(),
-                    run.config.run_id
-                )));
-        }
-        execute(&run).await?;
-        let payload: Value = serde_json::from_slice(&std::fs::read(capture)?)?;
-        let prompt = payload["appendSystemPrompt"]
-            .as_str()
-            .ok_or("Pi appended prompt absent")?;
-        assert_eq!(
-            prompt.contains(RECOVERY),
-            !matches!(case, "first" | "resumed"),
-            "{case}"
-        );
-        assert_eq!(path.exists(), case == "resumed", "{case}");
     }
     Ok(())
 }

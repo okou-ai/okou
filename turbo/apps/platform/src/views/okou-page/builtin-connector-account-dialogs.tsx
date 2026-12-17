@@ -3,6 +3,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
+  accountMutationIntent,
   builtinAccountConnectDialog$,
   builtinAccountManager$,
   closeBuiltinAccountConnectDialog$,
@@ -89,18 +90,8 @@ function BuiltinAccountConnectDialog() {
     <ConnectModal
       item={accountConnect.connector}
       accountMode={accountConnect.mode}
-      accountOptions={{
-        account:
-          accountConnect.mode.kind === "add"
-            ? { intent: "add" }
-            : {
-                intent: "reconnect",
-                connectionId: accountConnect.mode.connectionId,
-              },
-      }}
-      onClose={() => {
-        closeAccountConnect();
-      }}
+      accountOptions={{ account: accountMutationIntent(accountConnect.mode) }}
+      onClose={closeAccountConnect}
       origin={{ kind: "account", mode: accountConnect.mode }}
     />
   ) : null;
@@ -111,49 +102,32 @@ function BuiltinAccountManagerDialog({
 }: {
   readonly finalFocus?: () => HTMLElement | boolean;
 }) {
-  const managedAccountConnector = useGet(builtinAccountManager$);
-  return managedAccountConnector ? (
-    <BuiltinAccountManagerBody
-      connector={managedAccountConnector}
-      finalFocus={finalFocus}
-    />
-  ) : null;
-}
-
-function BuiltinAccountManagerBody({
-  connector: managedAccountConnector,
-  finalFocus,
-}: {
-  readonly connector: PlatformConnectorCatalogStatusItem;
-  readonly finalFocus?: () => HTMLElement | boolean;
-}) {
+  const connector = useGet(builtinAccountManager$);
   const closeAccountManager = useSet(closeBuiltinAccountManager$);
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
   const setScopeReviewSelection = useSet(
     setBuiltinConnectorScopeReviewSelection$,
   );
   const { accountConnectHandlers } = useBuiltinConnectorConnectHandlers();
+  if (!connector) {
+    return null;
+  }
   return (
     <ConnectorAccountManagerDialog
       finalFocus={finalFocus}
-      target={{
-        kind: "builtin",
-        connectorSlug: managedAccountConnector.slug,
-      }}
-      connectorLabel={managedAccountConnector.label}
-      icon={<ConnectorIcon icon={managedAccountConnector.icon} size={20} />}
-      onClose={() => {
-        closeAccountManager();
-      }}
+      target={{ kind: "builtin", connectorSlug: connector.slug }}
+      connectorLabel={connector.label}
+      icon={<ConnectorIcon icon={connector.icon} size={20} />}
+      onClose={closeAccountManager}
       onAdd={() => {
         closeAccountManager();
         launchConnectorConnect({
-          connector: managedAccountConnector,
-          ...accountConnectHandlers(managedAccountConnector),
+          connector,
+          ...accountConnectHandlers(connector),
         });
       }}
       onReconnect={(account) => {
-        openAccountConnect(managedAccountConnector, {
+        openAccountConnect(connector, {
           kind: "reconnect",
           connectionId: account.id,
           authMethod: account.authMethod,
@@ -162,7 +136,7 @@ function BuiltinAccountManagerBody({
       onReviewScopes={(account) => {
         closeAccountManager();
         setScopeReviewSelection({
-          connectorSlug: managedAccountConnector.slug,
+          connectorSlug: connector.slug,
           connectionId: account.id,
           authMethod: account.authMethod,
         });
@@ -172,23 +146,21 @@ function BuiltinAccountManagerBody({
 }
 
 function BuiltinScopeReviewDialog() {
-  const selection = useGet(builtinConnectorScopeReviewSelection$);
-  return selection ? <BuiltinScopeReviewBody /> : null;
-}
-
-function BuiltinScopeReviewBody() {
   const scopeReviewSelection = useGet(builtinConnectorScopeReviewSelection$);
   const setScopeReviewSelection = useSet(
     setBuiltinConnectorScopeReviewSelection$,
   );
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
   const catalog = useLastLoadable(builtinConnectorScopeReviewCatalogItem$);
+  if (!scopeReviewSelection) {
+    return null;
+  }
   const connector = catalog.state === "hasData" ? catalog.data : null;
-  return scopeReviewSelection ? (
+  return (
     <ScopeReviewModal
       selection={scopeReviewSelection}
       onClose={() => {
-        return setScopeReviewSelection(null);
+        setScopeReviewSelection(null);
       }}
       onReconnect={(selection) => {
         if (connector?.slug === selection.connectorSlug) {
@@ -201,7 +173,7 @@ function BuiltinScopeReviewBody() {
         }
       }}
     />
-  ) : null;
+  );
 }
 
 export function BuiltinConnectorAccountDialogs({

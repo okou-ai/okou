@@ -39,6 +39,7 @@ const configs = new Map();
 for (const [format, file] of [
   ["html", "presentation-template-release.json"],
   ["pptx", "presentation-template-release-pptx.json"],
+  ["website", "website-template-release.json"],
 ]) {
   configs.set(
     format,
@@ -111,6 +112,7 @@ for (const file of [
   "publish-presentation-template-archives.mjs",
   "presentation-template-release.json",
   "presentation-template-release-pptx.json",
+  "website-template-release.json",
 ]) {
   await cp(path.join(releaseDir, file), path.join(toolDir, file));
 }
@@ -136,16 +138,49 @@ const run = (args, env = baseEnv) => {
 };
 
 async function build(label, outputFormat = "html") {
-  const source = path.join(root, `source-${label}`);
+  const source = path.join(root, `repo-${label}`, "source");
   const output = path.join(root, `output-${label}`);
   for (const release of configs.get(outputFormat).templates) {
-    const dir = path.join(source, release.slug);
+    const dir = release.sourcePath
+      ? path.resolve(source, release.sourcePath)
+      : path.join(source, release.slug);
     await mkdir(dir, { recursive: true });
     await writeFile(
       path.join(dir, "SKILL.md"),
       `# ${label}\n${"Presentation guidance.\n".repeat(100)}`,
     );
-    if (outputFormat === "pptx") {
+    if (release.packageKind === "presentation-lite") {
+      await writeFile(
+        path.join(dir, "template.html"),
+        "<!doctype html><html><body></body></html>\n",
+      );
+      await writeFile(path.join(dir, "build.py"), "# build\n");
+      await writeFile(path.join(dir, "chalk.py"), "# chalk\n");
+      await writeFile(path.join(dir, "qa.mjs"), "// qa\n");
+    } else if (release.packageKind === "presentation-cmf") {
+      await mkdir(path.join(dir, "color-systems"), { recursive: true });
+      await mkdir(path.join(dir, "layouts"), { recursive: true });
+      await mkdir(path.join(dir, "tools"), { recursive: true });
+      await writeFile(path.join(dir, "design-system.md"), "# Design system\n");
+      await writeFile(path.join(dir, "authoring-core.md"), "# Authoring\n");
+      await writeFile(
+        path.join(dir, "manifest.json"),
+        JSON.stringify({ slug: release.slug, label }),
+      );
+      await writeFile(path.join(dir, "layouts/theme.css"), ":root {}\n");
+      await writeFile(path.join(dir, "layouts/player.js"), "// player\n");
+      await writeFile(path.join(dir, "tools/build.py"), "# build\n");
+      await writeFile(
+        path.join(dir, `color-systems/${release.defaultColorSystem}.css`),
+        ":root { --paper: #ffffff; }\n",
+      );
+    } else if (outputFormat === "website") {
+      await writeFile(
+        path.join(dir, "template.json"),
+        JSON.stringify({ slug: release.slug, label }),
+      );
+      await writeFile(path.join(dir, "design-system.md"), "# Design system\n");
+    } else if (outputFormat === "pptx") {
       const bloom = release.resourceId === "template:pptx-bloom-runbook";
       const palettePath = bloom
         ? "assets/bloom/palettes.json"
@@ -596,17 +631,6 @@ try {
     const htmlBefore = await registryState(native.sql, initial);
     const originalObjects = new Map(objects);
     await assert.rejects(
-      run(
-        ["publish", "--output-dir", next.output, "--initialize-missing-heads"],
-        native.env,
-      ),
-      (error) => {
-        return /--initialize-missing-heads requires --format pptx/.test(
-          error.stderr,
-        );
-      },
-    );
-    await assert.rejects(
       run(publishArgs(nativeInitial), native.env),
       (error) => {
         return /registry HEAD is missing; reconcile before publication/.test(
@@ -806,6 +830,58 @@ try {
     } finally {
       await nativeConcurrent.sql.end();
     }
+  }
+
+  const website = await build("website", "website");
+  const site = await fixture(initial, { updateHeads: false });
+  try {
+    const htmlBefore = await registryState(site.sql, initial);
+    await assert.rejects(run(publishArgs(website, true), site.env), (error) => {
+      return /--initialize-missing-heads is not supported for --format website/.test(
+        error.stderr,
+      );
+    });
+    const result = await run(publishArgs(website), site.env);
+    const receipts = result.stdout.split("\n").filter((line) => {
+      return line.startsWith("PUBLISHED ");
+    });
+    assert.equal(receipts.length, website.publication.packages.length);
+    assert.ok(
+      receipts.every((line) => {
+        return line.endsWith("archiveOnly=true");
+      }),
+    );
+    const published = await registryState(site.sql, website);
+    assert.equal(published.heads.length, 0);
+    assert.equal(
+      published.archives.length,
+      website.publication.packages.length,
+    );
+    for (const pkg of website.publication.packages) {
+      const row = published.archives.find((entry) => {
+        return entry.resource_id === pkg.resourceId;
+      });
+      assert.equal(row.sha256, pkg.archive.sha256);
+      assert.equal(row.version_id, pkg.versionId);
+      assert.equal(Number(row.archive_bytes), pkg.archive.byteSize);
+      assert.equal(row.file_count, pkg.fileCount);
+      assert.equal(Number(row.total_bytes), pkg.totalSize);
+      assert.deepEqual(
+        objects.get(`private/${pkg.registryArchive.objectKey}`),
+        await readFile(path.join(website.output, pkg.archive.path)),
+      );
+    }
+    const retainedObjects = new Map(objects);
+    await run(publishArgs(website), site.env);
+    assert.deepEqual(await registryState(site.sql, website), published);
+    assert.deepEqual(objects, retainedObjects);
+    assert.deepEqual(await registryState(site.sql, initial), htmlBefore);
+    await verifyLegacy(site);
+    console.log(
+      "PASS website publication registers digest-pinned archives without HEAD privileges and reruns idempotently",
+    );
+  } finally {
+    await site.sql.end();
   }
 } finally {
   interceptPut = undefined;

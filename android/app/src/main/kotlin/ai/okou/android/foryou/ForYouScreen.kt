@@ -7,10 +7,12 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceFeedbackHost
@@ -22,7 +24,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
@@ -31,8 +32,13 @@ import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
@@ -72,11 +78,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -117,7 +123,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
@@ -183,11 +188,7 @@ internal fun ForYouScreen(
     WorkspaceFeedbackTimeout(snackbar)
     val inset = if (wide) 32.dp else 20.dp
     val cardWidth = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
-    val resumed =
-        LocalLifecycleOwner.current.lifecycle
-            .currentStateAsState()
-            .value
-            .isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = rememberDestinationResumed()
     val sourceIds =
         remember(card) {
             if (card is ForYouCard.Suggestion)
@@ -293,7 +294,7 @@ private fun ForYouCardPages(
     val index = ids.indexOf(selected.id)
     val pager = rememberPagerState(initialPage = index) { ids.size }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val resumed = lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = rememberDestinationResumed()
     val locked = state.pagingLocked
 
     LaunchedEffect(pager, ids, selected.id, locked, resumed) {
@@ -332,13 +333,21 @@ private fun ForYouCardPages(
         val card = cards[page]
         val selectedPage = card.id == selected.id
         val active = selectedPage && LocalDestinationInteractive.current
+        val maxLifecycle = if (selectedPage) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
         val semantics =
             if (active) Modifier
             else
                 Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     .focusProperties { canFocus = false }
-        Box(Modifier.fillMaxSize().then(semantics), contentAlignment = Alignment.TopCenter) {
-            content(card, selectedPage, active)
+        ScopedEntryLifecycleOwner(maxLifecycle) {
+            CompositionLocalProvider(LocalDestinationInteractive provides active) {
+                Box(
+                    Modifier.fillMaxSize().then(semantics),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    content(card, selectedPage, active)
+                }
+            }
         }
     }
 }
@@ -371,10 +380,10 @@ private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
                         .semantics { contentDescription = label },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
                 }
             }
         }
@@ -581,7 +590,7 @@ private fun SuggestionActions(
                     else {
                         {
                             Icon(
-                                painterResource(R.drawable.ic_chevron_right),
+                                painterResource(UiR.drawable.okou_ic_chevron_right),
                                 contentDescription = null,
                             )
                         }
@@ -684,10 +693,7 @@ private fun ForYouDirectionEditor(
     val entry = composerState.entry(target)
     val pending = entry.pending != null
     val destinationName =
-        if (direction.chat == null) stringResource(R.string.composer_new)
-        else
-            direction.chat.title?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.chat_untitled)
+        direction.chat?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val horizontalInset = composerHorizontalInset(currentWindowSizeDp())
     val closeSize = 48.dp
     // The floating destination uses this row and the composer's top inset.
@@ -706,7 +712,7 @@ private fun ForYouDirectionEditor(
                 modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_close),
+                    painterResource(UiR.drawable.okou_ic_close),
                     stringResource(R.string.for_you_hide_editor),
                 )
             }
@@ -734,9 +740,10 @@ private fun ForYouDirectionEditor(
                 ComposerDestination(
                     destinationName,
                     if (direction.chat == null) R.drawable.ic_edit_square
-                    else R.drawable.ic_chat_bubble,
+                    else UiR.drawable.okou_ic_chat_bubble,
                     endInset = closeSize,
                 ),
+            hostDraftPreviewInRoute = true,
         )
     }
 }
@@ -791,7 +798,7 @@ private fun ForYouPager(
                 enabled = position < count && !state.pagingLocked,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_chevron_right),
+                    painterResource(UiR.drawable.okou_ic_chevron_right),
                     stringResource(R.string.for_you_next),
                 )
             }
@@ -820,7 +827,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,
             R.string.for_you_later,
-            R.drawable.ic_schedule,
+            UiR.drawable.okou_ic_schedule,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LESS_LIKE_THIS,
@@ -830,7 +837,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.DISMISSED,
             R.string.for_you_feedback_dismiss,
-            R.drawable.ic_close,
+            UiR.drawable.okou_ic_close,
         ),
     )
 
@@ -857,7 +864,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(R.string.settings_cancel))
+                    Text(stringResource(UiR.string.settings_cancel))
                 }
             }
         },
@@ -888,10 +895,12 @@ private fun ForYouFeedbackMessage(
     host: SnackbarHostState,
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
-    if (receipt == null) return
+    val active = LocalDestinationInteractive.current && rememberDestinationActivated()
+    if (receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
-        host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        if (receipt.value.isFailure) host.showFeedbackFailure(message)
+        else host.showFeedbackResult(message)
         model.dismissNotice(receipt)
     }
 }

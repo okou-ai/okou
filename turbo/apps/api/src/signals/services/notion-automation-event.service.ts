@@ -35,6 +35,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   inArray,
   isNull,
   lte,
@@ -76,10 +77,7 @@ import {
   workflowAutomationBoundConnectorEligibleSql,
   workflowAutomationConnectorSelectionSql,
 } from "./workflow-automation-account.service";
-import type {
-  AutomationRow,
-  RunWorkflowAutomationResult,
-} from "./workflow-automation-enqueue.service";
+import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { NotionAutomationSourceChangedError } from "./workflow-notion-queue.service";
 import {
@@ -191,35 +189,6 @@ type NotionWebhookEvent = zInfer<typeof notionWebhookEventSchema>;
 
 type NotionPendingRow = typeof notionWorkflowPendingEvents.$inferSelect;
 
-function notionPendingEventColumns() {
-  return {
-    id: notionWorkflowPendingEvents.id,
-    automationId: notionWorkflowPendingEvents.automationId,
-    connectorId: notionWorkflowPendingEvents.connectorId,
-    pageId: notionWorkflowPendingEvents.pageId,
-    scopeType: notionWorkflowPendingEvents.scopeType,
-    scopeId: notionWorkflowPendingEvents.scopeId,
-    eventFamily: notionWorkflowPendingEvents.eventFamily,
-    status: notionWorkflowPendingEvents.status,
-    firstNotionEventId: notionWorkflowPendingEvents.firstNotionEventId,
-    latestNotionEventId: notionWorkflowPendingEvents.latestNotionEventId,
-    firstEventAt: notionWorkflowPendingEvents.firstEventAt,
-    latestEventAt: notionWorkflowPendingEvents.latestEventAt,
-    latestEventContext: notionWorkflowPendingEvents.latestEventContext,
-    runAfter: notionWorkflowPendingEvents.runAfter,
-    attempts: notionWorkflowPendingEvents.attempts,
-    pageTitle: notionWorkflowPendingEvents.pageTitle,
-    pageUrl: notionWorkflowPendingEvents.pageUrl,
-    parentTitle: notionWorkflowPendingEvents.parentTitle,
-    parentUrl: notionWorkflowPendingEvents.parentUrl,
-    skipReason: notionWorkflowPendingEvents.skipReason,
-    lastError: notionWorkflowPendingEvents.lastError,
-    processedAt: notionWorkflowPendingEvents.processedAt,
-    createdAt: notionWorkflowPendingEvents.createdAt,
-    updatedAt: notionWorkflowPendingEvents.updatedAt,
-  };
-}
-
 type NotionWebhookDispatchResult =
   | {
       readonly kind: "ok";
@@ -230,7 +199,6 @@ type NotionWebhookDispatchResult =
     }
   | { readonly kind: "unauthorized" }
   | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
   | { readonly kind: "provider_unavailable"; readonly message: string };
 
 const ACKNOWLEDGED_NOTION_EVENT_RESULT = {
@@ -256,11 +224,6 @@ type DueNotionAutomationRow = {
   readonly workflowName: string;
   readonly chatThreadId: string | null;
 };
-
-interface ProcessClaimedNotionPendingEventArgs {
-  readonly row: DueNotionAutomationRow;
-  readonly pending: NotionPendingRow;
-}
 
 function notionPageParentPageId(page: NotionPageResponse): string | null {
   return page.parent.type === "page_id" ? page.parent.page_id : null;
@@ -441,7 +404,7 @@ const insertNotionWebhookEvent$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const db = set(writeDb$);
-    const [inserted] = await db
+    const inserted = await db
       .insert(notionWebhookEvents)
       .values({
         notionEventId: args.event.id,
@@ -450,10 +413,9 @@ const insertNotionWebhookEvent$ = command(
         receivedAt: nowDate(),
         createdAt: nowDate(),
       })
-      .onConflictDoNothing()
-      .returning({ id: notionWebhookEvents.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    return inserted !== undefined;
+    return Boolean(inserted.rowCount);
   },
 );
 
@@ -556,25 +518,6 @@ function notionProjectionScope(automation: NotionProjectionObservation) {
     connectorSlug: "notion" as const,
   };
 }
-
-const selectNotionProjectionUpdate$ = command(
-  async (
-    { set },
-    automation: NotionProjectionObservation,
-    signal: AbortSignal,
-  ): Promise<NotionProjectionUpdate | null> => {
-    const selectedConnectorId = await set(
-      readWorkflowAutomationConnectorAccount$,
-      notionProjectionScope(automation),
-      signal,
-    );
-    const values = notionAutomationProjectionValues(
-      automation,
-      selectedConnectorId,
-    );
-    return values === null ? null : { automation, selectedConnectorId, values };
-  },
-);
 
 const publishNotionProjectionUpdate$ = command(
   async (
@@ -765,14 +708,23 @@ const prepareNotionWebhookAutomations$ = command(
         contentConfig.data.scope.type === "data_source"
           ? contentConfig.data.scope.dataSource
           : null;
-      const update = await set(
-        selectNotionProjectionUpdate$,
-        automation,
+      const selectedConnectorId = await set(
+        readWorkflowAutomationConnectorAccount$,
+        notionProjectionScope(automation),
         signal,
       );
-      if (update === null) {
+      const projectionValues = notionAutomationProjectionValues(
+        automation,
+        selectedConnectorId,
+      );
+      if (projectionValues === null) {
         continue;
       }
+      const update: NotionProjectionUpdate = {
+        automation,
+        selectedConnectorId,
+        values: projectionValues,
+      };
       if (update.selectedConnectorId === null) {
         if (dataSource === null) {
           updates.push(update);
@@ -869,134 +821,6 @@ const publishNotionWebhookAutomations$ = command(
   },
 );
 
-const enqueueNotionChildPageEvents$ = command(
-  async (
-    { set },
-    args: {
-      readonly automations: readonly AutomationRow[];
-      readonly event: NotionWebhookEvent;
-      readonly pageId: string;
-      readonly parentPageId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<number> => {
-    let pending = 0;
-    for (const automation of args.automations) {
-      const config = notionChildPageCreatedEventConfigSchema.safeParse(
-        automation.eventConfig,
-      );
-      if (!config.success || config.data.parentPage.id !== args.parentPageId) {
-        continue;
-      }
-      if (
-        automation.eventConnectorId === null ||
-        automation.eventConnectorId !== config.data.connectorId
-      ) {
-        continue;
-      }
-      const connectorId = automation.eventConnectorId;
-      const inserted = await set(
-        publishNotionPendingEvent$,
-        {
-          automation,
-          connectorId,
-          eventType: "notion-child-page-created",
-          event: args.event,
-          pendingEvent: {
-            automationId: automation.id,
-            connectorId,
-            pageId: args.pageId,
-            scopeType: "page",
-            scopeId: args.parentPageId,
-            eventFamily: "new_child_page",
-            status: "pending",
-            firstNotionEventId: args.event.id,
-            latestNotionEventId: args.event.id,
-            firstEventAt: eventTimestamp(args.event),
-            latestEventAt: eventTimestamp(args.event),
-            latestEventContext: notionEventContext(args.event),
-            runAfter: runAfterForEvent(args.event),
-            parentTitle: config.data.parentPage.title,
-            parentUrl: config.data.parentPage.url,
-            createdAt: nowDate(),
-            updatedAt: nowDate(),
-          },
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (inserted === "inserted") {
-        pending += 1;
-      }
-    }
-    return pending;
-  },
-);
-
-const enqueueNotionDatabaseItemEvents$ = command(
-  async (
-    { set },
-    args: {
-      readonly automations: readonly AutomationRow[];
-      readonly event: NotionWebhookEvent;
-      readonly pageId: string;
-      readonly dataSourceId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<number> => {
-    let pending = 0;
-    for (const automation of args.automations) {
-      const config = notionDatabaseItemCreatedEventConfigSchema.safeParse(
-        automation.eventConfig,
-      );
-      if (!config.success || config.data.dataSource.id !== args.dataSourceId) {
-        continue;
-      }
-      if (
-        automation.eventConnectorId === null ||
-        automation.eventConnectorId !== config.data.connectorId
-      ) {
-        continue;
-      }
-      const connectorId = automation.eventConnectorId;
-      const inserted = await set(
-        publishNotionPendingEvent$,
-        {
-          automation,
-          connectorId,
-          eventType: "notion-database-item-created",
-          event: args.event,
-          pendingEvent: {
-            automationId: automation.id,
-            connectorId,
-            pageId: args.pageId,
-            scopeType: "data_source",
-            scopeId: args.dataSourceId,
-            eventFamily: "new_database_item",
-            status: "pending",
-            firstNotionEventId: args.event.id,
-            latestNotionEventId: args.event.id,
-            firstEventAt: eventTimestamp(args.event),
-            latestEventAt: eventTimestamp(args.event),
-            latestEventContext: notionEventContext(args.event),
-            runAfter: runAfterForEvent(args.event),
-            parentTitle: config.data.dataSource.title,
-            parentUrl: config.data.dataSource.url,
-            createdAt: nowDate(),
-            updatedAt: nowDate(),
-          },
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (inserted === "inserted") {
-        pending += 1;
-      }
-    }
-    return pending;
-  },
-);
-
 function pageContentUpdatedScopeType(
   scope: NotionPageContentUpdatedScope,
 ): "page" | "data_source" {
@@ -1067,7 +891,7 @@ const publishNotionPendingEvent$ = command(
           return null;
         }
         if (args.refreshExisting) {
-          const [updated] = await db
+          const updated = await db
             .update(notionWorkflowPendingEvents)
             .set({
               latestNotionEventId: args.pendingEvent.latestNotionEventId,
@@ -1100,20 +924,18 @@ const publishNotionPendingEvent$ = command(
                     .where(automationCondition),
                 ),
               ),
-            )
-            .returning({ id: notionWorkflowPendingEvents.id });
+            );
           signal.throwIfAborted();
-          if (updated) {
+          if (updated.rowCount) {
             return "refreshed";
           }
         }
-        const [inserted] = await db
+        const inserted = await db
           .insert(notionWorkflowPendingEvents)
           .values(args.pendingEvent)
-          .onConflictDoNothing()
-          .returning({ id: notionWorkflowPendingEvents.id });
+          .onConflictDoNothing();
         signal.throwIfAborted();
-        return inserted ? "inserted" : "none";
+        return inserted.rowCount ? "inserted" : "none";
       })(),
       signal,
     );
@@ -1170,41 +992,128 @@ const dataSourceIdForContentUpdatedEvent$ = command(
   },
 );
 
-const contentUpdatedAutomationMatchesEvent$ = command(
+type NotionWebhookEventTarget = NonNullable<
+  ReturnType<typeof notionWebhookEventTarget>
+>;
+
+interface MatchedNotionPendingDescriptor {
+  readonly connectorId: string;
+  readonly scopeType: "page" | "data_source";
+  readonly scopeId: string;
+  readonly eventFamily:
+    "new_child_page" | "new_database_item" | "page_content_updated";
+  readonly parentTitle: string | null;
+  readonly parentUrl: string;
+  readonly refreshExisting: boolean;
+}
+
+const matchNotionAutomationForTarget$ = command(
   async (
     { set },
     args: {
       readonly automation: AutomationRow;
-      readonly config: NotionPageContentUpdatedEventConfig;
+      readonly target: NotionWebhookEventTarget;
       readonly event: NotionWebhookEvent;
       readonly pageId: string;
-      readonly verifiedDataSource: VerifiedNotionDataSource | undefined;
+      readonly verifiedDataSources: ReadonlyMap<
+        string,
+        VerifiedNotionDataSource
+      >;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    if (args.config.scope.type === "page") {
-      return args.config.scope.page.id === args.pageId;
+  ): Promise<MatchedNotionPendingDescriptor | null> => {
+    const { automation, target } = args;
+    const connectorId = automation.eventConnectorId;
+    if (connectorId === null) {
+      return null;
     }
-    if (
-      args.verifiedDataSource?.connectorId === args.config.connectorId &&
-      args.verifiedDataSource.dataSourceId === args.config.scope.dataSource.id
-    ) {
-      return true;
+    if (target.eventType === "notion-child-page-created") {
+      const config = notionChildPageCreatedEventConfigSchema.safeParse(
+        automation.eventConfig,
+      );
+      if (
+        !config.success ||
+        config.data.connectorId !== connectorId ||
+        config.data.parentPage.id !== target.parentPageId
+      ) {
+        return null;
+      }
+      return {
+        connectorId,
+        scopeType: "page",
+        scopeId: target.parentPageId,
+        eventFamily: "new_child_page",
+        parentTitle: config.data.parentPage.title,
+        parentUrl: config.data.parentPage.url,
+        refreshExisting: false,
+      };
     }
-    const dataSourceId = await set(
-      dataSourceIdForContentUpdatedEvent$,
-      args,
-      signal,
+    if (target.eventType === "notion-database-item-created") {
+      const config = notionDatabaseItemCreatedEventConfigSchema.safeParse(
+        automation.eventConfig,
+      );
+      if (
+        !config.success ||
+        config.data.connectorId !== connectorId ||
+        config.data.dataSource.id !== target.dataSourceId
+      ) {
+        return null;
+      }
+      return {
+        connectorId,
+        scopeType: "data_source",
+        scopeId: target.dataSourceId,
+        eventFamily: "new_database_item",
+        parentTitle: config.data.dataSource.title,
+        parentUrl: config.data.dataSource.url,
+        refreshExisting: false,
+      };
+    }
+    const config = notionPageContentUpdatedEventConfigSchema.safeParse(
+      automation.eventConfig,
     );
-    return dataSourceId === args.config.scope.dataSource.id;
+    if (!config.success || config.data.connectorId !== connectorId) {
+      return null;
+    }
+    const verifiedDataSource = args.verifiedDataSources.get(automation.id);
+    const matches =
+      config.data.scope.type === "page"
+        ? config.data.scope.page.id === args.pageId
+        : (verifiedDataSource?.connectorId === config.data.connectorId &&
+            verifiedDataSource.dataSourceId ===
+              config.data.scope.dataSource.id) ||
+          (await set(
+            dataSourceIdForContentUpdatedEvent$,
+            {
+              automation,
+              config: config.data,
+              event: args.event,
+              pageId: args.pageId,
+            },
+            signal,
+          )) === config.data.scope.dataSource.id;
+    if (!matches) {
+      return null;
+    }
+    const parent = pageContentUpdatedScopeParent(config.data.scope);
+    return {
+      connectorId,
+      scopeType: pageContentUpdatedScopeType(config.data.scope),
+      scopeId: pageContentUpdatedScopeId(config.data.scope),
+      eventFamily: "page_content_updated",
+      parentTitle: parent.title,
+      parentUrl: parent.url,
+      refreshExisting: true,
+    };
   },
 );
 
-const enqueueOrRefreshNotionPageContentUpdatedEvents$ = command(
+const enqueueNotionPendingEvents$ = command(
   async (
     { set },
     args: {
       readonly automations: readonly AutomationRow[];
+      readonly target: NotionWebhookEventTarget;
       readonly event: NotionWebhookEvent;
       readonly pageId: string;
       readonly verifiedDataSources: ReadonlyMap<
@@ -1217,52 +1126,36 @@ const enqueueOrRefreshNotionPageContentUpdatedEvents$ = command(
     let pending = 0;
     let refreshed = 0;
     for (const automation of args.automations) {
-      const config = notionPageContentUpdatedEventConfigSchema.safeParse(
-        automation.eventConfig,
+      const matched = await set(
+        matchNotionAutomationForTarget$,
+        {
+          automation,
+          target: args.target,
+          event: args.event,
+          pageId: args.pageId,
+          verifiedDataSources: args.verifiedDataSources,
+        },
+        signal,
       );
-      if (!config.success) {
+      if (matched === null) {
         continue;
       }
-      if (
-        automation.eventConnectorId === null ||
-        automation.eventConnectorId !== config.data.connectorId
-      ) {
-        continue;
-      }
-      const connectorId = automation.eventConnectorId;
-      if (
-        !(await set(
-          contentUpdatedAutomationMatchesEvent$,
-          {
-            automation,
-            config: config.data,
-            event: args.event,
-            pageId: args.pageId,
-            verifiedDataSource: args.verifiedDataSources.get(automation.id),
-          },
-          signal,
-        ))
-      ) {
-        continue;
-      }
-
       const currentTime = nowDate();
-      const parent = pageContentUpdatedScopeParent(config.data.scope);
       const persistence = await set(
         publishNotionPendingEvent$,
         {
           automation,
-          connectorId,
-          eventType: "notion-page-content-updated",
+          connectorId: matched.connectorId,
+          eventType: args.target.eventType,
           event: args.event,
-          refreshExisting: true,
+          refreshExisting: matched.refreshExisting,
           pendingEvent: {
             automationId: automation.id,
-            connectorId,
+            connectorId: matched.connectorId,
             pageId: args.pageId,
-            scopeType: pageContentUpdatedScopeType(config.data.scope),
-            scopeId: pageContentUpdatedScopeId(config.data.scope),
-            eventFamily: "page_content_updated",
+            scopeType: matched.scopeType,
+            scopeId: matched.scopeId,
+            eventFamily: matched.eventFamily,
             status: "pending",
             firstNotionEventId: args.event.id,
             latestNotionEventId: args.event.id,
@@ -1270,8 +1163,8 @@ const enqueueOrRefreshNotionPageContentUpdatedEvents$ = command(
             latestEventAt: eventTimestamp(args.event),
             latestEventContext: notionEventContext(args.event),
             runAfter: runAfterForEvent(args.event),
-            parentTitle: parent.title,
-            parentUrl: parent.url,
+            parentTitle: matched.parentTitle,
+            parentUrl: matched.parentUrl,
             createdAt: currentTime,
             updatedAt: currentTime,
           },
@@ -1281,9 +1174,7 @@ const enqueueOrRefreshNotionPageContentUpdatedEvents$ = command(
       signal.throwIfAborted();
       if (persistence === "refreshed") {
         refreshed += 1;
-        continue;
-      }
-      if (persistence === "inserted") {
+      } else if (persistence === "inserted") {
         pending += 1;
       }
     }
@@ -1520,33 +1411,18 @@ const dispatchNotionEvent$ = command(
       { eventType: target.eventType, event, prepared },
       signal,
     );
-    const dispatch = { automations, event, pageId };
-    switch (target.eventType) {
-      case "notion-child-page-created": {
-        const pending = await set(
-          enqueueNotionChildPageEvents$,
-          { ...dispatch, parentPageId: target.parentPageId },
-          signal,
-        );
-        return { ...ACKNOWLEDGED_NOTION_EVENT_RESULT, pending };
-      }
-      case "notion-database-item-created": {
-        const pending = await set(
-          enqueueNotionDatabaseItemEvents$,
-          { ...dispatch, dataSourceId: target.dataSourceId },
-          signal,
-        );
-        return { ...ACKNOWLEDGED_NOTION_EVENT_RESULT, pending };
-      }
-      case "notion-page-content-updated": {
-        const outcome = await set(
-          enqueueOrRefreshNotionPageContentUpdatedEvents$,
-          { ...dispatch, verifiedDataSources: prepared.verifiedDataSources },
-          signal,
-        );
-        return { ...ACKNOWLEDGED_NOTION_EVENT_RESULT, ...outcome };
-      }
-    }
+    const outcome = await set(
+      enqueueNotionPendingEvents$,
+      {
+        automations,
+        target,
+        event,
+        pageId,
+        verifiedDataSources: prepared.verifiedDataSources,
+      },
+      signal,
+    );
+    return { ...ACKNOWLEDGED_NOTION_EVENT_RESULT, ...outcome };
   },
 );
 
@@ -1588,7 +1464,7 @@ export const dispatchNotionWebhook$ = command(
     const tokens = await set(loadActiveVerificationTokens$, signal);
     if (tokens.length === 0) {
       return {
-        kind: "config_error",
+        kind: "provider_unavailable",
         message: "Notion webhook verification token is not configured",
       };
     }
@@ -1660,7 +1536,7 @@ const loadDueNotionPendingEvents$ = command(
   ): Promise<readonly NotionPendingRow[]> => {
     const db = set(writeDb$);
     const rows = await db
-      .select(notionPendingEventColumns())
+      .select(getTableColumns(notionWorkflowPendingEvents))
       .from(notionWorkflowPendingEvents)
       .where(
         and(
@@ -1742,7 +1618,7 @@ const claimNotionPendingEvent$ = command(
           lte(notionWorkflowPendingEvents.runAfter, args.currentTime),
         ),
       )
-      .returning(notionPendingEventColumns());
+      .returning(getTableColumns(notionWorkflowPendingEvents));
     signal.throwIfAborted();
     return claimed ?? null;
   },
@@ -1853,157 +1729,34 @@ const retryPendingEvent$ = command(
   },
 );
 
-function notionChildPageTriggerContext(args: {
-  readonly workflowName: string;
-  readonly automationId: string;
-  readonly config: NotionChildPageCreatedEventConfig;
-  readonly page: NotionPageResponse;
-  readonly parent: NotionPageReference;
-  readonly firstEventAt: Date;
-  readonly latestEventAt: Date;
-}): WorkflowAutomationContext {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
+function notionPageTriggerPayload(page: NotionPageResponse) {
   return {
-    workflowName: args.workflowName,
-    eventType: "notion-child-page-created",
-    event: {
-      automationId: args.automationId,
-      event: args.config.event,
-      connectorId: args.config.connectorId,
-      page: {
-        id: args.page.id,
-        title: pageTitle,
-        url: args.page.url ?? null,
-        createdTime: args.page.created_time ?? null,
-        lastEditedTime: args.page.last_edited_time ?? null,
-      },
-      parent: {
-        id: args.parent.id,
-        title: args.parent.title,
-        url: args.parent.url,
-      },
-      firstEventAt: args.firstEventAt.toISOString(),
-      latestEventAt: args.latestEventAt.toISOString(),
-    },
+    id: page.id,
+    title: notionTitleFromProperties(page.properties),
+    url: page.url ?? null,
+    createdTime: page.created_time ?? null,
+    lastEditedTime: page.last_edited_time ?? null,
   };
 }
 
-function notionDatabaseItemTriggerContext(args: {
-  readonly workflowName: string;
-  readonly automationId: string;
-  readonly config: NotionDatabaseItemCreatedEventConfig;
-  readonly page: NotionPageResponse;
-  readonly dataSource: NotionDataSourceReference;
-  readonly firstEventAt: Date;
-  readonly latestEventAt: Date;
-}): WorkflowAutomationContext {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
+function notionReferencePayload(
+  ref: NotionPageReference | NotionDataSourceReference,
+) {
   return {
-    workflowName: args.workflowName,
-    eventType: "notion-database-item-created",
-    event: {
-      automationId: args.automationId,
-      event: args.config.event,
-      connectorId: args.config.connectorId,
-      page: {
-        id: args.page.id,
-        title: pageTitle,
-        url: args.page.url ?? null,
-        createdTime: args.page.created_time ?? null,
-        lastEditedTime: args.page.last_edited_time ?? null,
-        properties: args.page.properties ?? {},
-      },
-      dataSource: {
-        id: args.dataSource.id,
-        title: args.dataSource.title,
-        url: args.dataSource.url,
-      },
-      firstEventAt: args.firstEventAt.toISOString(),
-      latestEventAt: args.latestEventAt.toISOString(),
-    },
+    id: ref.id,
+    title: ref.title,
+    url: ref.url,
   };
 }
 
-function notionPageContentUpdatedTriggerContext(args: {
-  readonly workflowName: string;
-  readonly automationId: string;
-  readonly config: NotionPageContentUpdatedEventConfig;
-  readonly page: NotionPageResponse;
-  readonly scope: NotionPageContentUpdatedScope;
-  readonly firstEventAt: Date;
-  readonly latestEventAt: Date;
-  readonly latestEventContext: NotionWorkflowPendingEventContext | null;
-}): WorkflowAutomationContext {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
-  const scope =
-    args.scope.type === "page"
-      ? {
-          type: "page" as const,
-          page: {
-            id: args.scope.page.id,
-            title: args.scope.page.title,
-            url: args.scope.page.url,
-          },
-        }
-      : {
-          type: "database" as const,
-          dataSource: {
-            id: args.scope.dataSource.id,
-            title: args.scope.dataSource.title,
-            url: args.scope.dataSource.url,
-          },
-        };
-  return {
-    workflowName: args.workflowName,
-    eventType: "notion-page-content-updated",
-    event: {
-      automationId: args.automationId,
-      event: args.config.event,
-      connectorId: args.config.connectorId,
-      page: {
-        id: args.page.id,
-        title: pageTitle,
-        url: args.page.url ?? null,
-        createdTime: args.page.created_time ?? null,
-        lastEditedTime: args.page.last_edited_time ?? null,
-        properties: args.page.properties ?? {},
-      },
-      scope,
-      firstEventAt: args.firstEventAt.toISOString(),
-      latestEventAt: args.latestEventAt.toISOString(),
-      latestEventContext: args.latestEventContext,
-    },
-  };
-}
-
-function buildNotionChildPageWorkflowAutomationBrief(args: {
-  readonly page: NotionPageResponse;
-  readonly parent: NotionPageReference;
-}): string {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
-  const parentTitle = args.parent.title ?? "configured parent";
-  return `New Notion child page${pageTitle ? ` "${pageTitle}"` : ""} under ${parentTitle}`;
-}
-
-function buildNotionDatabaseItemWorkflowAutomationBrief(args: {
-  readonly page: NotionPageResponse;
-  readonly dataSource: NotionDataSourceReference;
-}): string {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
-  const dataSourceTitle = args.dataSource.title ?? "configured database";
-  return `New Notion database item${pageTitle ? ` "${pageTitle}"` : ""} in ${dataSourceTitle}`;
-}
-
-function buildNotionPageContentUpdatedWorkflowAutomationBrief(args: {
-  readonly page: NotionPageResponse;
-  readonly scope: NotionPageContentUpdatedScope;
-}): string {
-  const pageTitle = notionTitleFromProperties(args.page.properties);
-  const scopeTitle =
-    args.scope.type === "page"
-      ? (args.scope.page.title ?? "configured page")
-      : (args.scope.dataSource.title ?? "configured database");
-  return `Notion page content updated${pageTitle ? ` "${pageTitle}"` : ""} in ${scopeTitle}`;
+function formatNotionTriggerBrief(
+  prefix: string,
+  page: NotionPageResponse,
+  preposition: "under" | "in",
+  scopeTitle: string,
+): string {
+  const pageTitle = notionTitleFromProperties(page.properties);
+  return `${prefix}${pageTitle ? ` "${pageTitle}"` : ""} ${preposition} ${scopeTitle}`;
 }
 
 async function resolveCurrentParentReference(
@@ -2089,13 +1842,6 @@ function pageContentUpdatedScopeStillMatches(args: {
     : notionPageParentDataSourceId(args.page) === args.scope.dataSource.id;
 }
 
-type NotionWorkflowRunStartResult =
-  | { readonly kind: "source-changed" }
-  | {
-      readonly kind: "result";
-      readonly result: RunWorkflowAutomationResult;
-    };
-
 const startNotionWorkflowRun$ = command(
   async (
     { set },
@@ -2113,7 +1859,7 @@ const startNotionWorkflowRun$ = command(
       readonly triggerBrief: string;
     },
     signal: AbortSignal,
-  ): Promise<NotionWorkflowRunStartResult> => {
+  ): Promise<"source-changed" | "executed"> => {
     const result = await settle(
       set(
         runWorkflowAutomationNow$,
@@ -2144,309 +1890,12 @@ const startNotionWorkflowRun$ = command(
       signal,
     );
     if (result.ok) {
-      return {
-        kind: "result",
-        result: result.value,
-      };
+      return "executed";
     }
     if (result.error instanceof NotionAutomationSourceChangedError) {
-      return { kind: "source-changed" };
+      return "source-changed";
     }
     throw result.error;
-  },
-);
-
-const persistNotionWorkflowRunOutcome$ = command(
-  async (
-    { set },
-    args: {
-      readonly pending: NotionPendingRow;
-      readonly result: NotionWorkflowRunStartResult;
-    },
-    signal: AbortSignal,
-  ): Promise<"executed" | "skipped"> => {
-    if (args.result.kind === "source-changed") {
-      await set(
-        skipPendingEvent$,
-        {
-          pendingId: args.pending.id,
-          reason: NOTION_ACCOUNT_CHANGED_SKIP_REASON,
-        },
-        signal,
-      );
-      return "skipped";
-    }
-    return "executed";
-  },
-);
-
-function notionAutomationIsActive(
-  row: DueNotionAutomationRow,
-  eventType: NotionAutomationEventType,
-): boolean {
-  return (
-    row.automation.kind === "event" &&
-    row.automation.eventType === eventType &&
-    row.automation.enabled
-  );
-}
-
-const skipClaimedNotionPendingEvent$ = command(
-  async (
-    { set },
-    args: ProcessClaimedNotionPendingEventArgs,
-    reason: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      skipPendingEvent$,
-      { pendingId: args.pending.id, reason },
-      signal,
-    );
-  },
-);
-
-const processClaimedNotionChildPagePendingEvent$ = command(
-  async (
-    { set },
-    args: ProcessClaimedNotionPendingEventArgs,
-    signal: AbortSignal,
-  ): Promise<"executed" | "skipped"> => {
-    if (
-      !notionAutomationIsActive(args.row, "notion-child-page-created") ||
-      !args.row.chatThreadId
-    ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation is no longer active",
-        signal,
-      );
-      return "skipped";
-    }
-
-    const config = notionChildPageCreatedEventConfigSchema.safeParse(
-      args.row.automation.eventConfig,
-    );
-    if (
-      !config.success ||
-      args.pending.connectorId === null ||
-      args.row.automation.eventConnectorId !== args.pending.connectorId ||
-      config.data.connectorId !== args.pending.connectorId ||
-      args.pending.scopeType !== "page" ||
-      config.data.parentPage.id !== args.pending.scopeId
-    ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation config no longer matches",
-        signal,
-      );
-      return "skipped";
-    }
-    const accessResult = await set(
-      resolveNotionCredentialAccess$,
-      {
-        orgId: args.row.automation.orgId,
-        userId: args.row.automation.ownerUserId,
-        connectorId: config.data.connectorId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (accessResult.kind !== "ok") {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        accessResult.message,
-        signal,
-      );
-      return "skipped";
-    }
-
-    const childPage = await set(
-      retrieveUsablePendingNotionPage$,
-      {
-        pending: args.pending,
-        accessToken: accessResult.access.accessToken,
-      },
-      signal,
-    );
-    if (!childPage) {
-      return "skipped";
-    }
-
-    if (notionPageParentPageId(childPage) !== config.data.parentPage.id) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        NOTION_CHILD_PAGE_MOVED_SKIP_REASON,
-        signal,
-      );
-      return "skipped";
-    }
-
-    const parent = await resolveCurrentParentReference(
-      {
-        accessToken: accessResult.access.accessToken,
-        config: config.data,
-      },
-      signal,
-    );
-    const result = await set(
-      startNotionWorkflowRun$,
-      {
-        row: args.row,
-        chatThreadId: args.row.chatThreadId,
-        connectorSourceId: args.pending.connectorId,
-        pending: args.pending,
-        page: childPage,
-        parent,
-        context: notionChildPageTriggerContext({
-          workflowName: args.row.workflowName,
-          automationId: args.row.automation.id,
-          config: config.data,
-          page: childPage,
-          parent,
-          firstEventAt: args.pending.firstEventAt,
-          latestEventAt: args.pending.latestEventAt,
-        }),
-        triggerBrief: buildNotionChildPageWorkflowAutomationBrief({
-          page: childPage,
-          parent,
-        }),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return await set(
-      persistNotionWorkflowRunOutcome$,
-      { pending: args.pending, result },
-      signal,
-    );
-  },
-);
-
-const processClaimedNotionDatabaseItemPendingEvent$ = command(
-  async (
-    { set },
-    args: ProcessClaimedNotionPendingEventArgs,
-    signal: AbortSignal,
-  ): Promise<"executed" | "skipped"> => {
-    if (
-      !notionAutomationIsActive(args.row, "notion-database-item-created") ||
-      !args.row.chatThreadId
-    ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation is no longer active",
-        signal,
-      );
-      return "skipped";
-    }
-
-    const config = notionDatabaseItemCreatedEventConfigSchema.safeParse(
-      args.row.automation.eventConfig,
-    );
-    if (
-      !config.success ||
-      args.pending.connectorId === null ||
-      args.row.automation.eventConnectorId !== args.pending.connectorId ||
-      config.data.connectorId !== args.pending.connectorId ||
-      args.pending.scopeType !== "data_source" ||
-      config.data.dataSource.id !== args.pending.scopeId
-    ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation config no longer matches",
-        signal,
-      );
-      return "skipped";
-    }
-    const dataSourceId = config.data.dataSource.id;
-
-    const accessResult = await set(
-      resolveNotionCredentialAccess$,
-      {
-        orgId: args.row.automation.orgId,
-        userId: args.row.automation.ownerUserId,
-        connectorId: config.data.connectorId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (accessResult.kind !== "ok") {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        accessResult.message,
-        signal,
-      );
-      return "skipped";
-    }
-
-    const page = await set(
-      retrieveUsablePendingNotionPage$,
-      {
-        pending: args.pending,
-        accessToken: accessResult.access.accessToken,
-      },
-      signal,
-    );
-    if (!page) {
-      return "skipped";
-    }
-
-    if (notionPageParentDataSourceId(page) !== dataSourceId) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        NOTION_DATABASE_ITEM_MOVED_SKIP_REASON,
-        signal,
-      );
-      return "skipped";
-    }
-
-    const dataSource = await resolveCurrentDataSourceReference(
-      {
-        accessToken: accessResult.access.accessToken,
-        config: config.data,
-      },
-      signal,
-    );
-    const result = await set(
-      startNotionWorkflowRun$,
-      {
-        row: args.row,
-        chatThreadId: args.row.chatThreadId,
-        connectorSourceId: args.pending.connectorId,
-        pending: args.pending,
-        page,
-        parent: dataSource,
-        context: notionDatabaseItemTriggerContext({
-          workflowName: args.row.workflowName,
-          automationId: args.row.automation.id,
-          config: config.data,
-          page,
-          dataSource,
-          firstEventAt: args.pending.firstEventAt,
-          latestEventAt: args.pending.latestEventAt,
-        }),
-        triggerBrief: buildNotionDatabaseItemWorkflowAutomationBrief({
-          page,
-          dataSource,
-        }),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return await set(
-      persistNotionWorkflowRunOutcome$,
-      { pending: args.pending, result },
-      signal,
-    );
   },
 );
 
@@ -2493,135 +1942,227 @@ const retrieveUsablePendingNotionPage$ = command(
   },
 );
 
-const processClaimedNotionPageContentUpdatedPendingEvent$ = command(
-  async (
-    { set },
-    args: ProcessClaimedNotionPendingEventArgs,
-    signal: AbortSignal,
-  ): Promise<"executed" | "skipped"> => {
-    if (
-      !notionAutomationIsActive(args.row, "notion-page-content-updated") ||
-      !args.row.chatThreadId
-    ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation is no longer active",
-        signal,
-      );
-      return "skipped";
+type MatchedNotionClaimedConfig =
+  | {
+      readonly family: "new_child_page";
+      readonly config: NotionChildPageCreatedEventConfig;
+      readonly movedSkipReason: string;
     }
+  | {
+      readonly family: "new_database_item";
+      readonly config: NotionDatabaseItemCreatedEventConfig;
+      readonly movedSkipReason: string;
+    }
+  | {
+      readonly family: "page_content_updated";
+      readonly config: NotionPageContentUpdatedEventConfig;
+      readonly movedSkipReason: string;
+    };
 
-    const config = notionPageContentUpdatedEventConfigSchema.safeParse(
-      args.row.automation.eventConfig,
+function expectedNotionEventTypeForFamily(
+  eventFamily: NotionPendingRow["eventFamily"],
+): NotionAutomationEventType {
+  if (eventFamily === "new_database_item") {
+    return "notion-database-item-created";
+  }
+  if (eventFamily === "page_content_updated") {
+    return "notion-page-content-updated";
+  }
+  return "notion-child-page-created";
+}
+
+function matchClaimedNotionConfig(
+  row: DueNotionAutomationRow,
+  pending: NotionPendingRow,
+): MatchedNotionClaimedConfig | null {
+  if (
+    pending.connectorId === null ||
+    row.automation.eventConnectorId !== pending.connectorId
+  ) {
+    return null;
+  }
+  if (pending.eventFamily === "new_database_item") {
+    const config = notionDatabaseItemCreatedEventConfigSchema.safeParse(
+      row.automation.eventConfig,
     );
     if (
       !config.success ||
-      args.pending.connectorId === null ||
-      args.row.automation.eventConnectorId !== args.pending.connectorId ||
-      config.data.connectorId !== args.pending.connectorId ||
-      args.pending.scopeType !==
-        pageContentUpdatedScopeType(config.data.scope) ||
-      args.pending.scopeId !== pageContentUpdatedScopeId(config.data.scope)
+      config.data.connectorId !== pending.connectorId ||
+      pending.scopeType !== "data_source" ||
+      config.data.dataSource.id !== pending.scopeId
     ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        "Automation config no longer matches",
-        signal,
-      );
-      return "skipped";
+      return null;
     }
-
-    const accessResult = await set(
-      resolveNotionCredentialAccess$,
-      {
-        orgId: args.row.automation.orgId,
-        userId: args.row.automation.ownerUserId,
-        connectorId: config.data.connectorId,
-      },
-      signal,
+    return {
+      family: "new_database_item",
+      config: config.data,
+      movedSkipReason: NOTION_DATABASE_ITEM_MOVED_SKIP_REASON,
+    };
+  }
+  if (pending.eventFamily === "page_content_updated") {
+    const config = notionPageContentUpdatedEventConfigSchema.safeParse(
+      row.automation.eventConfig,
     );
-    signal.throwIfAborted();
-    if (accessResult.kind !== "ok") {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        accessResult.message,
-        signal,
-      );
-      return "skipped";
-    }
-
-    const page = await set(
-      retrieveUsablePendingNotionPage$,
-      {
-        pending: args.pending,
-        accessToken: accessResult.access.accessToken,
-      },
-      signal,
-    );
-    if (!page) {
-      return "skipped";
-    }
-
     if (
-      !pageContentUpdatedScopeStillMatches({
-        page,
-        scope: config.data.scope,
-      })
+      !config.success ||
+      config.data.connectorId !== pending.connectorId ||
+      pending.scopeType !== pageContentUpdatedScopeType(config.data.scope) ||
+      pending.scopeId !== pageContentUpdatedScopeId(config.data.scope)
     ) {
-      await set(
-        skipClaimedNotionPendingEvent$,
-        args,
-        NOTION_PAGE_CONTENT_UPDATED_MOVED_SKIP_REASON,
-        signal,
-      );
-      return "skipped";
+      return null;
     }
+    return {
+      family: "page_content_updated",
+      config: config.data,
+      movedSkipReason: NOTION_PAGE_CONTENT_UPDATED_MOVED_SKIP_REASON,
+    };
+  }
+  const config = notionChildPageCreatedEventConfigSchema.safeParse(
+    row.automation.eventConfig,
+  );
+  if (
+    !config.success ||
+    config.data.connectorId !== pending.connectorId ||
+    pending.scopeType !== "page" ||
+    config.data.parentPage.id !== pending.scopeId
+  ) {
+    return null;
+  }
+  return {
+    family: "new_child_page",
+    config: config.data,
+    movedSkipReason: NOTION_CHILD_PAGE_MOVED_SKIP_REASON,
+  };
+}
 
-    const scope = await resolveCurrentPageContentUpdatedScope(
-      {
-        accessToken: accessResult.access.accessToken,
-        page,
-        scope: config.data.scope,
-      },
-      signal,
-    );
-    const result = await set(
-      startNotionWorkflowRun$,
-      {
-        row: args.row,
-        chatThreadId: args.row.chatThreadId,
-        connectorSourceId: args.pending.connectorId,
-        pending: args.pending,
-        page,
-        parent: pageContentUpdatedScopeParent(scope),
-        context: notionPageContentUpdatedTriggerContext({
-          workflowName: args.row.workflowName,
-          automationId: args.row.automation.id,
-          config: config.data,
-          page,
-          scope,
-          firstEventAt: args.pending.firstEventAt,
-          latestEventAt: args.pending.latestEventAt,
-          latestEventContext: args.pending.latestEventContext ?? null,
-        }),
-        triggerBrief: buildNotionPageContentUpdatedWorkflowAutomationBrief({
-          page,
-          scope,
-        }),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return await set(
-      persistNotionWorkflowRunOutcome$,
-      { pending: args.pending, result },
-      signal,
-    );
+function claimedNotionPageMatchesScope(
+  matched: MatchedNotionClaimedConfig,
+  page: NotionPageResponse,
+): boolean {
+  if (matched.family === "new_child_page") {
+    return notionPageParentPageId(page) === matched.config.parentPage.id;
+  }
+  if (matched.family === "new_database_item") {
+    return notionPageParentDataSourceId(page) === matched.config.dataSource.id;
+  }
+  return pageContentUpdatedScopeStillMatches({
+    page,
+    scope: matched.config.scope,
+  });
+}
+
+async function resolveNotionRunPayload(
+  args: {
+    readonly matched: MatchedNotionClaimedConfig;
+    readonly accessToken: string;
+    readonly page: NotionPageResponse;
+    readonly row: DueNotionAutomationRow;
+    readonly pending: NotionPendingRow;
   },
-);
+  signal: AbortSignal,
+): Promise<{
+  readonly parent: { readonly title: string | null; readonly url: string };
+  readonly context: WorkflowAutomationContext;
+  readonly triggerBrief: string;
+}> {
+  const { matched, accessToken, page, row, pending } = args;
+  const pagePayload = notionPageTriggerPayload(page);
+  const timestamps = {
+    firstEventAt: pending.firstEventAt.toISOString(),
+    latestEventAt: pending.latestEventAt.toISOString(),
+  };
+  if (matched.family === "new_child_page") {
+    const parent = await resolveCurrentParentReference(
+      { accessToken, config: matched.config },
+      signal,
+    );
+    return {
+      parent,
+      context: {
+        workflowName: row.workflowName,
+        eventType: "notion-child-page-created",
+        event: {
+          automationId: row.automation.id,
+          event: matched.config.event,
+          connectorId: matched.config.connectorId,
+          page: pagePayload,
+          parent: notionReferencePayload(parent),
+          ...timestamps,
+        },
+      },
+      triggerBrief: formatNotionTriggerBrief(
+        "New Notion child page",
+        page,
+        "under",
+        parent.title ?? "configured parent",
+      ),
+    };
+  }
+  if (matched.family === "new_database_item") {
+    const dataSource = await resolveCurrentDataSourceReference(
+      { accessToken, config: matched.config },
+      signal,
+    );
+    return {
+      parent: dataSource,
+      context: {
+        workflowName: row.workflowName,
+        eventType: "notion-database-item-created",
+        event: {
+          automationId: row.automation.id,
+          event: matched.config.event,
+          connectorId: matched.config.connectorId,
+          page: { ...pagePayload, properties: page.properties ?? {} },
+          dataSource: notionReferencePayload(dataSource),
+          ...timestamps,
+        },
+      },
+      triggerBrief: formatNotionTriggerBrief(
+        "New Notion database item",
+        page,
+        "in",
+        dataSource.title ?? "configured database",
+      ),
+    };
+  }
+  const scope = await resolveCurrentPageContentUpdatedScope(
+    { accessToken, page, scope: matched.config.scope },
+    signal,
+  );
+  const scopePayload =
+    scope.type === "page"
+      ? { type: "page" as const, page: notionReferencePayload(scope.page) }
+      : {
+          type: "database" as const,
+          dataSource: notionReferencePayload(scope.dataSource),
+        };
+  const scopeTitle =
+    scope.type === "page"
+      ? (scope.page.title ?? "configured page")
+      : (scope.dataSource.title ?? "configured database");
+  return {
+    parent: pageContentUpdatedScopeParent(scope),
+    context: {
+      workflowName: row.workflowName,
+      eventType: "notion-page-content-updated",
+      event: {
+        automationId: row.automation.id,
+        event: matched.config.event,
+        connectorId: matched.config.connectorId,
+        page: { ...pagePayload, properties: page.properties ?? {} },
+        scope: scopePayload,
+        ...timestamps,
+        latestEventContext: pending.latestEventContext ?? null,
+      },
+    },
+    triggerBrief: formatNotionTriggerBrief(
+      "Notion page content updated",
+      page,
+      "in",
+      scopeTitle,
+    ),
+  };
+}
 
 const processClaimedNotionPendingEvent$ = command(
   async (
@@ -2631,52 +2172,88 @@ const processClaimedNotionPendingEvent$ = command(
     },
     signal: AbortSignal,
   ): Promise<"executed" | "skipped"> => {
-    const row = await set(
-      loadDueNotionAutomationRow$,
-      {
-        automationId: args.pending.automationId,
-      },
-      signal,
-    );
-    if (!row) {
+    const skip = async (reason: string): Promise<"skipped"> => {
       await set(
         skipPendingEvent$,
-        {
-          pendingId: args.pending.id,
-          reason: NOTION_ACCOUNT_CHANGED_SKIP_REASON,
-        },
+        { pendingId: args.pending.id, reason },
         signal,
       );
       return "skipped";
+    };
+    const row = await set(
+      loadDueNotionAutomationRow$,
+      { automationId: args.pending.automationId },
+      signal,
+    );
+    if (!row) {
+      return await skip(NOTION_ACCOUNT_CHANGED_SKIP_REASON);
     }
-    if (args.pending.eventFamily === "new_database_item") {
-      return await set(
-        processClaimedNotionDatabaseItemPendingEvent$,
-        {
-          ...args,
-          row,
-        },
-        signal,
-      );
+    const expectedEventType = expectedNotionEventTypeForFamily(
+      args.pending.eventFamily,
+    );
+    if (
+      row.automation.kind !== "event" ||
+      row.automation.eventType !== expectedEventType ||
+      !row.automation.enabled ||
+      !row.chatThreadId
+    ) {
+      return await skip("Automation is no longer active");
     }
-    if (args.pending.eventFamily === "page_content_updated") {
-      return await set(
-        processClaimedNotionPageContentUpdatedPendingEvent$,
-        {
-          ...args,
-          row,
-        },
-        signal,
-      );
+    const matched = matchClaimedNotionConfig(row, args.pending);
+    if (matched === null || args.pending.connectorId === null) {
+      return await skip("Automation config no longer matches");
     }
-    return await set(
-      processClaimedNotionChildPagePendingEvent$,
+    const accessResult = await set(
+      resolveNotionCredentialAccess$,
       {
-        ...args,
-        row,
+        orgId: row.automation.orgId,
+        userId: row.automation.ownerUserId,
+        connectorId: matched.config.connectorId,
       },
       signal,
     );
+    signal.throwIfAborted();
+    if (accessResult.kind !== "ok") {
+      return await skip(accessResult.message);
+    }
+    const page = await set(
+      retrieveUsablePendingNotionPage$,
+      { pending: args.pending, accessToken: accessResult.access.accessToken },
+      signal,
+    );
+    if (!page) {
+      return "skipped";
+    }
+    if (!claimedNotionPageMatchesScope(matched, page)) {
+      return await skip(matched.movedSkipReason);
+    }
+    const payload = await resolveNotionRunPayload(
+      {
+        matched,
+        accessToken: accessResult.access.accessToken,
+        page,
+        row,
+        pending: args.pending,
+      },
+      signal,
+    );
+    const result = await set(
+      startNotionWorkflowRun$,
+      {
+        row,
+        chatThreadId: row.chatThreadId,
+        connectorSourceId: args.pending.connectorId,
+        pending: args.pending,
+        page,
+        ...payload,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result === "source-changed") {
+      return await skip(NOTION_ACCOUNT_CHANGED_SKIP_REASON);
+    }
+    return "executed";
   },
 );
 

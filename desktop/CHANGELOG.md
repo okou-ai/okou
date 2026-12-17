@@ -1,5 +1,313 @@
 # Changelog
 
+## [1.33.1](https://github.com/okou-ai/okou/compare/desktop-v1.33.0...desktop-v1.33.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
+## [1.33.0](https://github.com/okou-ai/okou/compare/desktop-v1.32.0...desktop-v1.33.0) (2026-12-17)
+
+
+### Features
+
+* **desktop:** add antigravity subscription sync in settings ([#57351](https://github.com/okou-ai/okou/issues/57351)) ([ae881b8](https://github.com/okou-ai/okou/commit/ae881b8468a292a949da9f8e36a8fcb24b418ec6))
+
+## [1.32.0](https://github.com/okou-ai/okou/compare/desktop-v1.31.3...desktop-v1.32.0) (2026-12-17)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+* add okou-node doctor and desktop permission setup for macos and linux ([#56752](https://github.com/okou-ai/okou/issues/56752)) ([57a057c](https://github.com/okou-ai/okou/commit/57a057c4d964ca2eea0a6808d7444e1c10f98a59))
+* **computer:** simplify agent access menus on web and macos ([#56927](https://github.com/okou-ai/okou/issues/56927)) ([6a245cd](https://github.com/okou-ai/okou/commit/6a245cd2d019440445591c6932bec8c6d8ce39de))
+* enforce computer limits and reverification through organization entitlements ([#56822](https://github.com/okou-ai/okou/issues/56822)) ([f9ffab6](https://github.com/okou-ai/okou/commit/f9ffab6f27fe3bea9f055c2997f076ccb86a7bdb))
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+* share clipboard content over paired desktop sessions ([#56791](https://github.com/okou-ai/okou/issues/56791)) ([02b3beb](https://github.com/okou-ai/okou/commit/02b3beb5ef3459518a628357d30967c4cd8cb3c6))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Bug Fixes
+
+* **desktop:** move disk image launches to applications and resolve a second copy ([#57056](https://github.com/okou-ai/okou/issues/57056)) ([7c6b5fe](https://github.com/okou-ai/okou/commit/7c6b5fec164ea684abb569f06b417e5f74c573ed))
+* **desktop:** reverify the clerk session before granting mac agent access ([#57045](https://github.com/okou-ai/okou/issues/57045)) ([5f7487a](https://github.com/okou-ai/okou/commit/5f7487a8510a42fcd1fecd494a7878ce75f61131))
+* **ios,desktop:** accept web passkeys in session reverification ([#57277](https://github.com/okou-ai/okou/issues/57277)) ([9ac11da](https://github.com/okou-ai/okou/commit/9ac11da7aa2eb7d77688f4cfdcee38958600444d))
+* launch the signed Okou Node app directly for macOS permissions ([#56802](https://github.com/okou-ai/okou/issues/56802)) ([7763347](https://github.com/okou-ai/okou/commit/776334754410ac66697d5f2d6fae7fb121e1b803))
+* support opt-in gdm login screens and explain outdated desktop hosts ([#56737](https://github.com/okou-ai/okou/issues/56737)) ([14261ce](https://github.com/okou-ai/okou/commit/14261ce401252a982a4c0d74334173678519f8cf))
+* wake displays and prevent idle sleep during macos and linux remote desktop sessions ([#56821](https://github.com/okou-ai/okou/issues/56821)) ([a253369](https://github.com/okou-ai/okou/commit/a2533693d1b81d2e5ccb672f2191ca9091feadaf))
+
+
+### Refactoring
+
+* remove legacy node feature gates and jpeg from remote desktop ([#56818](https://github.com/okou-ai/okou/issues/56818)) ([2487e93](https://github.com/okou-ai/okou/commit/2487e93db40aec2b96072d41fe7f50600038a29b))
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+## [1.31.3](https://github.com/okou-ai/okou/compare/desktop-v1.31.2...desktop-v1.31.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ios,desktop:** accept web passkeys in session reverification ([#57277](https://github.com/okou-ai/okou/issues/57277)) ([9ac11da](https://github.com/okou-ai/okou/commit/9ac11da7aa2eb7d77688f4cfdcee38958600444d))
+
+## [1.31.2](https://github.com/okou-ai/okou/compare/desktop-v1.31.1...desktop-v1.31.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **desktop:** move disk image launches to applications and resolve a second copy ([#57056](https://github.com/okou-ai/okou/issues/57056)) ([7c6b5fe](https://github.com/okou-ai/okou/commit/7c6b5fec164ea684abb569f06b417e5f74c573ed))
+
+## [1.31.1](https://github.com/okou-ai/okou/compare/desktop-v1.31.0...desktop-v1.31.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.31.0](https://github.com/okou-ai/okou/compare/desktop-v1.30.0...desktop-v1.31.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.30.0](https://github.com/okou-ai/okou/compare/desktop-v1.29.0...desktop-v1.30.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.29.0](https://github.com/okou-ai/okou/compare/desktop-v1.28.0...desktop-v1.29.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **desktop:** reverify the clerk session before granting mac agent access ([#57045](https://github.com/okou-ai/okou/issues/57045)) ([5f7487a](https://github.com/okou-ai/okou/commit/5f7487a8510a42fcd1fecd494a7878ce75f61131))
+
+## [1.28.0](https://github.com/okou-ai/okou/compare/desktop-v1.27.0...desktop-v1.28.0) (2026-12-16)
+
+
+### Features
+
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.27.0](https://github.com/okou-ai/okou/compare/desktop-v1.26.2...desktop-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **computer:** simplify agent access menus on web and macos ([#56927](https://github.com/okou-ai/okou/issues/56927)) ([6a245cd](https://github.com/okou-ai/okou/commit/6a245cd2d019440445591c6932bec8c6d8ce39de))
+
+## [1.26.2](https://github.com/okou-ai/okou/compare/desktop-v1.26.1...desktop-v1.26.2) (2026-12-16)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.26.1](https://github.com/okou-ai/okou/compare/desktop-v1.26.0...desktop-v1.26.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wake displays and prevent idle sleep during macos and linux remote desktop sessions ([#56821](https://github.com/okou-ai/okou/issues/56821)) ([a253369](https://github.com/okou-ai/okou/commit/a2533693d1b81d2e5ccb672f2191ca9091feadaf))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.26.0](https://github.com/okou-ai/okou/compare/desktop-v1.25.1...desktop-v1.26.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.25.1](https://github.com/okou-ai/okou/compare/desktop-v1.25.0...desktop-v1.25.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy node feature gates and jpeg from remote desktop ([#56818](https://github.com/okou-ai/okou/issues/56818)) ([2487e93](https://github.com/okou-ai/okou/commit/2487e93db40aec2b96072d41fe7f50600038a29b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.25.0](https://github.com/okou-ai/okou/compare/desktop-v1.24.0...desktop-v1.25.0) (2026-12-15)
+
+
+### Features
+
+* share clipboard content over paired desktop sessions ([#56791](https://github.com/okou-ai/okou/issues/56791)) ([02b3beb](https://github.com/okou-ai/okou/commit/02b3beb5ef3459518a628357d30967c4cd8cb3c6))
+
+
+### Bug Fixes
+
+* launch the signed Okou Node app directly for macOS permissions ([#56802](https://github.com/okou-ai/okou/issues/56802)) ([7763347](https://github.com/okou-ai/okou/commit/776334754410ac66697d5f2d6fae7fb121e1b803))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.24.0](https://github.com/okou-ai/okou/compare/desktop-v1.23.0...desktop-v1.24.0) (2026-12-15)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.23.0](https://github.com/okou-ai/okou/compare/desktop-v1.22.1...desktop-v1.23.0) (2026-12-15)
+
+
+### Features
+
+* add okou-node doctor and desktop permission setup for macos and linux ([#56752](https://github.com/okou-ai/okou/issues/56752)) ([57a057c](https://github.com/okou-ai/okou/commit/57a057c4d964ca2eea0a6808d7444e1c10f98a59))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.22.1](https://github.com/okou-ai/okou/compare/desktop-v1.22.0...desktop-v1.22.1) (2026-12-15)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.22.0](https://github.com/okou-ai/okou/compare/desktop-v1.21.0...desktop-v1.22.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+## [1.21.0](https://github.com/okou-ai/okou/compare/desktop-v1.20.2...desktop-v1.21.0) (2026-12-15)
+
+
+### Features
+
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.20.2](https://github.com/okou-ai/okou/compare/desktop-v1.20.1...desktop-v1.20.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **desktop:** keep restored sessions pending during account verification timeouts ([#56557](https://github.com/okou-ai/okou/issues/56557)) ([3a9ab38](https://github.com/okou-ai/okou/commit/3a9ab3803fb9069b2409747a94e09f654a1efb1c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.20.1](https://github.com/okou-ai/okou/compare/desktop-v1.20.0...desktop-v1.20.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.20.0](https://github.com/okou-ai/okou/compare/desktop-v1.19.0...desktop-v1.20.0) (2026-12-14)
+
+
+### Features
+
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.19.0](https://github.com/okou-ai/okou/compare/desktop-v1.18.1...desktop-v1.19.0) (2026-12-14)
+
+
+### Features
+
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.18.1](https://github.com/okou-ai/okou/compare/desktop-v1.18.0...desktop-v1.18.1) (2026-12-14)
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.18.0](https://github.com/okou-ai/okou/compare/desktop-v1.17.0...desktop-v1.18.0) (2026-12-14)
+
+
+### Features
+
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.17.0](https://github.com/okou-ai/okou/compare/desktop-v1.16.2...desktop-v1.17.0) (2026-12-14)
+
+
+### Features
+
+* **okou-node:** verify updates and switch service workers without dropping active streams ([#56171](https://github.com/okou-ai/okou/issues/56171)) ([1c87356](https://github.com/okou-ai/okou/commit/1c873569ac0354c5ae2de14c813645a0c338205b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.16.2](https://github.com/okou-ai/okou/compare/desktop-v1.16.1...desktop-v1.16.2) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.16.1](https://github.com/okou-ai/okou/compare/desktop-v1.16.0...desktop-v1.16.1) (2026-12-13)
 
 ### Release Dependencies

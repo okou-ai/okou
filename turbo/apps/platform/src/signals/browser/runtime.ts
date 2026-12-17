@@ -1106,53 +1106,6 @@ function createConnectionAttempt(
   );
 }
 
-/** Visibility belongs to the mounted surface, independently of native leases. */
-function createPauseObservation(
-  context: Pick<
-    RuntimeState,
-    | "paused$"
-    | "documentHidden$"
-    | "connectionChanged$"
-    | "installed$"
-    | "cancelAutomatic$"
-    | "recoveryIntent$"
-  >,
-) {
-  return command(
-    async ({ get, set }, visible: boolean, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      const previous = get(context.paused$);
-      set(context.documentHidden$, !visible);
-      const paused = get(context.paused$);
-      if (paused === previous) {
-        return;
-      }
-      if (paused) {
-        set(context.cancelAutomatic$);
-      } else {
-        // Resuming explicitly permits retrying the retained failure.
-        set(context.recoveryIntent$, { retiredFailure: null });
-      }
-      // Suspend the request observation, not the native owner or the caller's
-      // recovery receipt. Resume rejoins that same root's readiness work.
-      set(context.connectionChanged$);
-      const lease = get(context.installed$);
-      if (lease) {
-        await set(lease.controller.pause$, paused, signal);
-        if (!paused) {
-          await waitForBrowserPaint(signal);
-          if (get(context.installed$) === lease && !get(context.paused$)) {
-            set(
-              lease.controller.measure$,
-              measureDisplay(lease.identity.nodes.canvas.node),
-            );
-          }
-        }
-      }
-    },
-  );
-}
-
 /** Supersession ends receipts even when visibility suspends native work. */
 function createRecoverySupersession(
   context: Pick<RuntimeState, "recovery$" | "generation$">,
@@ -1186,7 +1139,40 @@ function createRootObservation(
 ) {
   const { installed$, observer$, connection$ } = context;
   const { nodes$, retireLease$ } = graph;
-  const updatePause$ = createPauseObservation(context);
+  // Visibility belongs to the mounted surface, independently of native leases.
+  const updatePause$ = command(
+    async ({ get, set }, visible: boolean, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const previous = get(context.paused$);
+      set(context.documentHidden$, !visible);
+      const paused = get(context.paused$);
+      if (paused === previous) {
+        return;
+      }
+      if (paused) {
+        set(context.cancelAutomatic$);
+      } else {
+        // Resuming explicitly permits retrying the retained failure.
+        set(context.recoveryIntent$, { retiredFailure: null });
+      }
+      // Suspend the request observation, not the native owner or the caller's
+      // recovery receipt. Resume rejoins that same root's readiness work.
+      set(context.connectionChanged$);
+      const lease = get(context.installed$);
+      if (lease) {
+        await set(lease.controller.pause$, paused, signal);
+        if (!paused) {
+          await waitForBrowserPaint(signal);
+          if (get(context.installed$) === lease && !get(context.paused$)) {
+            set(
+              lease.controller.measure$,
+              measureDisplay(lease.identity.nodes.canvas.node),
+            );
+          }
+        }
+      }
+    },
+  );
   const supersedeRecovery$ = createRecoverySupersession(context);
   return onRef(
     command(
@@ -1616,10 +1602,9 @@ function createPresentation(context: RuntimeState, graph: RuntimeGraph) {
   });
   const display$ = computed((get) => {
     const lease = get(installed$);
-    const display = lease
+    return lease
       ? get(lease.controller.display$)
-      : { ready: false, pending: false, pointerBlocked: true };
-    return get(authority$) ? display : { ...display, pointerBlocked: true };
+      : { ready: false, pending: false };
   });
   const controls$ = computed((get) => {
     const controls = get(model.controls$);

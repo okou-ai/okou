@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 
 import { command } from "ccstate";
 import { checkOAuthCallbackActor$ } from "./oauth-callback-actor";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { persistSlackInstallation$ } from "./slack-installation-write.service";
 import {
   isStaticConfidentialConnectorAuthClient,
@@ -43,7 +43,6 @@ import { SLACK_BOT_SCOPES } from "./slack-data.service";
 import {
   notifySlackConnect$,
   notifyPendingSlackConnectWelcomes$,
-  publishSlackAdminSignal$,
   type SlackConnectNotificationArgs,
 } from "./slack-connect.service";
 import {
@@ -55,16 +54,13 @@ import {
 import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import { connectSlackAccount$ } from "./slack-workspace-identity.service";
 import { createSlackClient } from "../external/slack-message-client";
+import {
+  noStoreRedirect,
+  publishOrgAdminSignal$,
+} from "./integration-oauth-callback";
 
 const L = logger("SlackConnectorOAuth");
 const slackOAuthResolver$ = connectorActionResolver(["slack"]);
-
-function redirect(url: string): Response {
-  return new Response(null, {
-    status: 307,
-    headers: { location: url, "Cache-Control": "no-store" },
-  });
-}
 
 function failed(
   message: string,
@@ -84,8 +80,29 @@ function failed(
   if (context?.threadTs) {
     url.searchParams.set("t", context.threadTs);
   }
-  return redirect(url.toString());
+  return noStoreRedirect(url.toString());
 }
+
+const authorizeSlackOAuthMember$ = command(
+  async ({ set }, context: SlackConnectorOAuthContext, signal: AbortSignal) => {
+    const member = await set(
+      getMemberRoleAndUpdateCache$,
+      context.orgId,
+      context.userId,
+      signal,
+    );
+    if (
+      member.kind !== "member" ||
+      (context.flow === "install" && member.role !== "admin")
+    ) {
+      return failed(
+        "You do not have permission to connect this Slack workspace.",
+        context,
+      );
+    }
+    return member;
+  },
+);
 
 const resolveSlackOAuthMethod$ = command(
   async ({ get }, starting: boolean, signal: AbortSignal) => {
@@ -138,20 +155,9 @@ export const startSlackConnectorOAuth$ = command(
         "This Slack connection link is invalid or expired. Please start again.",
       );
     }
-    const member = await set(
-      getMemberRoleAndUpdateCache$,
-      context.orgId,
-      context.userId,
-      signal,
-    );
-    if (
-      member.kind !== "member" ||
-      (context.flow === "install" && member.role !== "admin")
-    ) {
-      return failed(
-        "You do not have permission to connect this Slack workspace.",
-        context,
-      );
+    const member = await set(authorizeSlackOAuthMember$, context, signal);
+    if (member instanceof Response) {
+      return member;
     }
     const { resolved, client, scopes } = await set(
       resolveSlackOAuthMethod$,
@@ -189,7 +195,7 @@ export const startSlackConnectorOAuth$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return redirect(url.toString());
+    return noStoreRedirect(url.toString());
   },
 );
 
@@ -236,7 +242,7 @@ const storeInstallation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return installed.marketingRewardEventId;
+    return installed.getStartedTaskEventId;
   },
 );
 
@@ -286,20 +292,9 @@ const resolveSlackConnectorCallback$ = command(
         context,
       );
     }
-    const member = await set(
-      getMemberRoleAndUpdateCache$,
-      context.orgId,
-      context.userId,
-      signal,
-    );
-    if (
-      member.kind !== "member" ||
-      (context.flow === "install" && member.role !== "admin")
-    ) {
-      return failed(
-        "You do not have permission to connect this Slack workspace.",
-        context,
-      );
+    const member = await set(authorizeSlackOAuthMember$, context, signal);
+    if (member instanceof Response) {
+      return member;
     }
     const { resolved, client, scopes } = await set(
       resolveSlackOAuthMethod$,
@@ -365,12 +360,22 @@ const validateSlackWorkspace$ = command(
     const { context } = args;
     const db = set(writeDb$);
     if (!context.accountConnection) {
-      const [installation] = await db
-        .select({ orgId: slackOrgInstallations.orgId })
+      const installations = await db
+        .select({
+          slackWorkspaceId: slackOrgInstallations.slackWorkspaceId,
+          orgId: slackOrgInstallations.orgId,
+        })
         .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.slackWorkspaceId, args.workspaceId))
-        .limit(1);
+        .where(
+          or(
+            eq(slackOrgInstallations.slackWorkspaceId, args.workspaceId),
+            eq(slackOrgInstallations.orgId, context.orgId),
+          ),
+        );
       signal.throwIfAborted();
+      const installation = installations.find((row) => {
+        return row.slackWorkspaceId === args.workspaceId;
+      });
       if (
         (installation?.orgId && installation.orgId !== context.orgId) ||
         (context.flow !== "install" &&
@@ -382,30 +387,40 @@ const validateSlackWorkspace$ = command(
           context,
         );
       }
-      const [otherInstallation] = await db
-        .select({ id: slackOrgInstallations.slackWorkspaceId })
-        .from(slackOrgInstallations)
-        .where(eq(slackOrgInstallations.orgId, context.orgId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (otherInstallation && otherInstallation.id !== args.workspaceId) {
+      const otherInstallation = installations.find((row) => {
+        return (
+          row.orgId === context.orgId &&
+          row.slackWorkspaceId !== args.workspaceId
+        );
+      });
+      if (otherInstallation) {
         return failed(
           "Your organization is connected to a different Slack workspace.",
           context,
         );
       }
     }
-    const [connection] = await db
-      .select({ userId: slackOrgConnections.userId })
+    const connections = await db
+      .select({
+        userId: slackOrgConnections.userId,
+        slackUserId: slackOrgConnections.slackUserId,
+      })
       .from(slackOrgConnections)
       .where(
         and(
           eq(slackOrgConnections.slackWorkspaceId, args.workspaceId),
-          eq(slackOrgConnections.slackUserId, args.slackUserId),
+          context.accountConnection
+            ? eq(slackOrgConnections.slackUserId, args.slackUserId)
+            : or(
+                eq(slackOrgConnections.slackUserId, args.slackUserId),
+                eq(slackOrgConnections.userId, context.userId),
+              ),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
+    const connection = connections.find((row) => {
+      return row.slackUserId === args.slackUserId;
+    });
     if (connection && connection.userId !== context.userId) {
       return failed(
         "This Slack account is already connected to another user.",
@@ -415,17 +430,9 @@ const validateSlackWorkspace$ = command(
     if (context.accountConnection) {
       return null;
     }
-    const [currentConnection] = await db
-      .select({ slackUserId: slackOrgConnections.slackUserId })
-      .from(slackOrgConnections)
-      .where(
-        and(
-          eq(slackOrgConnections.slackWorkspaceId, args.workspaceId),
-          eq(slackOrgConnections.userId, context.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
+    const currentConnection = connections.find((row) => {
+      return row.userId === context.userId;
+    });
     if (
       currentConnection &&
       currentConnection.slackUserId !== args.slackUserId &&
@@ -493,65 +500,8 @@ function slackConnectionSuccess(
   if (context.reinstall) {
     url.searchParams.set("updated", "1");
   }
-  return redirect(url.toString());
+  return noStoreRedirect(url.toString());
 }
-
-const finishSlackAccountConnection$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: SlackConnectorOAuthContext;
-      readonly oauth: Awaited<
-        ReturnType<typeof exchangeSlackOAuthCodeForConnector>
-      >;
-    },
-    signal: AbortSignal,
-  ): Promise<Response> => {
-    const { context, oauth } = args;
-    const account = await set(
-      connectSlackAccount$,
-      {
-        orgId: context.orgId,
-        userId: context.userId,
-        workspaceId: oauth.teamId,
-        workspaceName: oauth.teamName,
-        slackUserId: oauth.userId,
-        replace: context.flow === "switch",
-      },
-      signal,
-    );
-    if (account.kind !== "ok") {
-      return failed(account.message, context);
-    }
-    await set(
-      publishSlackAdminSignal$,
-      { orgId: context.orgId, topic: "slack:changed" },
-      signal,
-    );
-    if (context.sourceWorkspaceId && context.channelId) {
-      waitUntil(
-        tapError(
-          set(notifySlackAccountConnected$, context, signal),
-          (error) => {
-            return L.warn("Failed to notify Slack connection", { error });
-          },
-        ),
-      );
-    }
-    waitUntil(
-      set(
-        notifyPendingSlackConnectWelcomes$,
-        {
-          orgId: context.orgId,
-          workspaceId: oauth.teamId,
-          userId: context.userId,
-        },
-        signal,
-      ),
-    );
-    return slackConnectionSuccess(context, oauth);
-  },
-);
 
 const promoteSlackAccountConnection$ = command(
   async (
@@ -577,10 +527,57 @@ const promoteSlackAccountConnection$ = command(
       },
       signal,
     );
-    if (account.kind !== "ok") {
-      return failed(account.message, context);
+    return account.kind === "ok" ? null : failed(account.message, context);
+  },
+);
+
+const finishSlackAccountConnection$ = command(
+  async (
+    { set },
+    args: {
+      readonly context: SlackConnectorOAuthContext;
+      readonly oauth: Awaited<
+        ReturnType<typeof exchangeSlackOAuthCodeForConnector>
+      >;
+    },
+    signal: AbortSignal,
+  ): Promise<Response> => {
+    const { context, oauth } = args;
+    const accountError = await set(
+      promoteSlackAccountConnection$,
+      args,
+      signal,
+    );
+    if (accountError) {
+      return accountError;
     }
-    return null;
+    await set(
+      publishOrgAdminSignal$,
+      { orgId: context.orgId, topic: "slack:changed" },
+      signal,
+    );
+    if (context.sourceWorkspaceId && context.channelId) {
+      waitUntil(
+        tapError(
+          set(notifySlackAccountConnected$, context, signal),
+          (error) => {
+            return L.warn("Failed to notify Slack connection", { error });
+          },
+        ),
+      );
+    }
+    waitUntil(
+      set(
+        notifyPendingSlackConnectWelcomes$,
+        {
+          orgId: context.orgId,
+          workspaceId: oauth.teamId,
+          userId: context.userId,
+        },
+        signal,
+      ),
+    );
+    return slackConnectionSuccess(context, oauth);
   },
 );
 
@@ -639,7 +636,7 @@ const connectSlackOAuthWorkspace$ = command(
       return accountError;
     }
     await set(
-      publishSlackAdminSignal$,
+      publishOrgAdminSignal$,
       { orgId: context.orgId, topic: "slack:changed" },
       signal,
     );
@@ -686,13 +683,13 @@ const finishSlackConnectorOAuth$ = command(
     );
     signal.throwIfAborted();
     if (context.flow === "install") {
-      const marketingRewardEventId = await set(
+      const getStartedTaskEventId = await set(
         storeInstallation$,
         { context, oauth },
         signal,
       );
-      if (marketingRewardEventId) {
-        waitUntil(set(refreshGetStartedTask$, marketingRewardEventId, signal));
+      if (getStartedTaskEventId) {
+        waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
       }
     }
     const connector = await set(
@@ -720,9 +717,9 @@ const finishSlackConnectorOAuth$ = command(
         context,
       );
     }
-    if (connector.marketingRewardEventId) {
+    if (connector.getStartedTaskEventId) {
       waitUntil(
-        set(refreshGetStartedTask$, connector.marketingRewardEventId, signal),
+        set(refreshGetStartedTask$, connector.getStartedTaskEventId, signal),
       );
     }
     if (context.accountConnection) {

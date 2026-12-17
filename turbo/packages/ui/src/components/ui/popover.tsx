@@ -41,21 +41,17 @@ PopoverClose.displayName = "PopoverClose";
 type PopoverPositionerProps = Pick<
   PopoverPrimitive.Positioner.Props,
   | "align"
-  | "alignOffset"
   | "anchor"
   | "collisionAvoidance"
-  | "collisionBoundary"
   | "collisionPadding"
-  | "disableAnchorTracking"
-  | "positionMethod"
   | "side"
   | "sideOffset"
-  | "sticky"
 >;
 
 type PopoverContentProps = PopoverPrimitive.Popup.Props &
   PopoverPositionerProps & {
     positionerClassName?: string;
+    keepMounted?: boolean;
     portalContainer?: PopoverPrimitive.Portal.Props["container"];
   };
 
@@ -63,42 +59,38 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
   (
     {
       align = "center",
-      alignOffset = 0,
       anchor,
       children,
       className,
       collisionAvoidance,
-      collisionBoundary,
       collisionPadding,
-      disableAnchorTracking,
       positionerClassName,
       portalContainer,
-      positionMethod = "fixed",
+      keepMounted,
       side = "bottom",
       sideOffset = 4,
-      sticky,
       ...props
     },
     ref,
   ) => {
     return (
-      <PopoverPrimitive.Portal container={portalContainer}>
+      <PopoverPrimitive.Portal
+        container={portalContainer}
+        keepMounted={keepMounted}
+      >
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (
               <PopoverPrimitive.Positioner
                 align={align}
-                alignOffset={alignOffset}
+                alignOffset={0}
                 anchor={anchor}
                 className={positionerClassName}
                 collisionAvoidance={collisionAvoidance}
-                collisionBoundary={collisionBoundary}
                 collisionPadding={padding}
-                disableAnchorTracking={disableAnchorTracking}
-                positionMethod={positionMethod}
+                positionMethod="fixed"
                 side={side}
                 sideOffset={sideOffset}
-                sticky={sticky}
               >
                 <PopoverPrimitive.Popup
                   ref={ref}
@@ -121,6 +113,26 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
   },
 );
 PopoverContent.displayName = "PopoverContent";
+
+function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="popover-header"
+      className={cn("flex flex-col gap-1 text-sm", className)}
+      {...props}
+    />
+  );
+}
+
+function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
+  return (
+    <PopoverPrimitive.Title
+      data-slot="popover-title"
+      className={cn("font-medium", className)}
+      {...props}
+    />
+  );
+}
 
 /**
  * An action row in a popover list. A popover that also hosts fields, a
@@ -195,6 +207,8 @@ export {
   Popover,
   PopoverTrigger,
   PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
   PopoverClose,
   PopoverItem,
   PopoverLabel,

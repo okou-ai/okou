@@ -52,13 +52,23 @@ export function presentationImageInstructions(
 export function presentationDeliveryInstructions(
   options: {
     readonly outputFormat?: PresentationOutputFormat;
+    readonly authoringFormat?: PresentationOutputFormat;
     readonly hostCommand?: string;
   } = {},
 ): readonly string[] {
   if (options.outputFormat === "pptx") {
+    const authoring =
+      options.authoringFormat === "html"
+        ? [
+            "- Author and verify the selected HTML template locally. Skip HTML hosting. Convert the checked deck with `okou presentation convert --input <output-dir>/index.html --out deck.pptx --verify --json`.",
+            "- Verification checks editable text only. Render `okou presentation screenshot --input deck.pptx --out <preview-dir>` and compare every page with the HTML. Fix layout or readability issues and reconvert. Report unresolved errors or unavailable conversion instead of substituting another output.",
+          ]
+        : [
+            "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
+            "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
+          ];
     return [
-      "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
-      "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
+      ...authoring,
       "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead.",
       "- Return the exact URL printed by the file delivery command.",
     ];

@@ -2,21 +2,6 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-struct SettingsRemoteDevicesSection: View {
-  let resources: RemoteDeviceResources
-  let webURL: URL
-
-  var body: some View {
-    Section {
-      NavigationLink {
-        RemoteDevicesView(resources: resources, webURL: webURL)
-      } label: {
-        OkouRowLabel("Remote devices", okouSymbol: "monitor")
-      }
-    }
-  }
-}
-
 struct RemoteDevicesView: View {
   let resources: RemoteDeviceResources
   let webURL: URL
@@ -103,27 +88,38 @@ private struct RemoteDevicePolicyMenu: View {
   var body: some View {
     let label = status(at: now)
     Menu {
-      ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
-        Button(policyTitle(policy)) { Task { await resources.apply(.policy(policy, device.id)) } }
+      Button("Require approval") { Task { await resources.apply(.control(nil, device.id)) } }
+      ForEach(device.availablePolicies, id: \.self) { policy in
+        Button(policyTitle(policy)) {
+          Task { await resources.apply(.control(policy, device.id)) }
+        }
       }
     } label: {
       label.font(.okou(.subheadline)).monospacedDigit()
     }
     .buttonStyle(.borderless)
-    .disabled(write?.saving == true)
+    .disabled(write?.saving == true || device.services?.isEmpty != false)
     .accessibilityLabel("Access for \(device.displayName)")
     .accessibilityValue(label)
-    .task(id: device.accessExpiresAt) {
-      guard device.accessAllowed, let expiry = device.accessExpiresAt else { return }
+    .task(id: deadline) {
+      guard let expiry = deadline else { return }
       let remaining = expiry.timeIntervalSinceNow
       if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
       if !Task.isCancelled { now = .now }
     }
   }
 
+  private var deadline: Date? {
+    device.control.compactMap(\.expiresAt).min()
+  }
+
   private func status(at date: Date) -> Text {
-    guard device.accessAllowed else { return Text("Off") }
-    guard let expiry = device.accessExpiresAt else { return Text("Always") }
+    let grants = device.control
+    guard !grants.isEmpty else { return Text("Off") }
+    let active = grants.filter { $0.action == "allow" && ($0.expiresAt ?? .distantFuture) > date }
+    if active.isEmpty { return Text("Off") }
+    if active.count != grants.count { return Text("Partial access") }
+    guard let expiry = deadline else { return Text("Always") }
     guard expiry > date else { return Text("Off") }
     return Text("until \(formatAccessUntil(expiry))")
   }
@@ -181,7 +177,7 @@ private struct RemoteDeviceDetailView: View {
         }
       }
       Section {
-        ForEach(device.connections, id: \.directoryKey) { connection in
+        ForEach(device.connections) { connection in
           VStack(alignment: .leading, spacing: OkouSpace.xs) {
             Text(verbatim: connection.displayName)
             Text(verbatim: connection.detail)
@@ -247,33 +243,15 @@ private func formatAccessUntil(_ date: Date) -> String {
 }
 
 extension ChatRemoteDevice {
-  /// The Web card's summary: distinct connection kinds, or that there are none.
   fileprivate var connectionSummary: String {
-    guard !connections.isEmpty else { return String(localized: "No connections") }
-    var kinds: [String] = []
-    for connection in connections where !kinds.contains(connection.kind.protocolName) {
-      kinds.append(connection.kind.protocolName)
-    }
-    return kinds.joined(separator: " · ")
+    connections.isEmpty ? String(localized: "No connections") : "Okou Desktop"
   }
 }
 
 extension ChatRemoteDevice.Connection {
-  fileprivate var directoryKey: String { "\(kind.rawValue):\(id)" }
-
-  /// The protocol, then when a paired Desktop or iPhone last checked in, as on the Web.
   fileprivate var detail: String {
-    guard let lastSeenAt else { return kind.protocolName }
+    guard let lastSeenAt else { return "Okou Desktop" }
     let lastSeen = lastSeenAt.formatted(.relative(presentation: .named))
-    return "\(kind.protocolName) · \(String(localized: "Last seen \(lastSeen)"))"
-  }
-}
-
-extension ChatRemoteDevice.Connection.Kind {
-  fileprivate var protocolName: String {
-    switch self {
-    case .desktop: "Okou Desktop"
-    case .ios: "iOS"
-    }
+    return "Okou Desktop · \(String(localized: "Last seen \(lastSeen)"))"
   }
 }

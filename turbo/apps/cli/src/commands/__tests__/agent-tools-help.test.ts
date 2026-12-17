@@ -67,10 +67,14 @@ describe("agent-facing operational CLI help", () => {
     const root = await helpFor(connectorCommand);
     expect(root).toContain("exact returned connectionId");
     expect(root).toContain("Diagnose the exact failed URL and method");
+    expect(root).toContain("Requesting approval does not grant access");
     expect(root).toContain(
       "Use provider OAuth scopes only in the provider's authorization flow",
     );
-    expect(root).toContain("exactly one access action");
+    expect(root).toContain(
+      "Web Chat permission requests require --callback-prompt",
+    );
+    expect(root).toContain("Use --batch-file for multiple permissions");
 
     const accounts = await helpFor(connectorCommand, ["account", "list"]);
     expect(accounts).toContain(
@@ -96,9 +100,12 @@ describe("agent-facing operational CLI help", () => {
     expect(check).toContain("omit query strings and fragments");
     expect(check).toContain("okou whoami --permissions");
     expect(check).toContain("missing_scope or needed");
+    expect(check).toContain(
+      "generating an approval link does not grant access",
+    );
 
     const request = await helpFor(connectorCommand, ["permission-request"]);
-    expect(request).toContain("do not use callbacks");
+    expect(request).toContain("Use one approval link per turn");
     expect(request).toContain("verbatim with all query parameters");
   });
 

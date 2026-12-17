@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -8,6 +9,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   createFeishuPublicInbox,
   expectFeishuFile,
@@ -44,6 +46,9 @@ test(
 
 async function chatAndReply(platform: FeishuPlatform) {
   const inbox = await createFeishuPublicInbox(context, platform);
+  await updateFeatureSwitchesForUser(context, inbox.admin, {
+    [FeatureSwitchKey.MarkdownHtmlPreview]: true,
+  });
   const prompt = "Review the pending release tasks";
   const incoming = inbox.message(prompt);
   inbox.history.chat.push(
@@ -60,11 +65,13 @@ async function chatAndReply(platform: FeishuPlatform) {
   );
   const execution = await inbox.receive(incoming);
   expect(execution.prompt).toContain(prompt);
-  expect(execution.appendSystemPrompt).toContain(
-    "The release is scheduled for Thursday",
-  );
-  expect(execution.appendSystemPrompt).toContain("The checklist is ready");
+  expect(execution.prompt).toContain("The release is scheduled for Thursday");
+  expect(execution.prompt).toContain("The checklist is ready");
   expect(execution.appendSystemPrompt).not.toContain(prompt);
+  expect(execution.appendSystemPrompt).not.toContain("html-preview");
+  expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+    "html-preview",
+  );
   expect(JSON.stringify(await inbox.projected(execution))).toContain(
     `"kind":"${platform}"`,
   );
@@ -129,13 +136,13 @@ async function mentionWithHistory(platform: FeishuPlatform) {
   });
   const execution = await inbox.receive(incoming);
   await incoming.deliver();
-  expect(execution.prompt).toBe("@Nova");
+  expect(execution.prompt.endsWith("@Nova")).toBeTruthy();
   expect(
     (await inbox.listed()).map(({ id }) => {
       return id;
     }),
   ).toStrictEqual([execution.runId]);
-  const note = execution.appendSystemPrompt ?? "";
+  const note = execution.prompt;
   expect(note).toContain("The recent release topic");
   expect(note).toContain("Thread root question");
   expect(note).toContain("schedule.txt");
@@ -209,8 +216,8 @@ test.each([
         thread: "omt_lark_recovery",
       }),
     );
-    expect(execution.prompt).toBe("@Nova Continue this topic");
-    const note = execution.appendSystemPrompt;
+    expect(execution.prompt.endsWith("@Nova Continue this topic")).toBeTruthy();
+    const note = execution.prompt;
     expect(note).toContain("Keep the original launch date");
     expect(note).toContain(
       rejected === "chat"
@@ -245,16 +252,14 @@ test(
         thread: "omt_unavailable_history",
       }),
     );
-    expect(execution.prompt).toBe("@Nova Review this update");
-    expect(execution.appendSystemPrompt).toContain(
+    expect(execution.prompt.endsWith("@Nova Review this update")).toBeTruthy();
+    expect(execution.prompt).toContain(
       "Chat history could not be loaded. Lark returned HTTP 400 (unknown reason)",
     );
-    expect(execution.appendSystemPrompt).toContain(
+    expect(execution.prompt).toContain(
       "Thread history could not be loaded. Lark returned HTTP 502 (unknown reason)",
     );
-    expect(execution.appendSystemPrompt).not.toContain(
-      "private upstream error page",
-    );
+    expect(execution.prompt).not.toContain("private upstream error page");
   },
 );
 
@@ -267,9 +272,7 @@ test(
       inbox.message("Start our first conversation"),
     );
     expect(execution.prompt).toBe("Start our first conversation");
-    expect(execution.appendSystemPrompt).not.toContain(
-      "history could not be loaded",
-    );
+    expect(execution.prompt).not.toContain("history could not be loaded");
   },
 );
 

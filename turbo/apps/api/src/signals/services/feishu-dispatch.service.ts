@@ -5,7 +5,6 @@ import {
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -22,19 +21,16 @@ import {
   parseFeishuMessageContent,
   type FeishuPromptFile,
 } from "../../lib/feishu-message-content";
+import { formatConversationContext } from "../../lib/integration-conversation-context";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { writeDb$ } from "../external/db";
 import {
   deliverFeishuMessage$,
   type FeishuHistoryMessage,
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
 import { buildFeishuConnectUrl } from "./feishu-connect-token";
-import {
-  feishuOrgChangedAdminReadPlan,
-  feishuOrgChangedUserIds,
-} from "./feishu-realtime.service";
+import { publishFeishuOrgChanged$ } from "./feishu-realtime.service";
 
 interface FeishuPromptContext {
   readonly text: string;
@@ -128,7 +124,6 @@ const replyNotice$ = command(
       readonly message: FeishuInboundMessage;
       readonly title: string;
       readonly text: string;
-      readonly kind?: "error" | "info" | "success" | "warning";
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -139,7 +134,7 @@ const replyNotice$ = command(
         outbound: buildFeishuNoticeMessage({
           title: args.title,
           text: args.text,
-          kind: args.kind,
+          kind: "success",
         }),
       },
       signal,
@@ -236,57 +231,33 @@ function historyMessageContext(
   };
 }
 
-function formatFeishuSenderBlock(message: FeishuHistoryMessage): string {
-  const parts = message.sender?.id ? [`id: ${message.sender.id}`] : [];
-  if (message.sender?.sender_name) {
-    parts.push(`name: ${message.sender.sender_name}`);
-  }
-  return `- SENDER: {${parts.join(", ")}}`;
-}
-
-function formatFeishuContextMessage(
-  message: FeishuHistoryMessage,
-  relativeIndex: number,
-  platform: FeishuPlatform,
-): FeishuPromptContext {
-  const context = historyMessageContext(message, platform);
-  return {
-    text: [
-      "---",
-      "",
-      `- RELATIVE_INDEX: ${relativeIndex}`,
-      formatFeishuSenderBlock(message),
-      "",
-      context.text,
-    ].join("\n"),
-    files: context.files,
-  };
-}
-
-const FEISHU_CONTEXT_PREAMBLE = [
-  "The messages below are from a Feishu conversation. When responding:",
-  "- Messages closer to RELATIVE_INDEX 0 are more recent — prioritize them.",
-].join("\n");
-
 function formatFeishuContext(
-  header: string,
+  contextType: "thread" | "channel",
   messages: readonly FeishuHistoryMessage[],
   platform: FeishuPlatform = "feishu",
 ): FeishuPromptContext {
   if (messages.length === 0) {
     return { text: "", files: [] };
   }
-  const totalMessages = messages.length;
-  const formattedMessages = messages.map((message, index) => {
-    return formatFeishuContextMessage(message, index - totalMessages, platform);
+  const contexts = messages.map((message) => {
+    return { message, context: historyMessageContext(message, platform) };
   });
   return {
-    text: `${header}\n\n${FEISHU_CONTEXT_PREAMBLE.replace("Feishu", FEISHU_PLATFORMS[platform].name)}\n\n${formattedMessages
-      .map((context) => {
-        return context.text;
-      })
-      .join("\n\n")}\n\n---`,
-    files: formattedMessages.flatMap((context) => {
+    text: formatConversationContext({
+      integration: FEISHU_PLATFORMS[platform].name,
+      contextType,
+      messages: contexts.map(({ message, context }) => {
+        return {
+          sender: {
+            id: message.sender?.id,
+            name: message.sender?.sender_name,
+          },
+          text: context.text,
+          files: [],
+        };
+      }),
+    }),
+    files: contexts.flatMap(({ context }) => {
       return context.files;
     }),
   };
@@ -314,11 +285,7 @@ export function formatFeishuConversationHistory(
     return { text: "", files: [] };
   }
   if (current.chatType === "p2p") {
-    return formatFeishuContext(
-      `# ${FEISHU_PLATFORMS[current.platform ?? "feishu"].name} Thread Context`,
-      messages.slice(-30),
-      current.platform,
-    );
+    return formatFeishuContext("thread", messages.slice(-30), current.platform);
   }
 
   const threadKeys = new Set(
@@ -364,12 +331,12 @@ export function formatFeishuConversationHistory(
     })
     .slice(-10);
   const recentContext = formatFeishuContext(
-    "# Recent Channel Messages",
+    "channel",
     recentChat,
     current.platform,
   );
   const threadContext = formatFeishuContext(
-    `# ${FEISHU_PLATFORMS[current.platform ?? "feishu"].name} Thread Context`,
+    "thread",
     threadMessages,
     current.platform,
   );
@@ -437,56 +404,6 @@ export function feishuMessageReceivedCondition(installationId: string) {
   );
 }
 
-const publishFeishuDisconnect$ = command(
-  async ({ get }, args: ConnectedCommandArgs) => {
-    const plan = feishuOrgChangedAdminReadPlan(args.installation.orgId);
-    const admins = await get(db$)
-      .select(plan.columns)
-      .from(orgMembersCache)
-      .where(plan.condition);
-    const userIds = feishuOrgChangedUserIds(
-      admins,
-      args.installation.ownerUserId,
-      [args.connection.userId],
-    );
-    if (userIds.length > 0) {
-      await publishUserSignal(userIds, "feishu:changed");
-    }
-  },
-);
-
-const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
-  { set },
-  args: ConnectedCommandArgs,
-  signal: AbortSignal,
-): Promise<void> {
-  const db = set(writeDb$);
-  signal.throwIfAborted();
-  await db.execute(
-    feishuCommandDisconnectSql({
-      orgId: args.connection.orgId,
-      userId: args.connection.userId,
-      installationId: args.message.installationId,
-      memberId: args.connection.id,
-      memberConnectorId: args.connection.connectorId,
-      feishuOpenId: args.message.openId,
-    }),
-  );
-  signal.throwIfAborted();
-  await set(publishFeishuDisconnect$, args);
-  signal.throwIfAborted();
-  await set(
-    replyNotice$,
-    {
-      message: args.message,
-      title: "Disconnected",
-      text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account has been disconnected and its agent access has been revoked.`,
-      kind: "success",
-    },
-    signal,
-  );
-});
-
 const handleConnectedCommand$ = command(
   async (
     { set },
@@ -515,14 +432,40 @@ const handleConnectedCommand$ = command(
             message: args.message,
             title: "Already connected",
             text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account is already connected to ${BRAND_PRESENTATION.brandName}. Send a task to start working with your agent.`,
-            kind: "success",
           },
           signal,
         );
         return;
       }
       case "disconnect": {
-        await set(handleDisconnectCommand$, args, signal);
+        const db = set(writeDb$);
+        signal.throwIfAborted();
+        await db.execute(
+          feishuCommandDisconnectSql({
+            orgId: args.connection.orgId,
+            userId: args.connection.userId,
+            installationId: args.message.installationId,
+            memberId: args.connection.id,
+            memberConnectorId: args.connection.connectorId,
+            feishuOpenId: args.message.openId,
+          }),
+        );
+        signal.throwIfAborted();
+        await set(publishFeishuOrgChanged$, {
+          orgId: args.installation.orgId,
+          ownerUserId: args.installation.ownerUserId,
+          additionalUserIds: [args.connection.userId],
+        });
+        signal.throwIfAborted();
+        await set(
+          replyNotice$,
+          {
+            message: args.message,
+            title: "Disconnected",
+            text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account has been disconnected and its agent access has been revoked.`,
+          },
+          signal,
+        );
         return;
       }
       default: {

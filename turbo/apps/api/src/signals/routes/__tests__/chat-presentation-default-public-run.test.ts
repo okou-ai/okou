@@ -80,11 +80,7 @@ async function finish(execution: RunnerExecutionInput, failed = false) {
       ...(failed
         ? { error: "Presentation draft failed to render" }
         : {
-            completion: {
-              cliAgentType: execution.cliAgentType,
-              cliAgentSessionId: `presentation-${execution.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           }),
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
@@ -150,7 +146,7 @@ test(
       const execution = await scene.owner.executionInput(run.runId);
       expect(execution.prompt).toContain(pptx);
       expect(execution.appendSystemPrompt).toContain(
-        "the current message's explicit format (including its selected template format) wins",
+        "Honor explicit format and templates",
       );
       await finish(execution);
     }
@@ -335,11 +331,7 @@ test(
         {
           runId: paid.run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: paid.execution.cliAgentType,
-            cliAgentSessionId: paid.run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${paid.execution.sandboxToken}` },
         [200],
@@ -363,7 +355,7 @@ test(
         OKOU_FREE_PRESENTATION_SLIDE_LIMIT: "12",
       });
       expect(free.execution.appendSystemPrompt).toContain(
-        "A presentation may have at most 12 slides",
+        "above 12 slides stop before planning",
       );
       expect(free.execution.appendSystemPrompt).toContain(
         "okou upgrade pro --presentation-limit",

@@ -306,28 +306,6 @@ function immediateInputError(
   return undefined;
 }
 
-function immediateSlackInputError(
-  file: SlackFile,
-  contentType: string,
-): CanonicalInputError | undefined {
-  const immediateError = immediateInputError(
-    contentType,
-    file.size,
-    MAX_SLACK_FILE_SIZE_BYTES,
-  );
-  if (immediateError) {
-    return immediateError;
-  }
-  if (!file.url_private_download) {
-    return {
-      code: "missing-download-url",
-      message: "Slack did not provide a private download URL",
-      retryable: true,
-    };
-  }
-  return undefined;
-}
-
 function canonicalInputResponseContentType(
   response: Response,
   declaredContentType: string,
@@ -446,46 +424,6 @@ const findInputFileRow$ = command(
   },
 );
 
-const ensureInputFileRow$ = command(
-  async (
-    { set },
-    args: CanonicalInputFileArgs & { readonly id: string },
-    signal: AbortSignal,
-  ): Promise<InputFileRow> => {
-    const existing = await set(
-      findInputFileRow$,
-      { id: args.id, userId: args.userId },
-      signal,
-    );
-    if (existing) {
-      return existing;
-    }
-    const location = await set(
-      allocatePrivateArtifact$,
-      {
-        id: args.id,
-        userId: args.userId,
-        orgId: args.orgId,
-        filename: args.filename,
-        contentType: args.contentType,
-        size: args.size ?? 0,
-      },
-      signal,
-    );
-    return {
-      id: location.id,
-      orgId: args.orgId,
-      ownerUserId: args.userId,
-      storageKey: location.key,
-      filename: args.filename,
-      contentType: args.contentType,
-      sizeBytes: null,
-      checksumSha256: null,
-      deletedAt: null,
-    };
-  },
-);
-
 /** Read and upload the provider response; no database mutation occurs here. */
 export const storeCanonicalInputFile$ = command(
   async (
@@ -594,7 +532,10 @@ export const completeCanonicalInputFile$ = command(
 export const prepareCanonicalInputFile$ = command(
   async (
     { set },
-    args: CanonicalInputFileArgs & { readonly maxBytes?: number },
+    args: CanonicalInputFileArgs & {
+      readonly maxBytes?: number;
+      readonly validateBeforeImport?: () => CanonicalInputError | undefined;
+    },
     signal: AbortSignal,
   ): Promise<PreparedCanonicalInputFile> => {
     const id = deterministicInputFileId(args.userId, args.scope, args.key);
@@ -641,11 +582,9 @@ export const prepareCanonicalInputFile$ = command(
       };
     }
     const maxBytes = args.maxBytes ?? MAX_INPUT_FILE_SIZE_BYTES;
-    const immediateError = immediateInputError(
-      args.contentType,
-      args.size,
-      maxBytes,
-    );
+    const immediateError =
+      immediateInputError(args.contentType, args.size, maxBytes) ??
+      args.validateBeforeImport?.();
     if (immediateError) {
       return {
         kind: "complete",
@@ -659,7 +598,33 @@ export const prepareCanonicalInputFile$ = command(
         },
       };
     }
-    const asset = await set(ensureInputFileRow$, { ...args, id }, signal);
+    let asset: InputFileRow;
+    if (existing) {
+      asset = existing;
+    } else {
+      const location = await set(
+        allocatePrivateArtifact$,
+        {
+          id,
+          userId: args.userId,
+          orgId: args.orgId,
+          filename: args.filename,
+          contentType: args.contentType,
+        },
+        signal,
+      );
+      asset = {
+        id: location.id,
+        orgId: args.orgId,
+        ownerUserId: args.userId,
+        storageKey: location.key,
+        filename: args.filename,
+        contentType: args.contentType,
+        sizeBytes: null,
+        checksumSha256: null,
+        deletedAt: null,
+      };
+    }
     if (asset.sizeBytes !== null) {
       return {
         kind: "complete",
@@ -693,65 +658,6 @@ type PreparedSlackInput =
       readonly download: { readonly url: string; readonly botToken: string };
     };
 
-const buildSlackInputImportPlan$ = command(
-  async (
-    { set },
-    args: CanonicalSlackInputFileArgs & {
-      readonly id: string;
-      readonly fileId: string;
-      readonly filename: string;
-      readonly contentType: string;
-      readonly downloadUrl: string;
-      readonly botToken: string;
-    },
-    signal: AbortSignal,
-  ): Promise<PreparedSlackInput> => {
-    const asset = await set(
-      ensureInputFileRow$,
-      {
-        ...args,
-        source: "slack",
-        scope: "slack-input",
-        key: args.fileId,
-        externalId: args.fileId,
-        size: args.file.size,
-        provenance: {
-          provider: "slack",
-          workspaceId: args.workspaceId,
-          channelId: args.channelId,
-          messageTs: args.messageTs,
-          externalFileId: args.fileId,
-        },
-      },
-      signal,
-    );
-    if (asset.sizeBytes !== null) {
-      return {
-        kind: "complete",
-        asset: {
-          assetId: asset.id,
-          filename: asset.filename,
-          contentType: asset.contentType,
-          size: asset.sizeBytes,
-          status: "ready",
-          slackFileId: args.fileId,
-        },
-      };
-    }
-    return {
-      kind: "import",
-      slackFileId: args.fileId,
-      plan: {
-        asset,
-        userId: args.userId,
-        contentType: args.contentType,
-        maxBytes: MAX_SLACK_FILE_SIZE_BYTES,
-      },
-      download: { url: args.downloadUrl, botToken: args.botToken },
-    };
-  },
-);
-
 const prepareCanonicalSlackInputFile$ = command(
   async (
     { set },
@@ -764,103 +670,64 @@ const prepareCanonicalSlackInputFile$ = command(
     }
     const filename = slackFileFilename(args.file);
     const contentType = canonicalInputContentType(filename, args.file.mimetype);
-    const id = deterministicInputFileId(args.userId, "slack-input", fileId);
-    const existing = await set(
-      findInputFileRow$,
-      { id, userId: args.userId },
-      signal,
-    );
-    if (
-      existing &&
-      existing.deletedAt === null &&
-      existing.sizeBytes !== null
-    ) {
-      return {
-        kind: "complete",
-        asset: {
-          assetId: existing.id,
-          filename: existing.filename,
-          contentType: existing.contentType,
-          size: existing.sizeBytes,
-          status: "ready",
-          slackFileId: fileId,
-        },
-      };
-    }
-    if (
-      existing &&
-      existing.deletedAt !== null &&
-      existing.sizeBytes === null
-    ) {
-      return {
-        kind: "complete",
-        asset: {
-          assetId: existing.id,
-          filename: existing.filename,
-          contentType: existing.contentType,
-          size: 0,
-          status: "failed",
-          error: {
-            code: "import-failed",
-            message: "File could not be imported",
-            retryable: false,
-          },
-          slackFileId: fileId,
-        },
-      };
-    }
-
-    const immediateError = immediateSlackInputError(args.file, contentType);
-    if (immediateError) {
-      return {
-        kind: "complete",
-        asset: {
-          assetId: id,
-          filename,
-          contentType,
-          size: args.file.size ?? 0,
-          status: "failed",
-          error: immediateError,
-          slackFileId: fileId,
-        },
-      };
-    }
-    if (!args.botToken) {
-      return {
-        kind: "complete",
-        asset: {
-          assetId: id,
-          filename,
-          contentType,
-          size: args.file.size ?? 0,
-          status: "failed",
-          error: {
-            code: "slack-auth-unavailable",
-            message: "Slack is not connected, so this file cannot be imported",
-            retryable: true,
-          },
-          slackFileId: fileId,
-        },
-      };
-    }
-    const downloadUrl = args.file.url_private_download;
-    if (!downloadUrl) {
-      throw new Error("Canonical Slack input download URL is missing");
-    }
-
-    return await set(
-      buildSlackInputImportPlan$,
+    const prepared = await set(
+      prepareCanonicalInputFile$,
       {
-        ...args,
-        id,
-        fileId,
+        userId: args.userId,
+        orgId: args.orgId,
+        chatThreadId: args.chatThreadId,
+        source: "slack",
+        scope: "slack-input",
+        key: fileId,
+        externalId: fileId,
+        provenance: {
+          provider: "slack",
+          workspaceId: args.workspaceId,
+          channelId: args.channelId,
+          messageTs: args.messageTs,
+          externalFileId: fileId,
+        },
         filename,
         contentType,
-        downloadUrl,
-        botToken: args.botToken,
+        size: args.file.size,
+        maxBytes: MAX_SLACK_FILE_SIZE_BYTES,
+        validateBeforeImport: () => {
+          if (!args.file.url_private_download) {
+            return {
+              code: "missing-download-url",
+              message: "Slack did not provide a private download URL",
+              retryable: true,
+            };
+          }
+          if (!args.botToken) {
+            return {
+              code: "slack-auth-unavailable",
+              message:
+                "Slack is not connected, so this file cannot be imported",
+              retryable: true,
+            };
+          }
+          return undefined;
+        },
       },
       signal,
     );
+    if (prepared.kind === "complete") {
+      return {
+        kind: "complete",
+        asset: { ...prepared.asset, slackFileId: fileId },
+      };
+    }
+    const downloadUrl = args.file.url_private_download;
+    if (!downloadUrl || !args.botToken) {
+      throw new Error("Canonical Slack input download URL is missing");
+    }
+    return {
+      kind: "import",
+      slackFileId: fileId,
+      plan: prepared.plan,
+      download: { url: downloadUrl, botToken: args.botToken },
+    };
   },
 );
 
@@ -987,7 +854,6 @@ export const preparePublishedImFile$ = command(
         orgId: args.orgId,
         filename: args.filename,
         contentType: args.contentType,
-        size: args.size,
         purpose: "artifact",
         ...(args.runId !== null ? { runId: args.runId } : {}),
         ...(args.checksumSha256 !== undefined
@@ -1002,7 +868,6 @@ export const preparePublishedImFile$ = command(
         location.key,
         args.contentType,
         {
-          usePublicEndpoint: true,
           metadata: location.metadata,
         },
         signal,
@@ -1027,11 +892,7 @@ export type FinalizedPublishedImFileResult =
     }
   | {
       readonly ok: false;
-      readonly code:
-        | "NOT_FOUND"
-        | "INVALID_FILE"
-        | "STORAGE_UNAVAILABLE"
-        | "storage-verification-failed";
+      readonly code: "NOT_FOUND" | "INVALID_FILE" | "STORAGE_UNAVAILABLE";
       readonly message: string;
     };
 

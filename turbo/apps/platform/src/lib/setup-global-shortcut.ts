@@ -1,5 +1,6 @@
 import { matchShortcut, isEditableTarget } from "@okouai/ui";
 import { onDomEventFn } from "../signals/utils.ts";
+import { captureKeyboardShortcut } from "./posthog.ts";
 
 type GlobalShortcutCallback = (e: KeyboardEvent) => void | Promise<void>;
 
@@ -13,7 +14,6 @@ export type GlobalShortcutBindings = Record<string, GlobalShortcutBinding>;
 
 interface GlobalShortcutSetupOptions {
   readonly doc?: Document;
-  readonly shouldHandleEvent?: (e: KeyboardEvent) => boolean;
 }
 
 function hasOpenDialog(doc: Document): boolean {
@@ -45,8 +45,7 @@ export function setupGlobalShortcut(
           node.dataset.browserSessionCdpViewer !== undefined
         );
       }) ||
-      hasOpenDialog(doc) ||
-      options.shouldHandleEvent?.(e) === false
+      hasOpenDialog(doc)
     ) {
       return;
     }
@@ -60,6 +59,9 @@ export function setupGlobalShortcut(
         }
         e.preventDefault();
         e.stopPropagation();
+        if (!e.repeat) {
+          captureKeyboardShortcut(shortcut);
+        }
         return binding.run(e);
       }
     }

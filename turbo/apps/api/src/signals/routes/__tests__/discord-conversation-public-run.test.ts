@@ -151,11 +151,7 @@ async function completeDiscordRun(
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `discord-context-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
@@ -211,7 +207,7 @@ test(
     expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
     expect(execution.prompt).toContain("Summarize the release decisions");
-    const history = execution.appendSystemPrompt ?? "";
+    const [history = ""] = execution.prompt.split("# Current message\n");
     expect(history.match(/Decision \d{2}/gu)).toStrictEqual(
       Array.from({ length: 10 }, (_, index) => {
         return `Decision ${String(index + 2).padStart(2, "0")}`;
@@ -289,10 +285,8 @@ test(
     };
     expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
-    expect(execution.appendSystemPrompt).toContain(
-      "Approved rollback checklist",
-    );
-    expect(execution.appendSystemPrompt).not.toMatch(
+    expect(execution.prompt).toContain("Approved rollback checklist");
+    expect(execution.prompt).not.toMatch(
       /Unavailable parent discussion|Unrelated team draft/u,
     );
     await completeDiscordRun(execution);
@@ -446,11 +440,7 @@ async function completeInLockedThread(moderator: boolean) {
       runId: execution.runId,
       exitCode: 0,
       lastEventSequence: 1,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `discord-native-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     headers,
     [200],
@@ -560,9 +550,9 @@ test(
     expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
     expect(execution.prompt).toContain(prompt);
-    const [parentHistory, threadHistory] = (
-      execution.appendSystemPrompt ?? ""
-    ).split("# Discord Thread Context");
+    const [parentHistory, threadHistory] = execution.prompt.split(
+      "# Discord Thread Context",
+    );
     expect(parentHistory).toContain("# Recent Channel Messages");
     expect(parentHistory?.match(/Prior planning \d{2}/gu)).toHaveLength(10);
     expect(threadHistory?.match(/- RELATIVE_INDEX: -\d+/gu)).toHaveLength(100);
@@ -809,11 +799,7 @@ async function modelDefaultInbox() {
         runId: execution.runId,
         exitCode: 0,
         lastEventSequence: 1,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discord-model-${execution.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       headers,
       [200],
@@ -982,11 +968,7 @@ test(
       {
         runId: next.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "codex",
-          cliAgentSessionId: `discord-codex-${next.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
@@ -1017,7 +999,13 @@ test(
     });
     expect(prior).toMatchObject({ selectedModel: "claude-fable-5-1" });
     expect(threadIdOf(next)).toBe(threadId);
-    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(next).toMatchObject({ continueSession: false });
+    expect(next.prompt.split("\n\n")).toStrictEqual([
+      expect.stringContaining(
+        "okou chat messages --output-dir /tmp/okou-chat-history",
+      ),
+      "Check the rollback steps too",
+    ]);
     expect(executionEnvironment(next)).toMatchObject({
       OPENAI_MODEL: "gpt-6-astra",
       OKOU_CODEX_SERVICE_TIER: "fast",
@@ -1093,11 +1081,7 @@ test(
       {
         runId: next.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "codex",
-          cliAgentSessionId: `discord-codex-${next.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
@@ -1105,7 +1089,13 @@ test(
     await flushWaitUntilForTest();
 
     expect(threadIdOf(next)).toBe(threadId);
-    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(next).toMatchObject({ continueSession: false });
+    expect(next.prompt.split("\n\n")).toStrictEqual([
+      expect.stringContaining(
+        "okou chat messages --output-dir /tmp/okou-chat-history",
+      ),
+      "Check the rollback steps too",
+    ]);
     expect(next.cliAgentType).toBe("codex");
     expect(executionEnvironment(next)).toMatchObject({
       OPENAI_MODEL: "gpt-6-astra",
@@ -1167,11 +1157,7 @@ test(
         runId: firstRun.runId,
         exitCode: 0,
         lastEventSequence: 1,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discord-moved-dm-${firstRun.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       firstHeaders,
       [200],
@@ -1217,11 +1203,7 @@ test(
       runId: secondRun.runId,
       exitCode: 0,
       lastEventSequence: 1,
-      completion: {
-        cliAgentType: "claude-code" as const,
-        cliAgentSessionId: `discord-moved-dm-${secondRun.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only" as const,
-      },
+      completion: {},
     };
     await callbacks.requestAgentComplete(completionBody, secondHeaders, [200]);
     await flushWaitUntilForTest();

@@ -1,3 +1,6 @@
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
@@ -16,10 +19,6 @@ import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artif
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import {
-  cronProjectChatEventSearchContract,
-  cronSnapshotChatEventsContract,
-} from "@okouai/api-contracts/contracts/cron";
 import {
   chatThreadByIdContract,
   chatThreadEventsContract,
@@ -58,8 +57,6 @@ import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
-import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
-import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { runnersRoutes } from "../runners";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -88,6 +85,7 @@ const app = setupApp({
   context,
   routes: [
     ...sharedThreadRoutes,
+    ...artifactFavoritesRoutes,
     ...artifactAccessRoutes,
     ...artifactCatalogRoutes,
     ...artifactReferenceRoutes,
@@ -461,11 +459,7 @@ async function setupProMember(options?: {
               body: {
                 runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType: run.cliAgentType,
-                  cliAgentSessionId: run.threadId,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200, 404],
@@ -549,11 +543,7 @@ async function setupProMember(options?: {
         body: {
           runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: run.cliAgentType,
-            cliAgentSessionId: run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -888,17 +878,9 @@ describe("shared-thread-artifacts", () => {
   );
 
   it(
-    "shared-thread-artifacts-028 shares an archived workspace path without requiring a matching artifact",
+    "shared-thread-artifacts-028 shares a workspace path without requiring a matching artifact",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const operator = await setupApp({
-        context,
-        routes: [
-          ...cronProjectChatEventSearchRoutes,
-          ...cronSnapshotChatEventsRoutes,
-        ],
-        isolatePg: true,
-      });
       const { member, sendVisibleMessage } = await setupProMember();
       const path = "Reports/artifacts/ab12cd34ef.pdf";
       const msg = await sendVisibleMessage(member, `@${path}`, undefined, [
@@ -909,22 +891,7 @@ describe("shared-thread-artifacts", () => {
           entryKind: "file",
         },
       ]);
-      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
-      await accept(
-        operator(cronProjectChatEventSearchContract).project({ headers }),
-        [200],
-      );
-      const archived = await accept(
-        operator(cronSnapshotChatEventsContract).snapshot({ headers }),
-        [200],
-      );
-      expect(archived.body.snapshots).toBe(1);
-
-      // A partial selection reads the archived prefix plus the current tail.
-      const messages = await shareAndRead(member, msg.threadId, [
-        msg.eventId,
-        randomUUID(),
-      ]);
+      const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
       expect(messages[0]?.content).toBe(`@${path}`);
     },
   );
@@ -1116,6 +1083,39 @@ describe("shared-thread-artifacts", () => {
       );
       expect(firstLink).not.toBe(secondLink);
 
+      const favorites = app(artifactFavoritesContract);
+      const relations: string[] = [];
+      for (const share of [firstShare, secondShare]) {
+        const added = await accept(
+          favorites.create({
+            headers: signIn(member),
+            body: { url: `https://app.okou.ai/share/threads/${share.body.id}` },
+          }),
+          [200],
+        );
+        relations.push(added.body.artifactId);
+      }
+      const listed = await accept(
+        favorites.list({ headers: signIn(member), query: {} }),
+        [200],
+      );
+      expect(listed.body.favorites).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            artifactId: relations[0],
+            artifact: expect.objectContaining({
+              sharedThreadId: firstShare.body.id,
+            }),
+          }),
+          expect.objectContaining({
+            artifactId: relations[1],
+            artifact: expect.objectContaining({
+              sharedThreadId: secondShare.body.id,
+            }),
+          }),
+        ]),
+      );
+
       await accept(
         shares.delete({
           headers: signIn(member),
@@ -1123,6 +1123,21 @@ describe("shared-thread-artifacts", () => {
         }),
         [204],
       );
+
+      const remaining = await accept(
+        favorites.list({ headers: signIn(member), query: {} }),
+        [200],
+      );
+      expect(
+        remaining.body.favorites.find((row) => {
+          return row.artifactId === relations[0];
+        })?.artifact,
+      ).toBeNull();
+      expect(
+        remaining.body.favorites.find((row) => {
+          return row.artifactId === relations[1];
+        })?.artifact,
+      ).toMatchObject({ sharedThreadId: secondShare.body.id });
 
       await accept(
         shares.get({
@@ -1679,6 +1694,7 @@ describe("shared-thread-artifacts", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
+      installArtifactStorageHttp(context);
       const host = createHostBddApi(context);
       const bodies = new Map([
         ["/index.html", "<h1>Snapshot home</h1>"],
@@ -1750,6 +1766,9 @@ describe("shared-thread-artifacts", () => {
           file.path,
         );
         expect(file.size).toBe(Buffer.byteLength(bodies.get(file.path)!));
+        expect(file.sha256).toBe(
+          hostedTextFile(file.path, bodies.get(file.path)!).sha256,
+        );
       }
       await accept(
         app(artifactAccessContract).updateVisibility({

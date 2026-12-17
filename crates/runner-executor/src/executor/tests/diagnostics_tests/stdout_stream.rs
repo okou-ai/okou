@@ -48,6 +48,33 @@ async fn drain_stdout_writes_chunks_to_file() {
 }
 
 #[tokio::test]
+async fn memory_hint_survives_split_completion_markers() {
+    use guest_contracts::stdout_framing::{CompletionOwner, MEMORY_PUBLISHED_MARKER};
+    let dir = tempfile::tempdir().unwrap();
+    for owner in [CompletionOwner::Guest, CompletionOwner::Runner] {
+        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        let bytes = [MEMORY_PUBLISHED_MARKER.as_bytes(), owner.marker()].concat();
+        for chunk in bytes.chunks(5) {
+            tx.try_send(ProcessOutputChunk {
+                bytes: chunk.to_vec(),
+                truncated: false,
+            })
+            .unwrap();
+        }
+        drop(tx);
+        let report = drain_stdout_to_file(
+            rx,
+            dir.path().join("stdout.log"),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(report.memory_published);
+        assert_eq!(report.completion_owner, Some(owner));
+    }
+}
+
+#[tokio::test]
 async fn drain_stdout_reports_truncated_chunk_without_changing_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stdout.log");

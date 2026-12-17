@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -e
+set -eo pipefail
+umask 077
 
 # Sync all environment variables from .env.local.tpl files using 1Password CLI
 #
@@ -87,7 +88,24 @@ provision_ssh_key() {
   echo "  ✓ SSH key written to ${key_path}"
 }
 
-# --- Main ---
+# Preserve the per-workspace Runner identity when refreshing the templates.
+# The template placeholder must never authenticate a public development tunnel.
+runner_secret=""
+if [[ -f "$SCRIPTS_ENV_LOCAL" ]]; then
+  runner_secret=$(sed -n 's/^OFFICIAL_RUNNER_SECRET=//p' "$SCRIPTS_ENV_LOCAL")
+fi
+if [[ ! "$runner_secret" =~ ^[[:xdigit:]]{64}$ || "$runner_secret" =~ ^0+$ ]]; then
+  runner_secret=$(openssl rand -hex 32)
+fi
+
 sync_with_1password
+sed -i -f - "$API_ENV_LOCAL" "$SCRIPTS_ENV_LOCAL" <<<"s/^OFFICIAL_RUNNER_SECRET=.*/OFFICIAL_RUNNER_SECRET=$runner_secret/"
 configure_runner_group
+# Personal endpoints and scoped credentials survive regenerated .env.local files.
+api_overrides="$PROJECT_ROOT/turbo/apps/api/.env.dev.local"
+if [[ -f "$api_overrides" ]]; then
+  op inject -i "$api_overrides" | node "$SCRIPT_DIR/sync-api-env.mjs"
+else
+  node "$SCRIPT_DIR/sync-api-env.mjs" </dev/null
+fi
 provision_ssh_key

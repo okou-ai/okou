@@ -54,7 +54,7 @@ export function auditEventPayloadSql(args: {
   readonly accountId?: string | SQLWrapper;
   readonly deviceId?: string | null | SQLWrapper;
   readonly connectionId?: string | SQLWrapper;
-  readonly connectionKind?: "ssh" | "vnc" | "desktop" | "ios";
+  readonly connectionKind?: "ssh" | "vnc" | "desktop";
   readonly threadId?: string | null | SQLWrapper;
   readonly runId?: string | null | SQLWrapper;
   readonly sessionId?: string | null | SQLWrapper;
@@ -118,7 +118,11 @@ export function auditEventSql(
     );
   }
   if (
+    args.action === "connection.node_added" ||
+    args.action === "connection.node_removed" ||
+    args.action === "connection.node_shared" ||
     args.action === "account.connected" ||
+    args.action === "account.default_changed" ||
     args.action === "account.disconnected"
   ) {
     return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
@@ -129,6 +133,11 @@ export function auditEventSql(
   }
   const details = args.details ?? sql`'{}'::jsonb`;
   switch (args.action) {
+    case "device.access_limit_changed":
+    case "verification.checked":
+    case "connection.accessed": {
+      return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
+    }
     case "permission.changed": {
       return sql`CASE WHEN EXISTS (
         SELECT 1 FROM jsonb_array_elements(${details}->'permissions') AS grant_detail
@@ -153,7 +162,6 @@ export function auditEventSql(
 export function connectorAccountAuditSql(
   action: AuditAction | SQLWrapper,
   options?: {
-    readonly threadId?: string;
     readonly details?: SQLWrapper;
     readonly sourceEventId?: string;
   },
@@ -166,7 +174,6 @@ export function connectorAccountAuditSql(
     connectorSlug: connectors.connectorSlug,
     customConnectorId: connectors.customConnectorId,
     accountId: connectors.id,
-    threadId: options?.threadId,
     sourceEventId: options?.sourceEventId,
     details:
       options?.details ??
@@ -189,10 +196,11 @@ export function remoteConnectionAuditSql(
     readonly createdAt?: SQLWrapper;
     readonly credentialId?: SQLWrapper;
   },
-  kind: "ssh" | "vnc" | "desktop" | "ios",
+  kind: "ssh" | "vnc" | "desktop",
   action: AuditAction | SQLWrapper,
+  when?: SQLWrapper,
 ) {
-  return auditEventSql({
+  const event = auditEventSql({
     orgId: table.orgId,
     userId: table.userId,
     type: "remote_device",
@@ -206,4 +214,9 @@ export function remoteConnectionAuditSql(
       credentialId: table.credentialId,
     }),
   });
+  return when
+    ? sql`CASE WHEN ${when} THEN ${event} END`.mapWith(
+        nullableDriverValueDecoder(pgTextDecoder),
+      )
+    : event;
 }

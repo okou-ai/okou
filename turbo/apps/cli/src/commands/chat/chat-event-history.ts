@@ -20,6 +20,7 @@ import {
 
 import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import {
+  MEMBER_MEMORY_DIR,
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
@@ -41,9 +42,10 @@ const SNAPSHOT_FILE_PATTERN = /^snapshot-to-(\d+)\.ndjson$/;
 const EVENT_FILE_PATTERN = /^event-SEQ_ID_(\d+)\.json$/;
 const CACHE_FORMAT_FILE = ".okou-chat-event-schema-version";
 const CHAT_HISTORY_OUTPUT_EXAMPLE = "/tmp/okou-chat-history";
-// Every Run saves these roots as the member's memory, so raw history synced
-// into one would be persisted and reloaded as memory in later Runs.
+// Keep exported history outside member Memory, including the Codex alias
+// and directories reserved for Memory in retained Homes.
 const AGENT_MEMORY_ROOTS = [
+  MEMBER_MEMORY_DIR,
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,

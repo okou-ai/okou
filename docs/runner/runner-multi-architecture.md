@@ -22,10 +22,10 @@ mapping.
 `.github/scripts/runner/runner-image-target.sh` is the implementation source of truth
 for supported runner targets and derived metadata.
 
-| Host `uname -m` | Rust target triple           | Cache suffix   | Release asset suffix | Release asset                      |
-| --------------- | ---------------------------- | -------------- | -------------------- | ---------------------------------- |
-| `aarch64`       | `aarch64-unknown-linux-musl` | `aarch64-musl` | `aarch64-linux`      | `runner-v${VERSION}-aarch64-linux` |
-| `x86_64`        | `x86_64-unknown-linux-musl`  | `x86_64-musl`  | `x86_64-linux`       | `runner-v${VERSION}-x86_64-linux`  |
+| Host `uname -m` | Rust target triple           | Release asset suffix | Release asset                      |
+| --------------- | ---------------------------- | -------------------- | ---------------------------------- |
+| `aarch64`       | `aarch64-unknown-linux-musl` | `aarch64-linux`      | `runner-v${VERSION}-aarch64-linux` |
+| `x86_64`        | `x86_64-unknown-linux-musl`  | `x86_64-linux`       | `runner-v${VERSION}-x86_64-linux`  |
 
 Runner release tags use `runner-rs-v${VERSION}`. Runner release assets use
 `runner-v${VERSION}-${assetSuffix}`.
@@ -52,7 +52,6 @@ The full local contract includes host lists and is intended for same-job use:
 - `hosts`
 - `target`
 - `unameM`
-- `cacheSuffix`
 - `assetSuffix`
 
 The cross-job matrix contract is sanitized and excludes host lists:
@@ -61,7 +60,6 @@ The cross-job matrix contract is sanitized and excludes host lists:
 - `label`
 - `target`
 - `unameM`
-- `cacheSuffix`
 - `assetSuffix`
 
 The deploy and rollback target matrix contains only:
@@ -93,8 +91,8 @@ workflow event's `github.sha`. For pull requests, CLI, Runner, and Guest builds
 therefore use the synthetic merge commit, and previews represent main plus the
 PR rather than the bare PR branch. Push and merge-group builds use their captured
 event revision as well. CLI bundling, binary input planning, compilation, image
-preparation, asset publication, and dependency-cache prewarming share this build
-revision; they do not resolve a newer mutable merge ref mid-run.
+preparation, and asset publication share this build revision; they do not
+resolve a newer mutable merge ref mid-run.
 
 Actions producer provenance is a separate identity. A pull-request run's API
 `head_sha` is the PR head, not its checkout merge commit. The image workflow keeps
@@ -129,8 +127,7 @@ hash recipe also rotates keys without changing the cache artifact schema.
 
 Runner Image owns the CLI build for its current image. Its private package,
 manifest and readiness record are uploaded under a unique producer run/attempt
-name. Both architecture jobs and dependency prewarming consume its exact immutable
-artifact ID.
+name. Both architecture jobs consume its exact immutable artifact ID.
 
 Turbo independently builds its host E2E CLI with the same build, integrity and
 smoke action. Its serial E2E consumes that workflow's immutable artifact ID and
@@ -223,7 +220,8 @@ receive R2 credentials; credentials are not exported through `GITHUB_ENV` or
 added to the build step.
 
 The compile job uses sccache's S3 backend against the existing R2 bucket, under
-`runner-sccache/arm64/` or `runner-sccache/x86_64/`. Within each prefix, sccache
+`runner-sccache/arm64/` or `runner-sccache/x86_64/` (and `runner-sccache/macos-arm64/`
+for macOS Desktop `okou-node` builds). Within each prefix, sccache
 derives keys from the compiler and compilation inputs. Crate names and CI job
 names are not extra namespace layers, so compatible compilations in other jobs
 can reuse the same cache when configured with the same prefix.
@@ -237,10 +235,10 @@ job-local lifetime. Missing R2 configuration fails cache startup explicitly.
 
 Jobs that use the shared compiler cache call
 `.github/actions/setup-r2-sccache` once after checkout. The published
-`vm0-toolchain-rust:20261203` and `vm0-dev:20261203` images include sccache 0.18.0
-for both native host architectures. Version pinning and verification belong to
-the image build; the action only checks executable availability before
-credentialed startup and does not download a binary. It validates the architecture
+`vm0-toolchain-rust:20261215` and `vm0-dev:20261215` images include sccache 0.18.0
+for both native host architectures; macOS Desktop jobs install the same pinned
+`sccache@0.18.0` binary before calling the action. The action checks executable
+availability before credentialed startup, validates the architecture
 and R2 configuration, starts the job-local server, and exports only the compiler
 settings needed by later steps:
 
@@ -258,13 +256,14 @@ settings needed by later steps:
     r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 ```
 
-The `architecture` input is the runner architecture-group ID, not an arbitrary
-cache prefix:
+The `architecture` input selects a fixed compiler-cache namespace, not an
+arbitrary cache prefix:
 
-| Architecture input | Rust target                  | sccache prefix           |
-| ------------------ | ---------------------------- | ------------------------ |
-| `arm64`            | `aarch64-unknown-linux-musl` | `runner-sccache/arm64/`  |
-| `x86_64`           | `x86_64-unknown-linux-musl`  | `runner-sccache/x86_64/` |
+| Architecture input | Rust target                                             | sccache prefix                |
+| ------------------ | ------------------------------------------------------- | ----------------------------- |
+| `arm64`            | `aarch64-unknown-linux-musl`                            | `runner-sccache/arm64/`       |
+| `x86_64`           | `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | `runner-sccache/x86_64/`      |
+| `macos-arm64`      | `aarch64-apple-darwin`                                  | `runner-sccache/macos-arm64/` |
 
 The action emits `started: true` only after startup and compiler exports succeed.
 After compilation, callers report full human and JSON statistics to logs and the
@@ -287,11 +286,15 @@ prefix or add job, crate, branch, or commit namespaces. Use the action only once
 per job so the server keeps the startup credentials for the complete compiler
 lifetime without exposing them to later build steps.
 
-Rust coverage is an `x86_64` consumer of this architecture-only namespace.
-Pushes, merge groups, and same-repository pull requests start the shared action;
-fork and Dependabot pull requests skip the credentialed setup and run the same
-coverage command without sccache. A trusted run that selects the action still
-fails when its R2 configuration is missing instead of silently falling back.
+Crates and Desktop Rust build and test jobs consume this architecture-only R2
+sccache namespace directly (using `x86_64`, `arm64`, or `macos-arm64` according
+to the target architecture). Pushes, merge groups, and same-repository pull
+requests start the shared action; fork and Dependabot pull requests skip the
+credentialed setup and run the same Cargo commands without sccache. A trusted
+run that selects the action still fails when its R2 configuration is missing
+instead of silently falling back. Compilation units are shared across PR,
+merge-group, and main builds through this R2 sccache backend without per-job
+Cargo `target/` archive caches.
 
 ### Production release compilation
 
@@ -302,33 +305,23 @@ and stripping. Guest and Runner compiler outputs use `target/<triple>/release`.
 This applies to all workspace release builds. Runtime Runner profiles such as
 `vm0/default` remain independent of the Cargo build profile.
 
-Image compilation and dependency-cache prewarming use the same architecture
-`-release-<workspace-manifest-hash>` GitHub Rust-cache namespace as production
-compilation. The explicit `hashFiles('crates/Cargo.toml')` binds the virtual
-workspace's compiler policy, which the pinned cache action omits from its member
-manifest hashing. LTO, codegen-unit and stripping changes therefore select a new
-key. Other root-manifest edits also invalidate this coarse cache identity.
-Native test caches retain their target/workload identity and the same policy
-hash. Main-only writers, lookup/restore behavior and retention remain enforced.
-New keys can initially miss; existing immutable entries follow normal retention.
-
 Sharing a Cargo profile does not make independently built release, image and
 test artifacts interchangeable. Their source and embedded-input identities
 still apply. Manifest and compiler-contract changes naturally invalidate
 canonical binary-input keys for both targets.
 
-`build-runner-release-assets` uses the same shared action before its existing
-release rust-cache. The release matrix resolves its Rust target through
+`build-runner-release-assets` uses the same shared R2 sccache action. The
+release matrix resolves its Rust target through
 `runner_image_sccache_architecture`, then passes the repo-level R2 secrets and
 variables shown above. The job intentionally has no `environment: production`,
 so compiler caching uses the test/development R2 bucket shared with CI rather
 than the production-scoped user-storage bucket.
 
-This is separate from the downstream `resolve-image-cache` handoff. Production
-host image builds require `environment: production`, so that resolver reads the
-repo-level image-cache configuration outside the environment and transfers the
-encrypted credentials into the environment-bound job. Release-asset compilation
-must not replace or redirect that handoff.
+The downstream `resolve-r2-cache-credentials` job serves production host
+image builds and Android releases. It reads the repository settings outside
+`production` and passes encrypted credentials to the protected jobs. Both
+consumers mask the keys after decryption. Runner exports them for subsequent
+deployment steps. Android passes them only to its dependency restore command.
 
 The production release job retains its separate guest and embedded Runner
 compilation phases together with the existing release creation, asset upload,
@@ -347,41 +340,7 @@ The shared R2 compiler cache avoids GitHub's branch-scoped storage and quota.
 Cache backend statistics in the compile job report actual hits, misses, and
 write errors; binary and image validation remain required.
 
-### Runner dependency-cache prewarming
-
-The additional Cargo dependency cache uses GitHub and saves only on main. PR
-and merge-group compilations restore it without saving. Ordinary main compiler
-misses still populate their own architecture-specific dependency cache.
-
-Main often reuses an R2 runner binary and skips the compiler. To keep a trusted
-writer in that case, Runner Image starts an independent `prewarm-rust-cache`
-job for binary-hit targets on non-release main pushes that need a runner image.
-The planner partitions the configured targets into hit and compile matrices,
-so a target already requiring main compilation is not also prewarmed.
-
-The producer uses the same pinned Rust Cache action, toolchain container,
-sccache/compiler environment, `crates/target` directory, canonical `release` build,
-and `aarch64-musl-release-<workspace-manifest-hash>` or
-`x86_64-musl-release-<workspace-manifest-hash>` shared key as consumers. It first
-checks the exact key with `lookup-only` and saving disabled. An exact hit skips cache
-restore, CLI-input download, and compilation. Otherwise it restores compatible
-dependency artifacts and builds only if restore does not report an exact hit;
-an exact hit appearing between lookup and restore also skips the build. The
-normal successful-job post action saves dependencies with workspace crates excluded.
-
-Prewarming is a best-effort optimization, not an image, release-asset, or
-deployment prerequisite. It never publishes its runner outputs. A prewarm
-failure does not relax any required compilation, transfer, binary validation,
-or image gate. Its summary reports actual step outcomes and the cache-hit
-outputs emitted by the action; an empty output is not fabricated as a skipped
-step or a cache hit. A successful prewarm build alone does not prove that the
-subsequent cache-save post action succeeded.
-
-The first use of a new or evicted dependency key can still be cold, and an
-initial prewarm can extend its main workflow's concurrency slot. Before claiming
-a speedup, verify main saves and subsequent PR exact restores for both targets,
-then measure cache archive costs and compiler duration. This does not replace
-R2 sccache statistics or the existing runner-binary reuse policy.
+### Runner binary transport and downloads
 
 Required consumer GETs use `runner-binary-download.sh`: at most three complete
 download attempts, with 1s/2s backoff and a new partial file each time. Cached
@@ -449,10 +408,10 @@ validates all configured architecture manifests before starting the runner.
 Native host CPU placement and guest RPC tests compile after `runner-host-groups`
 resolves the architecture inventory, in parallel with `runner-test-prepare`
 waiting for its selected image. The `host-cpu-fairness-build` and
-`guest-rpc-firecracker-build` jobs both use the `release` profile and separate
-target/workload-specific Cargo cache keys carrying the release policy hash. The host CPU
-producer uses an 8-core builder and the shared R2 compiler cache, with its cache architecture derived from
-the selected target. Compilation does not use a metal host, rootfs, or snapshot.
+`guest-rpc-firecracker-build` jobs both use the `release` profile and the shared
+R2 compiler cache (`host-cpu-fairness-build` derives its cache architecture from
+the selected target; `guest-rpc-firecracker-build` uses its matrix leg's
+architecture). Compilation does not use a metal host, rootfs, or snapshot.
 
 The host CPU artifact compiles for the selected target and executes with the host
 and immutable image hashes supplied by `runner-test-prepare`. The historically

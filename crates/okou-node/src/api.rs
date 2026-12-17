@@ -1,10 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ably_subscriber::TokenRequest;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::config::validate_https_or_loopback;
 
@@ -100,7 +98,7 @@ impl TokenManager {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPermissions {
     pub accessibility: bool,
@@ -118,9 +116,8 @@ pub struct HostRegisterBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
-    /// Loopback node port (`docs/node-tunnel-protocol.md`); `None` when the node is not running.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub local_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -133,15 +130,8 @@ pub struct HostRuntimeBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub local_port: Option<u16>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CommandNotificationsInfo {
-    pub channel_name: String,
-    pub event_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -154,20 +144,24 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
+    pub rendezvous: bool,
     pub host_id: String,
     pub connection_generation: i64,
-    pub command_notifications: CommandNotificationsInfo,
     #[serde(default)]
-    pub liveness_mode: Option<String>,
+    pub iroh_relays: Vec<String>,
     #[serde(default)]
-    pub presence_only: Option<bool>,
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HostHeartbeatResponse {
+pub struct HostStateResponse {
     pub ok: bool,
     pub host_id: String,
+    #[serde(default)]
+    pub iroh_relays: Vec<String>,
+    #[serde(default)]
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -439,68 +433,46 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
+        #[derive(Serialize)]
+        struct Registration<'a> {
+            #[serde(flatten)]
+            host: &'a HostRegisterBody,
+            rendezvous: bool,
+        }
+        self.authed_post_json(
+            &url,
+            &Registration {
+                host: body,
+                rendezvous: true,
+            },
+            Duration::from_secs(10),
+        )
+        .await
     }
 
-    pub async fn heartbeat_host(
+    pub(crate) async fn publish_state(
         &self,
         host_id: &str,
         body: &HostRuntimeBody,
-    ) -> Result<HostHeartbeatResponse, ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/heartbeat",
-            self.base_url
-        );
+    ) -> Result<HostStateResponse, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
 
-    pub async fn fetch_realtime_token(
+    pub(crate) async fn rendezvous(
         &self,
-        host_id: &str,
-        connection_generation: i64,
-    ) -> Result<TokenRequest, ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/realtime-token",
-            self.base_url
-        );
-        let payload = serde_json::json!({
-            "connectionGeneration": connection_generation,
-        });
-        self.authed_post_json(&url, &payload, Duration::from_secs(10))
-            .await
+        id: &str,
+        generation: i64,
+    ) -> Result<crate::node::rendezvous::Credentials, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{id}/rendezvous", self.base_url);
+        self.authed_post_json(
+            &url,
+            &serde_json::json!({"connectionGeneration":generation}),
+            Duration::from_secs(10),
+        )
+        .await
     }
-
-    pub async fn report_connection_event(
-        &self,
-        host_id: &str,
-        connection_generation: i64,
-        event: &str,
-        reason_code: Option<i32>,
-    ) -> Result<(), ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/connection-events",
-            self.base_url
-        );
-        let mut payload = serde_json::json!({
-            "connectionGeneration": connection_generation,
-            "event": event,
-        });
-        if let Some(code) = reason_code
-            && let Some(map) = payload.as_object_mut()
-        {
-            map.insert("reasonCode".to_string(), Value::from(code));
-        }
-        let (status, bytes) = self
-            .authed_post_bytes(&url, &payload, Duration::from_secs(5))
-            .await?;
-        if status.is_success() {
-            return Ok(());
-        }
-        Err(classify_error(status, &bytes))
-    }
-
     pub async fn stop_host(
         &self,
         host_id: &str,
@@ -554,9 +526,6 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
     if status == StatusCode::UNAUTHORIZED {
         return ApiError::Unauthorized;
     }
-    if status == StatusCode::FORBIDDEN {
-        return ApiError::Forbidden;
-    }
     if status == StatusCode::UPGRADE_REQUIRED {
         let version = serde_json::from_slice::<UpgradeRequiredBody>(body)
             .ok()
@@ -571,6 +540,9 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
         .as_ref()
         .and_then(|env| env.error.as_ref())
         .and_then(|err| err.code.as_deref());
+    if status == StatusCode::FORBIDDEN && code != Some("COMPUTER_LIMIT_REACHED") {
+        return ApiError::Forbidden;
+    }
     let message = envelope
         .as_ref()
         .and_then(|env| env.error.as_ref())

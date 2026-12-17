@@ -45,6 +45,21 @@ export const apiOrgHandlers = [
     mockOpenrouterPreset = body.openrouterPreset;
     return respond(200, { openrouterPreset: mockOpenrouterPreset });
   }),
+  mockApi(orgContract.verifyConsent, ({ respond }) => {
+    return respond(200, { ok: true });
+  }),
+  mockApi(orgContract.reverification, ({ respond }) => {
+    const enabled = mockOrg.requireReverification === true;
+    return respond(200, { enabled, required: enabled });
+  }),
+  mockApi(orgContract.setComputerAccessLimit, ({ body, respond }) => {
+    setMockOrg({ computerAccessLimit: body.limit });
+    return respond(204);
+  }),
+  mockApi(orgContract.setReverification, ({ body, respond }) => {
+    setMockOrg({ requireReverification: body.enabled });
+    return respond(200, body);
+  }),
   mockApi(orgContract.get, ({ respond }) => {
     return respond(200, mockOrg);
   }),

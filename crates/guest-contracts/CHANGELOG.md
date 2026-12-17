@@ -1,5 +1,92 @@
 # Changelog
 
+## [0.46.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.46.0...guest-contracts-v0.46.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
+## [0.46.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.4...guest-contracts-v0.46.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.45.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.3...guest-contracts-v0.45.4) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.45.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.2...guest-contracts-v0.45.3) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.45.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.1...guest-contracts-v0.45.2) (2026-12-16)
+
+## [0.45.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.0...guest-contracts-v0.45.1) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.45.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.44.0...guest-contracts-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+## [0.44.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.1...guest-contracts-v0.44.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+## [0.43.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.0...guest-contracts-v0.43.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **guest-contracts:** reject duplicate inline archive paths during preflight ([#56698](https://github.com/okou-ai/okou/issues/56698)) ([dbacfea](https://github.com/okou-ai/okou/commit/dbacfeae5b28e8400c12c9f9241bf465faa33226))
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.43.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.3...guest-contracts-v0.43.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+## [0.42.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.2...guest-contracts-v0.42.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
+## [0.42.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.1...guest-contracts-v0.42.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+## [0.42.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.0...guest-contracts-v0.42.1) (2026-12-14)
+
 ## [0.42.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.41.0...guest-contracts-v0.42.0) (2026-12-13)
 
 

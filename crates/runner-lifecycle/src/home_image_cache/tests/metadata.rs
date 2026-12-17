@@ -1,94 +1,33 @@
 use super::super::*;
 use super::support::*;
-use crate::storage_fingerprints::StorageFingerprints;
+use crate::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
+use runner_storage::storage_plan::{PlannedMountAction, build_storage_plan};
+use runner_types::storage_manifest::{StorageEntry, StorageManifest};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use tracing_subscriber::prelude::*;
+use tracing_test_support::CapturedEvents;
 
 #[tokio::test]
-async fn committed_proof_binds_generation_digest_and_lease_candidate() {
-    let f = Fixture::new().await;
-    let mut context = f
-        .context(
-            "thread",
-            b"home-history",
-            "2026-10-09T09:00:00Z",
-            HomeCacheTerminalStatus::Success,
-            StorageFingerprints::default(),
-        )
-        .await;
-    let proof = binding(&context.publication_generation());
-    context.set_home_history_proof(Some(proof.clone())).unwrap();
-    assert_eq!(
-        context.promote().await.unwrap(),
-        HomeImagePromotionOutcome::Promoted
-    );
-    drop(context);
-    let metadata = f.metadata("thread").await;
-    assert_eq!(metadata.history_proof.as_ref(), Some(&proof));
-    assert_eq!(metadata.image_generation, proof.proof.generation);
-    let mut lease = f.lease("thread").await;
-    assert_eq!(lease.history_proof_binding(), Some(&proof));
-    // Candidate alone never calls the verifier and does not authorize a skip.
-    lease.discard_cached_image();
-    assert!(lease.history_proof_binding().is_none());
-    assert!(lease.previous_storage().is_none());
-    assert!(lease.source_image.is_none());
-}
-
-#[tokio::test]
-async fn wrong_proof_generation_or_digest_clears_previous_candidate() {
-    let f = Fixture::new().await;
-    let mut context = f
-        .context(
-            "thread",
-            b"home",
-            "2026-10-09T09:00:00Z",
-            HomeCacheTerminalStatus::Success,
-            StorageFingerprints::default(),
-        )
-        .await;
-    context
-        .set_home_history_proof(Some(binding(&context.publication_generation())))
-        .unwrap();
-    for mut proof in [
-        binding(&runner_types::ids::RunId::new_v4().to_string()),
-        binding(&context.publication_generation()),
-    ] {
-        if proof.proof.generation == context.publication_generation() {
-            proof.sha256 = "c".repeat(64);
-        }
-        assert!(context.set_home_history_proof(Some(proof)).is_err());
-    }
-    assert_eq!(
-        context.promote().await.unwrap(),
-        HomeImagePromotionOutcome::Promoted
-    );
-    drop(context);
-    assert!(f.metadata("thread").await.history_proof.is_none());
-}
-
-#[tokio::test]
-async fn malformed_layout_rootfs_scope_state_shape_and_image_identity_are_not_hits() {
+async fn malformed_core_identity_fields_are_not_hits() {
     for field in [
         "formatVersion",
-        "driveLayout",
-        "rootfsHash",
-        "fingerprintScope",
-        "logicalImageSizeBytes",
-        "state",
+        "cacheScope",
+        "profileName",
+        "reuseKey",
         "imageGeneration",
+        "lastCompletedAt",
         "currentImage",
     ] {
         let f = Fixture::new().await;
         let metadata = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
-        let mut value = serde_json::to_value(metadata).unwrap();
+        let mut value = serde_json::to_value(&metadata).unwrap();
         value[field] = match field {
-            "formatVersion" => serde_json::json!(2),
-            "logicalImageSizeBytes" => serde_json::json!(SIZE * 2),
-            "state" => serde_json::json!("dirty"),
+            "formatVersion" => serde_json::json!(3),
+            "lastCompletedAt" => serde_json::json!(12345),
             "currentImage" => {
                 serde_json::json!({"dev":0,"ino":0,"len":SIZE,"modifiedSeconds":0,"modifiedNanoseconds":0})
             }
             "imageGeneration" => serde_json::json!("../../escape"),
-            "rootfsHash" => serde_json::json!(""),
             _ => serde_json::json!("wrong"),
         };
         std::fs::write(
@@ -98,7 +37,334 @@ async fn malformed_layout_rootfs_scope_state_shape_and_image_identity_are_not_hi
         .unwrap();
         let lease = f.lease("thread").await;
         assert!(!lease.is_cache_hit(), "{field}");
-        assert!(lease.history_proof_binding().is_none());
+    }
+}
+
+#[tokio::test]
+async fn publication_writes_slim_8_field_v4_metadata_on_disk() {
+    let f = Fixture::new().await;
+    let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
+    let raw: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(f.cache.entry_paths(&f.key("thread")).metadata()).unwrap(),
+    )
+    .unwrap();
+    let object = raw.as_object().expect("metadata must be a JSON object");
+    let expected_keys: BTreeSet<&str> = [
+        "formatVersion",
+        "cacheScope",
+        "profileName",
+        "reuseKey",
+        "imageGeneration",
+        "lastCompletedAt",
+        "currentImage",
+        "storageFingerprints",
+    ]
+    .into_iter()
+    .collect();
+    let actual_keys: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+    assert_eq!(actual_keys, expected_keys);
+    assert_eq!(raw["formatVersion"], serde_json::json!(4));
+    assert_eq!(raw["cacheScope"], serde_json::json!(committed.cache_scope));
+    assert_eq!(raw["profileName"], serde_json::json!(PROFILE));
+    assert_eq!(raw["reuseKey"], serde_json::json!("thread"));
+    assert_eq!(
+        raw["imageGeneration"],
+        serde_json::json!(committed.image_generation)
+    );
+    assert_eq!(
+        raw["lastCompletedAt"],
+        serde_json::json!("2026-10-09T09:00:00Z")
+    );
+    assert_eq!(
+        raw["currentImage"],
+        serde_json::to_value(committed.current_image).unwrap()
+    );
+    assert_eq!(
+        raw["storageFingerprints"],
+        serde_json::json!({"storages": {}, "artifacts": {}})
+    );
+}
+
+#[tokio::test]
+async fn legacy_18_field_and_mutated_retired_fields_remain_reusable() {
+    let f = Fixture::new().await;
+    let fingerprints = StorageFingerprints {
+        storages: HashMap::from([(
+            "/home/user/.npm".into(),
+            StorageFingerprint::new("npm", "v1"),
+        )]),
+        artifacts: HashMap::new(),
+    };
+    let context = f
+        .context(
+            "thread",
+            b"home",
+            "2026-10-09T09:00:00Z",
+            HomeCacheTerminalStatus::Success,
+            fingerprints.clone(),
+        )
+        .await;
+    assert_eq!(
+        context.promote().await.unwrap(),
+        HomeImagePromotionOutcome::Promoted
+    );
+    drop(context);
+
+    let committed = f.metadata("thread").await;
+    let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
+    let legacy_18_field = serde_json::json!({
+        "formatVersion": 4,
+        "cacheScope": committed.cache_scope,
+        "profileName": committed.profile_name,
+        "rootfsHash": ROOTFS,
+        "reuseKey": committed.reuse_key,
+        "workingDir": CWD,
+        "fingerprintScope": "/home/user",
+        "imageGeneration": committed.image_generation,
+        "lastCompletedAt": committed.last_completed_at,
+        "lastUsedAt": "2026-10-09T09:00:05.000Z",
+        "lastTerminalStatus": "success",
+        "homeTrust": "clean",
+        "logicalImageSizeBytes": SIZE,
+        "allocatedBytes": 4096,
+        "currentImage": committed.current_image,
+        "driveLayout": runner_host::paths::HOME_DRIVE_LAYOUT,
+        "storageFingerprints": fingerprints,
+        "state": "current",
+    });
+    let mut mutated_retired = legacy_18_field.clone();
+    mutated_retired["driveLayout"] = serde_json::json!("future-layout");
+    mutated_retired["rootfsHash"] = serde_json::Value::Null;
+    mutated_retired["fingerprintScope"] = serde_json::json!("/other");
+    mutated_retired["workingDir"] = serde_json::json!("../unsafe");
+    mutated_retired["lastUsedAt"] = serde_json::json!(12345);
+    mutated_retired["lastTerminalStatus"] = serde_json::json!("futureStatus");
+    mutated_retired["homeTrust"] = serde_json::json!("futureTrust");
+    mutated_retired["logicalImageSizeBytes"] = serde_json::json!(SIZE * 4);
+    mutated_retired["allocatedBytes"] = serde_json::json!("not-a-number");
+    mutated_retired["state"] = serde_json::json!("futureEligibilityState");
+    mutated_retired["futureExtension"] = serde_json::json!({"v": 2});
+
+    for raw in [legacy_18_field, mutated_retired] {
+        std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+        let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+        let (states, locked, loaded) = f
+            .cache
+            .initial_held_home_states_for_profiles(&profiles)
+            .await;
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].reuse_key, "thread");
+        assert!(locked.is_empty());
+        assert_eq!(loaded, BTreeSet::from([f.key("thread")]));
+
+        let inspection = f.cache.inspect().await.unwrap();
+        assert_eq!(inspection.summary.reusable_entries, 1);
+        assert_eq!(
+            inspection.entries[0].status,
+            HomeImageCacheInspectionStatus::Reusable
+        );
+
+        assert_eq!(f.cache.gc(false).await.unwrap(), 0);
+        assert!(metadata_path.exists());
+
+        let lease = f.lease("thread").await;
+        assert!(lease.is_cache_hit());
+        assert_eq!(lease.previous_storage(), Some(&fingerprints));
+    }
+}
+
+#[tokio::test]
+async fn slim_7_field_and_8_field_v4_metadata_pass_inventory_inspection_gc_and_checkout() {
+    for include_fingerprints in [false, true] {
+        let f = Fixture::new().await;
+        let expected_fingerprints = StorageFingerprints {
+            storages: HashMap::from([(
+                "/home/user/.npm".into(),
+                StorageFingerprint::new("npm", "v1"),
+            )]),
+            artifacts: HashMap::new(),
+        };
+        let context = f
+            .context(
+                "thread",
+                b"home",
+                "2026-10-09T09:00:00Z",
+                HomeCacheTerminalStatus::Success,
+                expected_fingerprints.clone(),
+            )
+            .await;
+        assert_eq!(
+            context.promote().await.unwrap(),
+            HomeImagePromotionOutcome::Promoted
+        );
+        drop(context);
+
+        let committed = f.metadata("thread").await;
+        let mut slim = serde_json::json!({
+            "formatVersion": 4,
+            "cacheScope": committed.cache_scope,
+            "profileName": committed.profile_name,
+            "reuseKey": committed.reuse_key,
+            "imageGeneration": committed.image_generation,
+            "lastCompletedAt": committed.last_completed_at,
+            "currentImage": committed.current_image,
+        });
+        if include_fingerprints {
+            slim["storageFingerprints"] = serde_json::to_value(&expected_fingerprints).unwrap();
+        }
+        let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
+        std::fs::write(&metadata_path, serde_json::to_vec(&slim).unwrap()).unwrap();
+
+        let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+        let (states, locked, _) = f
+            .cache
+            .initial_held_home_states_for_profiles(&profiles)
+            .await;
+        assert_eq!(states.len(), 1);
+        assert!(locked.is_empty());
+
+        let inspection = f.cache.inspect().await.unwrap();
+        assert_eq!(inspection.summary.reusable_entries, 1);
+        assert_eq!(
+            inspection.entries[0].last_completed_at.as_deref(),
+            Some("2026-10-09T09:00:00Z")
+        );
+
+        assert_eq!(f.cache.gc(false).await.unwrap(), 0);
+        assert!(f.image("thread", &committed).exists());
+
+        let captured = CapturedEvents::default();
+        let guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
+        let lease = f.lease("thread").await;
+        drop(guard);
+        assert!(lease.is_cache_hit());
+        if include_fingerprints {
+            assert_eq!(lease.previous_storage(), Some(&expected_fingerprints));
+            assert!(
+                captured
+                    .entries()
+                    .iter()
+                    .all(|e| e.fields.get("reason").map(String::as_str) != Some("missing"))
+            );
+        } else {
+            assert_eq!(
+                lease.previous_storage(),
+                Some(&StorageFingerprints::default())
+            );
+            assert!(
+                captured
+                    .entries()
+                    .iter()
+                    .any(|e| e.fields.get("reason").map(String::as_str) == Some("missing"))
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_empty_without_deletion()
+ {
+    let cases = [
+        ("decode_failed", serde_json::json!("not-an-object")),
+        (
+            "decode_failed",
+            serde_json::json!({
+                "storages": {
+                    "/home/user/.npm": { "state": "v2Hash", "sha256": "abc" }
+                },
+                "artifacts": {}
+            }),
+        ),
+        (
+            "decode_failed",
+            serde_json::json!({
+                "storages": {},
+                "artifacts": {},
+                "futurePartition": {}
+            }),
+        ),
+        (
+            "unsafe_mount_paths",
+            serde_json::json!({
+                "storages": {
+                    "/outside": {
+                        "state": "known",
+                        "vasStorageName": "npm",
+                        "vasVersionId": "v1"
+                    }
+                },
+                "artifacts": {}
+            }),
+        ),
+    ];
+
+    let manifest = StorageManifest {
+        storages: vec![StorageEntry {
+            template_guidance: None,
+            name: "npm".into(),
+            mount_path: "/home/user/.npm".into(),
+            vas_storage_name: "npm".into(),
+            vas_version_id: "v1".into(),
+            archive_url: "https://example.invalid/npm.tar.zst".into(),
+            archive_size: Some(128),
+        }],
+        artifacts: Vec::new(),
+    };
+
+    for (expected_reason, bad_fingerprints) in cases {
+        let f = Fixture::new().await;
+        let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
+        let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
+        raw["storageFingerprints"] = bad_fingerprints;
+        std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+        let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+        let (states, _, _) = f
+            .cache
+            .initial_held_home_states_for_profiles(&profiles)
+            .await;
+        assert_eq!(states.len(), 1);
+        assert_eq!(f.cache.inspect().await.unwrap().summary.reusable_entries, 1);
+        assert_eq!(f.cache.gc(false).await.unwrap(), 0);
+        assert!(f.image("thread", &committed).exists());
+
+        let captured = CapturedEvents::default();
+        let guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
+        let lease = f.lease("thread").await;
+        drop(guard);
+
+        assert!(lease.is_cache_hit());
+        assert!(metadata_path.exists());
+        assert!(f.image("thread", &committed).exists());
+        assert_eq!(
+            lease.previous_storage(),
+            Some(&StorageFingerprints::default())
+        );
+        assert!(captured.entries().iter().any(|event| {
+            event.fields.get("reason").map(String::as_str) == Some(expected_reason)
+        }));
+
+        // Verify reused-filesystem clean+download semantics (Some(empty) != None).
+        let reused_plan = build_storage_plan(&manifest, lease.previous_storage()).unwrap();
+        let reused_inventory = reused_plan.planned_mount_inventory();
+        assert_eq!(reused_inventory.entries.len(), 1);
+        assert_eq!(
+            reused_inventory.entries[0].action,
+            PlannedMountAction::Download
+        );
+        assert_eq!(reused_plan.cleanup_path_count(), 1);
+        assert_eq!(
+            reused_plan.into_guest_manifest().cleanup_paths,
+            vec!["/home/user/.npm"]
+        );
+        let fresh_plan = build_storage_plan(&manifest, None).unwrap();
+        assert_eq!(fresh_plan.cleanup_path_count(), 0);
+        assert!(fresh_plan.into_guest_manifest().cleanup_paths.is_empty());
     }
 }
 

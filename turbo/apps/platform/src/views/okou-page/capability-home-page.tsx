@@ -4,7 +4,7 @@ import {
   ChatPageHeader,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Compass } from "lucide-react";
 import {
@@ -20,19 +20,21 @@ import type {
   HomeExploreKind,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { FriendReferralEntry } from "./friend-referral-entry.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
-import { SuggestionSaveErrors } from "./agent-suggestions.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
 import {
   CapabilityTray,
   CapabilityCloseButton,
 } from "./composer-capability-tray.tsx";
+import { PresentationTemplatePage } from "./presentation-template-page.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -349,13 +351,33 @@ export function CapabilityHomeContent({
     />
   );
   const open = selected !== null;
+  const kindTabs = useGet(signals.taskChips.home.kindTabs$);
+  const pageSwitch =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.PresentationTemplatePage
+    ] === true;
+  // On the home, Presentation opened on its own can open as a page in place of
+  // the greeting and the tray; opened under Create's tabs it stays the tray's
+  // Presentation tab. The page's line sticks to the scroller's top edge, so
+  // the scroller drops its top padding: a sticky line stops at the padding,
+  // and covers would show above it. Scroll padding keeps a focused cover clear
+  // of the line.
+  const page =
+    pageSwitch &&
+    !kindTabs &&
+    heading !== undefined &&
+    selected === "presentation";
   return (
     <main
       className={cn(
         "isolate flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] px-4 sm:px-6",
         // Reserve greeting space in empty chats, whose desktop thread header
         // already occupies 56px.
-        heading === undefined ? "pt-24 md:pt-14" : "pt-6",
+        page
+          ? "scroll-pt-20 pt-0"
+          : heading === undefined
+            ? "pt-24 md:pt-14"
+            : "pt-6",
         // The scroller runs 36px under the composer's footer, which paints
         // above it: through the footer's transparent 12px top padding and
         // past the composer's 24px corner radius. Content that overflows
@@ -371,16 +393,23 @@ export function CapabilityHomeContent({
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          !open
-            ? // Empty chats share the homepage's 2:3 placement, so the cards
-              // do not sit on the composer below a blank band.
-              "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]"
-            : heading === undefined
-              ? "flex flex-col"
-              : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]",
+          page
+            ? "flex flex-col"
+            : !open
+              ? // Empty chats share the homepage's 2:3 placement, so the cards
+                // do not sit on the composer below a blank band.
+                "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]"
+              : heading === undefined
+                ? "flex flex-col"
+                : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]",
         )}
       >
-        {selected === null ? (
+        {page ? (
+          <PresentationTemplatePage
+            signals={signals}
+            closeButton={closeButton}
+          />
+        ) : selected === null ? (
           <div className="row-start-2 flex min-w-0 shrink-0 flex-col gap-5">
             {heading !== undefined && (
               // A waiting suggestion speaks in the greeting's own line, so
@@ -435,7 +464,6 @@ export function CapabilityHomePage({
       footer={
         <ChatComposerFooter>
           <ChatComposer signals={signals} layout="home" />
-          <SuggestionSaveErrors />
         </ChatComposerFooter>
       }
     >

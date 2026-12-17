@@ -8,7 +8,7 @@ import {
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatThreadDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type { DraftSignals } from "../okou-page/chat-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
@@ -260,7 +260,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         return;
       }
 
-      let body: ChatThreadDraft;
+      let body: ChatThreadDraftRequest;
       if (action === "clear") {
         body = { draftUserMessage: null, draftAttachments: null };
       } else {
@@ -293,7 +293,6 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
           input: get(draft.input$),
           editorDocument: set(draft.readEditorDocument$),
           restoredUserMessage: set(draft.peekRestoredUserMessage$),
-          generationTemplate: get(draft.generationTemplate$),
           attachments,
           voiceClipIds: get(draft.voiceClipIds$),
         });

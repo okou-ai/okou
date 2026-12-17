@@ -59,6 +59,32 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
     "d358cbcd29fc725fc282f4675ebba533fd60af564038d8efa0d4a057a29aee5b",
   "template:warm-cards":
     "1ca8a11a520ed6225a32634fe3f2b0f443d10c28f64098f0f1bd0a795a62f16c",
+  "template:culture-stickerbomb":
+    "0912958b6a4cbd049a1c12fa214b07744125986716aecbe079d845004c1bdbd2",
+  "template:hotel-daylight":
+    "9d9d9bf83bebb6d45609e244fc83d4751fb786ecffdb6191b749d0364aa08501",
+  "template:hotel-cumulus":
+    "c11458a2f32a7a3e34a801336bb406b7e8385cb8598476e2dc4d2752da1f4670",
+  "template:restaurant-roundel":
+    "166a07cdebc92fce8080dbe8afc9047007f40f4166d977688f69b3a4ca97b62a",
+  "template:beauty-riot":
+    "da8554c8d7f2253d53dd0229f0bb5a43b8911204c7bf5b9f0ee58efa3b25272d",
+  "template:health-monochrome":
+    "e6040d6c5fc3983038635d82cc5348e8cd5c7032b35d2bfc5500bbea8715e9a4",
+  "template:professional-halftone":
+    "6c13d4ae2d832de945802e6c9aff41e6e4d802433cb275b16a8263381cd7c728",
+  "template:realestate-axon":
+    "c6c57ed69ca7f19270c0710a361c4873babb601d64deb6f3995828a2dc8914ff",
+  "template:creative-orbit":
+    "ab142edc33d3968ca577a9ee626cb889934ae446229cd863aa29fda5e25f8c0c",
+  "template:creator-signature":
+    "61135fbeff24ab59f9cd61aef4f7d8cf08dc4c1c5290078195961b9b3d73a9a2",
+  "template:consumer-ember":
+    "3d3d849dd521178ad547c10c92103a1d928b1e2e00024b41606e2368288280ce",
+  "template:events-cobalt":
+    "4416d354cb79ce3f444a2e8f9e22ba381b9da6f3e45e80ba8666ca68bca4b9a5",
+  "template:saas-glassline":
+    "73f627409b81e036becb72f0a6ceaab70c6fd9d397dc2f1e437d6816d24d06f1",
   "template:warm-cards-v2":
     "f587c890c6db593a4cd102cb863f2484868277200d5630b40712ee8b2ded3153",
 } as const satisfies Record<string, string>;
@@ -105,6 +131,48 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "f23a7edd4705fcf7b8086da55553a601194bcd857be15de7072128ff916a03ad",
   "color-system:warm-sand":
     "e9ea329a25491e347cb3c1156735201a4ff7f8a299dd8990b024d31854b49050",
+  // Poster packages from okou-ai/okou-skills@3cb6341.
+  "image-style:swiss-modernism-poster":
+    "fa4261ce0de945767e4f699f6d249a1d2fe0f99aa8e10ca561e72d51600fd9c8",
+  "image-style:bauhaus-poster":
+    "1f2f7cbcd671ec74d4df0f31184d7e9fed377a57057b3c61e5254036c5301cd0",
+  "image-style:brutalist-design-poster":
+    "99c1458755e7da1fd6fa33946e7ef27b258fdc4084837f82691dd4008c46d64a",
+  "image-style:risograph-poster":
+    "0d7c8efa88c1fea0a2afc405ceff1a3d6462babb11f026d877af328b22d61295",
+  "image-style:art-deco-poster":
+    "ac1db9de9fc0851a7b9b890a253ee07d5fa50fd41e260db818fdecc4d99d0fa4",
+  "image-style:mid-century-modern-poster":
+    "459488a6782530f1264d4faf6d4789079c30c547646ae80adc800e33c1ac5853",
+  // Poster packages from okou-ai/okou-skills@d0bde37.
+  "image-style:punk-collage-poster":
+    "e2d5a3f6937aed80af55e743498ed8a405ad2ab050d6e6949a8db76bba973b40",
+  "image-style:pop-art-poster":
+    "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
+  "image-style:japanese-minimalism-poster":
+    "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
+  // Poster packages from okou-ai/okou-skills@17ce450.
+  "image-style:ukiyo-e-poster":
+    "ef3b18ef96d4b6af9ecf8161f8f6c4b6351a14089ff90f825744667d415af002",
+  "image-style:surrealism-poster":
+    "3afa97ba991d65483c82e9cb74cfa983c8517776c0f56e943bf40e4b1727093b",
+  "image-style:dark-gothic-poster":
+    "2528fb2727dd889c180dc409e98ac4b47f2d532ee4c73f2bf6e290f9040d64b0",
+  "image-style:kinetic-type-poster":
+    "553c48664299f5d9e59ec55e1bc2e04de2a897facff8f4df4055ed2623177334",
+  "image-style:cyanotype-poster":
+    "d5c14ca2a0e9d616229c789e79ef134b8d67fcc18c273185faad088b4341c1c7",
+  // 3D & Technical from okou-ai/okou-skills@f0e0607.
+  "image-style:exploded-view":
+    "7078e2b1d5e0fa9663ef4d8b5550519610217bd423827bff4d8c987ecaf0d773",
+  "image-style:technical-blueprint":
+    "3711108ce36f4bcbb665e4c90b8a753e5766335a2819c1d4daaf418df691df83",
+  "image-style:wireframe-3d":
+    "b70ff6dc2ed3bdd365f19f457597473e42732ffc0a2efc17ab89d6cd72338b8f",
+  "image-style:cutaway-view":
+    "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
+  "image-style:flow-visualization":
+    "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",
@@ -174,6 +242,28 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
   "image-style:vm0-illustration":
     "820d2e2ce81805d935e4098d5b6f2899967c2ad5c0af4586f794010c6db66966",
   // Presentation runbook packages (self-contained per-template archives).
+  "template:html-ppt-ambient-runbook":
+    "0b6cd55883133129fdd54e2bc8877e649f1a1c5bd88d6674638d742db1f5bfae",
+  "template:html-ppt-cmf-anodized-aluminium-runbook":
+    "dca0ccccb0413f77f49a31306c2d2589c07cdc7cce8eb83d83f7f2216a7b3c5b",
+  "template:html-ppt-cmf-brushed-steel-runbook":
+    "6bcf76bafba48eec02c62d54320f6718a0613f49d7956587167074f05dcc5f30",
+  "template:html-ppt-cmf-celadon-glaze-runbook":
+    "bc509431f4d10b7059b2792626b1cf2713bf6b9389dd0f367f689e4fea825be2",
+  "template:html-ppt-cmf-cnc-chamfer-runbook":
+    "17afe0c7b9bb73986d4ef8ce4aa3b873bebe4b849b731489fdf038105dbc3b61",
+  "template:html-ppt-cmf-fluted-glass-runbook":
+    "dc7008d6078cdcca7abce790f33faaeca29de3cb457051cfdc6925b7ed976e42",
+  "template:html-ppt-cmf-liquid-metal-runbook":
+    "660728223039a1a56594414cb1e486af0db4ecccc759db9266bc3a1c6ed658d4",
+  "template:html-ppt-cmf-smoked-titanium-runbook":
+    "1b8591438ed94aded63bd304c2a06d7941483a7543c4eb0db5bc4fbf8275b347",
+  "template:html-ppt-bold-signal-runbook":
+    "3101b68feb79068ed08d451448c41833bb4033e28a30c1a006855098eb6705f9",
+  "template:html-ppt-editorial-luxury-runbook":
+    "0da5b85a90b02f93fa59af01a2ebdbfbdb8cc1a6afbc11ee256940bc96da1b91",
+  "template:html-ppt-precision-minimal-runbook":
+    "fd583fcf3f2168ca2a0419bb3ddbf0a9a873bfdbf5db1c4176682651162b6d05",
   "template:html-ppt-bloom-pitch-runbook":
     "a27d82cae6cdeb84103c70705e2a2f6193948cbdb894aaeee6d3638de949bb11",
   "template:html-ppt-blueprint-academy-runbook":
@@ -182,6 +272,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "07231d8f7259db331a7b21eb190e7d887d9e26fb1b7dcacac46c3ca018ebd9d6",
   "template:html-ppt-business-data-runbook":
     "c8b571a0e2033a8167578685431daa54ebd4e37349771a972c059eb4b18c80d2",
+  "template:html-ppt-chalkboard-runbook":
+    "c129f44699b067a2dcc2a80ed0bb8909ee6030471e02207b4327daa39c9bc20e",
   "template:html-ppt-crayon-runbook":
     "10d96f99628483c0316558e0e953ada3752a1081e8efa5cf5de2d7c80a535062",
   "template:html-ppt-creative-agency-runbook":
@@ -194,6 +286,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "51e83fa99ace1efecc4a9377fc568b5e0019570b0c41d07bc7e91b8dd23134fd",
   "template:html-ppt-lumina-runbook":
     "eb6caf4fef7a9c9a090619adaa9d519cfa07853ccf0187c606845f2ff45a05c2",
+  "template:html-ppt-mediterranean-runbook":
+    "fe5ce0928a16ba4a4648f6747ae799af84be0f168eb3d6d9df10005f24061dcc",
   "template:html-ppt-meridian-runbook":
     "0a2640e872d20da93b749b47fa530d910ae3767372de7a539e1da08fb9a86d0a",
   "template:html-ppt-mosaic-geometric-runbook":
@@ -275,25 +369,4 @@ export function findRegistryArchiveEntry(
     findPresentationRunbookResource(id) ??
     findWebsiteTemplateResource(id)
   );
-}
-
-/** Complete fixed archive allowlist, including presentation anchors and website variants. */
-export function listPrivateRegistryResourceArchives() {
-  return Object.entries({
-    ...PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS,
-    ...CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS,
-  }).map(([id, versionId]) => {
-    const entry = findRegistryArchiveEntry(id);
-    if (!entry?.source.archive) {
-      throw new Error(`Private registry archive has no descriptor: ${id}`);
-    }
-    return {
-      id,
-      storageName: `registry-resource@${id}`,
-      versionId,
-      sha256: entry.source.archive.sha256,
-      sourcePath: entry.source.path,
-      latest: findPresentationRunbookResource(id) !== undefined,
-    };
-  });
 }

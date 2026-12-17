@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { openAsBlob } from "node:fs";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { MIMEType } from "node:util";
 import { uuid } from "zod";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
@@ -8,7 +10,10 @@ import {
   parseArtifactReference,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 import { getPlatformOrigin } from "../../platform-url";
 import {
   ApiRequestError,
@@ -106,17 +111,24 @@ export async function replaceArtifactFile(
       `Save the replacement in the original file format (${file.contentType}).`,
     );
   }
-  const body = await openAsBlob(localPath);
-  if (body.size > MAX_ATTACHMENT_UPLOAD_BYTES)
-    throw new Error("File is too large.");
+  const stats = await stat(localPath);
+  if (!stats.isFile()) {
+    throw new ApiRequestError(
+      `Not a regular file: ${localPath}`,
+      "BAD_REQUEST",
+      400,
+    );
+  }
+  if (stats.size > MAX_SINGLE_PUT_UPLOAD_BYTES)
+    throw new Error(`File is too large (max ${MAX_SINGLE_PUT_UPLOAD_LABEL}).`);
   const hash = createHash("sha256");
-  for await (const chunk of body.stream()) hash.update(chunk);
+  for await (const chunk of createReadStream(localPath)) hash.update(chunk);
   const params = { artifactId: file.artifactId };
   const prepared = await client.prepareContentEdit({
     params,
     body: {
       baseRevision,
-      content: { kind: "file", size: body.size, sha256: hash.digest("hex") },
+      content: { kind: "file", size: stats.size, sha256: hash.digest("hex") },
     },
   });
   if (prepared.status !== 200)
@@ -125,11 +137,18 @@ export async function replaceArtifactFile(
   const [upload] = uploads;
   if (uploads.length !== 1 || upload?.path !== "/")
     throw new Error("Expected a single signed upload for the original file.");
+  const stream = createReadStream(localPath);
   const response = await fetch(upload.url, {
     method: "PUT",
-    body,
-    headers: upload.headers,
+    body: Readable.toWeb(stream),
+    duplex: "half",
+    headers: {
+      "content-length": String(stats.size),
+      ...upload.headers,
+    },
     redirect: "error",
+  }).finally(() => {
+    stream.destroy();
   });
   if (!response.ok)
     throw new Error(`File revision upload failed (HTTP ${response.status}).`);
@@ -145,6 +164,6 @@ export async function replaceArtifactFile(
     url: file.viewUrl,
     filename: file.filename,
     contentType: file.contentType,
-    size: body.size,
+    size: stats.size,
   };
 }

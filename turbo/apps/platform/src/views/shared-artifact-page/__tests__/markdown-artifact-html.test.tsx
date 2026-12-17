@@ -114,6 +114,7 @@ test("Shared Markdown reports embed closed HTML blocks without changing ordinary
     return expect(frame.srcdoc).toContain("Revenue ¥1.2m");
   });
   const embedded = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  expect(embedded.querySelector("style")).toHaveTextContent("background:white");
   expect(embedded.querySelector("text")?.textContent).toBe("Growth 24%");
   expect(embedded.querySelector("linearGradient")).not.toBeNull();
   expect(embedded.querySelector(".metrics")?.getAttribute("style")).toContain(
@@ -136,6 +137,20 @@ test("Shared Markdown reports embed closed HTML blocks without changing ordinary
       ?.querySelector("pre code")
       ?.textContent?.trim(),
   ).toBe("<div>Example source</div>");
+});
+
+test("Shared Markdown keeps embedded images and drops unsupported media sources", async () => {
+  const image = "data:image/png;base64," + IMAGE_BASE64;
+  const report = await openReport(
+    [
+      `<img alt="Chart" src="${image}" srcset="/large.png 2x">`,
+      '<img alt="Notes" src="data:text/plain,notes">',
+    ].join("\n\n"),
+  );
+  const chart = await report.findByAltText("Chart");
+  expect(chart).toHaveAttribute("src", image);
+  expect(chart).not.toHaveAttribute("srcset");
+  expect(report.getByAltText("Notes")).not.toHaveAttribute("src");
 });
 
 test("An incomplete HTML fence remains readable source in a truncated report", async () => {

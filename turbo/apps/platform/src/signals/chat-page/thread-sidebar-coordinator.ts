@@ -1,5 +1,5 @@
-import { createDesktopSignals } from "../remote-desktop.ts";
-import { command, computed } from "ccstate";
+import type { NodeTab } from "../remote-node.ts";
+import { command, computed, state } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
@@ -17,7 +17,7 @@ import type {
   ThreadSidebarOpenTarget,
   ThreadSidebarTarget,
 } from "./thread-sidebar.ts";
-import { pageSignal$ } from "../page-signal.ts";
+import { pageSignal$, pageVersion$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
@@ -284,14 +284,13 @@ export const openThreadArtifacts$ = command(
   },
 );
 
-export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return features[FeatureSwitchKey.ChatConnectionsSidebar];
-});
-
 export const openThreadConnections$ = command(
-  ({ get, set }, thread: ChatPanelSignals) => {
-    set(openOnThread$, thread, { type: "connections" }, get(pageSignal$));
+  (
+    { get, set },
+    thread: ChatPanelSignals,
+    type: "connectors" | "remote-access",
+  ) => {
+    set(openOnThread$, thread, { type }, get(pageSignal$));
   },
 );
 
@@ -482,25 +481,33 @@ export const openThreadMailDraft$ = command(
   },
 );
 
-export const openThreadDesktop$ = command(
-  ({ get, set }, threadId: string, connectionId: string, name: string) => {
+// Project and new-chat composers have no thread to own their sidebar.
+type RemoteTarget = Extract<ThreadSidebarTarget, { type: NodeTab }>;
+const workspaceRemote$ = state<(RemoteTarget & { page: number }) | null>(null);
+export const workspaceRemoteTarget$ = computed((get) => {
+  const target = get(workspaceRemote$);
+  return target?.page === get(pageVersion$) ? target : null;
+});
+export const closeWorkspaceRemote$ = command(({ set }) => {
+  set(workspaceRemote$, null);
+});
+
+export const openThreadRemote$ = command(
+  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+    if (!threadId) {
+      set(workspaceRemote$, {
+        page: get(pageVersion$),
+        ...target,
+      });
+      return;
+    }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {
         return candidate?.threadId === threadId;
       },
     );
     if (thread) {
-      set(
-        openOnThread$,
-        thread,
-        {
-          type: "desktop",
-          connectionId,
-          name,
-          signals: createDesktopSignals(),
-        },
-        get(pageSignal$),
-      );
+      set(openOnThread$, thread, target, get(pageSignal$));
     }
   },
 );

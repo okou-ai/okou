@@ -23,7 +23,7 @@ use crate::job_lifecycle::{
     ActiveBudgetLease, BudgetOwnership, FinalizationReady, RunCleanupDisposition, RunCleanupState,
 };
 use crate::ownership::OwnershipTransitions;
-use runner_executor::executor::{SandboxReuseDisposition, SandboxReuseTerminal};
+use runner_executor::executor::SandboxReuseDisposition;
 use runner_executor::telemetry::JobTelemetry;
 use runner_host::home_observation::{HomeObservation, HomeObservationKind, HomeObservationOutcome};
 use runner_lifecycle::active_runs::{ActiveRunHandoffDeliveryResult, ActiveRunReusePublisher};
@@ -41,7 +41,6 @@ use runner_lifecycle::idle_pool::{
     ParkingGate,
 };
 use runner_lifecycle::resource_budget::BudgetLease;
-use runner_lifecycle::restored_session_identity::RestoredSessionIdentity;
 use runner_lifecycle::status::StatusTracker;
 use runner_network::network_log_drain::NetworkLogDrainCoordinator;
 use runner_network::network_log_manager::NetworkLogSession;
@@ -294,9 +293,6 @@ pub struct FinalizeContext {
     pub profile_name: String,
     pub rootfs_hash: String,
     pub reuse_key: Option<String>,
-    pub cli_agent_session_id: Option<String>,
-    pub discovered_cli_agent_session_id: Option<String>,
-    pub restored_session_identity: Option<RestoredSessionIdentity>,
     pub source_ip: String,
     pub network_log_session: Option<NetworkLogSession>,
     pub home_image: Option<HomeImageLease>,
@@ -386,7 +382,6 @@ async fn finalize_execution_run_inner(
     #[cfg(any(test, feature = "test-support"))] test_hooks: FinalizationTestHooks,
 ) -> FinalizationReady {
     let had_sandbox = sandbox.is_some();
-    let has_restored_session_identity = ctx.restored_session_identity.is_some();
     let has_reuse_key = ctx.reuse_key.is_some();
     let disposition = ctx.sandbox_reuse_disposition;
     let cleanup_state = ctx.cleanup_state.clone();
@@ -440,14 +435,6 @@ async fn finalize_execution_run_inner(
         ),
     };
     telemetry.record(action, started.elapsed(), success, error);
-    if matches!(final_disposition, RunCleanupDisposition::IdlePoolOwned) {
-        let action = if has_restored_session_identity {
-            "session_history_identity_parked"
-        } else {
-            "session_history_identity_park_missing"
-        };
-        telemetry.record(action, Duration::ZERO, true, None);
-    }
     ready
 }
 
@@ -547,9 +534,6 @@ async fn finalize_sandbox_for_completion_inner(
         profile_name,
         rootfs_hash,
         reuse_key,
-        cli_agent_session_id,
-        discovered_cli_agent_session_id,
-        restored_session_identity,
         source_ip,
         mut network_log_session,
         home_image,
@@ -587,9 +571,6 @@ async fn finalize_sandbox_for_completion_inner(
     }
     let terminal_status = home_terminal_status(exit_code, cancelled);
     let completed_at = local_completed_at();
-    let resolved_cli_agent_session_id = cli_agent_session_id
-        .as_deref()
-        .or(discovered_cli_agent_session_id.as_deref());
     info!(
         run_id = %run_id,
         sandbox_reuse_disposition = sandbox_reuse_disposition.as_str(),
@@ -609,7 +590,6 @@ async fn finalize_sandbox_for_completion_inner(
         home_image.into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: restored_session_identity.as_ref(),
             terminal_status,
             completed_at: completed_at.clone(),
             storage_fingerprints: storage_fingerprints.clone(),
@@ -637,7 +617,6 @@ async fn finalize_sandbox_for_completion_inner(
                     run_id,
                     sandbox_id,
                     profile_name: &profile_name,
-                    cli_agent_session_id: resolved_cli_agent_session_id,
                     reason: cleanup_reason,
                     network_log_session: network_log_session.take(),
                     network_log_drain: network_log_drain.clone(),
@@ -681,16 +660,6 @@ async fn finalize_sandbox_for_completion_inner(
         // Inflate the guest balloon BEFORE acquiring the pool lock —
         // the HTTP call to Firecracker can take milliseconds, and we
         // must not block other take/park operations on it.
-        let native_generation_run_id = match sandbox_reuse_disposition {
-            SandboxReuseDisposition::Eligible(SandboxReuseTerminal::Success) => Some(run_id),
-            SandboxReuseDisposition::Eligible(
-                SandboxReuseTerminal::NonzeroExit
-                | SandboxReuseTerminal::ExecutionTimeout
-                | SandboxReuseTerminal::CooperativeCancellation,
-            )
-            | SandboxReuseDisposition::Ineligible(_) => None,
-        };
-        let publishes_exact_sandbox = native_generation_run_id == Some(run_id);
         let park_request = IdleParkRequest::new(IdleParkRequestParts {
             run_id,
             sandbox,
@@ -703,8 +672,6 @@ async fn finalize_sandbox_for_completion_inner(
             budget_lease: active_lease.into_idle_park_lease(),
             source_ip,
             storage_fingerprints,
-            restored_session_identity,
-            native_generation_run_id,
             guest_timezone_intent,
             home_image_size_bytes,
             home_promotion,
@@ -718,15 +685,19 @@ async fn finalize_sandbox_for_completion_inner(
         {
             Ok(outcome) => outcome,
             Err(failure) => match failure.into_parts() {
-                IdleParkFailureParts::RunningTerminal { active } => {
+                IdleParkFailureParts::RunningTerminal {
+                    active,
+                    reason,
+                    error,
+                } => {
                     let IdleParkActiveParts {
                         mut sandbox,
                         factory: failure_factory,
                         budget_lease,
                         mut home_promotion,
                     } = active;
-                    telemetry.record_idle_publication(false, Some("idle_admission_closed"));
-                    info!(%run_id, "local idle admission closed; retaining running sandbox for terminal cleanup");
+                    telemetry.record_idle_publication(false, Some(reason));
+                    info!(%run_id, reason, error, "retaining running sandbox for terminal cleanup");
                     // This VM has never paused. It still holds the original
                     // full active lease, so no additional vCPU admission occurs.
                     // A physically paused VM always takes the existing bounded
@@ -763,8 +734,7 @@ async fn finalize_sandbox_for_completion_inner(
                             run_id,
                             sandbox_id,
                             profile_name: &profile_name,
-                            cli_agent_session_id: resolved_cli_agent_session_id,
-                            reason: "idle_admission_closed",
+                            reason,
                             network_log_session: network_log_session.take(),
                             network_log_drain: network_log_drain.clone(),
                         },
@@ -813,7 +783,6 @@ async fn finalize_sandbox_for_completion_inner(
                             run_id,
                             sandbox_id,
                             profile_name: &profile_name,
-                            cli_agent_session_id: resolved_cli_agent_session_id,
                             reason,
                             network_log_session: network_log_session.take(),
                             network_log_drain: network_log_drain.clone(),
@@ -881,14 +850,12 @@ async fn finalize_sandbox_for_completion_inner(
                     candidate,
                     reason,
                     error,
-                    expected_capacity_rejection,
                 } => {
                     telemetry.record_idle_publication(false, Some(reason));
                     warn!(
                         %run_id,
                         reason,
                         error,
-                        expected_capacity_rejection,
                         "running handoff failed reuse preparation validation; destroying sandbox"
                     );
                     close_network_log_session(
@@ -1180,13 +1147,7 @@ async fn finalize_sandbox_for_completion_inner(
                 let snapshot = pool.status_snapshot();
                 drop(transfer_guard);
                 drop(pool);
-                if publishes_exact_sandbox {
-                    active_run_reuse.publish_exact_sandbox();
-                } else {
-                    // The generic sandbox is pool-owned now. Wake successors
-                    // before waiting for unrelated replaced-entry cleanup.
-                    active_run_reuse.publish_no_exact_sandbox();
-                }
+                active_run_reuse.publish_exact_sandbox();
                 let ownership = OwnershipTransitions::new(status.as_ref());
                 ownership
                     .publish_idle_status_after_pool_transfer(snapshot)
@@ -1318,7 +1279,6 @@ struct ActiveCleanupContext<'a> {
     run_id: RunId,
     sandbox_id: SandboxId,
     profile_name: &'a str,
-    cli_agent_session_id: Option<&'a str>,
     reason: &'static str,
     network_log_session: Option<NetworkLogSession>,
     network_log_drain: NetworkLogDrainCoordinator,
@@ -1332,10 +1292,9 @@ async fn stop_and_destroy_sandbox(
     mut context: ActiveCleanupContext<'_>,
 ) -> ActiveDestroyResult {
     let prepared_promotion =
-        prepare_home_image_from_active_sandbox(sandbox.as_ref(), home_promotion, context.reason)
+        prepare_home_image_from_active_sandbox(sandbox.as_mut(), home_promotion, context.reason)
             .await;
     let mut uncertain = false;
-    let session_id = context.cli_agent_session_id;
     let timing = prepared_promotion
         .as_ref()
         .map(|promotion| promotion.start_termination_timing());
@@ -1354,7 +1313,6 @@ async fn stop_and_destroy_sandbox(
                 run_id = %context.run_id,
                 sandbox_id = %context.sandbox_id,
                 profile_name = context.profile_name,
-                session_id = ?session_id,
                 reason = context.reason,
                 error = %e,
                 "sandbox stop failed during active cleanup"
@@ -1366,7 +1324,6 @@ async fn stop_and_destroy_sandbox(
                 run_id = %context.run_id,
                 sandbox_id = %context.sandbox_id,
                 profile_name = context.profile_name,
-                session_id = ?session_id,
                 reason = context.reason,
                 "sandbox stop panicked during active cleanup"
             );
@@ -1400,7 +1357,6 @@ async fn stop_and_destroy_sandbox(
             run_id = %context.run_id,
             sandbox_id = %context.sandbox_id,
             profile_name = context.profile_name,
-            session_id = ?session_id,
             reason = context.reason,
             "sandbox destroy panicked during active cleanup"
         );

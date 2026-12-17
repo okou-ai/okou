@@ -42,33 +42,19 @@ export function autoRechargeConfig(
 /** Create either a legacy billing or restricted payment-method portal. */
 export const createBillingPortalSession$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly returnUrl: string;
     },
     signal: AbortSignal,
   ): Promise<string> => {
-    const db = get(db$);
-    const portalOrgId = args.orgId;
-    let stripeCustomerId = await (async () => {
-      const [org] = await db
-        .select({ stripeCustomerId: orgMetadata.stripeCustomerId })
-        .from(orgMetadata)
-        .where(eq(orgMetadata.orgId, portalOrgId))
-        .limit(1);
-      return org?.stripeCustomerId ?? null;
-    })();
+    const stripeCustomerId = await set(
+      getOrCreateStripeCustomer$,
+      { orgId: args.orgId },
+      signal,
+    );
     signal.throwIfAborted();
-
-    if (!stripeCustomerId) {
-      stripeCustomerId = await set(
-        getOrCreateStripeCustomer$,
-        { orgId: args.orgId },
-        signal,
-      );
-      signal.throwIfAborted();
-    }
 
     const stripe = getStripeClient();
     const portalConfigurationId =
@@ -87,8 +73,7 @@ export const createBillingPortalSession$ = command(
 );
 
 type UpdateAutoRechargeResult =
-  | { readonly ok: true; readonly data: AutoRechargeConfig }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 interface UpdateAutoRechargeArgs {
   readonly orgId: string;
@@ -148,13 +133,6 @@ export const updateAutoRechargeConfig$ = command(
       .where(eq(orgMetadata.orgId, orgId));
     signal.throwIfAborted();
 
-    return {
-      ok: true,
-      data: {
-        enabled,
-        threshold: enabled ? (threshold ?? null) : null,
-        amount: enabled ? (amount ?? null) : null,
-      },
-    };
+    return { ok: true };
   },
 );

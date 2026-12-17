@@ -48,8 +48,9 @@ export function EmailCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={status.state === "loading"}
           actionsPlacement={email ? "footer" : "header"}
-          icon={<EmailMark className="size-5" />}
+          icon={<EmailMark />}
           title={t(($) => {
             return $.works.email.title;
           })}

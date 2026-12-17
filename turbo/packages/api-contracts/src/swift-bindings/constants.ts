@@ -9,7 +9,7 @@ import {
 import { DESKTOP_UPDATE_LINE_OKOU } from "../contracts/desktop-updates";
 import {
   computerUseAccessChangedEvent,
-  computerUsePipeWakeEvent,
+  computerUseUpdateRequestedEvent,
   computerUseWorkspacesChangedEvent,
 } from "../contracts/realtime";
 
@@ -67,21 +67,19 @@ export const swiftConstantBindings = [
     swiftName: "computerUseWorkspacesChangedEvent",
     value: computerUseWorkspacesChangedEvent,
     doc: [
-      "Ably host channel event notifying Desktop that workspace bindings changed.",
+      "Node rendezvous event notifying Desktop that workspace bindings changed.",
     ],
+  },
+  {
+    swiftName: "computerUseUpdateRequestedEvent",
+    value: computerUseUpdateRequestedEvent,
+    doc: ["Owner request to check for and install an official update."],
   },
   {
     swiftName: "computerUseAccessChangedEvent",
     value: computerUseAccessChangedEvent,
     doc: [
-      "Ably host channel event notifying Desktop that remote device access changed.",
-    ],
-  },
-  {
-    swiftName: "computerUsePipeWakeEvent",
-    value: computerUsePipeWakeEvent,
-    doc: [
-      "Ably host channel event waking Desktop to connect a direct pipe host.",
+      "Node rendezvous event notifying Desktop that remote device access changed.",
     ],
   },
 ] as const satisfies readonly SwiftConstantBinding[];

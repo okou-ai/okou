@@ -593,7 +593,7 @@
       "file": "apps/platform/src/lib/markdown/html-preview.ts",
       "kind": "third-party-dom-adapter",
       "syntax": "html-style-markup",
-      "fingerprint": "52d6f950b7bdcee214bf5013d21100ad601fdb3e1a77501ef3693212a911d180",
+      "fingerprint": "b09bb869c02e69546c7c8cc8e8b4d30199f70725a5d7dec453fdc995dbcfc3be",
       "preview": "`<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"${csp}\"><style>@la",
       "owner": "frontend-platform",
       "rationale": "Preserve sanitized report-author CSS inside isolated preview and export documents, never the application shell.",
@@ -605,10 +605,10 @@
     {
       "file": "apps/platform/src/views/okou-page/remote-desktop.tsx",
       "token": "ph-no-capture",
-      "count": 2,
+      "count": 1,
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker on the credentials form and remote framebuffer to exclude both subtrees from autocapture.",
+      "rationale": "PostHog checks this marker to exclude the remote framebuffer from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

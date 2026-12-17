@@ -300,7 +300,7 @@ private final class ComputerAuthorizationFixture: Sendable {
             return ChatHTTPResponse(
               status: 503, body: "{\"error\":{\"message\":\"Input response lost\"}}")
           }
-          return ChatHTTPResponse(body: "{\"threadId\":\"\(Self.threadID)\"}")
+          return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(Self.threadID)\"}")
         }
         throw URLError(.unsupportedURL)
       }
@@ -328,14 +328,23 @@ private final class ComputerAuthorizationFixture: Sendable {
             status: 503, body: "{\"error\":{\"message\":\"Grant response lost\"}}")
         }
       }
-      if kind != .shell { return ChatHTTPResponse(body: "{}") }
+      if kind != .shell {
+        return ChatHTTPResponse(body: #"{"ok":true,"cloudBrowserEnabled":true}"#)
+      }
     }
     let common = "\"id\":\"\(Self.requestID)\",\"chatThreadId\":\"\(value.threadID)\""
     let host = "\"computerUseHostId\":\"\(Self.hostID)\""
     if kind == .shell {
+      let approvedAt =
+        ["approved", "revoked"].contains(value.status) ? "\"2026-11-10T00:00:00Z\"" : "null"
       return ChatHTTPResponse(
-        body:
-          "{\(common),\(host),\"computerName\":\"Preview Mac\",\"reason\":\"Build and screenshot\",\"status\":\"\(value.status)\",\"approvalBlockedReason\":null,\"requestExpiresAt\":\"\(expiration)\",\"grantExpiresAt\":\"\(expiration)\"}"
+        body: """
+          {\(common),\(host),"computerName":"Preview Mac","reason":"Build and screenshot",\
+          "requestedByRunId":"71000000-0000-4000-8000-000000000005","status":"\(value.status)",\
+          "approvalBlockedReason":null,"requestExpiresAt":"\(expiration)","approvedAt":\(approvedAt),\
+          "grantExpiresAt":"\(expiration)",\
+          "authorizationUrl":"https://okou.example.invalid/computer-use/shell/authorize/\(Self.requestID)"}
+          """
       )
     }
     let completion = approved ? "\"2026-11-10T00:00:00Z\"" : "null"

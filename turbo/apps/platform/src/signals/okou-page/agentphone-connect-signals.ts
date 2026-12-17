@@ -10,8 +10,6 @@ import {
 } from "./agentphone.ts";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/client/integrations-whatsapp";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { whatsappLinkStatus$, reloadWhatsappLinkStatus$ } from "./whatsapp.ts";
 
 const reload$ = state(0);
@@ -38,11 +36,7 @@ export const reloadAgentPhoneConnectStatus$ = command(({ set }) => {
 export const agentPhoneConnectStatus$ = computed(async (get) => {
   get(reload$);
   const parsed = parseAgentPhoneConnectParams(get(searchParams$));
-  if (
-    !parsed.ok ||
-    (get(isWhatsappConnectPage$) &&
-      !(await get(featureSwitches$))[FeatureSwitchKey.WhatsappIntegration])
-  ) {
+  if (!parsed.ok) {
     return null;
   }
   if (get(isWhatsappConnectPage$)) {

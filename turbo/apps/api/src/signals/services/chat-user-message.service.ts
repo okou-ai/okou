@@ -41,7 +41,6 @@ interface UserMessageProjection {
   readonly displayText: string;
   readonly primaryTemplate: LiveGenerationTemplate | undefined;
   readonly templates: readonly LiveGenerationTemplate[];
-  readonly hasTextContent: boolean;
   readonly presentationPreference: PresentationPreferenceContext | undefined;
   readonly artifacts: UserMessageReferences["artifacts"];
 }
@@ -352,6 +351,7 @@ function projectInlineReference(
     {
       type:
         | "chat_thread"
+        | "remote_device"
         | "project"
         | "artifact"
         | "workspace_file"
@@ -370,6 +370,10 @@ function projectInlineReference(
       prompt: `[${part.nameSnapshot}](/projects/${part.projectId})`,
       displayText: `[Project: ${part.nameSnapshot}]`,
     };
+  }
+  if (part.type === "remote_device") {
+    const label = `@${part.nameSnapshot}`;
+    return { prompt: label, displayText: label };
   }
   if (part.type === "workspace_file") {
     const label = `@${part.path}`;
@@ -396,6 +400,7 @@ export function serializeFeedbackNote(
       }
       if (
         part.type === "chat_thread" ||
+        part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "artifact" ||
         part.type === "workspace_file" ||
@@ -741,7 +746,6 @@ export function projectUserMessage(
   let inlineDisplayText = "";
   let feedbackParts: FeedbackPart[] = [];
   const templates: LiveGenerationTemplate[] = [];
-  let hasTextContent = false;
   const chatRunSourceTitle = chatRunSourceAnnotation(document)?.titleSnapshot;
 
   const registerInlineTemplate = createInlineTemplateProjection(
@@ -778,7 +782,6 @@ export function projectUserMessage(
   if (leadingVoice) {
     promptBlocks.push(leadingVoice.prompt);
     displayBlocks.push(leadingVoice.label);
-    hasTextContent = true;
   }
 
   // A dropped retired template or hoisted voice part leaves the spaces that
@@ -805,7 +808,6 @@ export function projectUserMessage(
     if (part.type === "feedback") {
       flushInlinePrompt();
       feedbackParts.push(part);
-      hasTextContent = true;
       continue;
     }
     flushFeedback();
@@ -820,7 +822,6 @@ export function projectUserMessage(
         part.text,
         followsDroppedInlinePart,
       );
-      hasTextContent ||= part.text.trim().length > 0;
       continue;
     }
     if (isIgnoredProjectionPart(part)) {
@@ -828,6 +829,7 @@ export function projectUserMessage(
     }
     if (
       part.type === "chat_thread" ||
+      part.type === "remote_device" ||
       part.type === "project" ||
       part.type === "artifact" ||
       part.type === "workspace_file" ||
@@ -836,7 +838,6 @@ export function projectUserMessage(
       const reference = projectInlineReference(part);
       inlinePrompt += reference.prompt;
       inlineDisplayText += reference.displayText;
-      hasTextContent = true;
       continue;
     }
     if (part.type === "file") {
@@ -859,7 +860,6 @@ export function projectUserMessage(
     displayText: displayBlocks.join("\n\n"),
     primaryTemplate: templates[0],
     templates,
-    hasTextContent,
     presentationPreference,
     artifacts: userMessageReferences(document).artifacts,
   };
@@ -889,7 +889,7 @@ export function projectUserMessageForPublicShare(
   function workspaceLabel(
     part: Extract<
       FeedbackNotePart,
-      { type: "workspace_file" | "workspace_skill" }
+      { type: "workspace_file" | "workspace_skill" | "remote_device" }
     >,
   ) {
     separator ??= randomUUID();
@@ -913,7 +913,11 @@ export function projectUserMessageForPublicShare(
         if (part.type === "artifact") {
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
-        if (part.type === "workspace_file" || part.type === "workspace_skill") {
+        if (
+          part.type === "remote_device" ||
+          part.type === "workspace_file" ||
+          part.type === "workspace_skill"
+        ) {
           return workspaceLabel(part);
         }
         if (part.type !== "feedback") {
@@ -936,6 +940,7 @@ export function projectUserMessageForPublicShare(
               };
             }
             if (
+              notePart.type === "remote_device" ||
               notePart.type === "workspace_file" ||
               notePart.type === "workspace_skill"
             ) {

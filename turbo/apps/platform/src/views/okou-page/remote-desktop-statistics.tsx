@@ -1,7 +1,11 @@
 import {
+  cn,
   Popover,
   PopoverClose,
   PopoverContent,
+  PopoverHeader,
+  PopoverSeparator,
+  PopoverTitle,
   PopoverTrigger,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -81,11 +85,134 @@ export function DesktopStatistics({
   const name = t(($) => {
     return $.remoteDesktop.stats;
   });
+  const { latency, fps, download } = summary(stats);
+  return (
+    <div ref={monitor} className="shrink-0">
+      <Popover>
+        <PopoverTrigger
+          aria-label={name}
+          title={name}
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "sm" }),
+            "gap-1 px-1 font-mono text-xs tabular-nums",
+          )}
+        >
+          <Activity
+            size={14}
+            aria-hidden
+            className="hidden text-emerald-500 @[24rem]:block"
+          />
+          <span className="w-14 text-right">{latency}</span>
+          <span className="hidden w-16 border-l text-right @[35rem]:block">
+            {fps}
+          </span>
+          <span className="hidden w-28 items-center justify-end gap-1 border-l @[44rem]:flex">
+            <ArrowDown size={12} aria-hidden />
+            {download}
+          </span>
+        </PopoverTrigger>
+        <PopoverContent
+          portalContainer={host}
+          positionerClassName="z-10"
+          className="grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
+        >
+          <PopoverHeader className="flex-row items-center justify-between">
+            <PopoverTitle>{name}</PopoverTitle>
+            <PopoverClose
+              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+              aria-label={t(($) => {
+                return $.actions.close;
+              })}
+            >
+              <X size={16} aria-hidden />
+            </PopoverClose>
+          </PopoverHeader>
+          <DesktopMenuStats signals={signals} />
+          <PopoverSeparator className="m-0" />
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">
+            {t(($) => {
+              return $.remoteDesktop.history;
+            })}
+            <DownloadChart history={stats?.history ?? []} />
+          </div>
+          <PopoverSeparator className="m-0" />
+          <StatList
+            rows={[
+              [
+                t(($) => {
+                  return $.remoteDesktop.received;
+                }),
+                total(stats?.received),
+              ],
+              [
+                t(($) => {
+                  return $.remoteDesktop.sent;
+                }),
+                total(stats?.sent),
+              ],
+            ]}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+function summary(stats: DesktopStats | null) {
   const latency =
     !stats || stats.latency === null ? "—" : `${stats.latency} ms`;
   const fps = !stats || stats.fps === null ? "—" : `${stats.fps} FPS`;
   const download = bandwidth(stats?.download);
-  const rows = [
+  return { latency, fps, download };
+}
+
+export function DesktopMenuStats({
+  signals,
+}: {
+  readonly signals: DesktopSignals;
+}) {
+  const { t } = useTranslation();
+  const stats = useGet(signals.stats$);
+  const { latency, fps, download } = summary(stats);
+  const rows: StatRow[] = [
+    [
+      t(($) => {
+        return $.remoteDesktop.video;
+      }),
+      stats ? `${stats.width} × ${stats.height} · ${stats.codec}` : "—",
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.transport;
+      }),
+      stats?.transport === "relay"
+        ? t(($) => {
+            return $.remoteDesktop.relay;
+          })
+        : stats
+          ? `WebRTC ${stats.transport}`
+          : "—",
+    ],
+    ...(stats?.transport === "RTP"
+      ? ([
+          [
+            t(($) => {
+              return $.remoteDesktop.buffer;
+            }),
+            stats.bufferMs === undefined
+              ? "—"
+              : `${stats.bufferMs.toFixed(1)} ms`,
+          ],
+          [
+            t(($) => {
+              return $.remoteDesktop.decode;
+            }),
+            stats.decodeMs === undefined
+              ? "—"
+              : `${stats.decodeMs.toFixed(1)} ms`,
+          ],
+        ] as const)
+      : []),
     [
       t(($) => {
         return $.remoteDesktop.latency;
@@ -111,88 +238,22 @@ export function DesktopStatistics({
       bandwidth(stats?.upload),
     ],
   ];
+  return <StatList rows={rows} />;
+}
+
+type StatRow = readonly [label: string, value: string];
+
+function StatList({ rows }: { readonly rows: readonly StatRow[] }) {
   return (
-    <div ref={monitor} className="shrink-0">
-      <Popover>
-        <PopoverTrigger
-          aria-label={name}
-          title={name}
-          className="inline-flex h-8 items-center gap-1 rounded-lg px-1 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground hover:bg-state-hover hover:text-foreground"
-        >
-          <Activity
-            size={14}
-            aria-hidden
-            className="hidden text-emerald-500 @[24rem]:block"
-          />
-          <span className="w-14 text-right">{latency}</span>
-          <span className="hidden w-16 border-l text-right @[35rem]:block">
-            {fps}
-          </span>
-          <span className="hidden w-28 items-center justify-end gap-1 border-l @[44rem]:flex">
-            <ArrowDown size={12} aria-hidden />
-            {download}
-          </span>
-        </PopoverTrigger>
-        <PopoverContent
-          portalContainer={host}
-          positionerClassName="z-10"
-          aria-label={name}
-          className="grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-medium">{name}</span>
-            <PopoverClose
-              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-              aria-label={t(($) => {
-                return $.actions.close;
-              })}
-            >
-              <X size={16} aria-hidden />
-            </PopoverClose>
+    <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
+      {rows.map(([label, value]) => {
+        return (
+          <div className="contents" key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-right font-mono tabular-nums">{value}</dd>
           </div>
-          <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
-            {rows.map(([label, value]) => {
-              return (
-                <div className="contents" key={label}>
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="text-right font-mono tabular-nums">{value}</dd>
-                </div>
-              );
-            })}
-          </dl>
-          {stats?.fps === 0 && (
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.remoteDesktop.idle;
-              })}
-            </p>
-          )}
-          <div className="border-y py-2 font-mono text-xs tabular-nums text-muted-foreground">
-            {t(($) => {
-              return $.remoteDesktop.history;
-            })}
-            <DownloadChart history={stats?.history ?? []} />
-          </div>
-          <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
-            <dt>
-              {t(($) => {
-                return $.remoteDesktop.received;
-              })}
-            </dt>
-            <dd className="text-right font-mono tabular-nums">
-              {total(stats?.received)}
-            </dd>
-            <dt>
-              {t(($) => {
-                return $.remoteDesktop.sent;
-              })}
-            </dt>
-            <dd className="text-right font-mono tabular-nums">
-              {total(stats?.sent)}
-            </dd>
-          </dl>
-        </PopoverContent>
-      </Popover>
-    </div>
+        );
+      })}
+    </dl>
   );
 }

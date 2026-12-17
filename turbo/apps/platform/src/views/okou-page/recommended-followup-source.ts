@@ -21,24 +21,6 @@ export function useRecommendedFollowupSource(
   return key !== null && source?.eventId === key ? source : null;
 }
 
-function recommendedFollowupShownKey(
-  threadId: string,
-  layout: RecommendedFollowupLayout,
-  source: RecommendedFollowupSource,
-  presentationActions: readonly PresentationDeliveryAction[] | undefined,
-): string {
-  return [
-    threadId,
-    layout,
-    source.eventId,
-    source.followups.length,
-    ...source.followups.map((followup) => {
-      return `${followup.kind}:${followup.generationType ?? ""}`;
-    }),
-    ...(presentationActions ?? []),
-  ].join("|");
-}
-
 export function reportRecommendedFollowupsShown(
   element: HTMLDivElement | null,
   source: RecommendedFollowupSource,
@@ -50,12 +32,16 @@ export function reportRecommendedFollowupsShown(
     return;
   }
 
-  const shownKey = recommendedFollowupShownKey(
+  const shownKey = [
     threadId,
     layout,
-    source,
-    presentationActions,
-  );
+    source.eventId,
+    source.followups.length,
+    ...source.followups.map((followup) => {
+      return `${followup.kind}:${followup.generationType ?? ""}`;
+    }),
+    ...(presentationActions ?? []),
+  ].join("|");
   if (element.dataset.followupsShownKey === shownKey) {
     return;
   }

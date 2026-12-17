@@ -15,40 +15,37 @@ import {
 } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { literal, object, string, type infer as zInfer } from "zod";
 
-import { optionalEnv } from "../../lib/env";
 import {
-  verifyGooglePubSubPush,
+  dispatchVerifiedGooglePubSubPush,
+  loadDistinctWatchOwners$,
+  resolveEventAutomationThreads$,
+  workflowAutomationThreadJoinCondition,
+  type GoogleEventDispatchCounts,
   type GooglePubSubResult,
 } from "./google-pubsub.service";
 import { logger } from "../../lib/log";
 
-import { now, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { safeJsonParse, settle } from "../utils";
 import { resolveGoogleFormsAccess$ } from "./automation-connector-access.service";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import {
+import type {
+  AutomationEventRunTiming,
   AutomationEventSourceTiming,
-  type AutomationEventRunTiming,
 } from "./automation-event-source-timing.service";
-import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
 import {
   googleFormResponseSchema,
-  googleFormResponsesSchema,
   type GoogleFormsWatchStateRow,
-  type GoogleFormsFetchResult,
-  googleFormsFetchJson,
-  responsesListUrl,
-  reconcileGoogleFormsWatchState$,
-  prepareGoogleFormsWatchesForOwner$,
+  paginateGoogleFormResponses,
+  reconcileGoogleFormsWatchesForOwner$,
   googleFormsTimestampMicros,
 } from "./google-forms-automation-watch.service";
 
@@ -71,36 +68,32 @@ const pubSubPushSchema = object({
 
 type GoogleFormResponse = zInfer<typeof googleFormResponseSchema>;
 
-function decodePubSubPush(rawBody: string):
-  | {
-      readonly kind: "ok";
-      readonly messageId: string;
-      readonly formId: string;
-      readonly watchId: string;
-      readonly eventType: "RESPONSES";
-    }
+interface DecodedGoogleFormsPubSubPush {
+  readonly messageId: string;
+  readonly formId: string;
+  readonly watchId: string;
+  readonly eventType: "RESPONSES";
+}
+
+function decodePubSubPush(
+  rawBody: string,
+):
+  | { readonly kind: "ok"; readonly value: DecodedGoogleFormsPubSubPush }
   | { readonly kind: "bad_request"; readonly message: string } {
-  const raw = safeJsonParse(rawBody);
-  if (raw === undefined) {
-    return { kind: "bad_request", message: "Invalid Pub/Sub push payload" };
-  }
-  const push = pubSubPushSchema.safeParse(raw);
+  const push = pubSubPushSchema.safeParse(safeJsonParse(rawBody));
   if (!push.success) {
     return { kind: "bad_request", message: "Invalid Pub/Sub push payload" };
   }
   return {
     kind: "ok",
-    messageId: push.data.message.messageId,
-    formId: push.data.message.attributes.formId,
-    watchId: push.data.message.attributes.watchId,
-    eventType: push.data.message.attributes.eventType,
+    value: {
+      messageId: push.data.message.messageId,
+      formId: push.data.message.attributes.formId,
+      watchId: push.data.message.attributes.watchId,
+      eventType: push.data.message.attributes.eventType,
+    },
   };
 }
-
-type DecodedGoogleFormsPubSubPush = Extract<
-  ReturnType<typeof decodePubSubPush>,
-  { readonly kind: "ok" }
->;
 
 interface GoogleFormsEventAutomationRow {
   readonly automation: AutomationRow;
@@ -109,29 +102,6 @@ interface GoogleFormsEventAutomationRow {
   readonly config: GoogleFormsResponseSubmittedEventConfig;
   readonly cursor: string;
 }
-
-const loadGoogleFormsWatchStates$ = command(
-  async (
-    { set },
-    args: {
-      readonly decoded: DecodedGoogleFormsPubSubPush;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleFormsWatchStateRow[]> => {
-    const db = set(writeDb$);
-    const exact = await db
-      .select()
-      .from(googleFormsWatchStates)
-      .where(
-        and(
-          eq(googleFormsWatchStates.watchId, args.decoded.watchId),
-          eq(googleFormsWatchStates.formId, args.decoded.formId),
-        ),
-      );
-    signal.throwIfAborted();
-    return exact;
-  },
-);
 
 const loadGoogleFormsEventAutomations$ = command(
   async (
@@ -158,17 +128,7 @@ const loadGoogleFormsEventAutomations$ = command(
       )
       .leftJoin(
         workflowUserAutomationThreads,
-        and(
-          eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
-          eq(
-            workflowUserAutomationThreads.userId,
-            workflowAutomations.ownerUserId,
-          ),
-          eq(
-            workflowUserAutomationThreads.workflowId,
-            workflowAutomations.workflowId,
-          ),
-        ),
+        workflowAutomationThreadJoinCondition(),
       )
       .where(
         and(
@@ -182,91 +142,41 @@ const loadGoogleFormsEventAutomations$ = command(
         ),
       );
     signal.throwIfAborted();
-    const result: GoogleFormsEventAutomationRow[] = [];
-    for (const row of rows) {
+    const candidates = rows.flatMap((row) => {
       const config = googleFormsResponseSubmittedEventConfigSchema.safeParse(
         row.automation.eventConfig,
       );
-      if (
-        !config.success ||
-        config.data.connectorId !== args.state.connectorId ||
-        config.data.form.id !== args.state.formId
-      ) {
-        continue;
-      }
-      const canFire = await set(
-        workflowAutomationCanFire$,
-        {
-          automation: row.automation,
-        },
-        signal,
-      );
-      if (!canFire) {
-        continue;
-      }
-      const chatThreadId =
-        row.chatThreadId ??
-        (await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: row.automation.orgId,
-            userId: row.automation.ownerUserId,
-            workflowId: row.automation.workflowId,
-            workflowTitle: row.workflowDisplayName ?? row.workflowName,
-            currentTime: nowDate(),
-          },
-          signal,
-        ));
-      result.push({
-        automation: row.automation,
-        workflowName: row.workflowName,
-        chatThreadId,
-        config: config.data,
-        cursor: row.cursor,
-      });
-    }
-    return result;
-  },
-);
-
-async function listGoogleFormResponses(
-  args: {
-    readonly accessToken: string;
-    readonly formId: string;
-    readonly cursor: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleFormsFetchResult<readonly GoogleFormResponse[]>> {
-  let pageToken: string | undefined;
-  const responses: GoogleFormResponse[] = [];
-  do {
-    const page = await googleFormsFetchJson(
+      return config.success &&
+        config.data.connectorId === args.state.connectorId &&
+        config.data.form.id === args.state.formId
+        ? [{ row, config: config.data }]
+        : [];
+    });
+    const chatThreadIds = await set(
+      resolveEventAutomationThreads$,
       {
-        schema: googleFormResponsesSchema,
-        accessToken: args.accessToken,
-        url: responsesListUrl({
-          formId: args.formId,
-          cursor: args.cursor,
-          ...(pageToken === undefined ? {} : { pageToken }),
+        rows: candidates.map((candidate) => {
+          return candidate.row;
         }),
-        init: { method: "GET" },
       },
       signal,
     );
-    signal.throwIfAborted();
-    if (page.kind !== "ok") {
-      return page;
-    }
-    responses.push(...(page.value.responses ?? []));
-    pageToken = page.value.nextPageToken;
-  } while (pageToken !== undefined);
-  responses.sort((left, right) => {
-    const leftMicros = googleFormsTimestampMicros(left.lastSubmittedTime);
-    const rightMicros = googleFormsTimestampMicros(right.lastSubmittedTime);
-    return leftMicros < rightMicros ? -1 : leftMicros > rightMicros ? 1 : 0;
-  });
-  return { kind: "ok", value: responses };
-}
+    return candidates.flatMap((candidate, index) => {
+      const chatThreadId = chatThreadIds[index];
+      return chatThreadId === null || chatThreadId === undefined
+        ? []
+        : [
+            {
+              automation: candidate.row.automation,
+              workflowName: candidate.row.workflowName,
+              chatThreadId,
+              config: candidate.config,
+              cursor: candidate.row.cursor,
+            },
+          ];
+    });
+  },
+);
 
 function googleFormsChangeType(
   response: GoogleFormResponse,
@@ -277,34 +187,6 @@ function googleFormsChangeType(
     ? "created"
     : "updated";
 }
-
-const responsePreviouslyDelivered$ = command(
-  async (
-    { set },
-    args: {
-      readonly automationId: string;
-      readonly responseId: string;
-      readonly lastSubmittedTime: string;
-    },
-  ): Promise<boolean> => {
-    const db = set(writeDb$);
-    const [previous] = await db
-      .select({ id: googleFormsProcessedEvents.id })
-      .from(googleFormsProcessedEvents)
-      .where(
-        and(
-          eq(googleFormsProcessedEvents.automationId, args.automationId),
-          eq(googleFormsProcessedEvents.responseId, args.responseId),
-          ne(
-            googleFormsProcessedEvents.lastSubmittedTime,
-            args.lastSubmittedTime,
-          ),
-        ),
-      )
-      .limit(1);
-    return previous !== undefined;
-  },
-);
 
 function googleFormsTriggerContext(args: {
   readonly automation: GoogleFormsEventAutomationRow;
@@ -355,7 +237,7 @@ const startGoogleFormsWorkflowRun$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<"ok" | "duplicate" | "error"> => {
+  ): Promise<"ok" | "duplicate"> => {
     const context = googleFormsTriggerContext(args);
     const started = await settle(
       set(
@@ -400,43 +282,6 @@ const startGoogleFormsWorkflowRun$ = command(
   },
 );
 
-type GoogleFormsDispatchStateResult =
-  | {
-      readonly kind: "ok";
-      readonly dispatched: number;
-      readonly duplicates: number;
-    }
-  | { readonly kind: "run_error"; readonly message: string };
-
-const eventAlreadyProcessed$ = command(
-  async (
-    { set },
-    args: {
-      readonly stateId: string;
-      readonly automationId: string;
-      readonly response: GoogleFormResponse;
-    },
-  ): Promise<boolean> => {
-    const db = set(writeDb$);
-    const [processed] = await db
-      .select({ id: googleFormsProcessedEvents.id })
-      .from(googleFormsProcessedEvents)
-      .where(
-        and(
-          eq(googleFormsProcessedEvents.watchStateId, args.stateId),
-          eq(googleFormsProcessedEvents.automationId, args.automationId),
-          eq(googleFormsProcessedEvents.responseId, args.response.responseId),
-          eq(
-            googleFormsProcessedEvents.lastSubmittedTime,
-            args.response.lastSubmittedTime,
-          ),
-        ),
-      )
-      .limit(1);
-    return processed !== undefined;
-  },
-);
-
 const dispatchGoogleFormsAutomation$ = command(
   async (
     { set },
@@ -448,7 +293,7 @@ const dispatchGoogleFormsAutomation$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<GoogleFormsDispatchStateResult> => {
+  ): Promise<GoogleEventDispatchCounts> => {
     const access = await set(
       resolveGoogleFormsAccess$,
       {
@@ -460,12 +305,12 @@ const dispatchGoogleFormsAutomation$ = command(
     );
     signal.throwIfAborted();
     if (access.kind !== "ok") {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
     const listed = await args.sourceTiming.measure(
       "api_dispatch_pre_create_agent_automation_event_load_external_events",
       async () => {
-        return await listGoogleFormResponses(
+        return await paginateGoogleFormResponses(
           {
             accessToken: access.access.accessToken,
             formId: args.automation.config.form.id,
@@ -481,28 +326,62 @@ const dispatchGoogleFormsAutomation$ = command(
         automationId: args.automation.automation.id,
         status: listed.status,
       });
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      return { dispatched: 0, duplicates: 0 };
     }
+    const responses = [...listed.value].sort((left, right) => {
+      const leftMicros = googleFormsTimestampMicros(left.lastSubmittedTime);
+      const rightMicros = googleFormsTimestampMicros(right.lastSubmittedTime);
+      return leftMicros < rightMicros ? -1 : leftMicros > rightMicros ? 1 : 0;
+    });
+    const responseIds = [
+      ...new Set(
+        responses.map((response) => {
+          return response.responseId;
+        }),
+      ),
+    ];
+    const processedRows =
+      responseIds.length === 0
+        ? []
+        : await set(writeDb$)
+            .select({
+              watchStateId: googleFormsProcessedEvents.watchStateId,
+              responseId: googleFormsProcessedEvents.responseId,
+              lastSubmittedTime: googleFormsProcessedEvents.lastSubmittedTime,
+            })
+            .from(googleFormsProcessedEvents)
+            .where(
+              and(
+                eq(
+                  googleFormsProcessedEvents.automationId,
+                  args.automation.automation.id,
+                ),
+                inArray(googleFormsProcessedEvents.responseId, responseIds),
+              ),
+            );
+    signal.throwIfAborted();
     let cursor = args.automation.cursor;
     let dispatched = 0;
     let duplicates = 0;
-    for (const response of listed.value) {
+    for (const response of responses) {
       if (
-        await set(eventAlreadyProcessed$, {
-          stateId: args.state.id,
-          automationId: args.automation.automation.id,
-          response,
+        processedRows.some((row) => {
+          return (
+            row.watchStateId === args.state.id &&
+            row.responseId === response.responseId &&
+            row.lastSubmittedTime === response.lastSubmittedTime
+          );
         })
       ) {
         duplicates += 1;
         continue;
       }
-      const previouslyDelivered = await set(responsePreviouslyDelivered$, {
-        automationId: args.automation.automation.id,
-        responseId: response.responseId,
-        lastSubmittedTime: response.lastSubmittedTime,
+      const previouslyDelivered = processedRows.some((row) => {
+        return (
+          row.responseId === response.responseId &&
+          row.lastSubmittedTime !== response.lastSubmittedTime
+        );
       });
-      signal.throwIfAborted();
       const result = await set(
         startGoogleFormsWorkflowRun$,
         {
@@ -518,69 +397,19 @@ const dispatchGoogleFormsAutomation$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (result === "error") {
-        return {
-          kind: "run_error",
-          message: "Failed to start Google Forms response workflow run",
-        };
-      }
       if (result === "duplicate") {
         duplicates += 1;
         continue;
       }
+      processedRows.push({
+        watchStateId: args.state.id,
+        responseId: response.responseId,
+        lastSubmittedTime: response.lastSubmittedTime,
+      });
       dispatched += 1;
       cursor = response.lastSubmittedTime;
     }
-    return { kind: "ok", dispatched, duplicates };
-  },
-);
-
-const dispatchGoogleFormsWatchState$ = command(
-  async (
-    { set },
-    args: {
-      readonly state: GoogleFormsWatchStateRow;
-      readonly decoded: DecodedGoogleFormsPubSubPush;
-      readonly sourceTiming: AutomationEventSourceTiming;
-      readonly apiStartTime: number;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleFormsDispatchStateResult> => {
-    const automations = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
-        return await set(
-          loadGoogleFormsEventAutomations$,
-          { state: args.state },
-          signal,
-        );
-      })();
-      args.sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_automations",
-        startedAt,
-      );
-      return result;
-    })();
-    signal.throwIfAborted();
-    let dispatched = 0;
-    let duplicates = 0;
-    for (const automation of automations) {
-      const result = await set(
-        dispatchGoogleFormsAutomation$,
-        {
-          ...args,
-          automation,
-          sourceTiming: args.sourceTiming.fork(),
-        },
-        signal,
-      );
-      if (result.kind !== "ok") {
-        return result;
-      }
-      dispatched += result.dispatched;
-      duplicates += result.duplicates;
-    }
-    return { kind: "ok", dispatched, duplicates };
+    return { dispatched, duplicates };
   },
 );
 
@@ -594,118 +423,60 @@ export const dispatchGoogleFormsPubSubPush$ = command(
     },
     signal: AbortSignal,
   ): Promise<GooglePubSubResult> => {
-    const auth = await verifyGooglePubSubPush(
-      "forms",
-      args.authorization,
+    return await dispatchVerifiedGooglePubSubPush(
+      {
+        source: "forms",
+        timingSource: "google_forms",
+        topicEnvVar: "GOOGLE_FORMS_PUBSUB_TOPIC_NAME",
+        authorization: args.authorization,
+        rawBody: args.rawBody,
+        apiStartTime: args.apiStartTime,
+        decode: decodePubSubPush,
+        loadStates: async ({ decoded }) => {
+          return await set(writeDb$)
+            .select()
+            .from(googleFormsWatchStates)
+            .where(
+              and(
+                eq(googleFormsWatchStates.watchId, decoded.watchId),
+                eq(googleFormsWatchStates.formId, decoded.formId),
+              ),
+            );
+        },
+        dispatchState: async ({ state, decoded, sourceTiming }) => {
+          const automations = await sourceTiming.measure(
+            "api_dispatch_pre_create_agent_automation_event_load_automations",
+            async () => {
+              return await set(
+                loadGoogleFormsEventAutomations$,
+                { state },
+                signal,
+              );
+            },
+          );
+          signal.throwIfAborted();
+          let dispatched = 0;
+          let duplicates = 0;
+          for (const automation of automations) {
+            const result = await set(
+              dispatchGoogleFormsAutomation$,
+              {
+                state,
+                decoded,
+                automation,
+                sourceTiming: sourceTiming.fork(),
+                apiStartTime: args.apiStartTime,
+              },
+              signal,
+            );
+            dispatched += result.dispatched;
+            duplicates += result.duplicates;
+          }
+          return { dispatched, duplicates };
+        },
+      },
       signal,
     );
-    signal.throwIfAborted();
-    if (auth.kind !== "ok") {
-      return auth;
-    }
-    const decoded = decodePubSubPush(args.rawBody);
-    if (decoded.kind !== "ok") {
-      return decoded;
-    }
-    if (!optionalEnv("GOOGLE_FORMS_PUBSUB_TOPIC_NAME")) {
-      return {
-        kind: "config_error",
-        message: "GOOGLE_FORMS_PUBSUB_TOPIC_NAME is not configured",
-      };
-    }
-    const sourceTiming = new AutomationEventSourceTiming(
-      "google_forms",
-      args.apiStartTime,
-    );
-    const states = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
-        return await set(loadGoogleFormsWatchStates$, { decoded }, signal);
-      })();
-      sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_source_state",
-        startedAt,
-      );
-      return result;
-    })();
-    signal.throwIfAborted();
-    let dispatched = 0;
-    let duplicates = 0;
-    for (const state of states) {
-      const result = await set(
-        dispatchGoogleFormsWatchState$,
-        {
-          state,
-          decoded,
-          sourceTiming: sourceTiming.fork(),
-          apiStartTime: args.apiStartTime,
-        },
-        signal,
-      );
-      if (result.kind !== "ok") {
-        return result;
-      }
-      dispatched += result.dispatched;
-      duplicates += result.duplicates;
-    }
-    return {
-      kind: "ok",
-      watchStates: states.length,
-      dispatched,
-      duplicates,
-    };
-  },
-);
-
-interface GoogleFormsWatchOwner {
-  readonly orgId: string;
-  readonly userId: string;
-}
-
-const renewGoogleFormsWatchOwners$ = command(
-  async (
-    { set },
-    args: {
-      readonly owners: readonly GoogleFormsWatchOwner[];
-      readonly renewBefore: Date;
-    },
-    signal: AbortSignal,
-  ): Promise<{ readonly renewed: number; readonly failed: number }> => {
-    const db = set(writeDb$);
-    let renewed = 0;
-    let failed = 0;
-    for (const owner of args.owners) {
-      const prepared = await set(
-        prepareGoogleFormsWatchesForOwner$,
-        { ...owner },
-        signal,
-      );
-      signal.throwIfAborted();
-      failed += prepared ? 0 : 1;
-      const states = await db
-        .select()
-        .from(googleFormsWatchStates)
-        .where(
-          and(
-            eq(googleFormsWatchStates.orgId, owner.orgId),
-            eq(googleFormsWatchStates.userId, owner.userId),
-          ),
-        )
-        .orderBy(asc(googleFormsWatchStates.expireTime));
-      signal.throwIfAborted();
-      for (const state of states) {
-        const result = await set(
-          reconcileGoogleFormsWatchState$,
-          { state, renewBefore: args.renewBefore },
-          signal,
-        );
-        signal.throwIfAborted();
-        renewed +=
-          result.kind === "renewed" || result.kind === "created" ? 1 : 0;
-        failed += result.kind === "failed" ? 1 : 0;
-      }
-    }
-    return { renewed, failed };
   },
 );
 
@@ -713,42 +484,36 @@ export const renewGoogleFormsWatches$ = command(
   async ({ set }, signal: AbortSignal) => {
     const db = set(writeDb$);
     const renewBefore = new Date(nowDate().getTime() + WATCH_RENEWAL_WINDOW_MS);
-    const [automationOwners, stateOwners] = await Promise.all([
-      db
-        .selectDistinct({
-          orgId: workflowAutomations.orgId,
-          userId: workflowAutomations.ownerUserId,
-        })
-        .from(workflowAutomations)
-        .where(
-          and(
-            eq(workflowAutomations.enabled, true),
-            eq(workflowAutomations.kind, "event"),
-            eq(
-              workflowAutomations.eventType,
-              "google-forms-response-submitted",
-            ),
-          ),
+    const owners = await set(
+      loadDistinctWatchOwners$,
+      {
+        automationWhere: and(
+          eq(workflowAutomations.enabled, true),
+          eq(workflowAutomations.kind, "event"),
+          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
         ),
-      db
-        .selectDistinct({
-          orgId: googleFormsWatchStates.orgId,
-          userId: googleFormsWatchStates.userId,
-        })
-        .from(googleFormsWatchStates),
-    ]);
-    signal.throwIfAborted();
-    const owners = new Map<
-      string,
-      { readonly orgId: string; readonly userId: string }
-    >();
-    for (const owner of [...automationOwners, ...stateOwners]) {
-      owners.set(`${owner.orgId}\n${owner.userId}`, owner);
-    }
-    return await set(
-      renewGoogleFormsWatchOwners$,
-      { owners: [...owners.values()], renewBefore },
+        loadStateOwners: async () => {
+          return await db
+            .selectDistinct({
+              orgId: googleFormsWatchStates.orgId,
+              userId: googleFormsWatchStates.userId,
+            })
+            .from(googleFormsWatchStates);
+        },
+      },
       signal,
     );
+    let renewed = 0;
+    let failed = 0;
+    for (const owner of owners) {
+      const result = await set(
+        reconcileGoogleFormsWatchesForOwner$,
+        { ...owner, renewBefore },
+        signal,
+      );
+      renewed += result.renewed;
+      failed += result.failed;
+    }
+    return { renewed, failed };
   },
 );

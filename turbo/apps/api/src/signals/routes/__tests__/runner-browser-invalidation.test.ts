@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  browserContract,
-  type BrowserSession,
-} from "@okouai/api-contracts/contracts/browser";
-import { cronBrowserReconcileContract } from "@okouai/api-contracts/contracts/cron";
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { runnerBrowserContract } from "@okouai/api-contracts/contracts/runner-browser";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import { beforeEach, expect, test } from "vitest";
@@ -18,66 +14,36 @@ import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { browserRoutes } from "../browser";
-import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { runnerBrowserRoutes } from "../runner-browser";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import {
-  createBrowserFixtures,
-  MINUTE,
-  START,
-} from "./helpers/browser-fixture";
+import { MINUTE, START } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { publishedChannelMessages } from "./helpers/realtime-publications";
+import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 
 const context = testContext();
-const fixtures = createBrowserFixtures(context);
+const { fixtures, topic, activeInstance, invalidation, invalidations } =
+  createBrowserInvalidationFixture(context);
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const chats = createChatFilesBddApi(context);
-const topic = "browser-authority-invalidated";
 
 beforeEach(() => {
   mockNow(START);
 });
 
-function activeInstance(browser: BrowserSession) {
-  if (browser.status !== "active") {
-    throw new Error("Expected an active Browser instance");
-  }
-  return browser.window.instanceId;
-}
-
-function invalidation(
-  runnerGroup: string,
-  runId: string,
-  instanceId: string | null,
-) {
-  return {
-    channel: `runner-group:${runnerGroup}`,
-    payload: { runId, instanceId },
-  };
-}
-
-function invalidations() {
-  return publishedChannelMessages(context.mocks, topic);
-}
-
 async function launchControlRun(actor: ApiTestUser) {
   const owner = publicRunOwner(context, actor);
-  const { model } = await runs.ensurePersonalSubscriptionModel(actor, {
-    model: "claude-sonnet-5-5",
+  await owner.run(async () => {
+    const { runId } = await chats.sendAndLaunch(actor, {
+      model: null,
+      prompt: "Prepare an unrelated Run",
+    });
+    await owner.executionInput(runId);
   });
-  const { runId } = await chats.sendAndLaunch(actor, {
-    model,
-    prompt: "Prepare an unrelated Run",
-  });
-  const execution = await runs.executionInput(runId);
-  owner.rememberExecution(runId, execution.sandboxToken);
-  return runId;
 }
 
 test(
@@ -137,48 +103,6 @@ test(
         invalidation(owned.runnerGroup, sibling.runId, instanceId),
       ]),
     );
-  },
-);
-
-test(
-  "invalidates only the expired chat when reconciliation keeps a sibling window alive",
-  { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const cronApp = await setupApp({
-      context,
-      routes: cronBrowserReconcileRoutes,
-      isolatePg: true,
-    });
-    const cron = cronApp(cronBrowserReconcileContract);
-    const { owned, start, provider } = await fixtures.fixture();
-    const first = await start();
-    const sibling = await start();
-    const instanceId = activeInstance(await fixtures.open(first));
-    expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
-
-    mockNow(START + 9 * MINUTE);
-    expect(activeInstance(await fixtures.renew(sibling))).toBe(instanceId);
-    mockNow(START + 11 * MINUTE);
-    const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
-    provider.native.beforeCloseWindowReply = () => {
-      invalidationsBeforeClose.push(invalidations());
-    };
-    const result = await accept(
-      cron.reconcile({
-        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-      }),
-      [200],
-    );
-
-    expect(result.body).toMatchObject({ stopped: 0, errors: 0 });
-    expect(invalidationsBeforeClose).toStrictEqual([
-      [invalidation(owned.runnerGroup, first.runId, instanceId)],
-    ]);
-    expect(invalidations()).toStrictEqual([
-      invalidation(owned.runnerGroup, first.runId, instanceId),
-    ]);
-    expect((await fixtures.view(first)).status).toBe("suspended");
-    expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
   },
 );
 
@@ -294,7 +218,7 @@ test(
       {
         prompt: "Stay pending before Runner dispatch",
         clientEventId,
-        model: owned.model,
+        model: null,
       },
       [201],
     );

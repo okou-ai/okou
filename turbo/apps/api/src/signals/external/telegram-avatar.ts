@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
 import { env } from "../../lib/env";
+import { timingSafeBufferEqual } from "../../lib/signed-token";
 import { now } from "../../lib/time";
 
 const AVATAR_URL_TTL_SECONDS = 24 * 60 * 60;
@@ -46,10 +47,7 @@ export function verifyTelegramBotAvatarUrlSignature(params: {
     ),
     "hex",
   );
-  const received = Buffer.from(params.signature, "hex");
-  return (
-    received.length === expected.length && timingSafeEqual(received, expected)
-  );
+  return timingSafeBufferEqual(expected, Buffer.from(params.signature, "hex"));
 }
 
 export function buildTelegramBotAvatarUrl(botId: string): string {

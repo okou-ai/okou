@@ -267,17 +267,7 @@ public struct ChatConnectorService: Sendable {
   public func hasSubmittedContinuation(_ action: ChatConnectorAction) async throws -> Bool {
     guard case .memberApproval(_, _, let requestID) = action.kind, let threadID = action.threadID
     else { throw APIClientError.invalidResponse }
-    struct Receipt: Decodable {
-      let threadId: String
-      let eventId: String
-      let status: String
-    }
-    let receipt: Receipt = try await client.request(
-      "/api/chat-threads/\(threadID)/inputs/\(requestID)/status")
-    guard receipt.threadId.lowercased() == threadID.lowercased(),
-      receipt.eventId.lowercased() == requestID
-    else { throw APIClientError.invalidResponse }
-    return receipt.status != "unavailable"
+    return try await client.hasSubmittedInput(threadID: threadID, requestID: requestID)
   }
 
   public func approve(_ action: ChatConnectorAction, status: ChatConnectorStatus) async throws {
@@ -285,6 +275,7 @@ public struct ChatConnectorService: Sendable {
       throw APIClientError.invalidResponse
     }
     struct Body: Encodable { let target: ChatConnectorTarget }
+    try await client.reverify()
     let result: ChatConnectorAccountPolicy = try await client.request(
       "/api/connector-account-access/\(id)/approve", method: "POST",
       body: JSONEncoder().encode(Body(target: target)))
@@ -311,6 +302,7 @@ public struct ChatConnectorService: Sendable {
       var values: [String: String]?
       var options: [String: String]?
     }
+    try await client.reverify()
     let connectionID = status.mutationConnectionID
     let account = Account(
       intent: connectionID == nil ? "add" : "reconnect", connectionId: connectionID)

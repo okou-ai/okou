@@ -174,12 +174,7 @@ async function complete(execution: RunnerExecutionInput, answer?: string) {
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType:
-          execution.cliAgentType === "codex" ? "codex" : "claude-code",
-        cliAgentSessionId: `phone-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
       ...(answer ? { lastEventSequence: 1 } : {}),
     },
     headers,
@@ -432,7 +427,11 @@ async function privateGroupLink(command: string, handle: string) {
   await flow.redeem(direct && byLink(direct));
   const followup = await flow.group("@Okou help me now");
   const run = await flow.next();
-  expect(run.prompt).toBe("@Okou help me now");
+  expect(run.prompt.split("# Current message\n")).toStrictEqual([
+    expect.stringContaining(original),
+    "@Okou help me now",
+  ]);
+  expect(run.prompt).not.toContain("/settings/agentphone?");
   await complete(run, "Task completed successfully.");
   expect(flow.capture.messages).toContainEqual(
     expect.objectContaining({
@@ -506,7 +505,11 @@ test(
     await flow.redeem(privateLink && byLink(privateLink));
     const followup = await flow.group("@Okou help me now");
     const run = await flow.next();
-    expect(run.prompt).toBe("@Okou help me now");
+    expect(run.prompt.split("# Current message\n")).toStrictEqual([
+      expect.stringContaining(original),
+      "@Okou help me now",
+    ]);
+    expect(run.prompt).not.toContain("/settings/agentphone?");
     await complete(run, "Task completed successfully.");
     expect(flow.capture.messages).toContainEqual(
       expect.objectContaining({
@@ -783,6 +786,6 @@ test(
     });
     const other = await flow.next();
     expect(threadID(other)).not.toBe(threadID(original));
-    expect(other.nativeContinuation?.sessionId).toBeFalsy();
+    expect(other.continueSession).toBeFalsy();
   },
 );

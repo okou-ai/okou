@@ -18,7 +18,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import {
   billingPlanCapabilities,
   defaultBillingStatus,
@@ -95,7 +95,6 @@ test("chat-attachment-artifact-viewer-001 reopening the private text uses the or
 
 test("a free workspace can download a ZIP uploaded in chat", async () => {
   const bundle = attachment("field-notes.zip", "application/zip");
-  const browser = context.mocks.browser.blobDownload();
   context.mocks.api(billingStatusContract.get, ({ respond }) => {
     return respond(200, {
       ...defaultBillingStatus(),
@@ -107,13 +106,12 @@ test("a free workspace can download a ZIP uploaded in chat", async () => {
   serveUploaded(context, [bundle]);
   await conversation(context, { chatEvents: [userRow(fileParts([bundle]))] });
 
-  click(await findAction("button", "Download field-notes.zip"));
-
-  await waitFor(() => {
-    expect(browser.downloads).toStrictEqual([
-      { filename: bundle.filename, url: bundle.url, blob: null },
-    ]);
-  });
+  await expect(
+    findAction("link", "Download field-notes.zip"),
+  ).resolves.toHaveAttribute(
+    "href",
+    "https://api.okou.ai/api/web/file-download?file_id=" + bundle.id,
+  );
 });
 
 test("chat-attachment-artifact-viewer-028 unsupported file and ZIP cards download directly while Office cards open the sidebar", async () => {
@@ -123,7 +121,6 @@ test("chat-attachment-artifact-viewer-028 unsupported file and ZIP cards downloa
     "proposal.docx",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   );
-  const browser = context.mocks.browser.blobDownload();
   context.mocks.api(
     artifactReferencesContract.resolve,
     ({ params, respond }) => {
@@ -170,26 +167,11 @@ test("chat-attachment-artifact-viewer-028 unsupported file and ZIP cards downloa
     host: "app.okou.ai",
   });
 
-  click(await findAction("button", "Download " + bundle.filename));
-  await waitFor(() => {
-    return expect(browser.downloads).toContainEqual({
-      url: bundle.url,
-      filename: bundle.filename,
-      blob: null,
-    });
-  });
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
-
-  click(await findAction("button", "Download " + deck.filename));
-  await waitFor(() => {
-    return expect(browser.downloads).toContainEqual({
-      url: deck.url,
-      filename: deck.filename,
-      blob: null,
-    });
-  });
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
-
+  for (const file of [bundle, deck]) {
+    await expect(
+      findAction("link", "Download " + file.filename),
+    ).resolves.toHaveAttribute("href", attachmentHref(file));
+  }
   click(await findAction("button", "Preview " + proposal.filename));
   const panel = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
@@ -198,9 +180,63 @@ test("chat-attachment-artifact-viewer-028 unsupported file and ZIP cards downloa
     ).toBe(proposal.url);
   });
 });
+function attachmentHref(file: ReturnType<typeof attachment>) {
+  return (
+    "https://api.okou.ai/api/artifact-references/" +
+    file.path.split("/").at(-1) +
+    "/attachment"
+  );
+}
+
+test("a background tab starts its authorized download before the stylesheet is ready", async () => {
+  const file = attachment("cross-origin.zip", "application/zip");
+  const browser = context.mocks.browser.blobDownload();
+  context.mocks.api(
+    artifactDownloadsContract.download,
+    ({ params, respond }) => {
+      if ("/artifacts/" + params.reference !== file.path) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Unknown artifact" },
+        });
+      }
+      return respond(200, {
+        kind: "file",
+        filename: file.filename,
+        url: file.url,
+        contentType: file.contentType,
+      });
+    },
+  );
+  const styles = context.mocks.deferred<"loaded">();
+  const previous = window.__mainStylesheetLoaded;
+  window.__mainStylesheetLoaded = styles.promise;
+  try {
+    const startup = await startPage({
+      context,
+      host: "app.okou.ai",
+      path: file.path.replace("/artifacts/", "/downloads/artifact/"),
+    });
+    try {
+      await waitFor(() => {
+        expect(browser.downloads).toStrictEqual([
+          { url: file.url, filename: file.filename, blob: null },
+        ]);
+      });
+    } finally {
+      styles.resolve("loaded");
+      await startup.ready;
+    }
+  } finally {
+    if (previous === undefined) {
+      delete window.__mainStylesheetLoaded;
+    } else {
+      window.__mainStylesheetLoaded = previous;
+    }
+  }
+});
+
 test("chat-attachment-artifact-viewer-029 inline ZIP links download directly without opening the sidebar", async () => {
   const bundle = attachment("field-pack.zip", "application/zip");
-  const browser = context.mocks.browser.blobDownload();
   serveReference(context, bundle);
   mockAttachmentChat(context, {
     chatEvents: [assistantRow("[Field pack](" + bundle.path + ")")],
@@ -217,12 +253,10 @@ test("chat-attachment-artifact-viewer-029 inline ZIP links download directly wit
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
   });
-  click(await findAction("link", "Field pack"));
-  await waitFor(() => {
-    return expect(browser.downloads).toStrictEqual([
-      { url: bundle.url, filename: bundle.filename, blob: null },
-    ]);
-  });
+  const link = await findAction("link", "Field pack");
+  expect(link).toHaveAttribute("href", attachmentHref(bundle));
+  expect(fireEvent.click(link, { metaKey: true })).toBeTruthy();
+  expect(fireEvent.click(link)).toBeTruthy();
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
 test("chat-attachment-artifact-viewer-002 reselecting the hosted site and then audio reuses the sidebar", async () => {

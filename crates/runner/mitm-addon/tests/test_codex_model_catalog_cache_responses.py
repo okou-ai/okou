@@ -9,6 +9,7 @@ from mitmproxy.test import tutils
 
 import codex_model_catalog_cache as catalog_cache
 import codex_model_catalog_validation as catalog_validation
+import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
 from tests.codex_model_catalog_cache_helpers import (
@@ -74,6 +75,64 @@ async def test_catalog_skips_unrelated_header_name_in_hook_and_worker(real_flow,
     assert hit.response.content == CATALOG_BODY
     assert hit.response.headers["Content-Type"] == "application/json"
     assert hit.response.headers["ETag"] == CATALOG_ETAG
+
+
+class _ObservedHeaderValue(bytes):
+    def __init__(self, value: bytes) -> None:
+        self.decodes = 0
+
+    def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        self.decodes += 1
+        return super().decode(encoding, errors)
+
+
+@pytest.mark.parametrize("encoding", ["identity", "br"])
+async def test_catalog_reads_headers_once_before_streaming_and_rechecks_on_completion(
+    real_flow, encoding: str
+):
+    owner = catalog_flow(real_flow)
+    if encoding == "br":
+        await prepare_prefetch_miss(owner)
+    else:
+        await prepare_miss(owner)
+    owner.response = catalog_response(encoding=encoding)
+    wire_body = owner.response.raw_content or b""
+    coding = _ObservedHeaderValue(encoding.encode())
+    policy = _ObservedHeaderValue(b"private")
+    length = _ObservedHeaderValue(str(len(wire_body)).encode())
+    owner.response.headers.set_all("Content-Encoding", [coding])
+    owner.response.headers.set_all("Cache-Control", [policy])
+    owner.response.headers.set_all("Content-Length", [length])
+
+    mitm_addon.responseheaders(owner)
+
+    # Usage inspection independently reads the folded coding.
+    assert (coding.decodes, policy.decodes, length.decodes) == (2, 1, 1)
+    assert response_stream(owner)(wire_body) == wire_body
+    owner.response.headers["Cache-Control"] = "no-store"
+    finalization = catalog_cache.finalize_response(owner)
+    assert finalization is not None
+    await finalization
+    telemetry: dict[str, object] = {}
+    catalog_cache.add_network_log_fields(owner, telemetry)
+    assert telemetry["model_catalog_cache_bypass_reason"] == "response_cache_control"
+    retry = catalog_flow(real_flow)
+    await prepare_miss(retry)
+    catalog_cache.handle_error(retry)
+
+
+async def test_catalog_leaves_usage_rejection_stream_in_charge(real_flow):
+    owner = catalog_flow(real_flow)
+    await prepare_miss(owner)
+    owner.metadata[metadata_keys.FIREWALL_BILLABLE] = True
+    # The catalog ignores empty list tokens. Billable usage needs a decodable folded value.
+    owner.response = catalog_response(headers={"Content-Encoding": ",identity,"})
+
+    mitm_addon.responseheaders(owner)
+
+    assert owner.response.status_code == 502
+    assert response_stream(owner)(CATALOG_BODY) == b""
+    assert catalog_cache.finalize_response(owner) is None
 
 
 async def test_brotli_miss_without_length_is_cached_and_passed_through(real_flow):

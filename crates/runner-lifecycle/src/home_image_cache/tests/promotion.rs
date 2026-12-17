@@ -48,10 +48,6 @@ async fn immutable_generation_replaces_metadata_then_retires_superseded_image() 
     let bytes = tokio::fs::read(f.image("thread", &new)).await.unwrap();
     assert_eq!(&bytes[4096..4104], b"new-home");
     assert_eq!(new.current_image.len, SIZE);
-    assert_eq!(
-        new.allocated_bytes,
-        std::fs::metadata(f.image("thread", &new)).unwrap().blocks() * 512
-    );
 }
 
 #[tokio::test]
@@ -526,7 +522,6 @@ async fn cross_device_interrupted_transfer_keeps_source_and_old_commit_or_comple
             .into_promotion_context(HomeImagePromotionRequest {
                 run_id,
                 sandbox_id,
-                restored_session_identity: None,
                 terminal_status: HomeCacheTerminalStatus::Success,
                 completed_at: "2026-10-09T09:01:00Z".into(),
                 storage_fingerprints: StorageFingerprints::default(),
@@ -596,7 +591,6 @@ async fn cross_device_sparse_publication_preserves_shape_and_transfer_ownership(
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: None,
             terminal_status: HomeCacheTerminalStatus::Success,
             completed_at: "2026-10-09T09:00:00Z".into(),
             storage_fingerprints: StorageFingerprints::default(),

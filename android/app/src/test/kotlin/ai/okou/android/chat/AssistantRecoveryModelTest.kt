@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
+import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
+import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
-import androidx.lifecycle.ViewModelProvider
+import ai.okou.android.api.generated.ResetSubscriptionResultOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.UUID
@@ -46,6 +46,17 @@ class AssistantRecoveryModelTest {
         val list: ChatListModel?,
     )
 
+    private fun recoveryTest(
+        withList: Boolean = false,
+        modelSaving: (String) -> Boolean = { false },
+        before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
+            { _, _, _ ->
+            },
+        block: suspend TestScope.(Fixture) -> Unit,
+    ) = runTest {
+        withRecovery(withList = withList, modelSaving = modelSaving, before = before, block = block)
+    }
+
     private suspend fun TestScope.withRecovery(
         directory: File = temporary.newFolder(),
         withList: Boolean = false,
@@ -69,7 +80,7 @@ class AssistantRecoveryModelTest {
             val api = sharedApi ?: ChatListApiFixture()
             try {
                 val remote = RecoveryApiFixture(api)
-                remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure())
+                remote.set(recoveryInput(), recoveryFailure())
                 before(api, remote, journal)
                 val failure: (Exception) -> Unit = {
                     auth.set(false)
@@ -95,53 +106,46 @@ class AssistantRecoveryModelTest {
                             api.service,
                             checkNotNull(lease),
                             backgroundScope,
-                            { auth.get() },
+                            auth::get,
                             failure,
                             {},
                             dispatcher,
                         )
                 try {
-                    val provider =
-                        ViewModelProvider(
-                            owners,
-                            viewModelFactory {
-                                initializer {
-                                    RunControlsModel(
-                                        api.service,
-                                        controlOwners,
-                                        api.identity,
-                                        history,
-                                        { auth.get() },
-                                        failure,
-                                        dispatcher,
-                                    )
-                                }
-                            },
-                        )
-                    val controls = provider[RunControlsModel::class.java]
+                    val controls =
+                        RunControlsModel(
+                                api.service,
+                                controlOwners,
+                                api.identity,
+                                history,
+                                auth::get,
+                                failure,
+                                dispatcher,
+                            )
+                            .also { owners.put("controls", it) }
                     val recovery =
                         AssistantRecoveryModel(
-                            api.service,
-                            history,
-                            controls,
-                            { auth.get() },
-                            failure,
-                            dispatcher,
-                            modelSaving = modelSaving,
-                        )
-                    owners.put("recovery", recovery)
+                                api.service,
+                                history,
+                                controls,
+                                auth::get,
+                                failure,
+                                dispatcher,
+                                modelSaving = modelSaving,
+                            )
+                            .also { owners.put("recovery", it) }
                     val composer =
                         ChatComposerModel(
-                            api.service,
-                            journal,
-                            api.identity,
-                            { auth.get() },
-                            failure,
-                            {},
-                            recovery,
-                            chatList = list,
-                        )
-                    owners.put("composer", composer)
+                                api.service,
+                                journal,
+                                api.identity,
+                                auth::get,
+                                failure,
+                                {},
+                                recovery,
+                                chatList = list,
+                            )
+                            .also { owners.put("composer", it) }
                     val thread =
                         Json.decodeFromString<ChatArchive>(
                                 """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}""",
@@ -189,11 +193,73 @@ class AssistantRecoveryModelTest {
         }
     }
 
+    private val Fixture.entry
+        get() = composer.uiState.value.entry(target)
+
+    private val Fixture.singleInputId
+        get() = remote.inputs.single().str("clientEventId")
+
+    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
+    private fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
+
+    private fun errorResponse(code: String, message: String, status: Int) =
+        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+
+    private fun subscriptionJson(
+        id: String,
+        isActive: Boolean? = null,
+        email: String? = null,
+        resetAt: String? = null,
+        type: String = "antigravity",
+    ): String {
+        val activeField = isActive?.let { ""","isActive":$it""" }.orEmpty()
+        val emailField = email?.let { ""","accountEmail":"$it"""" }.orEmpty()
+        val usageField =
+            resetAt
+                ?.let {
+                    ""","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$it","windowSeconds":604800}}"""
+                }
+                .orEmpty()
+        return """{"id":"$id","type":"$type","framework":"codex"$activeField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null$emailField$usageField}"""
+    }
+
+    private fun subscriptionsBody(vararg entries: String) =
+        """{"subscriptions":[${entries.joinToString(",")}]}"""
+
     private suspend fun Fixture.idle() {
         composer.uiState.first {
             target.key !in it.busy && it.persistence != ComposerPersistence.Pending
         }
     }
+
+    private suspend fun Fixture.recoverAndWait(reset: Boolean = false, failure: String = FAILURE) {
+        composer.recover(target, failure, reset)
+        idle()
+    }
+
+    private suspend fun Fixture.checkResetAndWait(key: String) {
+        composer.checkRecoveryReset(target, FAILURE, key)
+        idle()
+    }
+
+    private fun Fixture.assertCounts(resets: Int, inputs: Int, label: String = "") {
+        assertEquals(label, resets, remote.resets.size)
+        assertEquals(label, inputs, remote.inputs.size)
+    }
+
+    private fun Fixture.assertNoWrites(label: String = "") = assertCounts(0, 0, label)
+
+    private fun Fixture.failSendWithLatch(message: String = "Lost response") =
+        CompletableDeferred<Unit>().also { posted ->
+            remote.send = {
+                posted.complete(Unit)
+                errorResponse("UNKNOWN", message, 503)
+            }
+        }
+
+    private suspend fun Fixture.refreshRecovery() =
+        recovery.refresh().let { recovery.uiState.first { it.phase == ChatReadPhase.Ready }.data }
 
     private suspend fun Fixture.refresh() {
         val revision = history.uiState.value.confirmation!!.revision
@@ -203,26 +269,68 @@ class AssistantRecoveryModelTest {
         }
     }
 
+    private suspend fun withGate(
+        install: (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+    ) {
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        install(entered, release)
+        try {
+            block(entered, release)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    private suspend fun Fixture.withHeldReset(
+        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+    ) =
+        withGate(
+            install = { entered, release ->
+                remote.reset = {
+                    entered.complete(Unit)
+                    release.await()
+                    outcomeResponse("reset")
+                }
+            },
+            block = block,
+        )
+
+    private suspend fun Fixture.withHeldSubscriptions(
+        block: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit,
+    ) {
+        val previous = api.commandResponse
+        val hold = AtomicBoolean(true)
+        withGate(
+            install = { entered, release ->
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
+                            hold.getAndSet(false)
+                    ) {
+                        entered.complete(Unit)
+                        release.await()
+                    }
+                    previous(request)
+                }
+            },
+            block = block,
+        )
+    }
+
     @Test
-    fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() = runTest {
+    fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() {
         val resetAt = "2026-11-18T00:00:00.000Z"
-        withRecovery(
+        recoveryTest(
             before = { _, remote, _ ->
                 remote.provider = "antigravity"
                 remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"chatgpt","type":"codex-oauth-token","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
-                        {"id":"google-old","type":"antigravity","framework":"codex","isActive":false,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
-                        {"id":"google-active","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
+                    subscriptionsBody(
+                        subscriptionJson("chatgpt", true, type = "codex-oauth-token"),
+                        subscriptionJson("google-old", false),
+                        subscriptionJson("google-active", true, "google@example.test", resetAt),
+                    )
             },
         ) { f ->
             val active = checkNotNull(f.recovery.uiState.value.data)
@@ -237,20 +345,16 @@ class AssistantRecoveryModelTest {
             // Nullable isActive (omitted / null) matches like ChatGPT and Claude while false is
             // skipped.
             f.remote.subscriptions =
-                """
-                {"subscriptions":[
-                    {"id":"google-old","type":"antigravity","framework":"codex","isActive":false,
-                     "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null},
-                    {"id":"google-null-active","type":"antigravity","framework":"codex",
-                     "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                     "accountEmail":"google-null@example.test","subscriptionUsage":{"fiveHour":null,
-                     "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                ]}
-                """
-                    .trimIndent()
-            f.recovery.refresh()
-            val nullActive =
-                checkNotNull(f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }.data)
+                subscriptionsBody(
+                    subscriptionJson("google-old", false),
+                    subscriptionJson(
+                        "google-null-active",
+                        null,
+                        "google-null@example.test",
+                        resetAt,
+                    ),
+                )
+            val nullActive = checkNotNull(f.refreshRecovery())
             assertEquals("google-null@example.test", nullActive.account?.accountEmail)
             assertEquals(listOf(resetAt), nullActive.resetTimes)
             assertNull(nullActive.resetAccount)
@@ -260,7 +364,7 @@ class AssistantRecoveryModelTest {
             val outputFailureId = UUID.randomUUID().toString()
             val outputRunId = UUID.randomUUID().toString()
             f.remote.set(
-                RecoveryApiFixture.input(3, run = outputRunId),
+                recoveryInput(3, run = outputRunId),
                 historyEventWire(
                     outputFailureId,
                     4,
@@ -288,302 +392,210 @@ class AssistantRecoveryModelTest {
     }
 
     @Test
-    fun continueIsANewFrozenInputPreservesDraftAndRejectsDuplicateTaps() = runTest {
-        withRecovery { f ->
-            f.composer.edit(target, "Preserve 草稿\n🙂")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            val wire = f.remote.inputs.single()
-            assertEquals("continue", wire.getValue("prompt").jsonPrimitive.content)
-            assertEquals("Preserve 草稿\n🙂", f.composer.uiState.value.entry(target).text)
-            assertNotEquals(
-                RecoveryApiFixture.FAILURE,
-                wire.getValue("clientEventId").jsonPrimitive.content,
-            )
-            UUID.fromString(wire.getValue("clientEventId").jsonPrimitive.content)
-            assertFalse("model" in wire)
-            assertEquals(
-                "fast",
-                wire
-                    .getValue("runOptions")
-                    .jsonObject
-                    .getValue("codexServiceTier")
-                    .jsonPrimitive
-                    .content,
-            )
-            val model =
-                wire
-                    .getValue("userMessage")
-                    .jsonObject
-                    .getValue("parts")
-                    .jsonArray
-                    .last()
-                    .jsonObject
-            assertEquals("gpt-recovery", model.getValue("selectedModel").jsonPrimitive.content)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            runCurrent()
-            assertEquals(1, f.remote.inputs.size)
-        }
+    fun continueIsANewFrozenInputPreservesDraftAndRejectsDuplicateTaps() = recoveryTest { f ->
+        f.composer.edit(target, "Preserve 草稿\n🙂")
+        f.composer.recover(target, FAILURE)
+        f.recoverAndWait()
+        val wire = f.remote.inputs.single()
+        assertEquals("continue", wire.str("prompt"))
+        assertEquals("Preserve 草稿\n🙂", f.entry.text)
+        assertNotEquals(FAILURE, wire.str("clientEventId"))
+        UUID.fromString(wire.str("clientEventId"))
+        assertFalse("model" in wire)
+        assertEquals("fast", wire.getValue("runOptions").jsonObject.str("codexServiceTier"))
+        val model =
+            wire.getValue("userMessage").jsonObject.getValue("parts").jsonArray.last().jsonObject
+        assertEquals("gpt-recovery", model.str("selectedModel"))
+        f.composer.recover(target, FAILURE)
+        runCurrent()
+        assertEquals(1, f.remote.inputs.size)
     }
 
     @Test
-    fun undeliveredContinueCanExplicitlyAddResetWithoutChangingInputIdentity() = runTest {
-        withRecovery { f ->
-            val previous = f.api.commandResponse
-            val reads = AtomicInteger()
-            f.api.commandResponse = { request ->
-                if (
-                    request.requestUrl?.encodedPath == "/api/v2/models" &&
-                        reads.incrementAndGet() >= 2
-                ) {
-                    jsonResponse(
-                            """{"error":{"code":"UNAVAILABLE","message":"Final preflight failed"}}""",
-                        )
-                        .setResponseCode(503)
-                } else previous(request)
-            }
-            f.composer.edit(target, "Keep this draft")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            val original = f.composer.uiState.value.entry(target).recovery!!
-            assertNull(original.reset)
-            assertNull(f.composer.uiState.value.entry(target).pending)
-            assertTrue(f.remote.inputs.isEmpty())
-            f.api.commandResponse = previous
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertEquals(
-                checkNotNull(original.send).clientEventId,
-                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-            )
-            assertEquals("Keep this draft", f.composer.uiState.value.entry(target).text)
+    fun undeliveredContinueCanExplicitlyAddResetWithoutChangingInputIdentity() = recoveryTest { f ->
+        val previous = f.api.commandResponse
+        val reads = AtomicInteger()
+        f.api.commandResponse = { request ->
+            if (
+                request.requestUrl?.encodedPath == "/api/v2/models" && reads.incrementAndGet() >= 2
+            ) {
+                errorResponse("UNAVAILABLE", "Final preflight failed", 503)
+            } else previous(request)
         }
+        f.composer.edit(target, "Keep this draft")
+        f.recoverAndWait()
+        val original = f.entry.recovery!!
+        assertNull(original.reset)
+        assertNull(f.entry.pending)
+        assertTrue(f.remote.inputs.isEmpty())
+        f.api.commandResponse = previous
+        f.recoverAndWait(reset = true)
+        assertEquals(1, f.remote.resets.size)
+        assertEquals(checkNotNull(original.send).clientEventId, f.singleInputId)
+        assertEquals("Keep this draft", f.entry.text)
     }
 
     @Test
-    fun definitiveNoCreditCanStartNewResetOnlyAfterExplicitChoiceWithFreshCredits() = runTest {
-        withRecovery { f ->
+    fun definitiveNoCreditCanStartNewResetOnlyAfterExplicitChoiceWithFreshCredits() =
+        recoveryTest { f ->
             f.remote.reset = {
                 f.remote.credits = 0
-                jsonResponse("""{"outcome":"noCredit"}""")
+                outcomeResponse("noCredit")
             }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            val original = f.composer.uiState.value.entry(target).recovery!!
-            assertEquals(ResetSubscriptionResultOutcome.NOCREDIT, original.outcome)
-            f.recovery.refresh()
-            f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertTrue(f.remote.inputs.isEmpty())
+            f.recoverAndWait(reset = true)
+            val original = f.entry.recovery!!
+            assertEquals(ResetOutcome.NOCREDIT, original.outcome)
+            f.refreshRecovery()
+            f.recoverAndWait(reset = true)
+            f.assertCounts(resets = 1, inputs = 0)
             f.remote.credits = 1
-            f.recovery.refresh()
-            f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+            f.refreshRecovery()
             runCurrent()
             assertEquals(1, f.remote.resets.size)
-            f.remote.reset = { jsonResponse("""{"outcome":"reset"}""") }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
+            f.remote.reset = { outcomeResponse("reset") }
+            f.recoverAndWait(reset = true)
             assertEquals(2, f.remote.resets.size)
             assertNotEquals(
                 f.remote.resets[0].second.getValue("idempotencyKey"),
                 f.remote.resets[1].second.getValue("idempotencyKey"),
             )
-            assertEquals(
-                checkNotNull(original.send).clientEventId,
-                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-            )
+            assertEquals(checkNotNull(original.send).clientEventId, f.singleInputId)
         }
+
+    @Test
+    fun uncertainResetRequiresExplicitSameKeyRetryEvenWhenCreditsDisappear() = recoveryTest { f ->
+        f.remote.reset = { errorResponse("UNKNOWN", "Lost outcome", 503) }
+        f.recoverAndWait(reset = true)
+        val frozen = f.entry.recovery!!
+        assertNull(frozen.outcome)
+        assertEquals(frozen.selection, f.composer.uiState.value.recoveryFailures[target.key])
+        assertTrue(f.remote.inputs.isEmpty())
+        assertEquals(
+            frozen.copy(send = null),
+            f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
+        )
+        f.remote.credits = 0
+        f.refreshRecovery()
+        runCurrent()
+        assertEquals(1, f.remote.resets.size)
+        f.recoverAndWait()
+        assertEquals(1, f.remote.resets.size)
+        f.remote.reset = { outcomeResponse("alreadyRedeemed") }
+        f.checkResetAndWait("stale-key")
+        assertEquals(1, f.remote.resets.size)
+        f.checkResetAndWait(checkNotNull(frozen.reset).idempotencyKey)
+        assertEquals(2, f.remote.resets.size)
+        assertEquals(f.remote.resets[0], f.remote.resets[1])
+        assertEquals(checkNotNull(frozen.send).clientEventId, f.singleInputId)
+        assertEquals(ResetOutcome.ALREADYREDEEMED, f.entry.recovery!!.outcome)
     }
 
     @Test
-    fun uncertainResetRequiresExplicitSameKeyRetryEvenWhenCreditsDisappear() = runTest {
-        withRecovery { f ->
-            f.remote.reset = {
-                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost outcome"}}""")
-                    .setResponseCode(503)
-            }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            val frozen = f.composer.uiState.value.entry(target).recovery!!
-            assertNull(frozen.outcome)
-            assertEquals(
-                frozen.selection,
-                f.composer.uiState.value.recoveryFailures[target.key],
-            )
-            assertTrue(f.remote.inputs.isEmpty())
-            assertEquals(
-                frozen.copy(send = null),
-                f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
-            )
-            f.remote.credits = 0
-            f.recovery.refresh()
-            f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            runCurrent()
-            assertEquals(1, f.remote.resets.size)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            f.remote.reset = { jsonResponse("""{"outcome":"alreadyRedeemed"}""") }
-            f.composer.checkRecoveryReset(target, RecoveryApiFixture.FAILURE, "stale-key")
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            f.composer.checkRecoveryReset(
-                target,
-                RecoveryApiFixture.FAILURE,
-                checkNotNull(frozen.reset).idempotencyKey,
-            )
-            f.idle()
-            assertEquals(2, f.remote.resets.size)
-            assertEquals(f.remote.resets[0], f.remote.resets[1])
-            assertEquals(
-                checkNotNull(frozen.send).clientEventId,
-                f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-            )
-            assertEquals(
-                ResetSubscriptionResultOutcome.ALREADYREDEEMED,
-                f.composer.uiState.value.entry(target).recovery!!.outcome,
-            )
-        }
-    }
+    fun resetConfirmationCannotSpendFromAnAccountThatReplacedTheDisplayedOne() = recoveryTest { f ->
+        val displayedAccount = checkNotNull(f.recovery.uiState.value.data?.resetAccount).id
+        f.remote.account = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        f.refreshRecovery()
 
-    @Test
-    fun resetConfirmationCannotSpendFromAnAccountThatReplacedTheDisplayedOne() = runTest {
-        withRecovery { f ->
-            val displayedAccount = checkNotNull(f.recovery.uiState.value.data?.resetAccount).id
-            f.remote.account = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-            f.recovery.refresh()
-            f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-
-            f.composer.confirmRecoveryReset(target, RecoveryApiFixture.FAILURE, displayedAccount)
-            f.idle()
-            assertTrue(f.remote.resets.isEmpty())
-            assertTrue(f.remote.inputs.isEmpty())
-            f.composer.confirmRecoveryReset(target, RecoveryApiFixture.FAILURE, f.remote.account)
-            f.idle()
-            assertEquals(f.remote.account, f.remote.resets.single().first)
-            assertEquals(1, f.remote.inputs.size)
-        }
+        f.composer.confirmRecoveryReset(target, FAILURE, displayedAccount)
+        f.idle()
+        f.assertNoWrites()
+        f.composer.confirmRecoveryReset(target, FAILURE, f.remote.account)
+        f.idle()
+        assertEquals(f.remote.account, f.remote.resets.single().first)
+        assertEquals(1, f.remote.inputs.size)
     }
 
     @Test
     fun accountChangedDuringResetRequiresANewDisplayedChoice() = runTest {
         for (resetAgain in listOf(false, true)) withRecovery { f ->
-            val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            f.remote.reset = {
-                entered.complete(Unit)
-                release.await()
-                jsonResponse("""{"outcome":"reset"}""")
-            }
-            try {
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            val label = "resetAgain=$resetAgain"
+            f.withHeldReset { entered, release ->
+                f.composer.recover(target, FAILURE, true)
                 entered.await()
                 f.remote.account = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
                 release.countDown()
                 f.idle()
-                assertTrue(f.remote.inputs.isEmpty())
-                assertNull(f.composer.uiState.value.entry(target).pending)
-                assertEquals(
-                    ResetSubscriptionResultOutcome.RESET,
-                    f.composer.uiState.value.entry(target).recovery!!.outcome,
-                )
-                assertEquals(1, f.remote.resets.size)
-                val first = f.composer.uiState.value.entry(target).recovery!!
-                f.recovery.refresh()
-                f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-                assertEquals(f.remote.account, f.recovery.uiState.value.data!!.account!!.id)
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, resetAgain)
-                f.idle()
-                assertEquals(1, f.remote.inputs.size)
-                assertNotEquals(
-                    checkNotNull(first.send).clientEventId,
-                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-                )
+                assertTrue(label, f.remote.inputs.isEmpty())
+                assertNull(label, f.entry.pending)
+                val first = f.entry.recovery!!
+                assertEquals(label, ResetOutcome.RESET, first.outcome)
+                assertEquals(label, 1, f.remote.resets.size)
+                f.refreshRecovery()
+                assertEquals(label, f.remote.account, f.recovery.uiState.value.data!!.account!!.id)
+                f.recoverAndWait(reset = resetAgain)
+                assertEquals(label, 1, f.remote.inputs.size)
+                assertNotEquals(label, checkNotNull(first.send).clientEventId, f.singleInputId)
                 if (resetAgain) {
-                    assertEquals(2, f.remote.resets.size)
-                    assertEquals(f.remote.account, f.remote.resets.last().first)
+                    assertEquals(label, 2, f.remote.resets.size)
+                    assertEquals(label, f.remote.account, f.remote.resets.last().first)
                     assertNotEquals(
+                        label,
                         f.remote.resets.first().second.getValue("idempotencyKey"),
                         f.remote.resets.last().second.getValue("idempotencyKey"),
                     )
                 } else {
-                    assertEquals(1, f.remote.resets.size)
-                    assertNull(f.composer.uiState.value.entry(target).recovery!!.reset)
+                    assertEquals(label, 1, f.remote.resets.size)
+                    assertNull(label, f.entry.recovery!!.reset)
                 }
-            } finally {
-                release.countDown()
             }
         }
     }
 
     @Test
-    fun resetCancelledBeforeDispatchDoesNotBlockFreshFailureRecovery() = runTest {
-        withRecovery { f ->
-            val original = f.history.uiState.value.thread!!
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.composer.uiState.first { it.entry(target).recovery?.reset != null }
-            f.history.open(original.copy(selectedModel = "another-model"))
-            f.idle()
-            assertTrue(f.remote.resets.isEmpty())
-            assertTrue(f.remote.inputs.isEmpty())
+    fun resetCancelledBeforeDispatchDoesNotBlockFreshFailureRecovery() = recoveryTest { f ->
+        val original = f.history.uiState.value.thread!!
+        f.composer.recover(target, FAILURE, true)
+        f.composer.uiState.first { it.entry(target).recovery?.reset != null }
+        f.history.open(original.copy(selectedModel = "another-model"))
+        f.idle()
+        f.assertNoWrites()
 
-            f.history.open(original)
-            f.history.uiState.first { it.phase == HistoryPhase.Ready }
-            val nextFailure = UUID.randomUUID().toString()
-            val nextRun = UUID.randomUUID().toString()
-            val earlier = f.remote.rows.get().map(HistoryEvent::archiveJson).toTypedArray()
-            f.remote.set(
-                *earlier,
-                RecoveryApiFixture.input(3, run = nextRun),
-                RecoveryApiFixture.failure(seq = 4, id = nextFailure, run = nextRun),
-            )
-            f.refresh()
-            f.recovery.uiState.first {
-                it.phase == ChatReadPhase.Ready && it.selection?.failureId == nextFailure
-            }
-            f.composer.recover(target, nextFailure, true)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertEquals(1, f.remote.inputs.size)
+        f.history.open(original)
+        f.history.uiState.first { it.phase == HistoryPhase.Ready }
+        val nextFailure = UUID.randomUUID().toString()
+        val nextRun = UUID.randomUUID().toString()
+        val earlier = f.remote.rows.get().map(HistoryEvent::archiveJson).toTypedArray()
+        f.remote.set(
+            *earlier,
+            recoveryInput(3, run = nextRun),
+            recoveryFailure(seq = 4, id = nextFailure, run = nextRun),
+        )
+        f.refresh()
+        f.recovery.uiState.first {
+            it.phase == ChatReadPhase.Ready && it.selection?.failureId == nextFailure
         }
+        f.recoverAndWait(reset = true, failure = nextFailure)
+        f.assertCounts(resets = 1, inputs = 1)
     }
 
     @Test
-    fun retiringBeforeResetDispatchRestoresUnsentContinueAndDraft() = runTest {
-        withRecovery { f ->
-            val original = f.history.uiState.value.thread!!
-            f.composer.edit(target, "Keep the unsent draft")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.composer.uiState.first { it.entry(target).recovery != null }
-            f.history.open(original.copy(selectedModel = "another-model"))
-            f.idle()
-            val before = f.composer.uiState.value.entry(target).recovery!!
-            assertNull(before.reset)
-            assertTrue(f.remote.inputs.isEmpty())
+    fun retiringBeforeResetDispatchRestoresUnsentContinueAndDraft() = recoveryTest { f ->
+        val original = f.history.uiState.value.thread!!
+        f.composer.edit(target, "Keep the unsent draft")
+        f.composer.recover(target, FAILURE)
+        f.composer.uiState.first { it.entry(target).recovery != null }
+        f.history.open(original.copy(selectedModel = "another-model"))
+        f.idle()
+        assertNull(f.entry.recovery!!.reset)
+        assertTrue(f.remote.inputs.isEmpty())
 
-            f.history.open(original)
-            f.recovery.uiState.first {
-                it.phase == ChatReadPhase.Ready && it.selection?.model == original.selectedModel
-            }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.composer.uiState.first { it.entry(target).recovery?.reset != null }
-            f.owners.clear()
-            val saved = f.journal.load(f.api.identity).journal
-            assertNull(saved.entries[target.key]?.recovery)
-            assertEquals("Keep the unsent draft", saved.drafts.getValue(target.key).text)
-            assertNull(saved.entries[target.key]?.pending)
-            assertTrue(f.remote.resets.isEmpty())
-            assertTrue(f.remote.inputs.isEmpty())
+        f.history.open(original)
+        f.recovery.uiState.first {
+            it.phase == ChatReadPhase.Ready && it.selection?.model == original.selectedModel
         }
+        f.composer.recover(target, FAILURE, true)
+        f.composer.uiState.first { it.entry(target).recovery?.reset != null }
+        f.owners.clear()
+        val saved = f.journal.load(f.api.identity).journal
+        assertNull(saved.entries[target.key]?.recovery)
+        assertEquals("Keep the unsent draft", saved.drafts.getValue(target.key).text)
+        assertNull(saved.entries[target.key]?.pending)
+        f.assertNoWrites()
     }
 
     @Test
-    fun recoveredInputStopsPromotingTheRowAfterCanonicalRefresh() = runTest {
-        withRecovery(withList = true) { f ->
+    fun recoveredInputStopsPromotingTheRowAfterCanonicalRefresh() =
+        recoveryTest(withList = true) { f ->
             val list = checkNotNull(f.list)
             val other =
                 chatEventWire(
@@ -593,24 +605,21 @@ class AssistantRecoveryModelTest {
                     )
                     .replace(CHAT_DATE, "2026-11-14T00:00:00.000Z")
             f.api.events = { request ->
-                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
-                    jsonResponse("""{"events":[${chatEventWire()},$other],"hasMore":false}""")
-                else jsonResponse("""{"events":[],"hasMore":false}""")
+                val listJson =
+                    if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                        "${chatEventWire()},$other"
+                    else ""
+                jsonResponse("""{"events":[$listJson],"hasMore":false}""")
             }
             list.refresh()
             list.uiState.first { it.listPhase == ChatReadPhase.Ready }
             val baseline = list.uiState.value.threads.map { it.id }
             assertEquals(listOf(CHAT_IN_PROJECT, CHAT_PERSONAL), baseline)
 
-            val posted = CompletableDeferred<Unit>()
-            f.remote.send = {
-                posted.complete(Unit)
-                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
-                    .setResponseCode(503)
-            }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            val posted = f.failSendWithLatch()
+            f.composer.recover(target, FAILURE)
             posted.await()
-            assertNotNull(f.composer.uiState.value.entry(target).pending)
+            assertNotNull(f.entry.pending)
             assertEquals(CHAT_PERSONAL, list.uiState.value.threads.first().id)
             val previous = f.api.commandResponse
             f.api.commandResponse = { request ->
@@ -624,10 +633,7 @@ class AssistantRecoveryModelTest {
             }
             advanceTimeBy(3_000)
             f.idle()
-            assertEquals(
-                TextDisposition.Queued,
-                f.composer.uiState.value.entry(target).receipt?.disposition,
-            )
+            assertEquals(TextDisposition.Queued, f.entry.receipt?.disposition)
             assertEquals(1, f.remote.inputs.size)
             assertEquals(CHAT_PERSONAL, list.uiState.value.threads.first().id)
             val refreshed = async {
@@ -638,7 +644,6 @@ class AssistantRecoveryModelTest {
             list.refresh()
             assertEquals(baseline, refreshed.await().threads.map { it.id })
         }
-    }
 
     @Test
     fun recoveryContinuationUsesSharedLifecycleAcrossRejectionAndProcessRestart() = runTest {
@@ -648,57 +653,43 @@ class AssistantRecoveryModelTest {
             f.remote.send = {
                 posted.complete(Unit)
                 when (attempts.incrementAndGet()) {
-                    1 ->
-                        jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
-                            .setResponseCode(503)
-                    2 ->
-                        jsonResponse(
-                                """{"error":{"code":"UNPROCESSABLE","message":"Input rejected"}}""",
-                            )
-                            .setResponseCode(422)
+                    1 -> errorResponse("UNKNOWN", "Lost response", 503)
+                    2 -> errorResponse("UNPROCESSABLE", "Input rejected", 422)
                     else ->
                         jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
                             .setResponseCode(201)
                 }
             }
             f.composer.edit(target, "Keep my unsent draft")
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.composer.recover(target, FAILURE, true)
             posted.await()
             assertTrue(f.composer.uiState.value.recovering.isEmpty())
             assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).single().sending)
 
             advanceTimeBy(3_000)
             f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertEquals(2, f.remote.inputs.size)
+            f.assertCounts(resets = 1, inputs = 2)
             assertEquals(f.remote.inputs[0], f.remote.inputs[1])
-            assertEquals(
-                TextDisposition.Rejected,
-                f.composer.uiState.value.entry(target).receipt?.disposition,
-            )
-            assertFalse(f.composer.uiState.value.entry(target).recovery!!.submitted)
+            assertEquals(TextDisposition.Rejected, f.entry.receipt?.disposition)
+            assertFalse(f.entry.recovery!!.submitted)
             val rejected = f.composer.uiState.value.messagesFor(CHAT_PERSONAL).single()
             assertNotNull(rejected.rejectedSend)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.recover(target, FAILURE)
             runCurrent()
             assertEquals(2, f.remote.inputs.size)
 
             f.composer.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
             f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertEquals(3, f.remote.inputs.size)
+            f.assertCounts(resets = 1, inputs = 3)
             assertEquals(f.remote.inputs[0], f.remote.inputs[2])
-            assertEquals(
-                TextDisposition.Accepted,
-                f.composer.uiState.value.entry(target).receipt?.disposition,
-            )
-            assertTrue(f.composer.uiState.value.entry(target).recovery!!.submitted)
-            assertEquals("Keep my unsent draft", f.composer.uiState.value.entry(target).text)
+            assertEquals(TextDisposition.Accepted, f.entry.receipt?.disposition)
+            assertTrue(f.entry.recovery!!.submitted)
+            assertEquals("Keep my unsent draft", f.entry.text)
 
             val acceptedWire = f.remote.inputs.last()
             f.remote.set(
-                RecoveryApiFixture.input(),
-                RecoveryApiFixture.failure(),
+                recoveryInput(),
+                recoveryFailure(),
                 historyEventWire(
                     rejected.eventId,
                     3,
@@ -709,7 +700,7 @@ class AssistantRecoveryModelTest {
             f.refresh()
             runCurrent()
             f.idle()
-            assertNull(f.composer.uiState.value.entry(target).recovery)
+            assertNull(f.entry.recovery)
             assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
         }
 
@@ -717,71 +708,48 @@ class AssistantRecoveryModelTest {
             val restartDirectory = temporary.newFolder()
             lateinit var abandonedEventId: String
             withRecovery(directory = restartDirectory, sharedApi = api) { f ->
-                val posted = CompletableDeferred<Unit>()
-                f.remote.send = {
-                    posted.complete(Unit)
-                    jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost response"}}""")
-                        .setResponseCode(503)
-                }
+                val posted = f.failSendWithLatch()
                 f.composer.edit(target, "Draft across restart")
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                f.composer.recover(target, FAILURE, true)
                 posted.await()
-                abandonedEventId =
-                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
-                val onDisk = f.journal.load(f.api.identity).journal
-                assertNull(onDisk.entries.getValue(target.key).pending)
-                assertNull(onDisk.entries.getValue(target.key).recovery?.send)
-                assertEquals(
-                    ResetSubscriptionResultOutcome.RESET,
-                    onDisk.entries.getValue(target.key).recovery?.outcome,
-                )
+                abandonedEventId = f.singleInputId
+                val onDisk = f.journal.load(f.api.identity).journal.entries.getValue(target.key)
+                assertNull(onDisk.pending)
+                assertNull(onDisk.recovery?.send)
+                assertEquals(ResetOutcome.RESET, onDisk.recovery?.outcome)
                 f.owners.clear()
             }
             withRecovery(directory = restartDirectory, sharedApi = api) { f ->
                 f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
                 advanceTimeBy(60_000)
                 runCurrent()
-                assertNull(f.composer.uiState.value.entry(target).pending)
-                assertEquals(
-                    ResetSubscriptionResultOutcome.RESET,
-                    f.composer.uiState.value.entry(target).recovery?.outcome,
-                )
-                assertEquals("Draft across restart", f.composer.uiState.value.entry(target).text)
+                assertNull(f.entry.pending)
+                assertEquals(ResetOutcome.RESET, f.entry.recovery?.outcome)
+                assertEquals("Draft across restart", f.entry.text)
                 assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
-                assertTrue(f.remote.inputs.isEmpty())
+                f.assertNoWrites()
+                f.recoverAndWait()
                 assertTrue(f.remote.resets.isEmpty())
-                f.composer.recover(target, RecoveryApiFixture.FAILURE)
-                f.idle()
-                assertTrue(f.remote.resets.isEmpty())
-                assertNotEquals(
-                    abandonedEventId,
-                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-                )
+                assertNotEquals(abandonedEventId, f.singleInputId)
             }
         }
     }
 
     @Test
-    fun readFailuresLeaveHistoryAndDraftEditingUsableAndAuthFailureRetires() = runTest {
-        withRecovery { f ->
-            f.remote.readStatus = 503
-            f.recovery.refresh()
-            f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
-            f.composer.edit(target, "Editable during read failure")
-            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
-            assertEquals(
-                "Editable during read failure",
-                f.composer.uiState.value.entry(target).text,
-            )
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            assertTrue(f.remote.resets.isEmpty())
-            f.remote.readStatus = 401
-            f.recovery.refresh()
-            f.retired.await()
-            assertFalse(f.auth.get())
-            assertTrue(f.remote.inputs.isEmpty())
-        }
+    fun readFailuresLeaveHistoryAndDraftEditingUsableAndAuthFailureRetires() = recoveryTest { f ->
+        f.remote.readStatus = 503
+        f.recovery.refresh()
+        f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
+        f.composer.edit(target, "Editable during read failure")
+        assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+        assertEquals("Editable during read failure", f.entry.text)
+        f.recoverAndWait(reset = true)
+        assertTrue(f.remote.resets.isEmpty())
+        f.remote.readStatus = 401
+        f.recovery.refresh()
+        f.retired.await()
+        assertFalse(f.auth.get())
+        assertTrue(f.remote.inputs.isEmpty())
     }
 
     @Test
@@ -801,43 +769,36 @@ class AssistantRecoveryModelTest {
             ) { f ->
                 f.composer.uiState.first { it.entry(target).text == "Old draft" }
                 assertEquals(3, f.journal.load(f.api.identity).journal.format)
-                f.composer.recover(target, RecoveryApiFixture.FAILURE)
-                f.idle()
+                f.recoverAndWait()
                 val saved = f.journal.load(f.api.identity).journal
                 assertEquals(3, saved.format)
                 assertEquals("Old draft", saved.drafts[target.key]!!.text)
             }
             withRecovery(directory = temporary.newFile()) { f ->
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                f.composer.recover(target, FAILURE, true)
                 f.composer.uiState.first { target.key !in it.busy }
-                assertTrue(f.remote.resets.isEmpty())
-                assertTrue(f.remote.inputs.isEmpty())
+                f.assertNoWrites()
 
-                f.composer.recover(target, RecoveryApiFixture.FAILURE)
+                f.composer.recover(target, FAILURE)
                 f.composer.uiState.first {
                     target.key !in it.busy && it.entry(target).receipt != null
                 }
-                assertTrue(f.remote.resets.isEmpty())
-                assertEquals(1, f.remote.inputs.size)
+                f.assertCounts(resets = 0, inputs = 1)
             }
         }
 
     @Test
-    fun unavailableModelRequiresAnEligibleSavedReplacementBeforeSending() = runTest {
+    fun unavailableModelRequiresAnEligibleSavedReplacementBeforeSending() {
         val saving = AtomicBoolean(false)
-        withRecovery(
+        recoveryTest(
             modelSaving = { saving.get() },
             before = { _, remote, _ ->
-                remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure("unsupported_model"),
-                )
+                remote.set(recoveryInput(), recoveryFailure("unsupported_model"))
             },
         ) { f ->
             val original = checkNotNull(f.history.uiState.value.thread)
             assertFalse(checkNotNull(f.recovery.uiState.value.data).canSend)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
+            f.recoverAndWait()
             assertTrue(f.remote.inputs.isEmpty())
 
             f.history.open(original.copy(selectedModel = "replacement"))
@@ -851,12 +812,11 @@ class AssistantRecoveryModelTest {
             f.recovery.uiState.first { it.data?.canSend == true }
 
             saving.set(true)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
+            f.recoverAndWait()
             assertTrue(f.remote.inputs.isEmpty())
 
             saving.set(false)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.recover(target, FAILURE)
             f.composer.uiState.first { it.entry(target).receipt != null }
             assertEquals(1, f.remote.inputs.size)
         }
@@ -865,68 +825,49 @@ class AssistantRecoveryModelTest {
     @Test
     fun billingAndSettingsFailuresNeverBlindlyContinueOrReset() = runTest {
         for (reason in listOf("insufficient_credits", "invalid_credentials")) {
+            val label = "reason=$reason"
             val billingAttempts = AtomicInteger()
             withRecovery(
                 before = { api, remote, _ ->
-                    remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure(reason))
+                    remote.set(recoveryInput(), recoveryFailure(reason))
                     val canonical = api.commandResponse
                     api.commandResponse = { request ->
                         if (
                             request.requestUrl?.encodedPath == "/api/billing/status" &&
                                 billingAttempts.incrementAndGet() <= 2
                         ) {
-                            jsonResponse(
-                                    """{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""",
-                                )
-                                .setResponseCode(503)
+                            errorResponse("UNAVAILABLE", "Unavailable", 503)
                         } else canonical(request)
                     }
                 },
             ) { f ->
                 val data = f.recovery.uiState.value.data!!
-                assertFalse(data.classification.canContinue)
+                assertFalse(label, data.classification.canContinue)
                 if (reason == "insufficient_credits") {
-                    assertEquals(3, billingAttempts.get())
-                    assertEquals(0.0, data.billing!!.credits, 0.0)
-                } else assertEquals(0, billingAttempts.get())
-                f.composer.recover(target, RecoveryApiFixture.FAILURE)
-                f.idle()
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-                f.idle()
-                assertTrue(f.remote.resets.isEmpty())
-                assertTrue(f.remote.inputs.isEmpty())
+                    assertEquals(label, 3, billingAttempts.get())
+                    assertEquals(label, 0.0, data.billing!!.credits, 0.0)
+                } else assertEquals(label, 0, billingAttempts.get())
+                f.recoverAndWait()
+                f.recoverAndWait(reset = true)
+                f.assertNoWrites(label)
             }
         }
     }
 
     @Test
-    fun stopStartedDuringHeldRecoveryReadPreventsResetAndContinue() = runTest {
+    fun stopStartedDuringHeldRecoveryReadPreventsResetAndContinue() {
         val liveRun = "abababab-abab-4bab-8bab-abababababab"
-        withRecovery(
+        recoveryTest(
             before = { _, remote, _ ->
                 remote.set(
-                    RecoveryApiFixture.input(1, run = liveRun),
-                    RecoveryApiFixture.input(2),
-                    RecoveryApiFixture.failure(seq = 3),
+                    recoveryInput(1, run = liveRun),
+                    recoveryInput(2),
+                    recoveryFailure(seq = 3),
                 )
             },
         ) { f ->
-            val previous = f.api.commandResponse
-            val hold = AtomicBoolean(true)
-            val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            f.api.commandResponse = { request ->
-                if (
-                    request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
-                        hold.getAndSet(false)
-                ) {
-                    entered.complete(Unit)
-                    release.await()
-                }
-                previous(request)
-            }
-            try {
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.withHeldSubscriptions { entered, release ->
+                f.composer.recover(target, FAILURE, true)
                 entered.await()
                 f.controls.stop(CHAT_PERSONAL, listOf(liveRun))
                 f.controls.uiState.first {
@@ -935,75 +876,40 @@ class AssistantRecoveryModelTest {
                 release.countDown()
                 f.idle()
                 assertTrue(f.remote.resets.isEmpty())
-                assertEquals(
-                    liveRun,
-                    f.remote.inputs.single().getValue("interruptsRunId").jsonPrimitive.content,
-                )
-                assertNull(f.composer.uiState.value.entry(target).pending)
-            } finally {
-                release.countDown()
+                assertEquals(liveRun, f.remote.inputs.single().str("interruptsRunId"))
+                assertNull(f.entry.pending)
             }
         }
     }
 
     @Test
-    fun modelReplacementDuringHeldAccountReadKeepsHistoryAndDraftUsable() = runTest {
-        withRecovery { f ->
-            val previous = f.api.commandResponse
-            val hold = AtomicBoolean(true)
-            val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            f.api.commandResponse = { request ->
-                if (
-                    request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
-                        hold.getAndSet(false)
-                ) {
-                    entered.complete(Unit)
-                    release.await()
-                }
-                previous(request)
-            }
-            try {
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-                entered.await()
-                f.composer.edit(target, "Edited while recovery waits")
-                assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
-                val original = f.history.uiState.value.thread!!
-                f.history.open(original.copy(selectedModel = "another-model"))
-                f.recovery.uiState.first { it.selection?.model == "another-model" }
-                f.history.open(original)
-                f.recovery.uiState.first { it.selection?.model == original.selectedModel }
-                release.countDown()
-                f.idle()
-                assertTrue(f.remote.resets.isEmpty())
-                assertTrue(f.remote.inputs.isEmpty())
-                assertEquals(
-                    "Edited while recovery waits",
-                    f.composer.uiState.value.entry(target).text,
-                )
-            } finally {
-                release.countDown()
-            }
+    fun modelReplacementDuringHeldAccountReadKeepsHistoryAndDraftUsable() = recoveryTest { f ->
+        f.withHeldSubscriptions { entered, release ->
+            f.composer.recover(target, FAILURE, true)
+            entered.await()
+            f.composer.edit(target, "Edited while recovery waits")
+            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+            val original = f.history.uiState.value.thread!!
+            f.history.open(original.copy(selectedModel = "another-model"))
+            f.recovery.uiState.first { it.selection?.model == "another-model" }
+            f.history.open(original)
+            f.recovery.uiState.first { it.selection?.model == original.selectedModel }
+            release.countDown()
+            f.idle()
+            f.assertNoWrites()
+            assertEquals("Edited while recovery waits", f.entry.text)
         }
     }
 
     @Test
-    fun noCreditStopsResetFlowButSeparateContinueDoesNotSpendAgain() = runTest {
-        withRecovery { f ->
-            f.remote.reset = { jsonResponse("""{"outcome":"noCredit"}""") }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-            f.idle()
-            assertEquals(
-                ResetSubscriptionResultOutcome.NOCREDIT,
-                f.composer.uiState.value.entry(target).recovery!!.outcome,
-            )
-            assertNull(f.composer.uiState.value.entry(target).pending)
-            assertTrue(f.remote.inputs.isEmpty())
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.idle()
-            assertEquals(1, f.remote.resets.size)
-            assertEquals(1, f.remote.inputs.size)
-        }
+    fun noCreditStopsResetFlowButSeparateContinueDoesNotSpendAgain() = recoveryTest { f ->
+        f.remote.reset = { outcomeResponse("noCredit") }
+        f.recoverAndWait(reset = true)
+        assertEquals(ResetOutcome.NOCREDIT, f.entry.recovery!!.outcome)
+        assertNull(f.entry.pending)
+        assertTrue(f.remote.inputs.isEmpty())
+        f.recoverAndWait()
+        f.assertCounts(resets = 1, inputs = 1)
     }
 
     @Test
@@ -1020,171 +926,118 @@ class AssistantRecoveryModelTest {
                     val saved =
                         checkNotNull(directory.listFiles()).single { it.extension == "json" }
                     saved.copyTo(restart.resolve(saved.name))
-                    jsonResponse("""{"outcome":"reset"}""")
+                    outcomeResponse("reset")
                 }
-                val posted = CompletableDeferred<Unit>()
-                f.remote.send = {
-                    posted.complete(Unit)
-                    jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost send response"}}""")
-                        .setResponseCode(503)
-                }
+                val posted = f.failSendWithLatch("Lost send response")
                 f.composer.edit(target, "Restore this draft")
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                f.composer.recover(target, FAILURE, true)
                 posted.await()
-                originalKey =
-                    checkNotNull(f.composer.uiState.value.entry(target).recovery?.reset)
-                        .idempotencyKey
-                abandonedEvent =
-                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content
+                originalKey = checkNotNull(f.entry.recovery?.reset).idempotencyKey
+                abandonedEvent = f.singleInputId
                 f.owners.clear()
             }
             withRecovery(directory = restart, sharedApi = api) { f ->
-                val entry = f.composer.uiState.value.entry(target)
+                val entry = f.entry
                 val attempt = checkNotNull(entry.recovery)
                 assertNull(attempt.outcome)
                 assertEquals(originalKey, checkNotNull(attempt.reset).idempotencyKey)
                 assertEquals("Restore this draft", entry.text)
-                assertTrue(f.remote.resets.isEmpty())
-                assertTrue(f.remote.inputs.isEmpty())
-                f.remote.reset = { jsonResponse("""{"outcome":"alreadyRedeemed"}""") }
-                f.composer.checkRecoveryReset(target, RecoveryApiFixture.FAILURE, originalKey)
-                f.idle()
+                f.assertNoWrites()
+                f.remote.reset = { outcomeResponse("alreadyRedeemed") }
+                f.checkResetAndWait(originalKey)
                 val (account, request) = f.remote.resets.single()
                 assertEquals(attempt.reset.accountId, account)
-                assertEquals(originalKey, request.getValue("idempotencyKey").jsonPrimitive.content)
-                assertNotEquals(
-                    abandonedEvent,
-                    f.remote.inputs.single().getValue("clientEventId").jsonPrimitive.content,
-                )
+                assertEquals(originalKey, request.str("idempotencyKey"))
+                assertNotEquals(abandonedEvent, f.singleInputId)
             }
         }
     }
 
     @Test
-    fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = runTest {
-        withRecovery { f ->
-            val peer =
-                ChatComposerModel(
+    fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = recoveryTest { f ->
+        val peer =
+            ChatComposerModel(
                     f.api.service,
                     f.journal,
                     f.api.identity,
-                    { f.auth.get() },
+                    f.auth::get,
                     { throw it },
                     {},
                     f.recovery,
                 )
-            f.owners.put("peer", peer)
-            peer.open(target)
-            val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
-            f.remote.reset = {
-                entered.complete(Unit)
-                release.await()
-                jsonResponse("""{"outcome":"reset"}""")
-            }
-            try {
-                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
-                entered.await()
-                peer.recover(target, RecoveryApiFixture.FAILURE, true)
-                f.remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(),
-                    RecoveryApiFixture.input(3),
-                )
-                f.refresh()
-                release.countDown()
-                f.idle()
-                assertEquals(1, f.remote.resets.size)
-                assertTrue(f.remote.inputs.isEmpty())
-                assertEquals(
-                    ResetSubscriptionResultOutcome.RESET,
-                    peer.uiState.value.entry(target).recovery!!.outcome,
-                )
-            } finally {
-                release.countDown()
-            }
+                .also { f.owners.put("peer", it) }
+        peer.open(target)
+        f.withHeldReset { entered, release ->
+            f.composer.recover(target, FAILURE, true)
+            entered.await()
+            peer.recover(target, FAILURE, true)
+            f.remote.set(recoveryInput(), recoveryFailure(), recoveryInput(3))
+            f.refresh()
+            release.countDown()
+            f.idle()
+            f.assertCounts(resets = 1, inputs = 0)
+            val peerRecovery = peer.uiState.value.entry(target).recovery!!
+            assertEquals(ResetOutcome.RESET, peerRecovery.outcome)
+            assertEquals(
+                peerRecovery.selection,
+                f.composer.uiState.value.recoveryResetNewerMessage[target.key],
+            )
+            assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
         }
     }
 }
 
 class AssistantFailureTest {
+    private fun checkpoint(vararg wire: String): HistoryCheckpoint {
+        val rows = wire.map(HistoryEvent::decode)
+        return HistoryCheckpoint(
+            CHAT_PERSONAL,
+            rows,
+            HistoryCursor(rows.last().id, rows.last().seqId),
+        )
+    }
+
+    private fun latest(vararg wire: String) = latestAssistantFailure(checkpoint(*wire))
+
+    private fun outputError(id: String, seq: Long) =
+        historyEventWire(
+            id,
+            seq,
+            type = "output.error",
+            payload = """{"error":"Ordinary output error"}""",
+        )
+
+    private fun queuedAutomation(id: String) =
+        historyEventWire(
+            id,
+            3,
+            type = "input.automation",
+            payload =
+                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+            run = null,
+        )
+
     @Test
     fun latestRenderableFailureRespectsCanonicalTurnsAndQueuedAutomation() {
-        fun latest(vararg wire: String): AssistantFailure? {
-            val rows = wire.map(HistoryEvent::decode)
-            return latestAssistantFailure(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    rows,
-                    HistoryCursor(rows.last().id, rows.last().seqId),
-                ),
-            )
-        }
-        val input = RecoveryApiFixture.input()
-        val failure = RecoveryApiFixture.failure()
-        val lateLegacy =
-            historyEventWire(
-                "late-legacy",
-                3,
-                type = "output.error",
-                payload = """{"error":"Ordinary output error"}""",
-            )
-        assertEquals(
-            AssistantFailure.Run(RecoveryApiFixture.FAILURE, "usage_limit"),
-            latest(input, failure),
-        )
+        val input = recoveryInput()
+        val failure = recoveryFailure()
+        val lateLegacy = outputError("late-legacy", 3)
+        assertEquals(AssistantFailure.Run(FAILURE, "usage_limit"), latest(input, failure))
         assertEquals(latest(input, failure), latest(input, failure, lateLegacy))
         assertEquals(
             latest(input, failure),
-            latest(
-                input,
-                failure,
-                historyEventWire("blank", 3, payload = """{"content":" \n"}"""),
-            ),
+            latest(input, failure, historyEventWire("blank", 3, payload = """{"content":" \n"}""")),
         )
         assertEquals(
             AssistantFailure.Output("late-legacy", "Ordinary output error"),
-            latest(
-                input,
-                failure,
-                RecoveryApiFixture.input(3),
-                historyEventWire(
-                    "late-legacy",
-                    4,
-                    type = "output.error",
-                    payload = """{"error":"Ordinary output error"}""",
-                ),
-            ),
+            latest(input, failure, recoveryInput(3), outputError("late-legacy", 4)),
         )
         assertEquals(
             AssistantFailure.Output("output", "Ordinary output error"),
-            latest(
-                input,
-                historyEventWire(
-                    "output",
-                    3,
-                    type = "output.error",
-                    payload = """{"error":"Ordinary output error"}""",
-                ),
-            ),
+            latest(input, outputError("output", 3)),
         )
-        assertNull(latest(input, failure, RecoveryApiFixture.input(3)))
-        assertEquals(
-            RecoveryApiFixture.FAILURE,
-            latest(
-                    input,
-                    failure,
-                    historyEventWire(
-                        "queued",
-                        3,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
-                        run = null,
-                    ),
-                )
-                ?.id,
-        )
+        assertNull(latest(input, failure, recoveryInput(3)))
+        assertEquals(FAILURE, latest(input, failure, queuedAutomation("queued"))?.id)
         assertNull(
             latest(
                 input,
@@ -1195,9 +1048,39 @@ class AssistantFailureTest {
     }
 
     @Test
+    fun hasNewerMessageAfterFailureDetectsQueuedAndDeliveredMessagesOnly() {
+        val input = recoveryInput()
+        val failure = recoveryFailure()
+        val queuedPrompt =
+            historyEventWire(
+                "queued-prompt",
+                3,
+                type = "input.prompt",
+                payload = """{"prompt":"Follow-up"}""",
+                run = null,
+            )
+        val cancelled = historyEventWire("cancelled", 3, type = "run.cancelled", payload = "{}")
+        val rejected =
+            historyEventWire(
+                "rejected",
+                4,
+                type = "input.rejected",
+                payload = """{"error":"Rejected"}""",
+            )
+
+        fun hasNewer(vararg wire: String) =
+            hasNewerMessageAfterFailure(checkpoint(*wire), failureId = FAILURE)
+
+        assertFalse(hasNewer(input, failure))
+        assertFalse(hasNewer(input, failure, cancelled, rejected))
+        assertTrue(hasNewer(input, failure, queuedAutomation("queued-automation")))
+        assertTrue(hasNewer(input, failure, queuedPrompt))
+        assertTrue(hasNewer(input, failure, recoveryInput(3)))
+    }
+
+    @Test
     fun structuredReasonsWithoutContinueStayIneligibleOnPersonalRoutes() {
-        for (reason in
-            listOf(
+        listOf(
                 "invalid_credentials",
                 "insufficient_credits",
                 "context_window_exceeded",
@@ -1206,12 +1089,14 @@ class AssistantFailureTest {
                 "provider_image_too_large",
                 "safety_policy_refusal",
                 "future_reason",
-            )) {
-            assertFalse(
-                classifyFailure(AssistantFailure.Run("id", reason), RecoveryFramework.Codex)
-                    .canContinue,
             )
-        }
+            .forEach { reason ->
+                assertFalse(
+                    "reason=$reason",
+                    classifyFailure(AssistantFailure.Run("id", reason), RecoveryFramework.Codex)
+                        .canContinue,
+                )
+            }
         assertTrue(
             classifyFailure(AssistantFailure.Run("id", "provider_server_error"), null).canContinue,
         )
@@ -1234,8 +1119,12 @@ class AssistantFailureTest {
         for (space in listOf('\u00a0', '\u2009', '\ufeff')) {
             val diagnostic = "You've${space}hit your usage limit"
             val failure = AssistantFailure.Output("id", diagnostic)
-            assertEquals(FailureKind.Usage, classifyFailure(failure, RecoveryFramework.Codex).kind)
-            assertEquals(diagnostic, failure.error)
+            assertEquals(
+                "space=${space.code}",
+                FailureKind.Usage,
+                classifyFailure(failure, RecoveryFramework.Codex).kind,
+            )
+            assertEquals("space=${space.code}", diagnostic, failure.error)
         }
     }
 }

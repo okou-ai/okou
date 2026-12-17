@@ -6,12 +6,15 @@ import { deleteTeamsOwnerAccounts$ } from "./teams-workspace-identity.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
+import {
+  memberReflections,
+  proactiveSchedules,
+} from "@okouai/db/schema/proactive-schedule";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, or } from "drizzle-orm";
 import { morningBriefEnrollments } from "@okouai/db/schema/morning-brief-enrollment";
 import { nowDate } from "../../lib/time";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -123,8 +126,19 @@ const deleteMemberInitialization$ = command(
         )
         .returning({ task: proactiveSchedules.task }),
     );
+    const removedReflections = db.$with("removed_reflections").as(
+      db
+        .delete(memberReflections)
+        .where(
+          and(
+            eq(memberReflections.orgId, args.orgId),
+            eq(memberReflections.userId, args.userId),
+          ),
+        )
+        .returning({ userId: memberReflections.userId }),
+    );
     await db
-      .with(removed, removedSchedules)
+      .with(removed, removedSchedules, removedReflections)
       .update(workflowAutomations)
       .set({
         enabled: false,
@@ -187,54 +201,43 @@ export const cleanupOrgMemberResources$ = command(
         ),
       );
     signal.throwIfAborted();
-    const [installation] = await db
-      .select({ slackWorkspaceId: slackOrgInstallations.slackWorkspaceId })
-      .from(slackOrgInstallations)
-      .where(eq(slackOrgInstallations.orgId, args.orgId))
-      .limit(1);
-    signal.throwIfAborted();
-
-    if (installation) {
-      const connections = await db
-        .select({ id: slackOrgConnections.id })
-        .from(slackOrgConnections)
+    const deletedSlackConnections = db.$with("deleted_slack_connections").as(
+      db
+        .delete(slackOrgConnections)
         .where(
           and(
             eq(slackOrgConnections.userId, args.userId),
-            eq(
-              slackOrgConnections.slackWorkspaceId,
-              installation.slackWorkspaceId,
+            exists(
+              db
+                .select({ orgId: slackOrgInstallations.orgId })
+                .from(slackOrgInstallations)
+                .where(
+                  and(
+                    eq(slackOrgInstallations.orgId, args.orgId),
+                    eq(
+                      slackOrgInstallations.slackWorkspaceId,
+                      slackOrgConnections.slackWorkspaceId,
+                    ),
+                  ),
+                ),
             ),
           ),
-        );
-      signal.throwIfAborted();
-
-      if (connections.length > 0) {
-        await db.delete(slackOrgConnections).where(
-          inArray(
-            slackOrgConnections.id,
-            connections.map((connection) => {
-              return connection.id;
-            }),
+        )
+        .returning({ id: slackOrgConnections.id }),
+    );
+    const deletedMemberCache = db.$with("deleted_member_cache").as(
+      db
+        .delete(orgMembersCache)
+        .where(
+          and(
+            eq(orgMembersCache.userId, args.userId),
+            eq(orgMembersCache.orgId, args.orgId),
           ),
-        );
-        signal.throwIfAborted();
-      }
-    }
-
+        )
+        .returning({ userId: orgMembersCache.userId }),
+    );
     await db
-      .delete(orgMembersCache)
-      .where(
-        and(
-          eq(orgMembersCache.userId, args.userId),
-          eq(orgMembersCache.orgId, args.orgId),
-        ),
-      );
-    signal.throwIfAborted();
-
-    await set(deleteMemberInitialization$, args, signal);
-    signal.throwIfAborted();
-    await db
+      .with(deletedSlackConnections, deletedMemberCache)
       .delete(userDisabledPaidTools)
       .where(
         and(
@@ -242,6 +245,9 @@ export const cleanupOrgMemberResources$ = command(
           eq(userDisabledPaidTools.orgId, args.orgId),
         ),
       );
+    signal.throwIfAborted();
+
+    await set(deleteMemberInitialization$, args, signal);
     signal.throwIfAborted();
     if (!remoteConfirmed) {
       throw new Error("Pending remote access revocation for departing member");
@@ -255,19 +261,6 @@ const revokedMemberRunSchema = object({
   runnerGroup: string().nullable(),
   releasedOrgId: string().nullable(),
 });
-
-function releasedMemberRunSlots(
-  runs: readonly {
-    readonly runId: string;
-    readonly releasedOrgId: string | null;
-  }[],
-): readonly ReleasedRunSlot[] {
-  return runs.flatMap((run) => {
-    return run.releasedOrgId === null
-      ? []
-      : [{ runId: run.runId, orgId: run.releasedOrgId }];
-  });
-}
 
 const commitOrgMemberRunRevocation$ = command(
   async (
@@ -294,7 +287,13 @@ async function notifyRevokedOrgMemberRuns(
   onSlotsReleased: (slots: readonly ReleasedRunSlot[]) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  onSlotsReleased(releasedMemberRunSlots(cancelled));
+  onSlotsReleased(
+    cancelled.flatMap((run) => {
+      return run.releasedOrgId === null
+        ? []
+        : [{ runId: run.runId, orgId: run.releasedOrgId }];
+    }),
+  );
   signal.throwIfAborted();
   await joinAll([
     publishBrowserInvalidationsForRuns(cancelled, null, signal),

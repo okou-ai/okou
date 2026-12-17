@@ -1,17 +1,18 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.NativeAccount
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +30,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class MainActivityTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule
+    val compose =
+        createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
@@ -48,7 +51,7 @@ class MainActivityTest {
         compose.onNodeWithText(email).performScrollTo().assertIsDisplayed().performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         assertTrue(layouts.single().lineCount == 1)
         val signOut = compose.onNodeWithText("Sign out")
@@ -111,12 +114,14 @@ class MainActivityTest {
         val choice = compose.onNode(isSelectable() and hasText("Cotton sky"))
         choice.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         choice.assertDoesNotExist()
-        val colors = resolvePalette(UserPreferencesColorTheme.COTTON_SKY, dark = false)
+        val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
         fun readable(value: String) {
             val layouts = mutableListOf<TextLayoutResult>()
             val node = compose.onNodeWithText(value, useUnmergedTree = true)
             node.performScrollTo()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val foreground = layouts.single().layoutInput.style.color
             val surface = colors.surface
             assertTrue("$value exposes its rendered text color", foreground != Color.Unspecified)

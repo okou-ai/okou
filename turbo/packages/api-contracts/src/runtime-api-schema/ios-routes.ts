@@ -542,6 +542,7 @@ export const iosClientContracts: readonly {
   { id: "ios.modelCatalogContract.get", route: modelCatalogContract.get },
   { id: "ios.modelsV2Contract.list", route: modelsV2Contract.list },
   { id: "ios.orgContract.get", route: orgContract.get },
+  { id: "ios.orgContract.reverification", route: orgContract.reverification },
   {
     id: "ios.personalModelProviderAccountsByIdContract.activate",
     route: personalModelProviderAccountsByIdContract.activate,
@@ -598,6 +599,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.remoteDevicesContract.moveConnection",
     route: remoteDevicesContract.moveConnection,
+  },
+  {
+    id: "ios.remoteDevicesContract.setServiceAccess",
+    route: remoteDevicesContract.setServiceAccess,
   },
   {
     id: "ios.remoteDevicesContract.setAccess",

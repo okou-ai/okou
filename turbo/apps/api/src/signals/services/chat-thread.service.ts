@@ -1,8 +1,9 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import {
   readStoredDraftMessage,
   type SuggestionPreset,
 } from "@okouai/api-contracts/validators/chat-threads";
-import { normalChatInputInsertSql } from "./normal-chat-input-publication-sql";
+
 import { db$, writeDb$ } from "../external/db";
 import {
   deleteChatThreadDraft$,
@@ -37,10 +38,10 @@ import {
   eq,
   gt,
   gte,
-  inArray,
   isNotNull,
   isNull,
   notExists,
+  notInArray,
   or,
   sql,
   is,
@@ -56,7 +57,7 @@ import {
 } from "../../lib/db-raw-rows";
 import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan";
 import { now, nowDate, nowDateSql } from "../../lib/time";
-import { safeSqlStateCode } from "../../lib/pg-errors";
+import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
 import {
@@ -121,7 +122,6 @@ type IndicatorScope = {
   readonly userId: string;
   readonly orgId: string;
   readonly includeActiveUnread: boolean;
-  readonly activeLimit: number;
 };
 type IndicatorThreadRow = {
   readonly threadId: string;
@@ -149,34 +149,20 @@ function activeRunWithoutTerminalPredicate() {
 function buildIndicatorsResult(args: {
   readonly activeRows: readonly IndicatorThreadRow[];
   readonly candidates: readonly UnreadCandidateRow[];
-  readonly activeIds: ReadonlySet<string>;
-  readonly includeActiveUnread: boolean;
 }): Indicators {
   const threads: Record<string, Indicator> = {};
   const unreadAt: Record<string, string> = {};
   for (const row of args.activeRows) {
     threads[row.threadId] = "active";
   }
-  let unreadCount = 0;
   for (const candidate of args.candidates) {
-    if (unreadCount >= INDICATOR_UNREAD_LIMIT) {
-      break;
-    }
-    if (
-      candidate.lastTerminalAt === null ||
-      args.activeIds.has(candidate.threadId)
-    ) {
-      continue;
-    }
-    const active = threads[candidate.threadId] === "active";
-    if (active && !args.includeActiveUnread) {
+    if (candidate.lastTerminalAt === null) {
       continue;
     }
     unreadAt[candidate.threadId] = candidate.lastTerminalAt.toISOString();
-    if (!active) {
+    if (threads[candidate.threadId] !== "active") {
       threads[candidate.threadId] = "unread";
     }
-    unreadCount += 1;
   }
   return { threads, unreadAt };
 }
@@ -215,14 +201,12 @@ export function chatIndicators(
         ),
       )
       .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
-      .limit(args.activeLimit);
+      .limit(INDICATOR_UNREAD_LIMIT);
 
     const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
-    const unreadCandidateLimit = args.includeActiveUnread
-      ? INDICATOR_UNREAD_LIMIT
-      : activeRows.length < args.activeLimit
-        ? INDICATOR_UNREAD_LIMIT + activeRows.length
-        : INDICATOR_UNREAD_CANDIDATE_LIMIT;
+    const activeRowIds = activeRows.map((row) => {
+      return row.threadId;
+    });
     const candidates = await db
       .select({
         threadId: chatThreads.id,
@@ -241,58 +225,28 @@ export function chatIndicators(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
           ),
+          args.includeActiveUnread || activeRowIds.length === 0
+            ? undefined
+            : notInArray(chatThreads.id, activeRowIds),
+          args.includeActiveUnread
+            ? undefined
+            : notExists(
+                new QueryBuilder()
+                  .select({ id: activeAgentRuns.runId })
+                  .from(activeAgentRuns)
+                  .where(
+                    and(
+                      eq(activeAgentRuns.chatThreadId, chatThreads.id),
+                      activeRunWithoutTerminalPredicate(),
+                    ),
+                  ),
+              ),
         ),
       )
       .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id))
-      .limit(unreadCandidateLimit);
+      .limit(INDICATOR_UNREAD_LIMIT);
 
-    if (candidates.length === 0) {
-      return buildIndicatorsResult({
-        activeRows,
-        candidates,
-        activeIds: new Set(),
-        includeActiveUnread: args.includeActiveUnread,
-      });
-    }
-
-    // When activeRows did not saturate activeLimit, it already contains every
-    // active visible thread in scope, so a separate active-candidate lookup is
-    // unnecessary. Only query active candidates when activeLimit was reached.
-    let activeIds: ReadonlySet<string>;
-    if (args.includeActiveUnread) {
-      activeIds = new Set();
-    } else if (activeRows.length < args.activeLimit) {
-      activeIds = new Set(
-        activeRows.map((row) => {
-          return row.threadId;
-        }),
-      );
-    } else {
-      const candidateIds = candidates.map((row) => {
-        return row.threadId;
-      });
-      const activeCandidates = await db
-        .select({ threadId: activeAgentRuns.chatThreadId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            inArray(activeAgentRuns.chatThreadId, candidateIds),
-            activeRunWithoutTerminalPredicate(),
-          ),
-        );
-      activeIds = new Set(
-        activeCandidates.flatMap((row) => {
-          return row.threadId === null ? [] : [row.threadId];
-        }),
-      );
-    }
-
-    return buildIndicatorsResult({
-      activeRows,
-      candidates,
-      activeIds,
-      includeActiveUnread: args.includeActiveUnread,
-    });
+    return buildIndicatorsResult({ activeRows, candidates });
   });
 }
 
@@ -469,12 +423,13 @@ function createdThreadResult(thread: {
 }
 
 /** The winning thread INSERT supplies the target; replays cannot invent a parent. */
-function createdChatRelationCtes(args: CreateChatThreadArgs) {
+function createdChatRelation(args: CreateChatThreadArgs) {
   if (args.sourceRunId === undefined) {
-    return [];
+    return undefined;
   }
-  return [
-    sql`created_chat_relation AS (
+  return {
+    name: "created_chat_relation",
+    statement: sql`
     INSERT INTO ${chatRelations}
       (org_id, user_id, type, source_chat_thread_id, target_chat_thread_id, source_run_id, created_at)
     SELECT ${args.orgId}, ${args.userId}, 'created', ${chatThreads.id},
@@ -486,8 +441,8 @@ function createdChatRelationCtes(args: CreateChatThreadArgs) {
       AND ${activeAgentRuns.orgId} = ${args.orgId}
       AND ${chatThreads.userId} = ${args.userId}
       AND ${chatThreads.id} <> created_chat_thread.id
-  )`,
-  ];
+  `,
+  };
 }
 
 /** Initialization and the ordered created event commit together. */
@@ -509,23 +464,14 @@ export const createChatThread$ = command(
     }
     const prepared = preparedOrdinaryThread(args, plan, read);
     const db = set(writeDb$);
-    const insertion = normalChatInputInsertSql(
-      chatThreads,
-      prepared.values,
-      sql`true`,
-      sql`DO NOTHING`,
-      sql`${chatThreads.id}, ${chatThreads.createdAt}`,
-    );
-    const ctes = [
-      sql`created_chat_thread AS (${insertion})`,
-      ...createdChatRelationCtes(args),
-      ...chatThreadInitializationCtes({
-        orgId: args.orgId,
-        eventId: args.eventId,
-        thread: prepared.thread,
-        assistantMessage: args.initialAssistantMessage,
-      }),
-    ];
+    const ctes = chatThreadInitializationCtes({
+      values: prepared.values,
+      relation: createdChatRelation(args),
+      orgId: args.orgId,
+      eventId: args.eventId,
+      thread: prepared.thread,
+      assistantMessage: args.initialAssistantMessage,
+    });
     const [created] = parseRawRows(
       initializedThreadRowSchema,
       await db.execute(sql`WITH ${sql.join(ctes, sql`, `)}
@@ -583,18 +529,27 @@ const deleteChatThreadContent$ = command(
   async ({ set }, args: DeleteChatThreadArgs, signal: AbortSignal) => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
-    const query = sql`SELECT public.delete_chat_thread_content(
-      ${args.threadId}::uuid, ${args.userId}, ${args.orgId},
-      ${args.eventId ?? null}, ${nowDateSql(sql`NULL::timestamp`)}
-    ) AS result`;
-    const rowSchema = deletedThreadRowSchema;
+    const query = chatThreadMutation({
+      ...args,
+      kind: "delete",
+      automationUpdatedAt: nowDateSql(sql`NULL::timestamp`),
+    });
     const result = await (async () => {
       const deletion = await settle(
         (async () => {
-          return parseRawRows(rowSchema, await writeDb.execute(query));
+          return parseRawRows(
+            deletedThreadRowSchema,
+            await writeDb.execute(query),
+          );
         })(),
       );
       if (!deletion.ok) {
+        if (
+          args.eventId &&
+          isUniqueViolation(deletion.error, "chat_thread_events_pkey")
+        ) {
+          return "conflict" as const;
+        }
         throw new Error(
           `Chat thread deletion SQL execution failed (${safeSqlStateCode(deletion.error) ?? "unknown"})`,
         );
@@ -630,12 +585,18 @@ export const deleteChatThread$ = command(
     { set },
     args: DeleteChatThreadArgs,
     signal: AbortSignal,
-  ): Promise<{
-    readonly deleted: boolean;
-    readonly cancelledRuns: readonly CancelRunResult[];
-  }> => {
+  ): Promise<
+    | "conflict"
+    | {
+        readonly deleted: boolean;
+        readonly cancelledRuns: readonly CancelRunResult[];
+      }
+  > => {
     const deletion = await set(deleteChatThreadContent$, args, signal);
     signal.throwIfAborted();
+    if (deletion === "conflict") {
+      return deletion;
+    }
     if (!deletion.deleted) {
       return { deleted: false, cancelledRuns: [] };
     }

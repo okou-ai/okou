@@ -90,11 +90,7 @@ describe("Auto native routing", () => {
             runId: args.runId,
             exitCode: 0,
             lastEventSequence: 2,
-            completion: {
-              cliAgentType: "pi",
-              cliAgentSessionId: args.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           args.sandboxHeaders,
           [200],
@@ -160,9 +156,7 @@ describe("Auto native routing", () => {
       expect(secondExecution.execution.modelUsageProvider).toBe(
         "@preset/okou-1-0",
       );
-      expect(secondExecution.execution.nativeContinuation.sessionId).toBe(
-        firstRun.threadId,
-      );
+      expect(secondExecution.execution.continueSession).toBeTruthy();
 
       await runOwned(() => {
         return completePiRun({

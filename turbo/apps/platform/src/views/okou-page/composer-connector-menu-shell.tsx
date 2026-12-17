@@ -1,3 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { useLastResolved } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Monitor, Plus, Search, X } from "lucide-react";
@@ -58,6 +60,7 @@ function ConnectionSetupActions({
   readonly onOpenAddDialog: () => void;
   readonly onOpenComputerUse: () => void;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   return (
     <div className="flex shrink-0 flex-col p-1">
@@ -73,18 +76,20 @@ function ConnectionSetupActions({
           </PopoverItem>
         }
       />
-      <PopoverClose
-        render={
-          <PopoverItem onClick={onOpenComputerUse}>
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
-              <Monitor size={16} aria-hidden />
-            </span>
-            {t(($) => {
-              return $.chat.computerUse.connectMyComputer;
-            })}
-          </PopoverItem>
-        }
-      />
+      {!computers && (
+        <PopoverClose
+          render={
+            <PopoverItem onClick={onOpenComputerUse}>
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">
+                <Monitor size={16} aria-hidden />
+              </span>
+              {t(($) => {
+                return $.chat.computerUse.connectMyComputer;
+              })}
+            </PopoverItem>
+          }
+        />
+      )}
     </div>
   );
 }

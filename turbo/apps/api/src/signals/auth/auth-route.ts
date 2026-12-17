@@ -1,3 +1,7 @@
+import {
+  checkReverification$,
+  type VerificationOperation,
+} from "./reverification";
 import { randomUUID } from "node:crypto";
 import { withAuditContext } from "../../lib/audit-context";
 import { route$ } from "../context/hono";
@@ -13,6 +17,10 @@ import {
 } from "./auth-context";
 
 interface AuthRouteOptions extends AuthOptions {
+  readonly reverify?: Exclude<
+    VerificationOperation,
+    "deviceSharing" | "disableVerification"
+  >;
   readonly accept?: readonly AuthTokenType[];
 }
 
@@ -51,10 +59,17 @@ export function authRoute<T>(
       }
 
       set(setAuthContext$, result);
-
       return await withAuditContext(
         { auth: result, requestId: randomUUID(), source: get(route$).path },
         async () => {
+          if (options.reverify) {
+            const denied = await set(checkReverification$, options.reverify);
+            signal.throwIfAborted();
+            if (denied) {
+              return denied;
+            }
+          }
+
           return isCommand(handler$)
             ? await set(handler$, signal)
             : await get(handler$);

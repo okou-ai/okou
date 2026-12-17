@@ -270,6 +270,7 @@ private struct WalletActionCardPhase: View {
 }
 
 private struct WalletActionCardValue: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: WalletActionStore
   let presentation: WalletActionStore.Presentation
   @LoadableValue private var value: Loadable<WalletActionStore.Status>
@@ -285,7 +286,9 @@ private struct WalletActionCardValue: View {
       action: store.action, status: value.error == nil ? value.data : nil,
       loading: value.state == .loading, presentation: presentation,
       loadError: value.error.map(ChatRequestFailure.message(for:)),
-      continueConnect: store.continueAfterConnect, refresh: store.refresh)
+      continueConnect: {
+        if await requireAIDataSharing.allows() { await store.continueAfterConnect() }
+      }, refresh: store.refresh)
   }
 }
 

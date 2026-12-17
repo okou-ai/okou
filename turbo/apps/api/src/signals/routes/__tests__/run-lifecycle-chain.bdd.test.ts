@@ -797,18 +797,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CODEX_MODEL,
       });
       expect(first.execution.cliAgentType).toBe("codex");
-      const firstCodexSessionId = `codex-session-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
           body: {
             runId: first.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "codex",
-              cliAgentSessionId: firstCodexSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -828,12 +823,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CODEX_MODEL,
       });
       expect(sameModelContinuation.execution.cliAgentType).toBe("codex");
-      expect(sameModelContinuation.execution.nativeContinuation.sessionId).toBe(
-        firstCodexSessionId,
-      );
-      expect(
-        sameModelContinuation.execution.nativeContinuation.generationRunId,
-      ).toBe(first.runId);
+      expect(sameModelContinuation.execution.continueSession).toBeTruthy();
+
       expect(
         sameModelContinuation.execution.startupInputs.memory,
       ).toStrictEqual(first.execution.startupInputs.memory);
@@ -861,9 +852,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       expect(claudeContinuation.execution.cliAgentType).toBe("claude-code");
-      expect(
-        claudeContinuation.execution.nativeContinuation.sessionId,
-      ).toBeNull();
+      expect(claudeContinuation.execution.continueSession).toBeFalsy();
     },
   );
 
@@ -1032,7 +1021,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it.each([false, true])(
-    "run-lifecycle-chain.bdd-002 guides ordinary runs to choose document formats with HTML reports enabled=%s",
+    "run-lifecycle-chain.bdd-002 guides Web runs to choose visual formats with HTML previews enabled=%s",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async (htmlEnabled) => {
       const setup = await setupNativeRunMember();
@@ -1045,26 +1034,19 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";
 
+      expect(prompt).toContain("Honor explicit format and templates");
       expect(prompt).toContain(
-        "Honor the user's explicitly requested delivery format.",
+        "Default to Markdown for text, HTML for interaction",
       );
-      expect(prompt).toContain(
-        "Otherwise, choose the format based on how the user will use the result. Use HTML when charts, spatial relationships, side-by-side layouts, or necessary interactions materially improve understanding, comparison, exploration, or presentation.",
-      );
-      expect(prompt).toContain(
-        "Use Markdown for linear reading, copying or editing, or when headings, lists, and simple tables are sufficient.",
-      );
-      expect(prompt).toContain(
-        "Keep Markdown as the source of truth and let the user export DOCX or PDF from the artifact actions when they need those formats.",
-      );
+      const runContext =
+        launched.execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(prompt.includes("html-preview")).toBe(htmlEnabled);
+      expect(runContext?.includes("html-preview")).toBe(htmlEnabled);
       if (htmlEnabled) {
-        expect(prompt).toContain(
-          "Markdown reports support closed `html-preview` fenced blocks",
-        );
-      } else {
-        expect(prompt).not.toContain(
-          "Markdown reports support closed `html-preview` fenced blocks",
-        );
+        expect(runContext).toContain("Markdown tables for exact values");
+        expect(runContext).toContain("Mermaid for flows");
+        expect(runContext).toContain("responsive, self-contained static HTML");
+        expect(runContext).toContain("standalone interactive HTML artifact");
       }
     },
   );
@@ -1084,9 +1066,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
 
-      expect(prompt).toContain(
-        "- Current Run usage: use `okou run usage --json` to inspect observed provider-token usage for the currently assigned Run.",
-      );
+      expect(prompt).toContain("okou run usage --json");
       expect(capabilities).toContain("run-usage:read");
     },
   );
@@ -1102,8 +1082,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const firstPrompt = beforeEnable.execution.appendSystemPrompt ?? "";
-      expect(firstPrompt).not.toContain("okou lark");
-      expect(firstPrompt).toContain("okou feishu message send --help");
+      expect(firstPrompt).not.toContain("lark");
+      expect(firstPrompt).toContain("imessage, feishu");
       await setup.cancelAndFinishRun(beforeEnable);
 
       await setFeatureSwitches(setup.actor, {
@@ -1115,10 +1095,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const secondPrompt = afterEnable.execution.appendSystemPrompt ?? "";
-      expect(secondPrompt).toContain(
-        "- Lark messages: when the task explicitly asks to send or post to Lark, use `okou lark message send --help` for chats, DMs, and replies.",
-      );
-      expect(secondPrompt).toContain("okou lark message send --help");
+      expect(secondPrompt).toContain("okou <channel> --help");
+      expect(secondPrompt).toContain(", lark)");
     },
   );
 
@@ -1145,7 +1123,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         newMember,
       );
       const firstMemory = first.execution.startupInputs.memory;
-      expect(firstMemory).not.toBeNull();
       if (!firstMemory) {
         throw new Error("Expected initial Memory mount for new member");
       }
@@ -1217,7 +1194,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
 
       const memory = launched.execution.startupInputs.memory;
-      expect(memory).not.toBeNull();
       if (!memory) {
         throw new Error("Expected canonical Memory mount");
       }
@@ -1302,7 +1278,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
 
       const memory = launched.execution.startupInputs.memory;
-      expect(memory).not.toBeNull();
       if (!memory) {
         throw new Error("Expected canonical Memory mount");
       }
@@ -1389,7 +1364,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         [200],
       );
 
-      const firstSessionId = `native-only-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
@@ -1397,9 +1371,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
             runId: first.runId,
             exitCode: 0,
             completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: firstSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [
                 {
                   name: "memory",
@@ -1426,9 +1397,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        firstSessionId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
 
       const skillNames =
         continuation.execution.startupInputs.contentBundles.skills.map(
@@ -1440,7 +1409,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(skillNames).toContain(secondSkill.skillName);
 
       const continuedMemory = continuation.execution.startupInputs.memory;
-      expect(continuedMemory).not.toBeNull();
       if (!continuedMemory) {
         throw new Error("Expected continued Memory mount");
       }
@@ -1482,7 +1450,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const initialMemory = first.execution.startupInputs.memory;
-      expect(initialMemory).not.toBeNull();
       if (!initialMemory) {
         throw new Error("Expected empty initial Memory mount");
       }
@@ -1602,7 +1569,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       const nextMemory = second.execution.startupInputs.memory;
-      expect(nextMemory).not.toBeNull();
       if (!nextMemory) {
         throw new Error("Expected committed Memory mount on next Run");
       }
@@ -1695,11 +1661,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: launched.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: sessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1746,18 +1708,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         prompt: "First turn creating a resumable native session",
         model: CLAUDE_MODEL,
       });
-      const cliSessionId = `resumable-session-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
           body: {
             runId: first.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: cliSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1770,12 +1727,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        cliSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
 
       await accept(
         webhooksAgentCompleteApi.complete({
@@ -1783,11 +1735,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: continued.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: cliSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

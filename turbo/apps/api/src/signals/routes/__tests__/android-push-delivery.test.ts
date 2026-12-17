@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { androidPushRegistrationsContract } from "@okouai/api-contracts/contracts/android-push-registrations";
-import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { stubTestVercelRuntimeToken } from "../../../__tests__/env-stub";
@@ -16,7 +15,6 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
-import { voiceIoPolishRoutes } from "../voice-io-polish";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -25,10 +23,8 @@ import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import {
   GOOGLE_IMPERSONATION_URL,
   GOOGLE_STS_URL,
-  GOOGLE_VOICE_PROVIDER,
-  VERTEX_VOICE_URL,
-  vertexVoiceResponse,
-} from "./helpers/google-voice";
+  GOOGLE_FCM_PROVIDER,
+} from "./helpers/google-fcm";
 import { publicRunOwner } from "./helpers/public-run-owner";
 
 const context = testContext();
@@ -40,9 +36,6 @@ const pushRoutes = setupApp({
   context,
   routes: androidPushRegistrationsRoutes,
 })(androidPushRegistrationsContract);
-const voicePolish = setupApp({ context, routes: voiceIoPolishRoutes })(
-  voiceIoPolishSegmentsContract,
-);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 interface FcmMessageRequest {
@@ -115,16 +108,11 @@ async function registerAndroidDevice(
   return binding;
 }
 
-function setupGoogleFcmMocks(options: { includeLlm?: boolean } = {}) {
+function setupGoogleFcmMocks() {
   const project = "android-fcm-test";
-  const llmAccount = `llm-dev@${project}.iam.gserviceaccount.com`;
   const fcmAccount = `fcm-dev@${project}.iam.gserviceaccount.com`;
   mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
-  mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_VOICE_PROVIDER);
-  mockOptionalEnv(
-    "GCP_LLM_SERVICE_ACCOUNT_EMAIL",
-    options.includeLlm ? llmAccount : undefined,
-  );
+  mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
   mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);
   mockOptionalEnv("VAPID_PUBLIC_KEY", undefined);
   mockOptionalEnv("VAPID_PRIVATE_KEY", undefined);
@@ -139,7 +127,6 @@ function setupGoogleFcmMocks(options: { includeLlm?: boolean } = {}) {
     readonly authorization: string | null;
     readonly body: unknown;
   }[] = [];
-  const vertexAuthHeaders: (string | null)[] = [];
   const fcmRequests: FcmMessageRequest[] = [];
   const tokenResponses = new Map<string, FcmMockResponse[]>();
   const pendingReplies: (() => void)[] = [];
@@ -171,15 +158,10 @@ function setupGoogleFcmMocks(options: { includeLlm?: boolean } = {}) {
         authorization: request.headers.get("authorization"),
         body,
       });
-      const isFcm = request.url.includes(fcmAccount);
       return HttpResponse.json({
-        accessToken: isFcm ? "synthetic-fcm-token" : "synthetic-llm-token",
+        accessToken: "synthetic-fcm-token",
         expireTime: new Date(now() + 3_599_000).toISOString(),
       });
-    }),
-    http.post(VERTEX_VOICE_URL, ({ request }) => {
-      vertexAuthHeaders.push(request.headers.get("authorization"));
-      return vertexVoiceResponse("Synthetic polished text.");
     }),
     http.post(
       `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
@@ -210,11 +192,9 @@ function setupGoogleFcmMocks(options: { includeLlm?: boolean } = {}) {
 
   return {
     project,
-    llmAccount,
     fcmAccount,
     stsScopes,
     impersonations,
-    vertexAuthHeaders,
     fcmRequests,
     enqueueResponse(token: string, response: FcmMockResponse) {
       const existing = tokenResponses.get(token) ?? [];
@@ -285,11 +265,7 @@ async function setupActor() {
           ? {
               runId: run.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: run.execution.cliAgentType ?? "claude-code",
-                cliAgentSessionId: run.execution.piSessionId ?? run.threadId,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             }
           : {
               runId: run.runId,
@@ -308,10 +284,10 @@ async function setupActor() {
 
 describe("Android FCM background push delivery", () => {
   it(
-    "android-push-delivery-001 exchanges isolated WIF tokens for FCM and LLM and delivers completed/failed data messages even when Web is foregrounded",
+    "android-push-delivery-001 caches the WIF token for FCM and delivers completed/failed data messages even when Web is foregrounded",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const fcm = setupGoogleFcmMocks({ includeLlm: true });
+      const fcm = setupGoogleFcmMocks();
       const { actor, launchRun, completeRun } = await setupActor();
       const device = await registerAndroidDevice(actor, {
         fcmToken: "android-fcm-token-primary",
@@ -321,21 +297,6 @@ describe("Android FCM background push delivery", () => {
       context.mocks.ably.presenceGet.mockResolvedValue({
         items: [{ clientId: actor.userId }],
       });
-
-      // Exercise LLM WIF path twice to confirm separate caching from FCM.
-      authenticateAndroidSession(actor.userId, actor.orgId);
-      await accept(
-        voicePolish.post({ headers, body: { segments: ["First pass."] } }),
-        [200],
-      );
-      await accept(
-        voicePolish.post({ headers, body: { segments: ["Second pass."] } }),
-        [200],
-      );
-      expect(fcm.vertexAuthHeaders).toStrictEqual([
-        "Bearer synthetic-llm-token",
-        "Bearer synthetic-llm-token",
-      ]);
 
       const promptPrefix = "Summarize the Android rollout ".padEnd(59, "x");
       const first = await launchRun(`${promptPrefix}🚀`);
@@ -348,17 +309,8 @@ describe("Android FCM background push delivery", () => {
 
       expect(fcm.stsScopes).toStrictEqual([
         "https://www.googleapis.com/auth/cloud-platform",
-        "https://www.googleapis.com/auth/cloud-platform",
       ]);
       expect(fcm.impersonations).toStrictEqual([
-        {
-          url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${fcm.llmAccount}:generateAccessToken`,
-          authorization: "Bearer synthetic-sts-token",
-          body: {
-            scope: ["https://www.googleapis.com/auth/cloud-platform"],
-            lifetime: "3600s",
-          },
-        },
         {
           url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${fcm.fcmAccount}:generateAccessToken`,
           authorization: "Bearer synthetic-sts-token",
@@ -368,10 +320,6 @@ describe("Android FCM background push delivery", () => {
           },
         },
       ]);
-      expect(new Set(fcm.vertexAuthHeaders)).toStrictEqual(
-        new Set(["Bearer synthetic-llm-token"]),
-      );
-
       expect(fcm.fcmRequests).toHaveLength(2);
       const [completedReq, failedReq] = fcm.fcmRequests;
       expect(completedReq?.authorization).toBe("Bearer synthetic-fcm-token");
@@ -493,12 +441,7 @@ describe("Android FCM background push delivery", () => {
         {
           runId: activeRun.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: activeRun.execution.cliAgentType ?? "claude-code",
-            cliAgentSessionId:
-              activeRun.execution.piSessionId ?? activeRun.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         activeRun.webhookHeaders,
         [200],
@@ -623,11 +566,7 @@ describe("Android FCM background push delivery", () => {
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: first.execution.cliAgentType ?? "claude-code",
-            cliAgentSessionId: first.execution.piSessionId ?? first.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         first.webhookHeaders,
         [200],

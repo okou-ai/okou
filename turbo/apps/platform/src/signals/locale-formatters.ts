@@ -1,5 +1,4 @@
 import { computed } from "ccstate";
-import { nowDate } from "../lib/time.ts";
 import { locale$ } from "./locale.ts";
 import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 
@@ -7,6 +6,13 @@ import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 // is cheap. Each export is a computed formatter that ccstate keeps until the
 // app locale or display time zone changes. Consumers only use side-effect-free
 // methods such as format, formatToParts, resolvedOptions, compare, and segment.
+
+export const regionNames$ = computed((get) => {
+  return new Intl.DisplayNames(get(locale$), {
+    type: "region",
+    fallback: "none",
+  });
+});
 
 /** IANA zone of the browser environment. */
 export const browserTimeZone$ = computed(() => {
@@ -101,14 +107,6 @@ export const numericDateTimeFormat$ = appDateTimeFormat({
 
 export const weekdayLongFormat$ = appDateTimeFormat({ weekday: "long" });
 
-export const clockTimeMsFormat$ = appDateTimeFormat({
-  fractionalSecondDigits: 3,
-  hour: "2-digit",
-  hourCycle: "h23",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
 export const zonedDateTimeFormat$ = appDateTimeFormat({
   month: "short",
   day: "numeric",
@@ -186,12 +184,6 @@ export const displayCalendarDayFormat$ = displayDateTimeFormat(
 
 export const numberFormat$ = appNumberFormat({});
 
-/** "1234": whole numbers without grouping. */
-export const integerFormat$ = appNumberFormat({
-  maximumFractionDigits: 0,
-  useGrouping: false,
-});
-
 /** "1234.5": no grouping, default precision. */
 export const ungroupedNumberFormat$ = appNumberFormat({ useGrouping: false });
 
@@ -224,14 +216,6 @@ export const millisecondFormat$ = appNumberFormat({
   style: "unit",
   unit: "millisecond",
   maximumFractionDigits: 1,
-});
-
-/** "05.123": the seconds field of the activity clock. */
-export const clockSecondsFormat$ = appNumberFormat({
-  minimumIntegerDigits: 2,
-  minimumFractionDigits: 3,
-  maximumFractionDigits: 3,
-  useGrouping: false,
 });
 
 export const usdFormat$ = appNumberFormat({
@@ -292,14 +276,11 @@ export const relativeTimeFormat$ = computed((get) => {
 });
 
 export interface AuditFormatters {
-  readonly timeZone: string;
-  readonly zoneLabel: string;
-  readonly timeWithSeconds: Intl.DateTimeFormat;
-  readonly shortTime: Intl.DateTimeFormat;
+  readonly time: Intl.DateTimeFormat;
+  readonly shortDateTime: Intl.DateTimeFormat;
   readonly fullDateTime: Intl.DateTimeFormat;
   readonly dayHeading: Intl.DateTimeFormat;
   readonly dayHeadingWithYear: Intl.DateTimeFormat;
-  readonly shortMonthDay: Intl.DateTimeFormat;
   readonly dayKey: Intl.DateTimeFormat;
 }
 
@@ -307,31 +288,22 @@ function buildAuditFormatters(
   locale: string,
   timeZone: string,
 ): AuditFormatters {
-  const zoneParts = new Intl.DateTimeFormat(locale, {
-    timeZone,
-    timeZoneName: "shortOffset",
-  }).formatToParts(nowDate());
-  const zoneLabel =
-    zoneParts.find((part) => {
-      return part.type === "timeZoneName";
-    })?.value ?? timeZone;
-
   return {
-    timeZone,
-    zoneLabel,
-    timeWithSeconds: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }),
-    shortTime: new Intl.DateTimeFormat(locale, {
+    time: new Intl.DateTimeFormat(locale, {
       timeZone,
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     }),
+    shortDateTime: new Intl.DateTimeFormat(locale, {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }),
+    // The exact record keeps its seconds and names the offset it is shown in.
     fullDateTime: new Intl.DateTimeFormat(locale, {
       timeZone,
       day: "numeric",
@@ -341,6 +313,7 @@ function buildAuditFormatters(
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
+      timeZoneName: "shortOffset",
     }),
     dayHeading: new Intl.DateTimeFormat(locale, {
       timeZone,
@@ -352,11 +325,6 @@ function buildAuditFormatters(
       day: "numeric",
       month: "long",
       year: "numeric",
-    }),
-    shortMonthDay: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      day: "numeric",
-      month: "short",
     }),
     dayKey: new Intl.DateTimeFormat("en-CA", {
       timeZone,

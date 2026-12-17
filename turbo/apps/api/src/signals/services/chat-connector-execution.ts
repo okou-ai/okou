@@ -1,7 +1,6 @@
 import {
   connectorAccountTargetKey,
   type ConnectorAccountSelection,
-  type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -10,6 +9,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
+import { connectorAccountTargetFromRow } from "./connector-account-resolution.service";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 
 export type ChatConnectorExecutionOwner = {
@@ -104,22 +104,15 @@ export function chatConnectorExecutionFromRows(
     readonly selectedConnectionId: string | null;
   }[],
 ) {
-  const accounts = rows.map((row) => {
-    const target: ConnectorAccountTarget =
-      row.connectorSlug !== null
-        ? {
-            kind: "builtin",
-            connectorSlug: connectorSlugSchema.parse(row.connectorSlug),
-          }
-        : row.customConnectorId !== null
-          ? { kind: "custom", customConnectorId: row.customConnectorId }
-          : (() => {
-              throw new Error("Connector account has no target");
-            })();
-    return {
-      ...row,
-      target,
-    };
+  const accounts = rows.flatMap((row) => {
+    const target = connectorAccountTargetFromRow(row);
+    if (
+      target.kind === "builtin" &&
+      !connectorSlugSchema.safeParse(target.connectorSlug).success
+    ) {
+      return [];
+    }
+    return [{ ...row, target }];
   });
   const current = new Map<string, (typeof accounts)[number]>();
   for (const account of accounts) {

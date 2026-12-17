@@ -44,7 +44,9 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
   const runs = createRunsApi(context);
   const workflows = createWorkflowsBddApi(context);
   const actor = bdd.user();
-  const { customerId, subscriptionId } = await runs.grantProEntitlement(actor);
+  const { customerId, subscriptionId } = await runs.grantProEntitlement(actor, {
+    stripeTransport: "http",
+  });
   bdd.acceptStorageWrites();
   runs.acceptStorageDownloads();
   runs.acceptTelemetryIngest();
@@ -122,7 +124,11 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
   ).toHaveLength(0);
 
   if (funding === "organization renewal") {
-    await runs.grantProEntitlement(actor, { customerId, subscriptionId });
+    await runs.grantProEntitlement(actor, {
+      stripeTransport: "http",
+      customerId,
+      subscriptionId,
+    });
   } else {
     if (!actor.orgId) {
       throw new Error("Expected an organization actor");

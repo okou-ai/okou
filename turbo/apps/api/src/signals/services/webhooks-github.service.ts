@@ -286,7 +286,7 @@ const cleanupDeletedGithubInstallation$ = command(
       readonly ghInstallationId: string;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const db = get(db$);
     const [installation] = await db
       .select({ id: githubInstallations.id, orgId: githubInstallations.orgId })
@@ -299,7 +299,7 @@ const cleanupDeletedGithubInstallation$ = command(
       L.debug("No GitHub installation found for deleted event", {
         installationId: args.ghInstallationId,
       });
-      return false;
+      return;
     }
 
     const userIds = await set(
@@ -325,7 +325,6 @@ const cleanupDeletedGithubInstallation$ = command(
       installationId: args.ghInstallationId,
       recordId: installation.id,
     });
-    return true;
   },
 );
 

@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.isAtLeastMediumWindowWidth
@@ -17,9 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,13 +39,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 // Keep each control's existing hover and keyboard focus treatment.
 internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocusIndication = false)
+
+@Composable
+internal fun ConversationToolbarActionsButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).then(modifier)) {
+        Icon(
+            painterResource(UiR.drawable.okou_ic_more_horiz),
+            stringResource(R.string.chat_actions),
+        )
+    }
+}
 
 @Composable
 internal fun ConversationToolbarActions(
@@ -92,29 +106,24 @@ internal fun ConversationToolbarActions(
             }
 
         Box {
-            IconButton(
+            ConversationToolbarActionsButton(
                 onClick = {
                     restoreFocus = keyboardFocused
                     menu = true
                 },
                 modifier =
-                    Modifier.size(48.dp)
-                        .focusRequester(focus)
+                    Modifier.focusRequester(focus)
                         .onFocusChanged { keyboardFocused = it.isFocused }
                         .workspaceSearchFocusOutline(CircleShape),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_more_horiz),
-                    stringResource(R.string.chat_actions),
-                )
-            }
-            if (menu) {
-                val readingActions =
+            )
+            val readingActions =
+                if (!menu) emptyList()
+                else
                     listOfNotNull(
                         onFind?.let { find ->
                             WorkspaceMenuItem(
                                 stringResource(R.string.conversation_find),
-                                R.drawable.ic_search,
+                                UiR.drawable.okou_ic_search,
                             ) {
                                 menu = false
                                 find(restoreFocus)
@@ -124,7 +133,7 @@ internal fun ConversationToolbarActions(
                         openResources?.let { open ->
                             WorkspaceMenuItem(
                                 stringResource(R.string.chat_resources),
-                                R.drawable.ic_folder,
+                                UiR.drawable.okou_ic_folder,
                             ) {
                                 menu = false
                                 open(restoreFocus)
@@ -136,7 +145,7 @@ internal fun ConversationToolbarActions(
                             ?.let { share ->
                                 WorkspaceMenuItem(
                                     stringResource(R.string.conversation_share_title),
-                                    R.drawable.ic_share,
+                                    UiR.drawable.okou_ic_share,
                                 ) {
                                     menu = false
                                     share(restoreFocus)
@@ -144,8 +153,11 @@ internal fun ConversationToolbarActions(
                                 }
                             },
                     )
-                WorkspaceMenu(
-                    items =
+            WorkspaceMenu(
+                expanded = menu,
+                items =
+                    if (!menu) emptyList()
+                    else
                         readingActions +
                             actions.map { action ->
                                 WorkspaceMenuItem(
@@ -167,10 +179,9 @@ internal fun ConversationToolbarActions(
                                     }
                                 }
                             },
-                    close = { menu = false },
-                    separatorBefore = readingActions.size.takeIf { onFind != null },
-                )
-            }
+                close = { menu = false },
+                separatorBefore = readingActions.size.takeIf { menu && onFind != null },
+            )
         }
         if (delete && thread != null)
             DeleteChatDialog(
@@ -200,7 +211,15 @@ internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .layout { measurable, constraints ->
+                    // A greeting is optional. Never leave just a slice of the avatar or title
+                    // behind a growing composer.
+                    val greeting =
+                        measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+                    layout(greeting.width, minOf(constraints.maxHeight, greeting.height)) {
+                        if (greeting.height <= constraints.maxHeight) greeting.placeRelative(0, 0)
+                    }
+                }
                 .padding(horizontal = if (wide) 32.dp else 24.dp)
                 .padding(vertical = 12.dp),
             horizontalAlignment = if (short) Alignment.Start else Alignment.CenterHorizontally,

@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   Button,
   buttonVariants,
@@ -12,14 +14,8 @@ import {
   useLoadable,
   useSet,
 } from "ccstate-react";
-import {
-  ChevronRight,
-  CircleAlert,
-  ClipboardList,
-  LockKeyhole,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   browserAuditFormatters$,
@@ -29,93 +25,105 @@ import {
 import {
   combineResourceOptions,
   hasActiveAuditFilters,
-  type AuditPageSize,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
+  auditAppendedPage$,
   auditFilters$,
+  auditLaterPageRequest$,
   auditObservedResources$,
   auditPage$,
-  auditSelectedEventId$,
   clearAllAuditFilters$,
-  closeAuditEventDetail$,
-  goToNextAuditPage$,
-  goToPreviousAuditPage$,
-  refreshAuditPage$,
-  selectAuditEvent$,
-  setAuditPageSize$,
+  loadMoreAuditEvents$,
+  mountAuditHistory$,
+  retryAuditPage$,
   setAuditRunFilter$,
+  showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
+import {
+  closeSettingsModal$,
+  openSettingsBillingPlansDialog$,
+} from "../../signals/okou-page/settings/settings-dialog.ts";
 import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
-import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
-import { PageLayout } from "../okou-page/sidebar-layout.tsx";
-import { AuditJourneyView } from "./audit-journey-view.tsx";
-import { AuditPaginationFooter, runAuditCommand } from "./audit-shared.tsx";
+import { shouldHandleLinkClick } from "../router/link-click.ts";
+import {
+  emptySearchImg,
+  noConnectorImg,
+  planTeamImg,
+} from "../okou-page/platform-assets.ts";
+import { runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
+import { AuditPermissions } from "./audit-permissions.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
 
-function ScopeIndicator({ orgName }: { readonly orgName: string | undefined }) {
+// The artifacts list skeleton: a day heading over the inset rows it stands for.
+function AuditLoadingState() {
   const { t } = useTranslation();
   return (
-    <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
-      {orgName ? (
-        <span>
-          {t(
-            ($) => {
-              return $.auditHistory.scope.inWorkspace;
-            },
-            { workspace: orgName },
-          )}
-        </span>
-      ) : (
-        <span>
-          {t(($) => {
-            return $.auditHistory.scope.currentWorkspace;
-          })}
-        </span>
-      )}
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.auditHistory.states.loading;
+      })}
+    >
+      <div className="mb-3 flex h-5 items-center">
+        <Skeleton className="h-3.5 w-20" />
+      </div>
+      <div className={surfaceVariants({ className: "overflow-hidden p-2" })}>
+        {SKELETON_ROWS.map((index) => {
+          return (
+            <div key={index}>
+              {index > 0 ? <div className="mx-3 h-px bg-divider/50" /> : null}
+              <div className="flex items-center gap-3 px-3 py-3">
+                <Skeleton className="size-8 shrink-0 rounded-lg" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton className="h-3.5 w-2/5" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="h-3 w-10" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-function AuditPageHeader({
-  orgName,
-}: {
-  readonly orgName: string | undefined;
-}) {
+function ViewConnectorsLink() {
   const { t } = useTranslation();
+  const closeSettings = useSet(closeSettingsModal$);
   return (
-    <header className="shrink-0 bg-transparent px-4 pb-0 pt-4 sm:px-6 md:pt-10">
-      <div className="mx-auto flex w-full max-w-[1000px] items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="hidden text-lg font-semibold tracking-tight text-foreground md:block">
-            {t(($) => {
-              return $.auditHistory.title;
-            })}
-          </h1>
-          <p className="text-sm text-muted-foreground md:mt-0.5">
-            {t(($) => {
-              return $.auditHistory.description;
-            })}
-          </p>
-        </div>
-        <div className="hidden shrink-0 pt-1 md:block">
-          <ScopeIndicator orgName={orgName} />
-        </div>
-      </div>
-    </header>
+    <Link
+      pathname={ROUTES.connectors}
+      onClick={(clickEvent: MouseEvent<HTMLAnchorElement>) => {
+        if (shouldHandleLinkClick(clickEvent)) {
+          closeSettings();
+        }
+      }}
+      className={cn(
+        buttonVariants({ variant: "neutral", size: "sm" }),
+        "mt-4 no-underline",
+      )}
+    >
+      {t(($) => {
+        return $.auditHistory.states.viewConnectors;
+      })}
+    </Link>
   );
 }
 
-function AuditStateMessageBody({
+// The workflow and artifact list states: one surface holding the product's
+// empty illustration, a title, one sentence and a small button. A failed read
+// keeps the same footprint without the illustration, as the artifact library
+// does, so a retry that lands either way does not move.
+function AuditStateMessage({
   kind,
   onRetry,
   onClearFilters,
@@ -125,12 +133,6 @@ function AuditStateMessageBody({
   readonly onClearFilters: () => void;
 }) {
   const { t } = useTranslation();
-  const Icon =
-    kind === "error"
-      ? CircleAlert
-      : kind === "no-results"
-        ? Search
-        : ClipboardList;
   const title =
     kind === "error"
       ? t(($) => {
@@ -157,20 +159,30 @@ function AuditStateMessageBody({
           });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-14 text-center">
-      <span
-        aria-hidden="true"
-        className="mb-1 flex size-14 items-center justify-center rounded-2xl bg-gray-50 text-muted-foreground"
-      >
-        <Icon className="size-6" />
-      </span>
-      <h2 className="text-sm font-medium text-foreground">{title}</h2>
-      <p className="max-w-72 text-sm text-muted-foreground">{description}</p>
+    <div
+      role={kind === "error" ? "alert" : "status"}
+      className={surfaceVariants({
+        className:
+          "flex min-h-[20rem] flex-col items-center justify-center px-6 text-center",
+      })}
+    >
+      {kind !== "error" && (
+        <img
+          src={kind === "no-results" ? emptySearchImg : noConnectorImg}
+          alt=""
+          className="mb-3 h-24 w-36 object-contain"
+        />
+      )}
+      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+      <p className="mt-1 max-w-md text-sm text-muted-foreground">
+        {description}
+      </p>
       {kind === "error" ? (
         <Button
           type="button"
           variant="neutral"
-          className="mt-2"
+          size="sm"
+          className="mt-4"
           onClick={onRetry}
         >
           {t(($) => {
@@ -181,7 +193,8 @@ function AuditStateMessageBody({
         <Button
           type="button"
           variant="neutral"
-          className="mt-2"
+          size="sm"
+          className="mt-4"
           onClick={onClearFilters}
         >
           {t(($) => {
@@ -189,259 +202,197 @@ function AuditStateMessageBody({
           })}
         </Button>
       ) : (
-        <Link
-          pathname={ROUTES.connectors}
-          className={cn(
-            buttonVariants({ variant: "neutral" }),
-            "mt-2 no-underline",
-          )}
-        >
-          {t(($) => {
-            return $.auditHistory.states.viewConnectors;
-          })}
-        </Link>
+        <ViewConnectorsLink />
       )}
     </div>
   );
 }
 
-function AuditStateSurface({
-  kind,
-  zoneLabel,
-  onRetry,
-  onClearFilters,
-}: {
-  readonly kind: "loading" | "error" | "empty" | "no-results";
-  readonly zoneLabel: string;
-  readonly onRetry: () => void;
-  readonly onClearFilters: () => void;
-}) {
+// The artifact library's paging control: one neutral button under the list
+// that turns into a retry when a later page fails.
+function AuditLoadMore({ hasMore }: { readonly hasMore: boolean }) {
   const { t } = useTranslation();
-
+  const pageSignal = useGet(pageSignal$);
+  const request = useLoadable(auditLaterPageRequest$);
+  const state =
+    request.state === "loading"
+      ? "loading"
+      : request.state === "hasError"
+        ? "error"
+        : "idle";
+  const loadMore = useSet(loadMoreAuditEvents$);
+  if (!hasMore) {
+    return null;
+  }
   return (
-    <div
-      className={surfaceVariants({
-        className: "flex min-h-[420px] flex-col overflow-clip",
-      })}
-    >
-      <div className="flex items-center justify-between border-b border-divider/50 px-5 py-4 text-xs text-muted-foreground">
-        <span>
-          {kind === "loading"
-            ? t(($) => {
-                return $.auditHistory.states.loadingHeader;
-              })
-            : t(($) => {
-                return $.auditHistory.title;
-              })}
-        </span>
-        <span>{zoneLabel}</span>
-      </div>
-
-      {kind === "loading" ? (
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {SKELETON_ROWS.map((index) => {
-            return (
-              <div
-                key={index}
-                className="flex items-center gap-3 border-b border-divider/40 px-5 py-4 last:border-b-0"
-              >
-                <Skeleton className="size-8 rounded-lg" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-3 w-48" />
-                  <Skeleton className="h-3 w-32" />
-                </div>
-                <Skeleton className="h-3 w-16" />
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <AuditStateMessageBody
-          kind={kind}
-          onRetry={onRetry}
-          onClearFilters={onClearFilters}
-        />
-      )}
-
-      <footer className="flex h-14 shrink-0 items-center justify-between border-t border-divider/50 px-5 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-2">
-          {kind === "loading" && (
-            <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
-          )}
-          {kind === "loading"
-            ? t(($) => {
-                return $.auditHistory.states.loadingFooter;
-              })
-            : kind === "error"
-              ? t(($) => {
-                  return $.auditHistory.states.errorFooter;
-                })
-              : t(($) => {
-                  return $.auditHistory.states.emptyFooter;
-                })}
-        </span>
-        <Button type="button" variant="quiet" size="sm" disabled>
-          {t(($) => {
-            return $.auditHistory.pagination.next;
-          })}
-          <ChevronRight className="size-3.5" aria-hidden="true" />
-        </Button>
-      </footer>
+    <div className="flex justify-center pt-6">
+      <Button
+        type="button"
+        variant="neutral"
+        disabled={state === "loading"}
+        onClick={() => {
+          runAuditCommand(loadMore(pageSignal));
+        }}
+      >
+        {state === "loading" && (
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        )}
+        {state === "error"
+          ? t(($) => {
+              return $.auditHistory.states.tryAgain;
+            })
+          : t(($) => {
+              return $.auditHistory.loadMore;
+            })}
+      </Button>
     </div>
   );
 }
 
-function AuditPageBody({
+// Plans below Team see only the three newest events; the card says so and,
+// for an admin, opens the plan chooser.
+function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  return (
+    <div className="@container mt-4">
+      <div
+        className={surfaceVariants({
+          className: "flex flex-col gap-3 p-4 @lg:flex-row @lg:items-center",
+        })}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <img
+            src={planTeamImg}
+            alt=""
+            width={56}
+            height={56}
+            className="size-14 shrink-0 object-contain"
+          />
+          <div>
+            <h3 className="text-sm font-medium">
+              {t(($) => {
+                return $.auditHistory.upgrade.title;
+              })}
+            </h3>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {t(($) => {
+                return isAdmin
+                  ? $.auditHistory.upgrade.description
+                  : $.auditHistory.upgrade.memberHint;
+              })}
+            </p>
+          </div>
+        </div>
+        {isAdmin && (
+          <Button
+            type="button"
+            className="bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"
+            onClick={() => {
+              runAuditCommand(openPlans("audit_upgrade", pageSignal));
+            }}
+          >
+            {t(($) => {
+              return $.auditHistory.upgrade.action;
+            })}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface AuditPreview {
+  readonly isAdmin: boolean;
+}
+
+function AuditHistoryBody({
   pageData,
-  resourceMode,
+  appended,
+  preview,
   isError,
-  isLoading,
   filtered,
-  selectedEventId,
   formatters,
-  onSelectEvent,
+  onFilterByRun,
   onRetry,
   onClearFilters,
-  onPrevious,
-  onNext,
-  onPageSizeChange,
 }: {
   readonly pageData: AuditPageData | null;
-  readonly resourceMode: boolean;
+  readonly appended: AuditPageData | null;
+  readonly preview: AuditPreview | null;
   readonly isError: boolean;
-  readonly isLoading: boolean;
   readonly filtered: boolean;
-  readonly selectedEventId: string | null;
   readonly formatters: AuditFormatters;
-  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
+  readonly onFilterByRun: (runId: string) => void;
   readonly onRetry: () => void;
   readonly onClearFilters: () => void;
-  readonly onPrevious: () => void;
-  readonly onNext: (cursor: string) => void;
-  readonly onPageSizeChange: (size: AuditPageSize) => void;
 }) {
   if (isError) {
     return (
-      <AuditStateSurface
+      <AuditStateMessage
         kind="error"
-        zoneLabel={formatters.zoneLabel}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
       />
     );
   }
   if (pageData === null) {
+    return <AuditLoadingState />;
+  }
+  if (pageData.events.length === 0) {
     return (
-      <AuditStateSurface
-        kind="loading"
-        zoneLabel={formatters.zoneLabel}
+      <AuditStateMessage
+        kind={filtered ? "no-results" : "empty"}
         onRetry={onRetry}
         onClearFilters={onClearFilters}
       />
     );
   }
-  const firstEvent = pageData.events[0];
-  if (!firstEvent) {
-    return (
-      <AuditStateSurface
-        kind={filtered || pageData.pageIndex > 0 ? "no-results" : "empty"}
-        zoneLabel={formatters.zoneLabel}
-        onRetry={onRetry}
-        onClearFilters={onClearFilters}
-      />
-    );
-  }
-
-  if (resourceMode) {
-    return (
+  const events = appended
+    ? [...pageData.events, ...appended.events]
+    : pageData.events;
+  return (
+    <>
       <AuditResourceView
-        events={pageData.events}
+        fadeBelow={preview !== null && events.length === 3}
+        events={events}
         formatters={formatters}
-        activeRowId={selectedEventId}
-        pageIndex={pageData.pageIndex}
-        limit={pageData.limit}
-        hasNext={pageData.nextCursor !== null}
-        loading={isLoading}
-        onSelectEvent={onSelectEvent}
-        onPrevious={onPrevious}
-        onNext={() => {
-          if (pageData.nextCursor !== null) {
-            onNext(pageData.nextCursor);
-          }
-        }}
-        onPageSizeChange={onPageSizeChange}
+        onFilterByRun={onFilterByRun}
       />
-    );
-  }
-
-  return (
-    <AuditJourneyView
-      events={pageData.events}
-      formatters={formatters}
-      selectedEventId={selectedEventId}
-      onSelectEvent={onSelectEvent}
-    />
+      <AuditLoadMore hasMore={(appended ?? pageData).nextCursor !== null} />
+      {preview && <AuditUpgradeCard isAdmin={preview.isAdmin} />}
+    </>
   );
 }
 
-function PinnedJourneyPagination({
-  pageData,
-  loading,
-  onPrevious,
-  onNext,
-  onPageSizeChange,
-}: {
-  readonly pageData: AuditPageData;
-  readonly loading: boolean;
-  readonly onPrevious: () => void;
-  readonly onNext: (cursor: string) => void;
-  readonly onPageSizeChange: (size: AuditPageSize) => void;
-}) {
-  return (
-    <div className="shrink-0 border-t border-divider/50 px-4 sm:px-6">
-      <div className="mx-auto w-full max-w-[1000px]">
-        <AuditPaginationFooter
-          pageIndex={pageData.pageIndex}
-          limit={pageData.limit}
-          count={pageData.events.length}
-          hasNext={pageData.nextCursor !== null}
-          loading={loading}
-          compact
-          bordered={false}
-          className="bg-transparent px-1"
-          onPrevious={onPrevious}
-          onNext={() => {
-            if (pageData.nextCursor !== null) {
-              onNext(pageData.nextCursor);
-            }
-          }}
-          onPageSizeChange={onPageSizeChange}
-        />
-      </div>
-    </div>
-  );
-}
-
-export function AuditHistoryPage() {
+/**
+ * Settings > Audit Logs: identity checks and access changes, newest first.
+ */
+export function AuditHistorySection() {
   const pageSignal = useGet(pageSignal$);
+  const mount = useSet(mountAuditHistory$);
+  const permissionsEnabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
+    true;
+  const showPermissions = useGet(showAuditPermissions$);
+  const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
-  const selectedEventId = useGet(auditSelectedEventId$);
   const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
-  const org = useLastResolved(org$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
   const currentLoadable = useLoadable(auditPage$);
-  const settledLoadable = useLastLoadable(auditPage$);
+  const appended = useGet(auditAppendedPage$);
+  const org = useLastResolved(org$);
+  const preview: AuditPreview | null =
+    org?.tier === "limited-free-1" || org?.tier === "pro"
+      ? { isAdmin: org.role === "admin" }
+      : null;
 
-  const selectEvent = useSet(selectAuditEvent$);
-  const closeDetail = useSet(closeAuditEventDetail$);
-  const refresh = useSet(refreshAuditPage$);
+  const retry = useSet(retryAuditPage$);
   const clearFilters = useSet(clearAllAuditFilters$);
-  const previousPage = useSet(goToPreviousAuditPage$);
-  const nextPage = useSet(goToNextAuditPage$);
-  const setPageSize = useSet(setAuditPageSize$);
   const setRunFilter = useSet(setAuditRunFilter$);
 
   const resourceOptions = combineResourceOptions(
@@ -450,108 +401,40 @@ export function AuditHistoryPage() {
     filters.type,
   );
   const isLoading = currentLoadable.state === "loading";
-  const isError = settledLoadable.state === "hasError" && !isLoading;
+  const isError = currentLoadable.state === "hasError";
   const pageData =
-    settledLoadable.state === "hasData" ? settledLoadable.data : null;
-  const resourceMode = filters.type !== "all";
-  const selectedEvent = !isError
-    ? (pageData?.events.find((item) => {
-        return item.id === selectedEventId;
-      }) ?? null)
-    : null;
-
-  const handleFilterByRun = (runId: string) => {
-    runAuditCommand(setRunFilter(runId, pageSignal));
-  };
-
-  const showPinnedJourneyPagination =
-    !resourceMode &&
-    !isError &&
-    pageData !== null &&
-    pageData.events.length > 0;
+    currentLoadable.state === "hasData" ? currentLoadable.data : null;
 
   return (
-    <PageLayout
-      rightSidebar={{
-        open: selectedEvent !== null,
-        widthKey: "audit",
-        content: selectedEvent && (
-          <AuditEventDetailPanel
-            event={selectedEvent}
+    <div ref={mount} className="flex flex-col gap-6">
+      <AuditToolbar
+        permissionsEnabled={permissionsEnabled}
+        filters={filters}
+        resourceOptions={resourceOptions}
+      />
+      {permissions ? (
+        <AuditPermissions formatters={formatters} />
+      ) : (
+        <div aria-busy={isLoading}>
+          <AuditHistoryBody
+            pageData={pageData}
+            appended={appended}
+            preview={preview}
+            isError={isError}
+            filtered={hasActiveAuditFilters(filters)}
             formatters={formatters}
-            onClose={closeDetail}
-            onFilterByRun={handleFilterByRun}
+            onFilterByRun={(runId) => {
+              runAuditCommand(setRunFilter(runId, pageSignal));
+            }}
+            onRetry={() => {
+              runAuditCommand(retry(pageSignal));
+            }}
+            onClearFilters={() => {
+              runAuditCommand(clearFilters(pageSignal));
+            }}
           />
-        ),
-      }}
-    >
-      <div className="flex min-h-0 flex-1 flex-col">
-        <AuditPageHeader orgName={org?.name} />
-
-        <main className="flex min-h-0 flex-1 flex-col">
-          <AuditToolbar
-            filters={filters}
-            resourceOptions={resourceOptions}
-            loading={isLoading}
-          />
-          <PageScrollArea
-            testId="audit-scroll-viewport"
-            busy={isLoading}
-            className={
-              showPinnedJourneyPagination
-                ? "px-4 pb-5 pt-5 sm:px-6 md:pt-6"
-                : "px-4 pb-safe-or-8 pt-5 sm:px-6 md:pt-6"
-            }
-          >
-            <div className="mx-auto w-full min-w-0 max-w-[1000px]">
-              <AuditPageBody
-                pageData={pageData}
-                resourceMode={resourceMode}
-                isError={isError}
-                isLoading={isLoading}
-                filtered={hasActiveAuditFilters(filters)}
-                selectedEventId={selectedEventId}
-                formatters={formatters}
-                onSelectEvent={selectEvent}
-                onRetry={() => {
-                  runAuditCommand(refresh(pageSignal));
-                }}
-                onClearFilters={() => {
-                  runAuditCommand(clearFilters(pageSignal));
-                }}
-                onPrevious={() => {
-                  runAuditCommand(previousPage(pageSignal));
-                }}
-                onNext={(cursor) => {
-                  runAuditCommand(nextPage(cursor, pageSignal));
-                }}
-                onPageSizeChange={(size) => {
-                  runAuditCommand(setPageSize(size, pageSignal));
-                }}
-              />
-            </div>
-          </PageScrollArea>
-          {showPinnedJourneyPagination && (
-            <PinnedJourneyPagination
-              pageData={pageData}
-              loading={isLoading}
-              onPrevious={() => {
-                runAuditCommand(previousPage(pageSignal));
-              }}
-              onNext={(cursor) => {
-                runAuditCommand(nextPage(cursor, pageSignal));
-              }}
-              onPageSizeChange={(size) => {
-                runAuditCommand(setPageSize(size, pageSignal));
-              }}
-            />
-          )}
-        </main>
-
-        <div className="shrink-0 border-t border-divider/50 px-4 py-2.5 md:hidden">
-          <ScopeIndicator orgName={org?.name} />
         </div>
-      </div>
-    </PageLayout>
+      )}
+    </div>
   );
 }

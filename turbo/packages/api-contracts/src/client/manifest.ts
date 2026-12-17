@@ -3,6 +3,10 @@
 
 export const clientDescriptorManifest = [
   {
+    module: "acquisition-events",
+    contracts: ["acquisitionEventsContract"],
+  },
+  {
     module: "android-notifications",
     contracts: ["androidNotificationsContract"],
   },
@@ -17,6 +21,10 @@ export const clientDescriptorManifest = [
   {
     module: "antigravity-device-auth",
     contracts: ["antigravityDeviceAuthContract"],
+  },
+  {
+    module: "app-bootstrap",
+    contracts: ["appBootstrapContract"],
   },
   {
     module: "artifact-access",
@@ -157,6 +165,7 @@ export const clientDescriptorManifest = [
       "chatThreadComputerUseHostContract",
       "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
+      "chatThreadEstimatesContract",
       "chatThreadEventsContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
@@ -257,11 +266,10 @@ export const clientDescriptorManifest = [
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
-      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGetStartedTasksContract",
       "cronProcessGmailSendQueueContract",
-      "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
       "cronProjectChatEventSearchContract",
@@ -275,6 +283,7 @@ export const clientDescriptorManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",
@@ -521,20 +530,8 @@ export const clientDescriptorManifest = [
     contracts: ["mailContract"],
   },
   {
-    module: "marketing-events",
-    contracts: ["marketingEventsContract"],
-  },
-  {
     module: "marketing-handoffs",
     contracts: ["marketingHandoffsContract"],
-  },
-  {
-    module: "marketing-reward-notification",
-    contracts: ["marketingRewardNotificationContract"],
-  },
-  {
-    module: "marketing-reward-settlement",
-    contracts: ["marketingRewardSettlementContract"],
   },
   {
     module: "mcp-chat-search",
@@ -622,10 +619,6 @@ export const clientDescriptorManifest = [
       "personalModelProvidersMainContract",
       "personalSubscriptionsContract",
     ],
-  },
-  {
-    module: "phone-use",
-    contracts: ["phoneUseContract"],
   },
   {
     module: "posthog-surveys",
@@ -867,6 +860,7 @@ export const clientDescriptorManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

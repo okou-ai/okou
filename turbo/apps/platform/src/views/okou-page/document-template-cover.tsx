@@ -24,11 +24,9 @@ const DOCUMENT_SHEET =
 export function DocumentTemplateCover({
   hasMorePages,
   coverUrl,
-  onError,
 }: {
   readonly hasMorePages: boolean;
   readonly coverUrl: string;
-  readonly onError?: () => void;
 }) {
   return (
     <>
@@ -57,7 +55,6 @@ export function DocumentTemplateCover({
           src={coverUrl}
           alt=""
           loading="lazy"
-          onError={onError}
           data-testid="document-cover-page"
           className="h-full w-full object-cover object-top"
         />

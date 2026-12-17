@@ -1,5 +1,93 @@
 # Changelog
 
+## [0.21.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.1...runner-lifecycle-v0.21.2) (2026-12-17)
+
+## [0.21.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.0...runner-lifecycle-v0.21.1) (2026-12-17)
+
+## [0.21.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.31...runner-lifecycle-v0.21.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.20.31](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.30...runner-lifecycle-v0.20.31) (2026-12-17)
+
+
+### Refactoring
+
+* **runner:** read slim home cache metadata and tolerant storage hints ([#57162](https://github.com/okou-ai/okou/issues/57162)) ([c69d942](https://github.com/okou-ai/okou/commit/c69d9423b1d33b1b9c52759b8e08aa599351a94e))
+* **runner:** write slim home cache metadata and remove legacy fields ([#57187](https://github.com/okou-ai/okou/issues/57187)) ([53f404f](https://github.com/okou-ai/okou/commit/53f404fc454206459bf229baf82df50e751d35d9))
+
+## [0.20.30](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.29...runner-lifecycle-v0.20.30) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.20.29](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.28...runner-lifecycle-v0.20.29) (2026-12-16)
+
+## [0.20.28](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.27...runner-lifecycle-v0.20.28) (2026-12-16)
+
+## [0.20.27](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.26...runner-lifecycle-v0.20.27) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.20.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.25...runner-lifecycle-v0.20.26) (2026-12-16)
+
+
+### Performance Improvements
+
+* **runner:** prioritize cold large home images under disk pressure ([#56879](https://github.com/okou-ai/okou/issues/56879)) ([d3cd48e](https://github.com/okou-ai/okou/commit/d3cd48ebfbdc4f68d38e95f0b7762715fe901125))
+
+## [0.20.25](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.24...runner-lifecycle-v0.20.25) (2026-12-16)
+
+## [0.20.24](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.23...runner-lifecycle-v0.20.24) (2026-12-16)
+
+## [0.20.23](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.22...runner-lifecycle-v0.20.23) (2026-12-15)
+
+## [0.20.22](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.21...runner-lifecycle-v0.20.22) (2026-12-15)
+
+
+### Bug Fixes
+
+* prioritize home reuse during runner drain and dispatch handoff ([#56680](https://github.com/okou-ai/okou/issues/56680)) ([e92f707](https://github.com/okou-ai/okou/commit/e92f707b0f74fbdfc17982293b9d1f42ebf810f3))
+
+## [0.20.21](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.20...runner-lifecycle-v0.20.21) (2026-12-15)
+
+## [0.20.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.19...runner-lifecycle-v0.20.20) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** clarify idle entry ownership during admission and handoff ([#56544](https://github.com/okou-ai/okou/issues/56544)) ([1bb1b12](https://github.com/okou-ai/okou/commit/1bb1b12b00337849c171734f123d8b93c587348f))
+
+
+### Performance Improvements
+
+* **runner:** validate home cache metadata once per read ([#56545](https://github.com/okou-ai/okou/issues/56545)) ([4b5c211](https://github.com/okou-ai/okou/commit/4b5c211aa6450ce6e8074bb11b0e77fe4124321a))
+
+## [0.20.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.18...runner-lifecycle-v0.20.19) (2026-12-15)
+
+## [0.20.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.17...runner-lifecycle-v0.20.18) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** distinguish idle cleanup completion from confirmed process exit ([#56535](https://github.com/okou-ai/okou/issues/56535)) ([147f23e](https://github.com/okou-ai/okou/commit/147f23e56c63eb4b7b9f22c4326456cc1214e802))
+
+## [0.20.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.16...runner-lifecycle-v0.20.17) (2026-12-15)
+
+## [0.20.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.15...runner-lifecycle-v0.20.16) (2026-12-14)
+
+## [0.20.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.14...runner-lifecycle-v0.20.15) (2026-12-14)
+
+## [0.20.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.13...runner-lifecycle-v0.20.14) (2026-12-14)
+
 ## [0.20.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.12...runner-lifecycle-v0.20.13) (2026-12-13)
 
 ## [0.20.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.11...runner-lifecycle-v0.20.12) (2026-12-13)

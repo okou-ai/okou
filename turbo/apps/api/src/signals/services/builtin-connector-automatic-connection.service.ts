@@ -1,6 +1,9 @@
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
-import { tokenPublicationFields } from "./builtin-token-connection-metadata";
+import {
+  tokenPublicationConflictTargetSql,
+  tokenPublicationUpdateSet,
+} from "./builtin-token-connection-metadata";
 import { connectorConnectionExternalConflict } from "./connector-account-mutation.service";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
@@ -8,16 +11,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
 import { command } from "ccstate";
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  sql,
-  SQL,
-  getTableColumns,
-} from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 
 import { writeDb$ } from "../external/db";
 import { pgTextDecoder } from "../../lib/db-structured-result";
@@ -121,22 +115,11 @@ function automaticSiblingAccountInsert(
   const identity = input.identity?.id;
   const conflictTarget = connectorConnectionExternalConflict("builtin");
   const conflict = identity
-    ? sql`ON CONFLICT (${sql.join(
-        conflictTarget.target.map((column) => {
-          return column instanceof SQL
-            ? sql`(${column})`
-            : sql.identifier(column.name);
-        }),
-        sql`, `,
-      )}) WHERE ${conflictTarget.where} DO UPDATE SET ${new PgDialect().buildUpdateSet(
+    ? sql`ON CONFLICT ${tokenPublicationConflictTargetSql(conflictTarget)} DO UPDATE SET ${new PgDialect().buildUpdateSet(
         connectors,
-        Object.fromEntries(
-          tokenPublicationFields(
-            getTableColumns(connectors),
-            automaticConnectionMetadata(input),
-          ).map(({ key, value }) => {
-            return [key, value];
-          }),
+        tokenPublicationUpdateSet(
+          connectors,
+          automaticConnectionMetadata(input),
         ),
       )}, updated_at = clock_timestamp()`
     : sql.empty();

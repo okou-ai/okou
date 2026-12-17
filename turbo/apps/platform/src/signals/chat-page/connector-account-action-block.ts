@@ -1,38 +1,21 @@
-import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
+import { reverify$ } from "../reverification.ts";
+import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import {
   connectorAccountSelectionSchema,
   connectorAccountTargetKey,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
-import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type {
   ConnectorAccountConnection,
   ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { connectorCatalogItemBySlug } from "../external/connectors.ts";
-import {
-  builtinConnectorAccountProjectionVersion$,
-  customConnectorAccountProjectionVersion$,
-  invalidateConnectorAccountProjection$,
-} from "../okou-page/connector-account-projection.ts";
-import type { ComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
-import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 import {
   type CardInputReceipts,
   type CardReceipt,
@@ -86,7 +69,6 @@ export interface ConnectorAccountActionSignals {
     Promise<void>,
     [grantConfirmed: boolean, signal: AbortSignal]
   >;
-  readonly subscribe$: Command<void, [AbortSignal]>;
 }
 
 type ConnectorAccountActionCardSignalsRegistry = CardSignalsRegistry<
@@ -169,17 +151,6 @@ export function parseConnectorAccountActionUrl(
   };
 }
 
-// A block names one connector, so it reads that catalog entry rather than the
-// whole catalog status.
-function builtinActionConnector(
-  connectorSlug: ConnectorSlug,
-): Computed<Promise<ConnectorAccountActionConnector>> {
-  const catalogItem$ = connectorCatalogItemBySlug(connectorSlug);
-  return computed(async (get): Promise<ConnectorAccountActionConnector> => {
-    return { kind: "builtin", icon: (await get(catalogItem$))?.icon };
-  });
-}
-
 function customActionConnector(
   customConnectorId: string,
 ): Computed<Promise<ConnectorAccountActionConnector>> {
@@ -196,119 +167,39 @@ function customActionConnector(
   });
 }
 
-function createConnectorAccountActionSubscription(
-  target: ConnectorAccountSelection["target"],
-  statusRevision$: State<number>,
-): Command<void, [AbortSignal]> {
-  const bumpStatus$ = command(({ set }) => {
-    set(statusRevision$, (revision) => {
-      return revision + 1;
-    });
-    return false;
-  });
-  const onConnectorChanged$ = command(({ set }, payload: unknown) => {
-    if (target.kind !== "builtin") {
-      return false;
-    }
-    const parsed = connectorChangedPayloadSchema.safeParse(payload);
-    if (parsed.success && parsed.data.connectorSlug === target.connectorSlug) {
-      set(bumpStatus$);
-    }
-    return false;
-  });
-  return command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyLoop$,
-      {
-        topic: "connectorAccountAccessChanged",
-        loopCommand$: bumpStatus$,
-      },
-      signal,
-    );
-    if (target.kind === "builtin") {
-      set(
-        setAblyPayloadLoop$,
-        {
-          topic: "connector:changed",
-          loopCommand$: onConnectorChanged$,
-        },
-        signal,
-      );
-    }
-  });
-}
-
-function createConnectorAccountActionStatus(
-  descriptor: ConnectorAccountActionDescriptor,
-  statusRevision$: State<number>,
-  accessRevision$: Computed<string> | undefined,
-): Computed<Promise<ConnectorAccountActionStatus>> {
-  const target = descriptor.selection.target;
-  return computed(async (get): Promise<ConnectorAccountActionStatus> => {
-    get(statusRevision$);
-    if (accessRevision$) {
-      get(accessRevision$);
-    }
-    get(
-      target.kind === "builtin"
-        ? builtinConnectorAccountProjectionVersion$
-        : customConnectorAccountProjectionVersion$,
-    );
-    const client = get(apiClient$);
-    const [account, access] = await Promise.all([
-      accept(
-        client(connectorAccountsContract).connection({
-          params: { connectionId: descriptor.selection.connectionId },
-          query: target,
-        }),
-        [200, 404],
-      ),
-      accept(
-        client(chatConnectorAccessContract).accountPolicies({
-          query: target,
-        }),
-        [200, 404],
-      ),
-    ]);
-    if (account.status === 404 || access.status === 404) {
-      return { kind: "unavailable" };
-    }
-    const policy = access.body.find(({ connectionId }) => {
-      return connectionId === account.body.id;
-    });
-    if (!policy) {
-      return { kind: "unavailable" };
-    }
-    return {
-      kind: "ready",
-      account: account.body,
-      allowed: policy.enabled,
-    };
-  });
-}
-
 export function createConnectorAccountActionSignals(
   descriptor: ConnectorAccountActionDescriptor,
-  connector?: ComposerConnectorSignals,
+  shared: ThreadConnectorSignals,
   receipts$?: CardInputReceipts,
 ): ConnectorAccountActionSignals {
-  const target = descriptor.selection.target;
+  const { target, connectionId } = descriptor.selection;
   const { threadId, memberApprovalRequestId: requestId } = descriptor;
+  const { definition$, connection } = shared.target(target);
+  const { connection$, allowed$ } = connection(connectionId);
   const connector$ =
-    target.kind === "builtin"
-      ? builtinActionConnector(target.connectorSlug)
-      : customActionConnector(target.customConnectorId);
+    target.kind === "custom"
+      ? customActionConnector(target.customConnectorId)
+      : computed(async (get): Promise<ConnectorAccountActionConnector> => {
+          return {
+            kind: "builtin",
+            icon: definition$ ? (await get(definition$))?.icon : undefined,
+          };
+        });
   const receipt = createCardReceipt(threadId, requestId, receipts$);
   const localContinued$ = state(false);
   const followup$ = computed((get) => {
     return get(receipt.status$) ?? (get(localContinued$) ? "sent" : null);
   });
-  const statusRevision$ = state(0);
-  const accessRevision$ = connector?.chatAccess.targetRevision(target);
-  const status$ = createConnectorAccountActionStatus(
-    descriptor,
-    statusRevision$,
-    accessRevision$,
+  const status$ = computed(
+    async (get): Promise<ConnectorAccountActionStatus> => {
+      const [account, allowed] = await Promise.all([
+        get(connection$),
+        get(allowed$),
+      ]);
+      return account && allowed !== undefined
+        ? { kind: "ready", account, allowed }
+        : { kind: "unavailable" };
+    },
   );
 
   const confirm$ = command(
@@ -320,17 +211,16 @@ export function createConnectorAccountActionSignals(
       if (get(followup$) || (await set(receipt.check$, signal))) {
         return;
       }
-      set(statusRevision$, (revision) => {
-        return revision + 1;
-      });
       const status = await get(status$);
       signal.throwIfAborted();
       if (status.kind !== "ready" || get(followup$)) {
         return;
       }
-      const { connectionId } = descriptor.selection;
       if (!status.allowed) {
         if (!grantConfirmed) {
+          return;
+        }
+        if (!(await set(reverify$, signal))) {
           return;
         }
         await accept(
@@ -342,7 +232,6 @@ export function createConnectorAccountActionSignals(
           [200],
           signal,
         );
-        set(invalidateConnectorAccountProjection$, target);
         if (get(followup$)) {
           return;
         }
@@ -362,34 +251,23 @@ export function createConnectorAccountActionSignals(
       set(localContinued$, true);
     },
   );
-  const subscribe$ = createConnectorAccountActionSubscription(
-    target,
-    statusRevision$,
-  );
   return {
     status$,
     connector$,
     confirm$,
     followup$,
-    subscribe$,
   };
 }
 
 export function createConnectorAccountActionCardSignalsRegistry(
-  connector: ComposerConnectorSignals,
-  receipts$?: CardInputReceipts,
+  shared: ThreadConnectorSignals,
+  receipts$: CardInputReceipts,
 ): ConnectorAccountActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     connectorAccountActionResourceKey,
     (descriptor) => {
-      return createConnectorAccountActionSignals(
-        descriptor,
-        connector,
-        receipts$,
-      );
+      return createConnectorAccountActionSignals(descriptor, shared, receipts$);
     },
-    (signals) => {
-      return signals.subscribe$;
-    },
+    shared.subscribeAccess$,
   );
 }

@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 struct ChatForkView: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let flow: ChatForkStore
   let webURL: URL
   let threads: [ChatThread]
@@ -71,7 +72,7 @@ struct ChatForkView: View {
       VStack(alignment: .leading, spacing: OkouSpace.lg) {
         if let error = attempt.error {
           OkouBanner(Text(error), icon: "circle-alert", tone: .problem) {
-            Button("Retry") { Task { await flow.send() } }
+            Button("Retry") { requireAIDataSharing { Task { await flow.send() } } }
               .disabled(attempt.isSending || needsUpgrade)
           }
           .accessibilityIdentifier("fork-send-error")

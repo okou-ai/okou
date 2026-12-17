@@ -1,4 +1,4 @@
-import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { brandName$ } from "../../signals/branding.ts";
@@ -20,8 +20,6 @@ import {
   setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { Dialog } from "@okouai/ui/components/ui/dialog";
 import { WhatsappMark } from "./components/whatsapp-mark.tsx";
 import { WhatsappConnectContent } from "./whatsapp-card.tsx";
@@ -31,7 +29,8 @@ import {
   setWhatsappConnectDialogOpen$,
   openWhatsappConnection$,
 } from "../../signals/okou-page/whatsapp.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import {
   CenterText,
@@ -49,14 +48,14 @@ import {
   type MarkState,
 } from "./connect-page-shell.tsx";
 
-const imessageIconImg = settingsIconAssetUrl("imessage");
+const imessageIcon = settingsIcon("imessage");
 
 function MessageIcon({ size = 40 }: { size?: number }) {
   const whatsapp = useGet(isWhatsappConnectPage$);
   return whatsapp ? (
     <WhatsappMark size={size} className="text-green-600" />
   ) : (
-    <img src={imessageIconImg} alt="" width={size} height={size} />
+    <ConnectorIcon icon={imessageIcon} size={size} />
   );
 }
 
@@ -358,10 +357,6 @@ function PageContent() {
   const brandName = useGet(brandName$);
   const params = useGet(searchParams$);
   const whatsapp = useGet(isWhatsappConnectPage$);
-  const enabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.WhatsappIntegration
-    ] === true;
   const parsed = parseAgentPhoneConnectParams(params);
   const statusLoadable = useLoadable(agentPhoneConnectStatus$);
   const [connectLoadable, connectAgentPhone] = useLoadableSet(
@@ -380,15 +375,6 @@ function PageContent() {
           }),
         )
       : null;
-  if (whatsapp && !enabled) {
-    return (
-      <ConnectErrorState
-        message={t(($) => {
-          return $.works.whatsapp.unavailable;
-        })}
-      />
-    );
-  }
   if (
     !["handle", "agent", "ts", "sig", "channel"].some((key) => {
       return params.has(key);

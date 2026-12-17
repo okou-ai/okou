@@ -1,0 +1,703 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.ContentReadFeedback
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
+import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedSecureTextField
+import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameTextField
+import ai.okou.android.SettingsRadioRow
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
+import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
+import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R
+import ai.okou.android.normalizedRenameName
+import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.openWebLink
+import ai.okou.android.rememberContentReadSkeleton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import kotlin.time.TimeMark
+
+@Composable
+fun ConnectorRenameSheet(
+    editor: ConnectorRenameEditor,
+    confirmedLabel: String?,
+    canModify: Boolean,
+    action: ConnectorAction?,
+    save: (String) -> Unit,
+    cancel: () -> Unit,
+    readFeedback: SnackbarHostState,
+) {
+    val draft = editor.draft
+    val saving = action?.busy == true
+    val acknowledged = !saving && action?.result == ConnectorResult.Renamed
+    LaunchedEffect(editor, confirmedLabel, saving, acknowledged) {
+        if (confirmedLabel != null && !acknowledged) {
+            editor.receive(confirmedLabel, readOnly = saving)
+        }
+    }
+    if (acknowledged && editor.matchesSubmitted) return
+    val form = draft.form(confirmedLabel, canModify && !saving, CONNECTOR_ACCOUNT_NAME_LIMIT)
+    val required = stringResource(R.string.connector_rename_required)
+    val tooLong = stringResource(R.string.connector_rename_too_long, CONNECTOR_ACCOUNT_NAME_LIMIT)
+    val errorMessage =
+        when (form.error) {
+            RenameFieldError.Required -> required
+            RenameFieldError.TooLong -> tooLong
+            null -> null
+        }
+    val problem =
+        action?.problem?.takeUnless {
+            editor.submitted != null &&
+                confirmedLabel != null &&
+                editor.submitted == normalizedRenameName(confirmedLabel)
+        }
+    val saveFailureMessage = stringResource(UiR.string.chat_rename_save_failed)
+    val feedback =
+        when {
+            problem == ConnectorProblem.Failed -> saveFailureMessage
+            problem != null -> stringResource(connectorActionProblemMessage(problem))
+            else -> null
+        }
+    val saveLabel = stringResource(UiR.string.instructions_save)
+    val savingLabel = stringResource(UiR.string.settings_saving)
+    SettingsSheet(
+        stringResource(R.string.connector_rename_title),
+        cancel,
+        modifier = Modifier.testTag("connector-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        dismissible = action?.busy != true,
+        feedback =
+            SettingsSheetFeedback(
+                readFeedback,
+                SettingsSheetFeedbackPlacement.OutsidePanel,
+                manageTimeout = false,
+            ),
+        actions = {
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.settings_cancel),
+                confirmLabel = if (saving) savingLabel else saveLabel,
+                cancel = cancel,
+                confirm = { save(form.name) },
+                confirmEnabled = form.canSave,
+                modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
+                cancelEnabled = action?.busy != true,
+                confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                keepConfirmFocusWhilePending = saving,
+            )
+        },
+    ) {
+        val message = errorMessage ?: feedback
+        RenameTextField(
+            draft.input,
+            stringResource(R.string.connector_account_name),
+            retainedSelection = { editor.focusedSelection },
+            retainSelection = { editor.focusedSelection = it },
+            // Keeping the field editable during save retains its IME session.
+            readOnly = !canModify && !saving,
+            message = message,
+            hasError = message != null,
+            supportReferences = listOf(required, tooLong, saveFailureMessage),
+            modifier = Modifier.testTag("connector-input"),
+        )
+    }
+}
+
+@Composable
+fun ConnectorAuthorizationSheet(
+    model: ConnectorModel,
+    service: String?,
+    detail: ConnectorRead<ConnectorServiceDetail>,
+    account: ConnectorSavedAccount?,
+    addingAccount: Boolean,
+    canModify: Boolean,
+    action: ConnectorAction?,
+    cancel: () -> Unit,
+    readFeedback: SnackbarHostState,
+    allowDismiss: Boolean = true,
+    reauthorizing: Boolean = account != null,
+    waitingForAccount: Boolean = false,
+    accountUnavailable: Boolean = false,
+    accountsFailed: Boolean = false,
+    loadingStartedAt: TimeMark? = detail.startedAt,
+    contentKey: Any? = null,
+) {
+    val actionLabel =
+        remember(account?.id, reauthorizing) {
+            when {
+                account?.status == ConnectorAccountStatus.UpdatePermissions ->
+                    R.string.connector_update_permissions
+                account != null || reauthorizing -> R.string.connector_reauthorize
+                addingAccount -> R.string.connector_add
+                else -> R.string.connector_connect
+            }
+        }
+    val verb = stringResource(actionLabel)
+    val title =
+        if (service != null) stringResource(R.string.connector_authorization, verb, service)
+        else verb
+    val accountLabel = account?.label()
+    val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
+    val step =
+        action?.authorization.takeIf {
+            (targetReady && detail.data != null) || it is ConnectorAuthorization.Receipt
+        }
+    val idle = action?.busy != true
+    val canDismiss = idle && allowDismiss
+    val methods =
+        if (targetReady) {
+            detail.data?.methods.orEmpty().filter { account == null || it.id == account.authMethod }
+        } else emptyList()
+    var selectedId by remember(service, account?.id) { mutableStateOf<String?>(null) }
+    val method = methods.firstOrNull { it.id == selectedId } ?: methods.firstOrNull()
+    val methodReceipt = step is ConnectorAuthorization.Receipt && step.fromMethodForm
+    val showMethodForm = step == null || methodReceipt
+    val methodSubmitLabel =
+        when (method?.grantKind) {
+            null -> null
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL -> actionLabel
+            else -> R.string.connector_continue_provider
+        }
+    val directSubmission =
+        when (method?.grantKind) {
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL,
+            ConnectorDetailConnectorAuthMethodsItemGrantKind.AUTOMATIC -> true
+            else -> false
+        }
+    val chosenOptions = remember(method?.id) { mutableStateMapOf<String, String>() }
+    val options =
+        method
+            ?.startOptions
+            .orEmpty()
+            .mapNotNull { option ->
+                val value = chosenOptions[option.id] ?: option.defaultValue
+                option.options.find { it.value == value }?.let { option.id to it.value }
+            }
+            .toMap()
+    val fields =
+        if (showMethodForm) {
+            val fieldIds = method?.manualFields.orEmpty().map { it.id }
+            remember(method?.id, fieldIds) { fieldIds.associateWith { TextFieldState() } }
+        } else emptyMap()
+    DisposableEffect(fields) {
+        onDispose {
+            for (fieldState in fields.values) {
+                fieldState.edit { replace(0, length, "") }
+            }
+        }
+    }
+
+    val context = LocalContext.current
+    val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
+    val browserOpened = action?.browserOpened == true
+    val canContinue = idle && action?.reconciling != true
+    if (step is ConnectorAuthorization.Browser) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
+            if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+        }
+    }
+    val externalCodeSessionId =
+        when (step) {
+            is ConnectorAuthorization.External -> step.sessionId
+            is ConnectorAuthorization.Receipt -> step.externalCodeSessionId
+            else -> null
+        }
+    val code = remember(externalCodeSessionId) { TextFieldState() }
+    DisposableEffect(code) { onDispose { code.edit { replace(0, length, "") } } }
+    val codeLength = code.text.trim().length
+    val hasSecretField =
+        externalCodeSessionId != null ||
+            (showMethodForm &&
+                method?.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL &&
+                method.manualFields.any {
+                    it.inputType ==
+                        ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType.PASSWORD
+                })
+    val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
+    val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
+    val deviceCode =
+        when (step) {
+            is ConnectorAuthorization.Device -> step.code
+            is ConnectorAuthorization.Receipt -> step.deviceCode
+            else -> null
+        }
+    val waitingForDevice = step is ConnectorAuthorization.Device && browserOpened
+    val checkingAuthorization =
+        !idle &&
+            (browserVerification ||
+                externalCodeSessionId != null ||
+                waitingForDevice ||
+                step is ConnectorAuthorization.DeviceVerification ||
+                step == null && directSubmission ||
+                step is ConnectorAuthorization.Receipt)
+    val startingAuthorization = !idle && !checkingAuthorization && (step != null || method != null)
+    val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
+    val submitLabel =
+        when (step) {
+            is ConnectorAuthorization.Browser ->
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
+                    browserOpened -> R.string.connector_verify_authorization
+                    else -> R.string.connector_open_provider
+                }
+            is ConnectorAuthorization.Device ->
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
+                    waitingForDevice -> R.string.connector_waiting_authorization
+                    else -> R.string.connector_continue_provider
+                }
+            is ConnectorAuthorization.External ->
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    awaitingExternalReceipt -> R.string.connector_verify_authorization
+                    else -> R.string.connector_submit_code
+                }
+            is ConnectorAuthorization.Receipt,
+            is ConnectorAuthorization.DeviceVerification ->
+                if (checkingAuthorization) R.string.connector_checking_code
+                else R.string.connector_verify_authorization
+            null ->
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
+                    else -> methodSubmitLabel
+                }
+        }
+    val canSubmit =
+        when (step) {
+            is ConnectorAuthorization.Receipt,
+            is ConnectorAuthorization.DeviceVerification -> idle
+            is ConnectorAuthorization.Device -> canContinue && !browserOpened
+            is ConnectorAuthorization.External ->
+                canContinue &&
+                    (awaitingExternalReceipt || codeLength in 1..CONNECTOR_EXTERNAL_CODE_LIMIT)
+            null ->
+                canModify &&
+                    action?.problem != ConnectorProblem.AuthorizationUnconfirmed &&
+                    method != null &&
+                    method.manualFields.all {
+                        !it.required || fields.getValue(it.id).text.isNotBlank()
+                    } &&
+                    method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
+            else -> canContinue
+        }
+    val usesFooterStatus = externalCodeSessionId == null && submitLabel != null
+    SettingsSheet(
+        title,
+        cancel,
+        modifier = Modifier.testTag("connector-sheet"),
+        contentKey = contentKey ?: (service ?: actionLabel) to account?.id,
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        dismissible = canDismiss,
+        secure = hasSecretField,
+        actionStatusHeight = if (usesFooterStatus) okouFormFooterAllowance() else 0.dp,
+        feedback =
+            SettingsSheetFeedback(
+                readFeedback,
+                SettingsSheetFeedbackPlacement.OutsidePanel,
+                manageTimeout = false,
+            ),
+        actions = {
+            OkouFormFooter(
+                statusLabels =
+                    if (usesFooterStatus) connectorAuthorizationStatusLabels else emptyList(),
+                modifier = Modifier.testTag("connector-authorization-actions"),
+                status = {
+                    val problem = action?.problem
+                    if (usesFooterStatus && idle && problem != null) {
+                        ConnectorAuthorizationFeedback(
+                            problem,
+                            Modifier.padding(top = OkouFormLayout.ActionGap),
+                        )
+                    }
+                },
+            ) {
+                OkouFormActions(
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    confirmLabel = submitLabel?.let { stringResource(it) },
+                    cancel = cancel,
+                    confirm = {
+                        when (step) {
+                            is ConnectorAuthorization.Browser ->
+                                if (browserOpened) model.checkAuthorization()
+                                else continueInBrowser()
+                            is ConnectorAuthorization.Device -> continueInBrowser()
+                            is ConnectorAuthorization.External ->
+                                if (awaitingExternalReceipt) model.checkExternalAuthorization()
+                                else model.completeExternal(code.text.toString())
+                            is ConnectorAuthorization.DeviceVerification,
+                            is ConnectorAuthorization.Receipt -> model.checkAuthorization()
+                            null ->
+                                if (method != null) {
+                                    val values =
+                                        options + fields.mapValues { it.value.text.toString() }
+                                    model.startAuthorization(
+                                        account?.id,
+                                        method.id,
+                                        values.filterValues { it.isNotBlank() },
+                                    )
+                                }
+                        }
+                    },
+                    confirmEnabled = canSubmit,
+                    cancelEnabled = canDismiss,
+                    confirmLayoutLabels =
+                        when {
+                            showMethodForm && (directSubmission || methodReceipt) ->
+                                listOfNotNull(
+                                    methodSubmitLabel?.let { stringResource(it) },
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            showMethodForm && method != null ->
+                                listOfNotNull(
+                                    methodSubmitLabel?.let { stringResource(it) },
+                                    stringResource(R.string.connector_submitting),
+                                )
+                            externalCodeSessionId != null ->
+                                listOf(
+                                    stringResource(R.string.connector_submit_code),
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            deviceCode != null ->
+                                listOf(
+                                    stringResource(R.string.connector_continue_provider),
+                                    stringResource(R.string.connector_submitting),
+                                    stringResource(R.string.connector_waiting_authorization),
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            step is ConnectorAuthorization.Browser && !browserOpened ->
+                                listOf(
+                                    stringResource(R.string.connector_open_provider),
+                                    stringResource(R.string.connector_submitting),
+                                )
+                            browserVerification ||
+                                step is ConnectorAuthorization.Receipt ||
+                                step is ConnectorAuthorization.DeviceVerification ->
+                                listOf(
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
+                            else -> emptyList()
+                        },
+                    keepConfirmFocusWhilePending = !idle || waitingForDevice,
+                    secondaryAction = {
+                        if (browserVerification || browserReceipt)
+                            ConnectorButton(
+                                stringResource(R.string.connector_open_provider),
+                                continueInBrowser,
+                                treatment = ConnectorButtonTreatment.Outline,
+                                enabled = canContinue,
+                            )
+                    },
+                )
+            }
+        },
+    ) {
+        ConnectorAuthorizationAccount(accountLabel)
+        if (step is ConnectorAuthorization.Browser || browserReceipt)
+            Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
+        if (deviceCode != null) {
+            Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
+            SelectionContainer {
+                Text(
+                    deviceCode,
+                    style =
+                        MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+        }
+        when (step.takeUnless { methodReceipt }) {
+            null ->
+                if (method == null) {
+                    when {
+                        accountUnavailable ->
+                            ConnectorStatusBanner(R.string.connector_account_unavailable)
+                        detail.failure != null || accountsFailed ->
+                            ContentReadFeedback(R.string.connector_load_failed)
+                        targetReady && detail.data != null ->
+                            ConnectorStatusBanner(R.string.connector_unavailable)
+                        else ->
+                            ConnectorSkeleton(
+                                stringResource(R.string.connector_loading),
+                                rows = 1,
+                                visible = rememberContentReadSkeleton(loadingStartedAt),
+                            )
+                    }
+                } else {
+                    if (methods.size > 1) {
+                        Column(Modifier.fillMaxWidth().selectableGroup()) {
+                            for (item in methods) {
+                                SettingsRadioRow(
+                                    item.label,
+                                    selected = item.id == method.id,
+                                    enabled = canModify,
+                                    supportingText = null,
+                                ) {
+                                    selectedId = item.id
+                                }
+                            }
+                        }
+                    }
+                    ConnectorMethodFields(
+                        method,
+                        canModify,
+                        fields,
+                        options,
+                        onChooseOption = { id, value -> chosenOptions[id] = value },
+                        googleSecurityWarning = detail.data?.googleSecurityWarning == true,
+                    )
+                }
+            is ConnectorAuthorization.External,
+            is ConnectorAuthorization.Receipt ->
+                if (externalCodeSessionId != null) {
+                    ConnectorExternalCodeForm(
+                        code,
+                        tooLong = codeLength > CONNECTOR_EXTERNAL_CODE_LIMIT,
+                        editable =
+                            step is ConnectorAuthorization.External &&
+                                canContinue &&
+                                !awaitingExternalReceipt,
+                        problem = action?.problem.takeIf { idle },
+                        openProvider = continueInBrowser,
+                    )
+                }
+            is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.Device,
+            is ConnectorAuthorization.DeviceVerification -> Unit
+        }
+    }
+}
+
+private val connectorAuthorizationStatusLabels =
+    ConnectorProblem.entries.map(::connectorActionProblemMessage)
+
+@Composable
+internal fun ConnectorAuthorizationFeedback(
+    problem: ConnectorProblem,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val color =
+        when (problem) {
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.DeviceAuthorizationDenied,
+            ConnectorProblem.DeviceCodeExpired,
+            ConnectorProblem.DeviceAuthorizationFailed -> colors.error
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork -> colors.onSurfaceVariant
+        }
+    Text(
+        stringResource(connectorActionProblemMessage(problem)),
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = color,
+        style = connectorFeedbackType(),
+    )
+}
+
+@Composable
+private fun ConnectorExternalCodeForm(
+    code: TextFieldState,
+    tooLong: Boolean,
+    editable: Boolean,
+    problem: ConnectorProblem?,
+    openProvider: () -> Unit,
+) {
+    val lengthError =
+        stringResource(R.string.connector_external_code_too_long, CONNECTOR_EXTERNAL_CODE_LIMIT)
+    val errorMessage =
+        when {
+            tooLong -> lengthError
+            problem == ConnectorProblem.Failed ->
+                stringResource(R.string.connector_external_code_failed)
+            problem == ConnectorProblem.Network || problem == ConnectorProblem.BrowserUnavailable ->
+                stringResource(connectorActionProblemMessage(problem))
+            else -> null
+        }
+    Text(stringResource(R.string.connector_external_instructions), style = connectorBodyType())
+    ConnectorButton(
+        stringResource(R.string.connector_open_provider),
+        openProvider,
+        treatment = ConnectorButtonTreatment.Outline,
+        enabled = editable,
+    )
+    ConnectorInput(
+        stringResource(R.string.connector_external_code),
+        code,
+        readOnly = !editable,
+        secret = true,
+        supportingText =
+            errorMessage ?: problem?.let { stringResource(connectorActionProblemMessage(it)) },
+        reserveSupportingSpace = true,
+        supportingReferences = listOf(lengthError),
+        isError = errorMessage != null,
+    )
+}
+
+@Composable
+private fun ConnectorMethodFields(
+    method: ConnectorDetailConnectorAuthMethodsItem,
+    enabled: Boolean,
+    fields: Map<String, TextFieldState>,
+    options: Map<String, String>,
+    onChooseOption: (String, String) -> Unit,
+    googleSecurityWarning: Boolean,
+) {
+    val description = method.description
+    if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
+    when (method.grantKind) {
+        ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL ->
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (field in method.manualFields) {
+                    key(field.id) {
+                        ConnectorInput(
+                            field.label,
+                            fields.getValue(field.id),
+                            readOnly = !enabled,
+                            secret =
+                                field.inputType ==
+                                    ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
+                                        .PASSWORD,
+                            placeholder = field.placeholder,
+                        )
+                    }
+                }
+            }
+        ConnectorDetailConnectorAuthMethodsItemGrantKind.NONE ->
+            Text(
+                stringResource(R.string.connector_authorize_no_auth),
+                style = connectorBodyType(),
+            )
+        else -> {
+            Text(
+                stringResource(R.string.connector_authorize_browser),
+                style = connectorBodyType(),
+            )
+            if (googleSecurityWarning) {
+                Text(
+                    stringResource(R.string.connector_google_warning),
+                    style = connectorFeedbackType(),
+                )
+            }
+            for (option in method.startOptions) {
+                Column(Modifier.fillMaxWidth().selectableGroup()) {
+                    Text(option.label, style = connectorFeedbackType())
+                    for (choice in option.options) {
+                        SettingsRadioRow(
+                            choice.label,
+                            selected = options[option.id] == choice.value,
+                            enabled = enabled,
+                            supportingText = null,
+                            onClick = { onChooseOption(option.id, choice.value) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConnectorAuthorizationAccount(label: String?) {
+    if (label != null)
+        Text(
+            label,
+            style = connectorFeedbackType(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+}
+
+@Composable
+internal fun ConnectorInput(
+    label: String,
+    state: TextFieldState,
+    readOnly: Boolean,
+    modifier: Modifier = Modifier,
+    secret: Boolean = false,
+    placeholder: String? = null,
+    supportingText: String? = null,
+    reserveSupportingSpace: Boolean = false,
+    supportingReferences: List<String> = emptyList(),
+    isError: Boolean = false,
+) {
+    val placeholderContent: (@Composable () -> Unit)? = placeholder?.let {
+        { Text(it, style = connectorBodyType()) }
+    }
+    val field = modifier.testTag("connector-input")
+    if (secret) {
+        OkouOutlinedSecureTextField(
+            state = state,
+            label = label,
+            modifier = field,
+            placeholder = placeholderContent,
+            supportingText = supportingText,
+            reserveSupportingSpace = reserveSupportingSpace,
+            supportingReferences = supportingReferences,
+            isError = isError,
+            inputTransformation = InputTransformation { if (readOnly) revertAllChanges() },
+            textObfuscationMode = TextObfuscationMode.Hidden,
+        )
+    } else {
+        OkouOutlinedTextField(
+            state = state,
+            label = label,
+            modifier = field,
+            readOnly = readOnly,
+            placeholder = placeholderContent,
+            supportingText = supportingText,
+            reserveSupportingSpace = reserveSupportingSpace,
+            supportingReferences = supportingReferences,
+            isError = isError,
+        )
+    }
+}

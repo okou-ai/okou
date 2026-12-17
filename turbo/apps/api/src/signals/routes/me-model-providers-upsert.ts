@@ -6,6 +6,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { badRequestMessage } from "../../lib/error";
+import { importAntigravityRefreshToken$ } from "../services/antigravity-device-auth.service";
 import { importCodexAuthJson$ } from "../services/codex-auth-json-paste-handler";
 import type { RouteEntry } from "../route-entry";
 import { userFeatureSwitchContext } from "../services/feature-switches.service";
@@ -66,6 +67,27 @@ const upsertInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return badRequestMessage(
       `Provider "${type}" requires authMethod "auth_json"`,
     );
+  }
+
+  // Antigravity subscription: local agy refresh token sync
+  if (type === "antigravity") {
+    if (!secret) {
+      return badRequestMessage(`Provider "${type}" requires a secret`);
+    }
+    const imported = await set(
+      importAntigravityRefreshToken$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        refreshToken: secret,
+        featureSwitchContext,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return "status" in imported
+      ? imported
+      : shapeAccountUpsertResult(imported.provider, imported.created);
   }
 
   // Claude Code subscription: single-secret provider

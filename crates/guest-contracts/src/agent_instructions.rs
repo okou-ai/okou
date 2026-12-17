@@ -66,7 +66,6 @@ pub struct InstructionCheck {
     /// Framework discriminator.
     pub framework: String,
     /// Observe the selected framework's canonical Memory root when Instructions can be reused.
-    #[serde(default)]
     pub check_memory_root: bool,
 }
 

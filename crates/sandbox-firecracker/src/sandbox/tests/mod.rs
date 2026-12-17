@@ -3,12 +3,13 @@ use crate::api::test_support::{MockFirecrackerApi, MockRequest, MockResponse};
 use crate::config::{RateLimiterConfig, TokenBucketConfig};
 use crate::guest_control_test_support::{mock_vsock_handshake, read_vsock_message};
 use guest_control_client::ExecOwnedCapturedOutput;
+use guest_control_client::test_support::ConnectionScope;
 use guest_control_proto::{
     ExecControlStatus, HEADER_SIZE, MSG_EXEC_CONTROL, MSG_EXEC_CONTROL_RESULT, MSG_MEMORY_SNAPSHOT,
     MSG_MEMORY_SNAPSHOT_RESULT, MSG_PONG, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MemorySnapshot,
     RawMessage,
 };
-use sandbox::{ExecTermination, ProcessControlAck};
+use sandbox::{ExecTermination, GuestStateRestoreTimezone, ProcessControlAck};
 use std::os::unix::fs::PermissionsExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -238,6 +239,28 @@ async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
 }
 
 async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream {
+    attach_mock_guest(sandbox, None).await
+}
+
+async fn attach_mock_guest_for_partial_write(sandbox: &FirecrackerSandbox) -> UnixStream {
+    use nix::sys::socket::{getsockopt, setsockopt, sockopt::SndBuf};
+
+    // Bound the host sender after listener tuning so reading a prefix of a
+    // 4 MiB frame still leaves the write in progress.
+    let scope = ConnectionScope::new(sandbox.id.clone(), |stream| {
+        setsockopt(&stream, SndBuf, &4096)?;
+        let size = getsockopt(&stream, SndBuf)?;
+        assert!(size < 64 * 1024, "unexpected host SO_SNDBUF: {size}");
+        Ok(stream)
+    })
+    .unwrap();
+    attach_mock_guest(sandbox, Some(scope)).await
+}
+
+async fn attach_mock_guest(
+    sandbox: &FirecrackerSandbox,
+    scope: Option<ConnectionScope>,
+) -> UnixStream {
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
         .path()
@@ -247,12 +270,15 @@ async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream 
     let wait_vsock_path = vsock_path.clone();
     let sandbox_id = sandbox.id.clone();
     let host_task = tokio::spawn(async move {
-        GuestControlClient::wait_for_connection_for_sandbox(
+        let connection = GuestControlClient::wait_for_connection_for_sandbox(
             &wait_vsock_path,
             Duration::from_secs(5),
             &sandbox_id,
-        )
-        .await
+        );
+        match scope {
+            Some(scope) => scope.scope(connection).await,
+            None => connection.await,
+        }
         .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;
@@ -2293,7 +2319,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 0,
                 queue_capacity: 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream chunk limit must be positive",
         ),
@@ -2302,7 +2327,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: 0,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be positive",
         ),
@@ -2311,7 +2335,6 @@ async fn start_process_output_rejects_invalid_stream_configuration() {
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes: 16,
                 queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY + 1,
-                stderr_capture_limit_bytes: None,
             },
             "process stream queue capacity must be at most 8192",
         ),
@@ -2354,7 +2377,6 @@ async fn start_process_output_accepts_maximum_queue_capacity() {
         stream_limit_bytes: 0,
         chunk_limit_bytes: 16,
         queue_capacity: ProcessOutputMode::MAX_QUEUE_CAPACITY,
-        stderr_capture_limit_bytes: None,
     };
     let request = StartProcessRequest {
         timeout_is_expected: false,
@@ -2621,7 +2643,7 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
     let request = StartAgentProcessRequest {
         timeout: Duration::from_secs(5),
         env: &[],
-        output: ProcessOutputMode::buffered(sandbox::EXEC_OUTPUT_LIMIT_1_MIB),
+        output: ProcessOutputMode::stream(),
     };
 
     let start_agent = sandbox.start_agent_process(&request);
@@ -2629,6 +2651,8 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
         let start = read_vsock_message(&mut guest).await;
         let decoded = guest_control_proto::decode_exec_start(&start.payload).unwrap();
         assert_eq!(decoded.role, guest_control_proto::ExecProcessRole::Agent);
+        assert!(matches!(decoded.stdout, ExecOutputPolicy::Stream { .. }));
+        assert_eq!(decoded.stderr, ExecOutputPolicy::Discard);
         assert!(decoded.command.is_empty());
         assert!(!decoded.sudo);
         assert!(matches!(
@@ -2649,24 +2673,7 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
     assert!(timing.ready_at >= timing.shell_started_at);
     let (process, _control) = handle.into_parts();
 
-    let payload = guest_control_proto::encode_exec_result(
-        guest_control_proto::ExecTermination::Exited { exit_code: 0 },
-        1,
-        guest_control_proto::ExecCapturedOutput::Captured {
-            bytes: b"",
-            truncated: false,
-        },
-        guest_control_proto::ExecCapturedOutput::Captured {
-            bytes: b"",
-            truncated: false,
-        },
-        "",
-    )
-    .unwrap();
-    let response =
-        guest_control_proto::encode(guest_control_proto::MSG_EXEC_RESULT, exec_seq, &payload)
-            .unwrap();
-    guest.write_all(&response).await.unwrap();
+    send_exec_exit(&mut guest, exec_seq).await;
     let exit = sandbox
         .wait_process(process, Duration::from_secs(5))
         .await
@@ -2675,6 +2682,43 @@ async fn start_agent_process_maps_to_agent_role_and_control_sink() {
         exit.termination,
         sandbox::ExecTermination::Exited { exit_code: 0 }
     );
+}
+
+#[tokio::test]
+async fn start_agent_process_preserves_diagnostic_before_ready_with_discarded_stderr() {
+    let sandbox = test_sandbox_with_state(SandboxState::Running);
+    let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+    let request = StartAgentProcessRequest {
+        timeout: Duration::from_secs(5),
+        env: &[],
+        output: ProcessOutputMode::stream(),
+    };
+
+    let fail_before_ready = async {
+        let start = read_vsock_message(&mut guest).await;
+        send_exec_started(&mut guest, start.seq, 73).await;
+        let payload = guest_control_proto::encode_exec_result(
+            guest_control_proto::ExecTermination::StartFailed,
+            1,
+            guest_control_proto::ExecCapturedOutput::Discarded,
+            guest_control_proto::ExecCapturedOutput::Discarded,
+            "bootstrap failed",
+        )
+        .unwrap();
+        let response =
+            guest_control_proto::encode(guest_control_proto::MSG_EXEC_RESULT, start.seq, &payload)
+                .unwrap();
+        guest.write_all(&response).await.unwrap();
+    };
+    let (result, ()) = tokio::join!(sandbox.start_agent_process(&request), fail_before_ready);
+    assert!(matches!(
+        result,
+        Err(SandboxError::Operation {
+            operation: SandboxOperation::StartAgentProcess,
+            reason: SandboxOperationReason::Guest,
+            message,
+        }) if message == "bootstrap failed"
+    ));
 }
 
 #[test]
@@ -2717,7 +2761,6 @@ fn process_output_stream_maps_to_supervised_stdout_only() {
         stream_limit_bytes: 123,
         chunk_limit_bytes: 45,
         queue_capacity: 7,
-        stderr_capture_limit_bytes: None,
     };
 
     assert_eq!(
@@ -2729,21 +2772,6 @@ fn process_output_stream_maps_to_supervised_stdout_only() {
     );
     assert_eq!(process_stderr_policy(output), ExecOutputPolicy::Discard);
     assert_eq!(process_stream_queue_capacity(output), Some(7));
-}
-
-#[test]
-fn process_output_stream_can_capture_stderr() {
-    let output = ProcessOutputMode::Stream {
-        stream_limit_bytes: 123,
-        chunk_limit_bytes: 45,
-        queue_capacity: 7,
-        stderr_capture_limit_bytes: Some(4096),
-    };
-
-    assert_eq!(
-        process_stderr_policy(output),
-        ExecOutputPolicy::Capture { limit_bytes: 4096 }
-    );
 }
 
 #[test]
@@ -2800,6 +2828,7 @@ async fn apply_storage_manifest_preserves_terminal_metadata() {
         run_id: "run-1",
         runtime_dir: "/run/vm0/runs/run-1",
         timeout: Duration::from_secs(5),
+        allow_concurrent_with_predecessor: false,
     };
 
     let mut timing = sandbox::StorageManifestTiming::default();
@@ -2918,12 +2947,14 @@ async fn apply_storage_manifest_pipeline_uses_single_admission_and_overlaps_next
             run_id: "run-pipe",
             runtime_dir: "/run/vm0/runs/run-pipe",
             timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
         },
         StorageManifestRequest {
             payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
             run_id: "run-pipe",
             runtime_dir: "/run/vm0/runs/run-pipe",
             timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3016,6 +3047,80 @@ async fn apply_storage_manifest_pipeline_uses_single_admission_and_overlaps_next
 }
 
 #[tokio::test]
+async fn apply_storage_manifest_pipeline_forwards_allow_concurrent_to_0x2b() {
+    let sandbox = test_sandbox_with_state(SandboxState::Running);
+    let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+
+    let requests = [
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-conc",
+            runtime_dir: "/run/vm0/runs/run-conc",
+            timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
+        },
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
+            run_id: "run-conc",
+            runtime_dir: "/run/vm0/runs/run-conc",
+            timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: true,
+        },
+    ];
+    let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+    let apply = sandbox.apply_storage_manifest_pipeline_with_timing(&requests, &mut timings);
+    let respond = async {
+        let req0 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req0.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST
+        );
+        let req1 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req1.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_CONCURRENT
+        );
+        let decoded1 =
+            guest_control_proto::decode_guest_storage_manifest_concurrent_request(&req1.payload)
+                .unwrap();
+        assert_eq!(decoded1.after_seq, req0.seq);
+
+        // Reply to batch 1 before batch 0 to verify out-of-order concurrent settlement.
+        for (seq, out) in [(req1.seq, b"conc-1"), (req0.seq, b"prim-0")] {
+            let payload = guest_control_proto::encode_guest_storage_manifest_result(
+                guest_control_proto::DecodedExecResult {
+                    termination: guest_control_proto::ExecTermination::Exited { exit_code: 0 },
+                    duration_ms: 1,
+                    stdout: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: out,
+                        truncated: false,
+                    },
+                    stderr: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: b"",
+                        truncated: false,
+                    },
+                    diagnostic: "",
+                },
+                b"",
+            )
+            .unwrap();
+            let response = guest_control_proto::encode(
+                guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                seq,
+                &payload,
+            )
+            .unwrap();
+            guest.write_all(&response).await.unwrap();
+        }
+    };
+    let (outcomes, ()) = tokio::join!(apply, respond);
+
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"prim-0");
+    assert_eq!(outcomes[1].result.as_ref().unwrap().stdout, b"conc-1");
+}
+
+#[tokio::test]
 async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_backend_crash() {
     // 1. Zero timeout on batch 1 fails validation before sending batch 0.
     {
@@ -3027,12 +3132,14 @@ async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_b
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::ZERO,
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3055,12 +3162,14 @@ async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_b
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3099,12 +3208,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-gated",
                 runtime_dir: "/run/vm0/runs/run-gated",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
                 run_id: "run-gated",
                 runtime_dir: "/run/vm0/runs/run-gated",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3190,12 +3301,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3226,12 +3339,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3419,61 +3534,64 @@ async fn restore_guest_state_preserves_fixed_request_and_terminal_metadata() {
     let sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut guest = attach_mock_shutdown_guest(&sandbox).await;
     let entropy = [0xA5; 256];
-    let request = GuestStateRestoreRequest {
-        unix_seconds: 1_778_000_000,
-        unix_nanoseconds: 123_000_000,
-        entropy: &entropy,
-        timezone: GuestStateRestoreTimezone::Required("Asia/Shanghai"),
-        instruction_check: None,
-        timeout: Duration::from_secs(5),
-    };
+    for timezone in [
+        GuestStateRestoreTimezone::None,
+        GuestStateRestoreTimezone::BestEffort("Etc/GMT+1"),
+        GuestStateRestoreTimezone::Required("Asia/Shanghai"),
+    ] {
+        let request = GuestStateRestoreRequest {
+            unix_seconds: 1_778_000_000,
+            unix_nanoseconds: 123_000_000,
+            entropy: &entropy,
+            timezone,
+            instruction_check: None,
+            timeout: Duration::from_secs(5),
+        };
 
-    let restore = sandbox.restore_guest_state(&request);
-    let respond = async {
-        let request = read_vsock_message(&mut guest).await;
-        assert_eq!(
-            request.msg_type,
-            guest_control_proto::MSG_GUEST_STATE_RESTORE
-        );
-        let decoded =
-            guest_control_proto::decode_guest_state_restore_request(&request.payload).unwrap();
-        assert_eq!(decoded.timeout_ms, 5_000);
-        assert_eq!(decoded.unix_seconds, 1_778_000_000);
-        assert_eq!(decoded.unix_nanoseconds, 123_000_000);
-        assert_eq!(decoded.entropy, entropy);
-        assert_eq!(
-            decoded.timezone,
-            guest_control_proto::GuestStateRestoreTimezone::Required("Asia/Shanghai")
-        );
+        let restore = sandbox.restore_guest_state(&request);
+        let respond = async {
+            let request = read_vsock_message(&mut guest).await;
+            assert_eq!(
+                request.msg_type,
+                guest_control_proto::MSG_GUEST_STATE_RESTORE
+            );
+            let decoded =
+                guest_control_proto::decode_guest_state_restore_request(&request.payload).unwrap();
+            assert_eq!(decoded.timeout_ms, 5_000);
+            assert_eq!(decoded.unix_seconds, 1_778_000_000);
+            assert_eq!(decoded.unix_nanoseconds, 123_000_000);
+            assert_eq!(decoded.entropy, entropy);
+            assert_eq!(decoded.timezone, timezone);
 
-        let payload = guest_control_proto::encode_guest_state_restore_result(
-            guest_control_proto::ExecTermination::WaitFailed,
-            19,
-            guest_control_proto::ExecCapturedOutput::Captured {
-                bytes: b"err",
-                truncated: true,
-            },
-            "containment cleanup failed",
-        )
-        .unwrap();
-        let response = guest_control_proto::encode(
-            guest_control_proto::MSG_GUEST_STATE_RESTORE_RESULT,
-            request.seq,
-            &payload,
-        )
-        .unwrap();
-        guest.write_all(&response).await.unwrap();
-    };
-    let (result, ()) = tokio::join!(restore, respond);
-    let result = result.unwrap();
+            let payload = guest_control_proto::encode_guest_state_restore_result(
+                guest_control_proto::ExecTermination::WaitFailed,
+                19,
+                guest_control_proto::ExecCapturedOutput::Captured {
+                    bytes: b"err",
+                    truncated: true,
+                },
+                "containment cleanup failed",
+            )
+            .unwrap();
+            let response = guest_control_proto::encode(
+                guest_control_proto::MSG_GUEST_STATE_RESTORE_RESULT,
+                request.seq,
+                &payload,
+            )
+            .unwrap();
+            guest.write_all(&response).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(restore, respond);
+        let result = result.unwrap();
 
-    assert_eq!(result.termination, ExecTermination::WaitFailed);
-    assert_eq!(result.guest_duration_ms, Some(19));
-    assert!(result.stdout.is_empty());
-    assert_eq!(result.stderr, b"err");
-    assert!(!result.stdout_truncated);
-    assert!(result.stderr_truncated);
-    assert_eq!(result.diagnostic, "containment cleanup failed");
+        assert_eq!(result.termination, ExecTermination::WaitFailed);
+        assert_eq!(result.guest_duration_ms, Some(19));
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, b"err");
+        assert!(!result.stdout_truncated);
+        assert!(result.stderr_truncated);
+        assert_eq!(result.diagnostic, "containment cleanup failed");
+    }
 }
 
 #[test]
@@ -5860,6 +5978,7 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
     let guard = tracing::subscriber::set_default(subscriber);
     tracing::callsite::rebuild_interest_cache();
     tokio::time::pause();
+    let started_at = Instant::now();
     let wait = wait_for_balloon_with_optional_handoff(
         &client,
         target_mib,
@@ -5883,23 +6002,42 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
         &snapshot.encode_payload(),
     )
     .unwrap();
-    guest_stream.write_all(&response).await.unwrap();
     tokio::time::resume();
+    guest_stream.write_all(&response).await.unwrap();
     wait_for_balloon_sample_count(wait.as_mut(), &captured, 3).await;
     tokio::time::pause();
-    tokio::time::advance(BALLOON_SETTLE_PROGRESS_GRACE - probe_delay).await;
+    // Anchor the final jump to `started_at` and inspect the paused deadline
+    // synchronously so wall-clock time spent on resumed Unix-socket I/O does
+    // not overshoot the fixed 10s settle schedule.
+    let expected_settle_timeout = BALLOON_SETTLE_INITIAL_TIMEOUT + BALLOON_SETTLE_PROGRESS_GRACE;
+    let expected_deadline = started_at + expected_settle_timeout;
+    let Some(remaining_to_deadline) = expected_deadline.checked_duration_since(Instant::now())
+    else {
+        tokio::time::resume();
+        panic!("fresh-probe I/O overhead exceeded the remaining progress grace");
+    };
+    tokio::time::advance(remaining_to_deadline).await;
+    let poll = futures_util::poll!(wait.as_mut());
     tokio::time::resume();
-
-    let outcome = wait.await;
     drop(guard);
-    let BalloonSettleWaitResult::Settled(outcome) = outcome else {
-        panic!("unexpected handoff");
+
+    let outcome = match poll {
+        std::task::Poll::Ready(BalloonSettleWaitResult::Settled(outcome)) => outcome,
+        std::task::Poll::Ready(BalloonSettleWaitResult::Handoff) => panic!("unexpected handoff"),
+        std::task::Poll::Ready(BalloonSettleWaitResult::AdmissionClosed) => {
+            panic!("unexpected admission close")
+        }
+        std::task::Poll::Pending => {
+            panic!("balloon wait did not expire at the fixed 10s settle deadline")
+        }
     };
     let diagnostics = expect_severe_memory_retention(outcome.park_outcome);
-    assert!(
-        (10_000..=10_010).contains(&diagnostics.elapsed_ms),
+    assert_eq!(
+        diagnostics.elapsed_ms,
+        duration_ms(expected_settle_timeout),
         "diagnostics={diagnostics:#?}"
     );
+    assert_eq!(diagnostics.sample_count, 3, "diagnostics={diagnostics:#?}");
     assert_eq!(
         diagnostics.progress_extension_blocker,
         Some("actual_not_progressing")
@@ -5916,7 +6054,10 @@ async fn fresh_guest_memory_probe_time_is_charged_to_the_fixed_settle_schedule()
         .expect("remaining grace field")
         .parse::<u64>()
         .unwrap();
-    assert!(remaining_grace_ms <= 4500, "event={grace:#?}");
+    assert!(
+        remaining_grace_ms <= duration_ms(BALLOON_SETTLE_PROGRESS_GRACE - probe_delay),
+        "event={grace:#?}"
+    );
 }
 
 #[tokio::test]

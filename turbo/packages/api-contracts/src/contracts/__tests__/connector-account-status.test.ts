@@ -46,6 +46,7 @@ function payloads(target: ConnectorAccountTarget, setup: object) {
     mcp: {
       target,
       connectionId,
+      ...(target.kind === "builtin" ? { server: "example" } : {}),
       slug: "example",
       displayName: "Example",
       transport: "streamable-http",

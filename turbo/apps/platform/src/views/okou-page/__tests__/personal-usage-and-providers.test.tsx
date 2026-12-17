@@ -747,3 +747,138 @@ test("ChatGPT fallback usage in Models omits rings for hourly and daily resets w
     weeklyRow.queryByRole("progressbar", { name: /5h remaining/u }),
   ).toBeNull();
 });
+
+test("Claude model-scoped weekly ring renders compact initial and tooltip details in Models settings", async () => {
+  mockNow(new Date(march), context.signal);
+  const resetAt = "2026-03-26T09:00:00Z";
+  const claude = personalAccount("Claude", 1, {
+    subscriptionUsage: {
+      fiveHour: usageWindow(88, 18_000),
+      weekly: usageWindow(76, 604_800),
+      modelWindows: [
+        {
+          key: "fable",
+          label: "Fable",
+          ...usageWindow(35, 604_800),
+          resetAt,
+        },
+      ],
+    },
+  });
+  context.mocks.data.personalModelProviders([claude]);
+  await models();
+  const section = await providerGroup("Claude");
+  await section.findByText("member1@example.test");
+
+  const row = within(section.getByTestId("oauth-account-" + claude.id));
+  const fiveHourRing = row.getByRole("progressbar", { name: /5h remaining/u });
+  const weekRing = row.getByRole("progressbar", { name: /Week remaining/u });
+  const fableRing = row.getByRole("progressbar", {
+    name: /Fable weekly remaining/u,
+  });
+
+  expect(fiveHourRing).toHaveAttribute("aria-valuenow", "88");
+  expect(fiveHourRing).toHaveTextContent("5h");
+  expect(weekRing).toHaveAttribute("aria-valuenow", "76");
+  expect(weekRing).toHaveTextContent("W");
+  expect(fableRing).toHaveAttribute("aria-valuenow", "35");
+  expect(fableRing).toHaveTextContent("F");
+
+  fableRing.focus();
+  await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
+  await expect(screen.findByText("35% left")).resolves.toBeInTheDocument();
+});
+
+test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped rings to zero in Models settings", async () => {
+  mockNow(new Date(march), context.signal);
+  const weeklyReset = "2026-03-26T09:00:00Z";
+  const claude = personalAccount("Claude", 1, {
+    subscriptionUsage: {
+      fiveHour: usageWindow(80, 18_000),
+      weekly: { ...usageWindow(0, 604_800), resetAt: weeklyReset },
+      modelWindows: [
+        {
+          key: "fable",
+          label: "Fable",
+          ...usageWindow(45, 604_800),
+        },
+      ],
+    },
+  });
+  context.mocks.data.personalModelProviders([claude]);
+  await models();
+  const section = await providerGroup("Claude");
+  await section.findByText("member1@example.test");
+
+  const row = within(section.getByTestId("oauth-account-" + claude.id));
+  const fiveHourRing = row.getByRole("progressbar", { name: /5h remaining/u });
+  const weekRing = row.getByRole("progressbar", { name: /Week remaining/u });
+  const fableRing = row.getByRole("progressbar", {
+    name: /Fable weekly remaining/u,
+  });
+
+  expect(fiveHourRing).toHaveAttribute("aria-valuenow", "0");
+  expect(weekRing).toHaveAttribute("aria-valuenow", "0");
+  expect(fableRing).toHaveAttribute("aria-valuenow", "0");
+
+  fableRing.focus();
+  await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
+  await expect(screen.findByText("0% left")).resolves.toBeInTheDocument();
+});
+
+test("Hidden subscription accounts omit the account name line while preserving status, plan, usage rings, and actions", async () => {
+  mockNow(new Date(march), context.signal);
+  const hidden = personalAccount("ChatGPT", 1, {
+    accountEmail: null,
+    workspaceName: null,
+    planType: "pro",
+    isActive: false,
+    subscriptionUsage: {
+      fiveHour: usageWindow(75, 18_000),
+      weekly: usageWindow(50, 604_800),
+    },
+  });
+  const active = personalAccount("ChatGPT", 2, {
+    isActive: true,
+    subscriptionUsage: {
+      fiveHour: usageWindow(90, 18_000),
+      weekly: usageWindow(80, 604_800),
+    },
+  });
+  context.mocks.data.personalModelProviders([hidden, active]);
+  await models();
+
+  const codex = await providerGroup("ChatGPT (Codex)");
+  await codex.findByText("member2@example.test");
+  const hiddenRow = within(codex.getByTestId("oauth-account-" + hidden.id));
+
+  expect(hiddenRow.queryByText(/Account \d+/u)).toBeNull();
+  expect(hiddenRow.getByText("Connected")).toBeInTheDocument();
+  expect(hiddenRow.getByText("Pro")).toBeInTheDocument();
+  expect(
+    hiddenRow.getByRole("progressbar", { name: /5h remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "75");
+
+  const activateButton = hiddenRow.getByLabelText("Use: Account 2", {
+    selector: "button",
+  });
+  expect(activateButton).toHaveAttribute("aria-pressed", "false");
+  activateButton.focus();
+  await expect(screen.findByText("Use")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Use: Account 2")).toBeNull();
+
+  click(hiddenRow.getByLabelText("More options", { selector: "button" }));
+  click(
+    await within(await screen.findByRole("menu")).findByText(
+      "Disconnect account",
+      { exact: true },
+    ),
+  );
+  const disconnectDialog = within(
+    await screen.findByRole("dialog", { name: "Disconnect ChatGPT (Codex)?" }),
+  );
+  expect(
+    disconnectDialog.getByText("Disconnect ChatGPT (Codex)?"),
+  ).toBeInTheDocument();
+  expect(disconnectDialog.queryByText(/Account \d+/u)).toBeNull();
+});

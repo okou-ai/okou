@@ -220,3 +220,206 @@ async fn heartbeat_loss_cancels_startup_and_voice_download() {
     assert!(started.is_closed());
     assert!(download.is_closed());
 }
+
+#[tokio::test]
+async fn secondary_notifications_only_publish_related_live_metadata() {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let root = "11111111-1111-4111-8111-111111111111";
+    let child = "22222222-2222-4222-8222-222222222222";
+    let other = "33333333-3333-4333-8333-333333333333";
+    let mut echo = tokio::process::Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(echo.stdout.take().unwrap()).lines();
+    let mut state = CodexNotificationState {
+        progress: live_progress::LiveProgress::new(echo),
+        ..Default::default()
+    };
+    let mut observe = |method: &str, params: Value| {
+        let prepared = prepare_notification_ingest(
+            ServerNotification {
+                method: method.to_owned(),
+                params: Some(params),
+            },
+            true,
+            root,
+            "root-turn",
+            &mut state,
+        )
+        .unwrap();
+        if prepared.events.is_empty() {
+            assert!(!prepared.active_input_ready);
+        } else {
+            assert_eq!(prepared.events.len(), 1);
+            assert!(
+                prepared.events[0]["item"]["type"] == "sub_agent_activity"
+                    || prepared.events[0]["type"] == "turn.plan.updated"
+            );
+            assert_eq!(prepared.events[0]["thread_id"], root);
+        }
+        assert!(prepared.terminal_exit_code.is_none());
+        assert!(prepared.output_item_start.is_none());
+    };
+    observe(
+        "thread/started",
+        json!({"thread":{"id":other,"agentNickname":"Unrelated"}}),
+    );
+    observe(
+        "turn/started",
+        json!({"threadId":other,"turn":{"id":"other"}}),
+    );
+    observe("turn/started", json!({"threadId":child,"turn":{"id":"a"}}));
+    observe(
+        "thread/started",
+        json!({"thread":{"id":child,"parentThreadId":root,
+        "agentNickname":"Ada","agentRole":"reviewer","preview":"private"}}),
+    );
+    observe(
+        "item/started",
+        json!({"threadId":child,"turnId":"a","item":{
+        "id":"cmd","type":"commandExecution","command":"private"}}),
+    );
+    async fn next(lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>) -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(3), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+    let active = next(&mut lines).await;
+    assert!(active.get("plan").is_none());
+    assert_eq!(
+        active["subagents"],
+        json!([{"id":0,"name":"Ada","task":"reviewer","status":"running",
+        "activity":"command","elapsed":active["subagents"][0]["elapsed"]}])
+    );
+    let steps = json!([
+        {"step":"Read","status":"completed"},
+        {"step":"Review","status":"inProgress"},
+        {"step":"Verify","status":"pending"}
+    ]);
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn",
+        "explanation":"private","plan":steps}),
+    );
+    let planned = next(&mut lines).await;
+    assert_eq!(planned["plan"], json!({"steps":steps,"truncated":false}));
+    assert_eq!(planned["subagents"][0]["activity"], "command");
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":child,"turnId":"a","plan":[]}),
+    );
+    observe(
+        "turn/completed",
+        json!({"threadId":child,"turn":{"id":"a","status":"failed"}}),
+    );
+    let failed = next(&mut lines).await;
+    assert_eq!(failed["plan"], planned["plan"]);
+    assert_eq!(failed["subagents"][0]["status"], "failed");
+    assert!(failed["subagents"][0]["activity"].is_null());
+    observe("turn/started", json!({"threadId":child,"turn":{"id":"b"}}));
+    observe(
+        "turn/completed",
+        json!({"threadId":child,"turn":{"id":"a","status":"completed"}}),
+    );
+    // Parent and child notifications are delivered by separate listeners.
+    observe(
+        "item/completed",
+        json!({"threadId":root,"turnId":"root-turn","completedAtMs":99,
+        "item":{"id":"subagent-completed-a","type":"subAgentActivity","kind":"completed",
+        "agentThreadId":child,"agentPath":"/root/reviewer"}}),
+    );
+    observe(
+        "item/started",
+        json!({"threadId":child,"turnId":"b","item":{"id":"edit","type":"fileChange"}}),
+    );
+    let resumed = next(&mut lines).await;
+    assert_eq!(resumed["subagents"][0]["activity"], "editing");
+    assert_eq!(resumed["subagents"][0]["status"], "running");
+    assert_eq!(resumed["subagents"].as_array().unwrap().len(), 1);
+    observe(
+        "item/completed",
+        json!({"threadId":root,"turnId":"root-turn","completedAtMs":100,
+        "item":{"id":"spawn","type":"subAgentActivity","kind":"started",
+        "agentThreadId":other,"agentPath":"/root/inspect"}}),
+    );
+    let announced = next(&mut lines).await;
+    assert_eq!(announced["subagents"][1]["task"], "inspect");
+    assert_eq!(announced["subagents"][1]["name"], Value::Null);
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn","plan":[
+        {"step":"界".repeat(300),"status":"completed"}]}),
+    );
+    let replaced = next(&mut lines).await;
+    assert_eq!(
+        replaced["plan"],
+        json!({"steps":[{"step":"界".repeat(256),"status":"completed"}],"truncated":true})
+    );
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn","plan":[]}),
+    );
+    let cleared = next(&mut lines).await;
+    assert_eq!(cleared["plan"], json!({"steps":[],"truncated":false}));
+    assert_eq!(cleared["subagents"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn image_delivery_is_limited_to_native_web_runs() {
+    for (integration, enabled, expected) in [
+        ("web", "true", true),
+        ("slack", "true", false),
+        ("web", "false", false),
+        ("", "true", false),
+    ] {
+        let env = HashMap::from([
+            (
+                "OKOU_CURRENT_INTEGRATION".to_string(),
+                integration.to_string(),
+            ),
+            (
+                crate::cli::ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.to_string(),
+                enabled.to_string(),
+            ),
+        ]);
+        let runtime =
+            crate::cli::tests::runtime_for_command_test(Framework::Codex, "prompt", "", &env);
+        assert_eq!(
+            ImageUploadReminder::for_turn(&runtime) == ImageUploadReminder::AwaitingImage,
+            expected
+        );
+    }
+}
+
+#[test]
+fn image_reminder_requires_a_saved_image_in_the_active_thread() {
+    let root = "11111111-1111-4111-8111-111111111111";
+    let child = "22222222-2222-4222-8222-222222222222";
+    let mut state = CodexNotificationState {
+        image_upload: ImageUploadReminder::AwaitingImage,
+        ..Default::default()
+    };
+    for (thread, status, path) in [
+        (child, "completed", Some("/tmp/subagent.png")),
+        (root, "failed", Some("/tmp/failed.png")),
+        (root, "completed", None),
+    ] {
+        let notification = ServerNotification {
+            method: "item/completed".to_owned(),
+            params: Some(json!({
+                "threadId": thread, "turnId": "turn", "completedAtMs": 123,
+                "item": {"type":"imageGeneration", "id":"image", "status":status, "savedPath":path}
+            })),
+        };
+        prepare_notification_ingest(notification, true, root, "turn", &mut state).unwrap();
+        assert!(state.image_upload == ImageUploadReminder::AwaitingImage);
+    }
+}

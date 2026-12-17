@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.2.0...ably-subscriber-v2.2.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
 ## [2.2.0](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.1.0...ably-subscriber-v2.2.0) (2026-12-13)
 
 

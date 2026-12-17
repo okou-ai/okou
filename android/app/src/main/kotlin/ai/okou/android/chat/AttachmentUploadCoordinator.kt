@@ -48,6 +48,7 @@ internal class AttachmentUploadCoordinator(
     private class Work(val connection: ChatComposerOwner.Connection?, val job: Job)
 
     private val jobs = mutableMapOf<String, Work>()
+    private val activeRetainers = mutableMapOf<String, Any>()
     private val slots = Semaphore(2)
 
     fun file(key: String): File =
@@ -67,7 +68,7 @@ internal class AttachmentUploadCoordinator(
     fun retry(connection: ChatComposerOwner.Connection, attachment: DraftChatAttachment) {
         val key = attachment.key
         if (!connection.canUseRemote() || key in jobs) return
-        if (attachment.failure != AttachmentFailure.UploadFailed) return
+        if (!attachment.canRetryUpload) return
         val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
         start(connection, reset)
     }
@@ -89,42 +90,81 @@ internal class AttachmentUploadCoordinator(
         }
     }
 
-    fun stage(attachment: DraftChatAttachment, source: Uri) {
+    fun stage(
+        attachment: DraftChatAttachment,
+        source: Uri,
+        permissionRetainer: Any? = null,
+        sniffStagedImage: Boolean = false,
+    ) =
+        stage(attachment, permissionRetainer, sniffStagedImage) { file ->
+            store.contentResolver.stageChatAttachment(source, file)
+        }
+
+    fun stageVoice(attachment: DraftChatAttachment, wav: ByteArray) =
+        stage(attachment, null, false) { file -> stageChatAttachment(file) { wav.inputStream() } }
+
+    private fun stage(
+        attachment: DraftChatAttachment,
+        permissionRetainer: Any?,
+        sniffStagedImage: Boolean,
+        copy: suspend (File) -> Long,
+    ) {
         val key = attachment.key
         if (attachment.reference != null || attachment.failure != null || key in jobs) return
         val job =
             localScope.launch(start = CoroutineStart.LAZY) {
                 val self = checkNotNull(currentCoroutineContext()[Job])
                 fun active() = jobs[key]?.job === self
+                // Keep platform URI grant objects (such as IME InputContentInfo) strongly
+                // reachable until the bounded local copy completes.
+                if (permissionRetainer != null) activeRetainers[key] = permissionRetainer
                 try {
                     var stagedForUpload: DraftChatAttachment? = null
                     try {
                         val file = file(key)
-                        val size = slots.withPermit {
-                            if (!active()) return@launch
-                            store.contentResolver.stageChatAttachment(source, file)
-                        }
+                        if (!active()) return@launch
+                        val size =
+                            try {
+                                copy(file)
+                            } finally {
+                                activeRetainers.remove(key)
+                            }
                         if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
                         if (!active()) return@launch
+                        val finalized =
+                            withContext(Dispatchers.IO) {
+                                finalizeStagedAttachment(attachment, file, size, sniffStagedImage)
+                            }
+                        if (!active()) return@launch
                         stagedForUpload =
-                            updateAttachment(null, key) { it.copy(staged = true, size = size) }
+                            updateAttachment(null, key) {
+                                it.copy(
+                                    staged = true,
+                                    size = finalized.size,
+                                    contentType = finalized.contentType,
+                                    filename = finalized.filename,
+                                )
+                            }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         if (active()) {
-                            updateAttachment(null, key) {
-                                it.copy(
-                                    failure =
-                                        when (error) {
-                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
-                                            is AttachmentSourceUnavailable ->
-                                                AttachmentFailure.SourceUnavailable
-                                            else -> AttachmentFailure.UploadFailed
-                                        },
-                                )
-                            }
+                            val _ =
+                                updateAttachment(null, key) {
+                                    it.copy(
+                                        failure =
+                                            when (error) {
+                                                is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                                is AttachmentSourceUnavailable ->
+                                                    AttachmentFailure.SourceUnavailable
+                                                else -> AttachmentFailure.UploadFailed
+                                            },
+                                    )
+                                }
+                            uploadConnection()?.let { report(it, error) }
                         }
                     } finally {
+                        activeRetainers.remove(key)
                         if (jobs[key]?.job === self) {
                             jobs.remove(key)
                         }
@@ -144,7 +184,13 @@ internal class AttachmentUploadCoordinator(
         connection: ChatComposerOwner.Connection,
         attachment: DraftChatAttachment,
         source: Uri? = null,
+        permissionRetainer: Any? = null,
+        sniffStagedImage: Boolean = false,
     ) {
+        if (source != null) {
+            stage(attachment, source, permissionRetainer, sniffStagedImage)
+            return
+        }
         val service = connection.service.attachmentService ?: return
         val key = attachment.key
         if (attachment.reference != null || attachment.failure != null || key in jobs) return
@@ -154,23 +200,31 @@ internal class AttachmentUploadCoordinator(
                 fun current() = jobs[key]?.job === self && connection.current()
                 try {
                     val file = file(key)
-                    val size = slots.withPermit {
-                        if (!current()) return@launch
-                        when {
-                            source != null ->
-                                store.contentResolver.stageChatAttachment(source, file)
-                            else ->
-                                withContext(Dispatchers.IO) {
-                                    if (!file.isFile) throw AttachmentSourceUnavailable()
-                                    file.length()
-                                }
+                    if (!current()) return@launch
+                    val size =
+                        withContext(Dispatchers.IO) {
+                            if (!file.isFile) throw AttachmentSourceUnavailable()
+                            file.length()
                         }
-                    }
                     if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
                     if (!current()) return@launch
                     val staged =
-                        updateAttachment(connection, key) { it.copy(staged = true, size = size) }
-                            ?: return@launch
+                        if (attachment.staged && attachment.size == size) attachment
+                        else {
+                            val finalized =
+                                withContext(Dispatchers.IO) {
+                                    finalizeStagedAttachment(attachment, file, size)
+                                }
+                            if (!current()) return@launch
+                            updateAttachment(connection, key) {
+                                it.copy(
+                                    staged = true,
+                                    size = finalized.size,
+                                    contentType = finalized.contentType,
+                                    filename = finalized.filename,
+                                )
+                            } ?: return@launch
+                        }
                     val progress = MutableStateFlow<Int?>(null)
                     val observer = launch {
                         progress.collect { if (current()) setProgress(key, it) }
@@ -188,10 +242,16 @@ internal class AttachmentUploadCoordinator(
                                             else ((bytes.coerceIn(0, size) * 100) / size).toInt()
                                     }
                                 }
-                                if (current())
-                                    updateAttachment(connection, key) {
-                                        it.copy(reference = reference)
-                                    }
+                                if (current()) {
+                                    val _ =
+                                        updateAttachment(connection, key) {
+                                            it.copy(
+                                                reference =
+                                                    if (staged.voice) voiceReference(reference.id)
+                                                    else reference,
+                                            )
+                                        }
+                                }
                                 break
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -209,17 +269,18 @@ internal class AttachmentUploadCoordinator(
                     throw cancelled
                 } catch (error: Exception) {
                     if (current()) {
-                        updateAttachment(connection, key) {
-                            it.copy(
-                                failure =
-                                    when (error) {
-                                        is AttachmentTooLarge -> AttachmentFailure.TooLarge
-                                        is AttachmentSourceUnavailable ->
-                                            AttachmentFailure.SourceUnavailable
-                                        else -> AttachmentFailure.UploadFailed
-                                    },
-                            )
-                        }
+                        val _ =
+                            updateAttachment(connection, key) {
+                                it.copy(
+                                    failure =
+                                        when (error) {
+                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                            is AttachmentSourceUnavailable ->
+                                                AttachmentFailure.SourceUnavailable
+                                            else -> AttachmentFailure.UploadFailed
+                                        },
+                                )
+                            }
                         report(connection, error)
                     }
                 } finally {

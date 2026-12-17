@@ -3,6 +3,7 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { command, computed, type Computed } from "ccstate";
+import { sandboxNodeSources } from "./run-execution-defaults";
 import { generateOkouToken } from "../auth/tokens";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { ThreadContext } from "./thread-context.signals";
@@ -13,7 +14,9 @@ interface OkouTokenInput {
   readonly runId: string;
   readonly orgId: string;
   readonly featureOverrides: FeatureSwitchContext["overrides"];
-  readonly options: Parameters<typeof generateOkouToken>[4];
+  readonly options: NonNullable<Parameters<typeof generateOkouToken>[4]> & {
+    readonly nodeAccess: boolean;
+  };
 }
 
 /** Capture token facts from the owning picked-event graph before signing. */
@@ -41,13 +44,12 @@ export function createOkouTokenInputSignals(
           : [];
       }),
     );
-    const { mcpConnectorSlugs, connectorSourceIdBySlug } =
-      snapshot.storedConnectorMetadataContext;
     const builtinConnectorSourceIds = Object.fromEntries(
-      mcpConnectorSlugs.flatMap((connectorSlug) => {
-        const sourceId = connectorSourceIdBySlug[connectorSlug];
-        return sourceId === undefined ? [] : [[connectorSlug, sourceId]];
-      }),
+      (snapshot.storedConnectorSnapshot?.bindingSets ?? []).flatMap(
+        ({ isMcp, connectorSlug, account }) => {
+          return isMcp ? [[connectorSlug, account.connectorId] as const] : [];
+        },
+      ),
     );
     return {
       userId: bootstrap.userId,
@@ -56,6 +58,13 @@ export function createOkouTokenInputSignals(
       featureOverrides: features.overrides,
       options: {
         chatThreadId: event.chatThreadId,
+        // A queued child can outlive its parent. Only a verified server-side
+        // receipt may carry the parent's access into a new agent Run.
+        nodeAccess:
+          event.contextType === "agent_run"
+            ? event.sourceNodeAccess === true
+            : event.contextType !== null &&
+              sandboxNodeSources.includes(event.contextType),
         personalExecution: true,
         ...(event.contextType === "proactive"
           ? { dataSearchEnabled: false }

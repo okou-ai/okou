@@ -5,10 +5,8 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGran
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.ConversationMessage
@@ -35,6 +33,8 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
@@ -302,13 +302,13 @@ class FormAndChoiceControlsTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun connectorRenameKeepsNewerInFlightEditsOpenAndRadioChoiceRowsUseStateForegrounds() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             val releaseRename = CountDownLatch(1)
             fixture.renameReplyGate = releaseRename
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {
@@ -410,7 +410,7 @@ class FormAndChoiceControlsTest {
     fun connectorAuthorizationMultipleMethodsUseSharedRadioRows() {
         ConnectorApiFixture().use { fixture ->
             val model = ConnectorModel(fixture.service, authorized = { true }, sessionFailure = {})
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val detail =
                 ConnectorServiceDetail(
                     entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
@@ -476,7 +476,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun firstInputDestinationSheetUsesSharedChoiceRowsWithoutFocusingInTouchMode() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val projects =
             listOf(
                 ConfirmedProject("p-1", "Roadmap", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
@@ -548,7 +548,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val activeEmail = "personal.account@example.test"
         val active =
             RecoverySubscriptionsSubscriptionsItem(
@@ -782,7 +782,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun settingsSwitchRowRestoresRowIndicationAndConversationTextActionStaysTransparentOnHoverAndFocus() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
         val checked = mutableStateOf(false)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -891,7 +891,7 @@ class FormAndChoiceControlsTest {
                                     find = null,
                                 )
                             }
-                            ChatSkeletonBlock(
+                            OkouSkeletonBlock(
                                 Modifier.width(120.dp).height(16.dp).testTag("chat_skeleton"),
                             )
                             Box(Modifier.testTag("settings_skeleton")) {
@@ -930,7 +930,7 @@ class FormAndChoiceControlsTest {
                 WorkspaceToolFilterButton(
                     active = false,
                     stateDescription = "All",
-                    contentDescription = R.string.workflow_scope_filter,
+                    contentDescription = WorkflowsR.string.workflow_scope_filter,
                     testTag = "test_tool_filter",
                     onMenuOpened = {},
                     enabled = enabled,
@@ -960,7 +960,7 @@ class FormAndChoiceControlsTest {
                     Column {
                         SettingsRow(
                             title = "Disabled choice",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Choice value",
                             supportingText = "Choice detail",
                             modifier = Modifier.testTag("disabled_choice"),
@@ -969,14 +969,14 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsSwitchRow(
                             title = "Disabled switch",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             checked = true,
                             onCheckedChange = null,
                             supportingText = "Switch detail",
                         )
                         SettingsRow(
                             title = "Read-only info",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Info value",
                         )
                     }
@@ -1030,13 +1030,13 @@ class FormAndChoiceControlsTest {
                         val fallback = androidx.compose.runtime.remember { FocusRequester() }
                         SettingsRow(
                             title = "Image generation",
-                            leading = { SettingsIcon(R.drawable.ic_image) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_image) },
                             modifier = Modifier.focusRequester(fallback),
                             onClick = {},
                         )
                         SettingsPickerRow(
                             title = "Image model",
-                            leading = { SettingsIcon(R.drawable.ic_memory) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
                             value = "Model",
                             enabled = enabled.value,
                             fallbackFocus = fallback,
@@ -1057,7 +1057,7 @@ class FormAndChoiceControlsTest {
     @Test
     fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() {
         val input = InstrumentationRegistry.getInstrumentation()
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         input.setInTouchMode(false)
         try {
             val pending = mutableStateOf(false)
@@ -1120,6 +1120,48 @@ class FormAndChoiceControlsTest {
             assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
             confirm.performMouseInput { moveTo(center) }
             assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val enabled = mutableStateOf(true)
+            var calls = 0
+            val colors = lightColorScheme(error = Color(0xFFB3261E))
+            compose.setContent {
+                MaterialTheme(colorScheme = colors) {
+                    OkouActionButton(
+                        label = "Decline",
+                        onClick = { calls++ },
+                        enabled = enabled.value,
+                        treatment = OkouActionTreatment.Outline,
+                        retainDisabledFocus = true,
+                        destructive = true,
+                    )
+                }
+            }
+            val button = compose.onNodeWithText("Decline")
+            assertEquals(colors.error, textColor("Decline"))
+            button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            button.performClick()
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = false
+            }
+            button.assertIsNotEnabled().assertIsFocused()
+            button.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = true
+            }
+            button.assertIsEnabled().assertIsFocused().performClick()
+            compose.runOnIdle { assertEquals(2, calls) }
         } finally {
             input.resetInTouchMode()
         }

@@ -1,5 +1,210 @@
 # Changelog
 
+## [0.136.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.1...guest-agent-v0.136.0) (2026-12-17)
+
+
+### Features
+
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
+## [0.135.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.0...guest-agent-v0.135.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **guest-agent:** remind codex to upload native images on web ([#57335](https://github.com/okou-ai/okou/issues/57335)) ([80aa78e](https://github.com/okou-ai/okou/commit/80aa78e4a8d1a6e4c0d1fefed220b1d689b986fe))
+
+## [0.135.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.134.1...guest-agent-v0.135.0) (2026-12-17)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+* **guest-agent:** enable bounded claude code background tasks ([#56881](https://github.com/okou-ai/okou/issues/56881)) ([ef54eca](https://github.com/okou-ai/okou/commit/ef54ecaf8bcba1e63f1cb52199ae242ce895d33c))
+* report live antigravity subagents and plans in the thinking popover ([#56804](https://github.com/okou-ai/okou/issues/56804)) ([bc5b776](https://github.com/okou-ai/okou/commit/bc5b7767da92065f5df532352dc8c1069edc462d))
+* report live claude code subagents and plans in the thinking popover ([#56773](https://github.com/okou-ai/okou/issues/56773)) ([5d7bb6e](https://github.com/okou-ai/okou/commit/5d7bb6e079cf4734fbad15c15b6bfaa69595a78f))
+* **runner:** copy native session files intact on demand ([#57072](https://github.com/okou-ai/okou/issues/57072)) ([5e7da56](https://github.com/okou-ai/okou/commit/5e7da5616a8b6bae4de64b78c8885f8a4699b824))
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+* show live codex plans and subagents in the thinking popover ([#56764](https://github.com/okou-ai/okou/issues/56764)) ([2a24e8e](https://github.com/okou-ai/okou/commit/2a24e8eacafa29957453a19a7f10b1272db2a9c3))
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+* **guest-agent:** disable claude code background tasks again ([#57134](https://github.com/okou-ai/okou/issues/57134)) ([585236f](https://github.com/okou-ai/okou/commit/585236ffb8d6b4fbc46eb584d9bd338a00e7444a))
+* **guest-agent:** recover malformed pi history before launch ([#56718](https://github.com/okou-ai/okou/issues/56718)) ([088f81d](https://github.com/okou-ai/okou/commit/088f81dea991894416f608cdb06399e6f0b64abf))
+* **guest-agent:** recover thread history when native continuation starts fresh ([#57106](https://github.com/okou-ai/okou/issues/57106)) ([2731e6c](https://github.com/okou-ai/okou/commit/2731e6c3e6a6db81aa5697c0aec4430f08619f28))
+
+
+### Refactoring
+
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+* simplify running-sandbox subscription usage collection and shared guest probes ([#56900](https://github.com/okou-ai/okou/issues/56900)) ([e11e666](https://github.com/okou-ai/okou/commit/e11e6667c3abab3e3edb925e361557f9cbbd4d26))
+
+
+### Performance Improvements
+
+* **guest-agent:** bound tool result copies during activity projection ([#56551](https://github.com/okou-ai/okou/issues/56551)) ([0617238](https://github.com/okou-ai/okou/commit/06172386c7eb4c88dc6e2e47cccd4802ea178645))
+
+## [0.134.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.134.0...guest-agent-v0.134.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+
+## [0.134.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.133.0...guest-agent-v0.134.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.133.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.4...guest-agent-v0.133.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** copy native session files intact on demand ([#57072](https://github.com/okou-ai/okou/issues/57072)) ([5e7da56](https://github.com/okou-ai/okou/commit/5e7da5616a8b6bae4de64b78c8885f8a4699b824))
+
+## [0.132.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.3...guest-agent-v0.132.4) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.132.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.2...guest-agent-v0.132.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **guest-agent:** disable claude code background tasks again ([#57134](https://github.com/okou-ai/okou/issues/57134)) ([585236f](https://github.com/okou-ai/okou/commit/585236ffb8d6b4fbc46eb584d9bd338a00e7444a))
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.132.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.1...guest-agent-v0.132.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **guest-agent:** recover thread history when native continuation starts fresh ([#57106](https://github.com/okou-ai/okou/issues/57106)) ([2731e6c](https://github.com/okou-ai/okou/commit/2731e6c3e6a6db81aa5697c0aec4430f08619f28))
+
+## [0.132.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.0...guest-agent-v0.132.1) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.132.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.1...guest-agent-v0.132.0) (2026-12-16)
+
+
+### Features
+
+* **guest-agent:** enable bounded claude code background tasks ([#56881](https://github.com/okou-ai/okou/issues/56881)) ([ef54eca](https://github.com/okou-ai/okou/commit/ef54ecaf8bcba1e63f1cb52199ae242ce895d33c))
+
+
+### Refactoring
+
+* simplify running-sandbox subscription usage collection and shared guest probes ([#56900](https://github.com/okou-ai/okou/issues/56900)) ([e11e666](https://github.com/okou-ai/okou/commit/e11e6667c3abab3e3edb925e361557f9cbbd4d26))
+
+## [0.131.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.0...guest-agent-v0.131.1) (2026-12-16)
+
+
+### Refactoring
+
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
+## [0.131.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.130.0...guest-agent-v0.131.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+## [0.130.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.129.0...guest-agent-v0.130.0) (2026-12-15)
+
+
+### Features
+
+* report live antigravity subagents and plans in the thinking popover ([#56804](https://github.com/okou-ai/okou/issues/56804)) ([bc5b776](https://github.com/okou-ai/okou/commit/bc5b7767da92065f5df532352dc8c1069edc462d))
+* report live claude code subagents and plans in the thinking popover ([#56773](https://github.com/okou-ai/okou/issues/56773)) ([5d7bb6e](https://github.com/okou-ai/okou/commit/5d7bb6e079cf4734fbad15c15b6bfaa69595a78f))
+
+## [0.129.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.128.0...guest-agent-v0.129.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+## [0.128.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.127.0...guest-agent-v0.128.0) (2026-12-15)
+
+
+### Features
+
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* **guest-agent:** recover malformed pi history before launch ([#56718](https://github.com/okou-ai/okou/issues/56718)) ([088f81d](https://github.com/okou-ai/okou/commit/088f81dea991894416f608cdb06399e6f0b64abf))
+
+## [0.127.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.8...guest-agent-v0.127.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+## [0.126.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.7...guest-agent-v0.126.8) (2026-12-15)
+
+
+### Performance Improvements
+
+* **guest-agent:** bound tool result copies during activity projection ([#56551](https://github.com/okou-ai/okou/issues/56551)) ([0617238](https://github.com/okou-ai/okou/commit/06172386c7eb4c88dc6e2e47cccd4802ea178645))
+
+## [0.126.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.6...guest-agent-v0.126.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **antigravity:** classify unknown model rejections and retain bounded failure evidence ([#56510](https://github.com/okou-ai/okou/issues/56510)) ([49d66ee](https://github.com/okou-ai/okou/commit/49d66ee7cf9edb3d0301143916769a25c1f2e604))
+
+## [0.126.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.5...guest-agent-v0.126.6) (2026-12-15)
+
+## [0.126.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.4...guest-agent-v0.126.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+## [0.126.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.3...guest-agent-v0.126.4) (2026-12-14)
+
+## [0.126.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.2...guest-agent-v0.126.3) (2026-12-14)
+
+## [0.126.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.1...guest-agent-v0.126.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity opaque 404 notices ([#56185](https://github.com/okou-ai/okou/issues/56185)) ([b2f8d5e](https://github.com/okou-ai/okou/commit/b2f8d5e4100b2af63f650b4b381c328ddb84cc2a))
+
 ## [0.126.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.0...guest-agent-v0.126.1) (2026-12-13)
 
 

@@ -6,7 +6,7 @@ use reqwest::{Client, StatusCode, redirect::Policy};
 use serde::{Deserialize, de::IgnoredAny};
 use tokio::{
     sync::mpsc,
-    time::{MissedTickBehavior, interval, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
@@ -128,7 +128,7 @@ impl AxiomIngest {
         close: CancellationToken,
         flush_interval: Duration,
     ) {
-        let mut tick = interval(flush_interval);
+        let mut tick = interval_at(Instant::now() + flush_interval, flush_interval);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut draining = false;
         loop {
@@ -237,6 +237,10 @@ mod tests {
     use super::*;
     use httpmock::prelude::{MockServer, POST};
     use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use tokio::sync::oneshot;
 
     #[tokio::test]
     async fn flushes_at_event_and_byte_limits() {
@@ -284,5 +288,127 @@ mod tests {
         ingest.push(b"1234567".to_vec()).await;
         ingest.flush().await;
         pending_flush.assert_calls_async(1).await;
+    }
+
+    struct NotifyingItem {
+        payload: Vec<u8>,
+        on_read: Option<oneshot::Sender<()>>,
+    }
+
+    impl IngestItem for NotifyingItem {
+        fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
+            if let Some(on_read) = self.on_read.take() {
+                let _ = on_read.send(());
+            }
+            std::iter::once(std::mem::take(&mut self.payload))
+        }
+    }
+
+    // Pause and advance the Tokio timer inline before resuming so awakened
+    // reqwest I/O runs on the live clock.
+    async fn advance_timer_phase(duration: Duration) {
+        tokio::time::pause();
+        let before = Instant::now();
+        let mut advance = std::pin::pin!(tokio::time::advance(duration));
+        let advanced =
+            std::future::poll_fn(|cx| std::task::Poll::Ready(advance.as_mut().poll(cx))).await;
+        let elapsed = before.elapsed();
+        tokio::time::resume();
+        assert_eq!(
+            elapsed, duration,
+            "the timer phase must advance before yielding"
+        );
+        if advanced.is_pending() {
+            advance.await;
+        }
+    }
+
+    async fn read_one_post(listener: &TcpListener, expected_ingested: usize) -> String {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).await.unwrap();
+            assert!(n > 0, "connection closed before complete HTTP POST");
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(header_end) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&raw[..header_end]);
+                let content_len = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .expect("HTTP POST should include Content-Length");
+                if raw.len() >= header_end + 4 + content_len {
+                    let body = String::from_utf8(
+                        raw[header_end + 4..header_end + 4 + content_len].to_vec(),
+                    )
+                    .unwrap();
+                    let receipt = format!(r#"{{"ingested":{expected_ingested},"failed":0}}"#);
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{receipt}",
+                        receipt.len(),
+                    );
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                    return body;
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn spawn_defers_first_interval_tick_and_flushes_at_interval() {
+        static FAILURES: AtomicUsize = AtomicUsize::new(0);
+        fn record_failure(failure: IngestFailure) {
+            FAILURES.fetch_add(1, Ordering::SeqCst);
+            panic!("unexpected ingest failure: {failure:?}");
+        }
+
+        FAILURES.store(0, Ordering::SeqCst);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ingest = AxiomIngest::new(
+            format!("http://{addr}/ingest"),
+            "test-token".into(),
+            64,
+            10,
+            record_failure,
+        )
+        .unwrap();
+        let flush_interval = Duration::from_secs(60);
+        let (first_seen_tx, first_seen_rx) = oneshot::channel();
+        let (second_seen_tx, second_seen_rx) = oneshot::channel();
+        let (queue, guard) = ingest.spawn(4, flush_interval);
+
+        queue
+            .try_send(NotifyingItem {
+                payload: b"1".to_vec(),
+                on_read: Some(first_seen_tx),
+            })
+            .unwrap();
+        first_seen_rx.await.unwrap();
+        tokio::task::yield_now().await;
+
+        queue
+            .try_send(NotifyingItem {
+                payload: b"2".to_vec(),
+                on_read: Some(second_seen_tx),
+            })
+            .unwrap();
+        second_seen_rx.await.unwrap();
+        tokio::task::yield_now().await;
+
+        advance_timer_phase(flush_interval).await;
+
+        let body = timeout(Duration::from_secs(5), read_one_post(&listener, 2))
+            .await
+            .expect("periodic interval tick should flush buffered items");
+        assert_eq!(body, "[1,2]");
+
+        guard.shutdown().await;
+        assert_eq!(FAILURES.load(Ordering::SeqCst), 0);
     }
 }

@@ -1,10 +1,10 @@
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { createRunActivity } from "./run-activity.ts";
+import type { createLiveDiagnostics } from "../agent-context.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { Command, Computed } from "ccstate";
-import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
@@ -54,7 +54,8 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
-  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
+  readonly runActivity: ReturnType<typeof createRunActivity>;
+  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
@@ -92,7 +93,6 @@ export interface ChatPanelSignals {
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly threadId: string;
   // -- Data signals ----------------------------------------------------------
-  readonly threadDraft$: Computed<Promise<ChatThreadDraft | null>>;
   readonly threadMeta$: Computed<ThreadMeta | null>;
   readonly threadExists$: Computed<boolean>;
   readonly optimisticCreateUnsettled$: Computed<boolean>;
@@ -162,7 +162,8 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
-  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
+  readonly runActivity: ReturnType<typeof createRunActivity>;
+  readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
 
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;

@@ -57,28 +57,16 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = "SheetOverlay";
 
 interface SheetContentProps extends SheetPrimitive.Popup.Props {
-  overlayClassName?: string;
   side?: "top" | "bottom" | "left" | "right";
-  showCloseButton?: boolean;
 }
 
 const SheetContent = React.forwardRef<HTMLDivElement, SheetContentProps>(
-  (
-    {
-      children,
-      className,
-      overlayClassName,
-      side = "right",
-      showCloseButton = true,
-      ...props
-    },
-    ref,
-  ) => {
+  ({ children, className, side = "right", ...props }, ref) => {
     return (
       // Give the backdrop, sheet, and its nested popups one modal context so
       // a page popover mounted later cannot paint above them.
       <SheetPortal className="relative z-50">
-        <SheetOverlay className={overlayClassName} forceRender />
+        <SheetOverlay forceRender />
         <SheetPrimitive.Popup
           ref={ref}
           data-slot="sheet-content"
@@ -103,26 +91,24 @@ const SheetContent = React.forwardRef<HTMLDivElement, SheetContentProps>(
           {...props}
         >
           {children}
-          {showCloseButton && (
-            <SheetPrimitive.Close
-              data-slot="sheet-close"
-              render={
-                <IconButton
-                  // Offsets on an absolutely positioned child resolve against the
-                  // padding box, so the popup's own insets do not move this
-                  // control. It clears the same edges the popup does.
-                  className={cn(
-                    "absolute opacity-70 hover:opacity-100",
-                    side === "bottom" ? "top-4" : "top-safe-offset-4",
-                    side === "left" ? "right-4" : "right-safe-offset-4",
-                  )}
-                  aria-label="Close"
-                />
-              }
-            >
-              <X size={20} className="text-foreground" />
-            </SheetPrimitive.Close>
-          )}
+          <SheetPrimitive.Close
+            data-slot="sheet-close"
+            render={
+              <IconButton
+                // Offsets on an absolutely positioned child resolve against the
+                // padding box, so the popup's own insets do not move this
+                // control. It clears the same edges the popup does.
+                className={cn(
+                  "absolute opacity-70 hover:opacity-100",
+                  side === "bottom" ? "top-4" : "top-safe-offset-4",
+                  side === "left" ? "right-4" : "right-safe-offset-4",
+                )}
+                aria-label="Close"
+              />
+            }
+          >
+            <X size={20} className="text-foreground" />
+          </SheetPrimitive.Close>
         </SheetPrimitive.Popup>
       </SheetPortal>
     );
@@ -135,19 +121,6 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="sheet-header"
       className={cn("flex flex-col space-y-2 text-left", className)}
-      {...props}
-    />
-  );
-}
-
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sheet-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className,
-      )}
       {...props}
     />
   );
@@ -184,7 +157,6 @@ export {
   SheetClose,
   SheetContent,
   SheetHeader,
-  SheetFooter,
   SheetTitle,
   SheetDescription,
 };

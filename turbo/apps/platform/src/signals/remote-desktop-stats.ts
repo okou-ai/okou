@@ -1,8 +1,14 @@
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import { monotonicNow } from "../lib/time.ts";
-import { onDomEventFn, setLoop, waitForAnimationFrame } from "./utils.ts";
+import { setLoop } from "./utils.ts";
 
 interface Traffic {
+  readonly width: number;
+  readonly height: number;
+  readonly codec: string;
+  readonly transport: string;
+  readonly bufferMs: number | undefined;
+  readonly decodeMs: number | undefined;
   readonly received: number;
   readonly sent: number;
 }
@@ -38,34 +44,21 @@ export function monitorDesktop(
   let history: Point[] = [];
   let frames = 0;
   let generation = 0;
-  let pending = false;
   let lastPing: { at: number; ms: number } | undefined;
 
-  // The noVNC patch fires after a nonempty remote flip, including deferred
-  // image decodes. Several flips before the next browser paint count once.
+  // The renderer reports at most one presented picture per animation frame.
   element.addEventListener(
-    "novnc-frame",
-    onDomEventFn(async () => {
-      if (pending || document.hidden) {
-        return;
-      }
-      const start = generation;
-      pending = true;
-      await waitForAnimationFrame(signal);
-      if (start !== generation) {
-        return;
-      }
-      pending = false;
+    "desktop-frame",
+    () => {
       if (!document.hidden) {
         frames++;
       }
-    }),
+    },
     { signal },
   );
 
   function reset() {
     generation++;
-    pending = false;
     baseline = monotonicNow();
     received = traffic.received;
     sent = traffic.sent;
@@ -73,8 +66,7 @@ export function monitorDesktop(
     history = [];
     lastPing = undefined;
     publish({
-      received,
-      sent,
+      ...traffic,
       history,
       latency: null,
       fps: null,
@@ -130,7 +122,7 @@ export function monitorDesktop(
       received = traffic.received;
       sent = traffic.sent;
       frames = 0;
-      publish({ received, sent, history, latency, fps, download, upload });
+      publish({ ...traffic, history, latency, fps, download, upload });
       return false;
     },
     SAMPLE_MS,

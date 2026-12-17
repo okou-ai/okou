@@ -58,9 +58,8 @@ and show one Settings group with the rows below in order. Include Suggestions
 when eligible. Keep any required time zone repair by the schedule controls.
 Use 20dp Material Symbols Outlined, standard dividers, and the shared
 row-owned Material 3 Switch for on and off states. Titles and supporting text
-wrap. Keep switches
-reachable by touch and keyboard and restore the originating row and scroll on
-Back.
+wrap. Keep controls reachable by touch and keyboard and restore the
+originating row and scroll on Back.
 
 | Row            | Icon            | Supporting text                                 |
 | -------------- | --------------- | ----------------------------------------------- |
@@ -69,6 +68,20 @@ Back.
 | What’s new     | `newspaper`     | Get updates about new Okou features in For You. |
 | Offers         | `sell`          | Receive offer cards in For You.                 |
 | System updates | `notifications` | Receive system announcements in For You.       |
+
+If the confirmed settings for periodic checks and card delivery differ
+and no change to Suggestions is pending, show a navigable Suggestions row
+with the value `Partially enabled` in place of the switch. The row opens
+the shared single-choice panel with neither option selected. Above the
+choices, explain which setting is on.
+
+- Checks only — `Currently only checks content and updates your profile.`
+- Card delivery only — `Currently only delivers suggestion cards.`
+
+Opening or dismissing the panel makes no change. Choosing `Turn both on`
+or `Turn both off` closes the panel and requests the same value for checks
+and card delivery in one update. Show the chosen switch state immediately
+and keep it when both values are confirmed.
 
 Read-only detail groups use 16dp inner padding, 8dp between fields and
 `bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
@@ -88,7 +101,7 @@ interactive controls; individual technical details do not repeat decorative icon
 | Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
 | Default model and advanced settings | `Okou`, the model's default effort, and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                              |
 | Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
-| Morning Brief and Suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+| Morning Brief and Suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Changing Suggestions turns periodic checks, profile updates and new card delivery on or off together. Existing content stays readable. |
 | For You card sources                | What’s new, Offers, and System updates are available to workspace members. Scope values to the signed-in member and workspace. Each defaults to on when the server confirms the preference is unset. Off stops later cards and unread alerts from that source. Already-delivered cards remain in For You. |
 
 Show workspace management, billing, invoices, wallet and detailed credit
@@ -208,7 +221,7 @@ an open picker available until the user dismisses it.
 
 | Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and a 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
+| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), a leading 20dp monochrome provider brand mark (`Okou`, `OpenAI`, `Anthropic`, `Google Gemini`), and a 12dp icon gap. Keep the flat ungrouped radio-row layout. The decorative mark inherits the row supporting content color (`OnSurfaceVariant` unselected, `OnSecondaryContainer` selected, 38% `OnSurface` disabled). Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
 | Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit the group and divider for `Okou`. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                               |
 | Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                                                          |
 | Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                                             |
@@ -240,16 +253,24 @@ order. Show Google AI whenever at least one linked Google AI account is
 available, matching `/api/v2/models` and Web. Use the linked accounts returned
 by the server to determine visibility. Keep the loading skeletons and
 per-provider `No accounts connected` rows limited to ChatGPT and Claude.
+Lead each provider section heading with a decorative 16dp monochrome provider
+brand mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant` with
+an 8dp gap in both loading-skeleton and loaded states, keeping a single merged
+heading node for accessibility.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
-Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
-Place a default Material 3 radio in a 24dp trailing slot at the end of each
-header to communicate active and standby selection without additional selection
-labels. Give the email or name the full text column. Render the supporting line
-below the name only when a plan or `Reconnect required` is present, allowing it
-to wrap for longer labels or large text; omit it otherwise so single-line
-headers center cleanly inside the 56dp minimum row. Align the header text and
-quota details at the same start inset.
+Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan. When
+the server omits both email and workspace name (`accountEmail` and
+`workspaceName` are `null`), omit the visible name line without falling back to
+a numbered `Account N` label or account UUID, while retaining the numbered
+fallback as the selectable row's TalkBack `contentDescription` so multiple
+hidden accounts remain distinguishable. Place a default Material 3 radio in a
+24dp trailing slot at the end of each header to communicate active and standby
+selection without additional selection labels. Give the email or name the full
+text column. Render the supporting line below the name only when a plan or
+`Reconnect required` is present, allowing it to wrap for longer labels or large
+text; omit it otherwise so single-line headers center cleanly inside the 56dp
+minimum row. Align the header text and quota details at the same start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
 Tap a different header and replace its trailing radio in-place with a
 centered 20dp `Primary` progress indicator (announcing localized
@@ -277,8 +298,14 @@ and top bar feedback.
 
 Use the provider's actual windows for remaining percentage and
 renewal time. With weekly only, show weekly alone. With both, a zero
-week implies zero available in the shorter window. Convert used
-ratio where appropriate. Use `Quota temporarily unavailable` or known renewal information
+week implies zero available in the shorter window. When the server reports
+model-scoped weekly windows (`subscriptionUsage.modelWindows`, such as Claude
+Fable), show each window after the overall windows with its localized model
+weekly quota label (`%1$s weekly quota`), remaining percentage, and own renewal
+time. A zero overall weekly window also implies zero available in model-scoped
+weekly windows, while a zero model-scoped weekly window leaves the overall
+shorter and weekly windows unaffected. Convert used ratio where appropriate.
+Use `Quota temporarily unavailable` or known renewal information
 when missing and reserve 0% for a confirmed zero. If available,
 display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. For an eligible connected account that
@@ -298,7 +325,9 @@ Both active and standby accounts can
 reset without switching the active account.
 
 Tapping `Reset usage` opens the shared confirmation dialog naming the target
-account, remaining count, consumption of one reset credit, and irreversibility.
+account (falling back to the provider title when the server omits visible
+account identity, never a numbered `Account N` label or UUID), remaining count,
+consumption of one reset credit, and irreversibility.
 Cancelling restores focus to `Reset usage`. Confirming dismisses the dialog
 immediately and shows disabled `Resetting…` in the same measured button slot
 without layout shift. Retain one per-account idempotency key across unsettled
@@ -318,7 +347,8 @@ that account's selectable row. See
 Quota uses a 4dp determinate Material 3 linear indicator with default
 `Primary` fill and `SecondaryContainer` track. Percentage and renewal
 use 14/20sp with tabular digits. A single window spans the quota region.
-Two use columns ordinarily and stack at narrow width or large text.
+Multiple windows use two columns per row ordinarily—with an odd trailing
+window spanning the row—and stack vertically at narrow width or large text.
 Keep the quota display distinct from the account selection action.
 
 ## Model usage
@@ -446,9 +476,18 @@ Below the page title, state the current workspace scope and that the tools
 use credits. The Web Search switch controls Okou's
 built-in search.
 Web search and image generation have their own groups, with
-same-category tools sharing a switch. Load catalog and member
-preferences independently. Keep stable known groups during refresh
-and use local read feedback in Data Tools while first loading.
+same-category tools sharing a switch.
+
+Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for Data Tools categories. Load the member's persisted tool and image model
+preferences independently. On entry, show fresh categories immediately and
+refresh silently. If the catalog expires while Built-in tools stays open,
+keep the rows and show refresh progress in Data Tools on foreground return.
+If the user leaves and reopens the page with an expired catalog, show
+[first-read feedback](../shared/state-and-feedback.md#content-reads) in Data
+Tools only. Keep the other groups stable. If the catalog request returns
+401 or 403, clear the rows and the cached catalog.
+
 Retain known applicable switches, or wait for the member value before
 enabling an initially unknown one. Each write changes only its tool
 setting for future work, using the shared optimistic and failure rules.
@@ -456,7 +495,12 @@ setting for future work, using the shared optimistic and failure rules.
 In Image Generation put the switch above the model row. Off retains
 the saved model with that row disabled. When unset and confirmed,
 the directory's default is GPT Image 2. Use the shared picker's order,
-names, and relative prices ($, $$, $$$). Show a still-supported saved model
+names, and relative prices ($, $$, $$$). Lead each image model choice row
+with a decorative 20dp monochrome vendor brand mark (`OpenAI`, `Google`,
+`ByteDance`, `Recraft`, `Alibaba`, `Black Forest Labs`) separated by a 12dp
+gap, tinted with the choice row content color (`OnSurfaceVariant` unselected,
+`OnSecondaryContainer` selected, 38% `OnSurface` disabled) while keeping the
+Built-in tools settings row on its `memory` icon. Show a still-supported saved model
 in the value, following the shared picker rule for whether it remains in the
 list. Treat retired IDs as unset.
 
@@ -712,11 +756,21 @@ installed catalog.
   rollback, and a normal read can reconcile an applied change. Turn off a
   source with visible cards and verify For You refreshes its unread state
   and keeps those cards.
-- Verify the Proactive card, workspace scope, switch labels and order in light and
+- Verify the Proactive card, workspace scope, row labels and order in light and
   dark native views and at 320dp and 200% font scale. Check wrapping,
-  scroll reachability, one accessible switch per row, keyboard activation,
-  and Back restoration. Verify all 12 locales have the labels, supporting
-  text, workspace scope and save feedback.
+  scroll reachability, one accessible switch per on/off row, keyboard
+  activation, and Back restoration. Verify all 12 locales have the labels,
+  supporting text, workspace scope and save feedback.
+- Test Suggestions with only checks on and again with only card delivery
+  on. Verify that Suggestions exposes one button with the value
+  `Partially enabled` and no switch. Open the panel and check the
+  explanation for each case. Verify that `Turn both on` receives initial
+  focus only in keyboard mode and neither option is selected. Dismiss with
+  Back. Verify that keyboard focus returns to Suggestions and that opening
+  and dismissing the panel made no write.
+- From each partial state, try each choice separately. Verify one linked
+  update for both values and one accessible Suggestions switch that shows
+  the chosen state while saving and after confirmation.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed
@@ -727,6 +781,14 @@ installed catalog.
   Verify the tool descriptions and icons in light and dark themes and at
   320dp and 200% font scale. When Built-in tools is unavailable, verify
   that the group is absent.
+- Load Data Tools categories, then hold subsequent catalog responses.
+  Reopen Built-in tools after two minutes and verify the rows appear
+  without a progress bar. Background the app and resume the same page
+  ten minutes after the successful read. Verify the rows remain with a
+  refresh bar. Go back to Settings and reopen Built-in tools. Verify
+  Data Tools shows the first-read skeleton after 250ms. In a separate
+  refresh with cached rows, return 401 or 403 and verify the rows
+  disappear and stay absent on reentry until a new read succeeds.
 - Open the Web actions for Model accounts, Credits, Account and security, and
   Build commit. Verify Custom Tabs and the original destination. If Android
   cannot launch the link, show the shared error in the current Settings
@@ -770,11 +832,15 @@ installed catalog.
 - Open Time zone below 480dp at 200% text in light and dark. Verify the full-screen
   header, the initially visible saved zone, independent list scrolling, and focus
   return on Back or selection.
-- Check valid zero, missing data, and one or two quota windows,
-  unauthorized workspace balance, and a timezone with a fractional
-  offset. Verify tool failures in their original slots, undeliverable
-  email status with its account-verification entry, and email
-  subscription write failure rollback with a panel Snackbar while open
+- Check valid zero, missing data, one or two quota windows, and three or more
+  quota windows including model-scoped weekly windows (verifying two-column
+  rows with a full-width odd trailing window ordinarily, vertical stacking at
+  320dp and 200% font scale in light and dark themes, overall weekly `0%`
+  clamping shorter and model-scoped windows to `0%`, and a model-scoped `0%`
+  leaving overall windows unaffected), unauthorized workspace balance, and a
+  timezone with a fractional offset. Verify tool failures in their original
+  slots, undeliverable email status with its account-verification entry, and
+  email subscription write failure rollback with a panel Snackbar while open
   or a Settings Snackbar after close. In a short window, check the
   full-width header and aligned email description and toggle group.
 - Open Model accounts before any data arrives, with only Google AI linked on a
@@ -837,6 +903,11 @@ installed catalog.
   `https://github.com/okou-ai/okou/commit/<sha>`, restores keyboard focus on Back,
   and exits cleanly to Overview if
   `_debug` is turned off while viewing the page.
+- Change the time zone from Tokyo to Los Angeles and open `Model usage` while
+  the save is pending. Verify the picker shows Los Angeles and `Today` loads
+  Tokyo totals. A rejected save keeps those totals without another request.
+  A confirmed save reloads `Today` once for Los Angeles, even if the Morning
+  Brief schedule still needs repair.
 - With `usageSubscriptionTokens` disabled, verify `Model usage` is hidden under
   `Model` in Settings Overview. With `usageSubscriptionTokens` enabled, verify
   `Model usage` appears below `Model accounts` with `monitoring`, opens using
@@ -848,3 +919,7 @@ installed catalog.
   exits cleanly to Overview with focus on `Model accounts` on `404` or switch
   disable, and renders cleanly across all 8 palettes (light and dark), `320dp`,
   `200%` font scale, RTL, and all 12 locales.
+- Disable Model usage during a refresh. Verify the totals clear immediately,
+  even if the refresh succeeds before the page closes. Re-enable the switch
+  and reopen the same range and time zone within ten minutes. If the new
+  request fails, verify the initial error appears without the old totals.

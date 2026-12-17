@@ -3,7 +3,6 @@ import { Readable } from "node:stream";
 import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -24,7 +23,6 @@ import {
 } from "./helpers/api-bdd-agentphone";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { mockClerkUsers } from "./helpers/clerk-users";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -127,7 +125,6 @@ async function whatsappMember(
   options: {
     readonly orgId?: string;
     readonly workspaceName?: string;
-    readonly enabled?: boolean;
   } = {},
 ): Promise<ApiTestUser> {
   const member = integrations.user(
@@ -148,13 +145,6 @@ async function whatsappMember(
     },
     context.signal,
   );
-  if (options.enabled ?? true) {
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: member.userId, orgId: member.orgId },
-      { [FeatureSwitchKey.WhatsappIntegration]: true },
-    );
-  }
   return member;
 }
 
@@ -805,19 +795,9 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     expect(afterFresh).toMatchObject({ linked: true, phoneHandle: phone });
   });
 
-  it("whatsapp-034 keeps the integration disabled until enabled and the shared number is provisioned for WhatsApp", async () => {
+  it("whatsapp-034 requires webhook configuration and a WhatsApp-provisioned shared number for pairing", async () => {
     sharedNumber({ whatsappEnabled: false });
-    const member = await whatsappMember({ enabled: false });
-
-    const disabled = await whatsapp.getLinkStatus({ headers: signIn(member) });
-    if (!member.orgId) {
-      throw new Error("Expected a workspace member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: member.userId, orgId: member.orgId },
-      { [FeatureSwitchKey.WhatsappIntegration]: true },
-    );
+    const member = await whatsappMember();
     mockOptionalEnv("AGENTPHONE_WEBHOOK_SECRET", undefined);
     const withoutSecret = await whatsappLink(member);
     const codeWithoutSecret = await whatsapp.createLinkCode({
@@ -831,7 +811,6 @@ describe("WhatsApp through the shared AgentPhone number", () => {
       body: undefined,
     });
 
-    expect(disabled.status).toBe(404);
     expect(withoutSecret.configured).toBeFalsy();
     expect(codeWithoutSecret.status).toBe(503);
     expect(unprovisioned.configured).toBeFalsy();

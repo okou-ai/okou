@@ -21,6 +21,7 @@ export interface ExecutionPublicationRun extends ExecutionContextRun {
   readonly voice?: ExecutionContext["voice"];
   readonly appendSystemPrompt: string | null;
   readonly isFirstRun: boolean;
+  readonly threadHidden: boolean;
 }
 
 export interface PreparedExecutionNetworkPolicy {
@@ -96,11 +97,14 @@ export function buildExecutionContext(args: {
     : [];
   const {
     memory,
-    featureFlags: _featureFlags,
+    featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
   return {
     ...runnerContext,
+    ...(preparedFeatureFlags.agentLiveProgress
+      ? { featureFlags: { agentLiveProgress: true } }
+      : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,
@@ -128,6 +132,7 @@ export function buildExecutionContext(args: {
       args.run.orgId,
       {
         threadId: args.run.chatThreadId,
+        threadHidden: args.run.threadHidden,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },

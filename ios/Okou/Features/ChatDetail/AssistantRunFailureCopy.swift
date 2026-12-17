@@ -67,6 +67,10 @@ extension AssistantFailureCopy {
       "Claude account verification required",
       "Your Claude account can't receive replies right now. Check the Anthropic Verification Portal for the next step."
     ),
+    googleAccountVerificationRequired: (
+      "Google account verification required",
+      "Open Antigravity with the same Google account, complete verification, then try again."
+    ),
     contextWindowExceeded: (
       "This chat is too long",
       "Start a new chat and include any important details you want to carry over."

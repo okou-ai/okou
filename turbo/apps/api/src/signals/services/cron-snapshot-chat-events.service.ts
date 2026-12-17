@@ -12,7 +12,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 
-import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { command, computed, type Computed } from "ccstate";
 import {
@@ -194,18 +193,8 @@ function hoursBefore(now: Date, hours: number): Date {
   return new Date(now.getTime() - hours * 60 * 60 * 1000);
 }
 
-function encodeArchiveLine(line: ChatEventRow): Buffer {
-  return Buffer.from(`${JSON.stringify(line)}\n`);
-}
-
-/**
- * One canonical archived chat event, one NDJSON line. Fields are listed
- * explicitly so a chat_events schema change cannot silently alter the durable
- * wire shape.
- */
-
-function archiveLine(row: ArchiveEventRow): Buffer {
-  return encodeArchiveLine(rawChatEventRowFromDbRow(row));
+function encodeArchiveLine(row: ArchiveEventRow): Buffer {
+  return Buffer.from(`${JSON.stringify(rawChatEventRowFromDbRow(row))}\n`);
 }
 
 function sha256Hex(buffer: Buffer): string {
@@ -223,10 +212,8 @@ function chatEventSnapshotObjectKey(
 interface CanonicalEventArchive {
   readonly lines: readonly Buffer[];
   readonly count: number;
-  readonly lastPhysicalEventId: string | null;
-  readonly lastRetainedEventId: string | null;
-  readonly lastRetainedSeqId: number | null;
-  readonly lastSeqId: number;
+  readonly lastEventId: string | null;
+  readonly lastSeqId: number | null;
 }
 
 const readCanonicalEvents$ = command(
@@ -239,9 +226,8 @@ const readCanonicalEvents$ = command(
     const lines: Buffer[] = [];
     let cursor = fromSeqId;
     let count = 0;
-    let lastPhysicalEventId: string | null = null;
-    let lastRetainedEventId: string | null = null;
-    let lastRetainedSeqId: number | null = null;
+    let lastEventId: string | null = null;
+    let lastSeqId: number | null = null;
     for (;;) {
       const plan = snapshotArchivePageReadPlan({
         threadId: candidate.chatThreadId,
@@ -256,25 +242,17 @@ const readCanonicalEvents$ = command(
         .orderBy(plan.order)
         .limit(plan.limit);
       for (const row of rows) {
-        lastPhysicalEventId = row.id;
-        lines.push(archiveLine(row));
-        lastRetainedEventId = row.id;
-        lastRetainedSeqId = row.seqId;
+        lines.push(encodeArchiveLine(row));
       }
       count += rows.length;
-      const lastRow = rows[rows.length - 1];
+      const lastRow = rows.at(-1);
       if (lastRow !== undefined) {
         cursor = lastRow.seqId;
+        lastEventId = lastRow.id;
+        lastSeqId = lastRow.seqId;
       }
       if (rows.length < EVENT_PAGE_SIZE) {
-        return {
-          lines,
-          count,
-          lastPhysicalEventId,
-          lastRetainedEventId,
-          lastRetainedSeqId,
-          lastSeqId: candidate.indexedSeqId,
-        };
+        return { lines, count, lastEventId, lastSeqId };
       }
     }
   },
@@ -357,71 +335,50 @@ type SnapshotSourceResolution =
   | { readonly kind: "reusable"; readonly source: SnapshotSource }
   | SnapshotSkippedResolution;
 
-interface SnapshotSourceMetadata {
-  readonly id: string;
-  readonly lastSeqId: number | null;
-  readonly lastEventId: string | null;
-  readonly terminalSeqId: number | null;
-  readonly terminalEventId: string | null;
-  readonly objectKey: string | null;
-  readonly schemaVersion: number | null;
-}
-
-function resolveSnapshotSource(
-  source: SnapshotSourceMetadata | undefined,
+function candidateHeadResolution(
+  candidate: SnapshotCandidate,
 ): SnapshotSourceResolution {
-  if (source === undefined) {
+  if (candidate.headId === null) {
     return { kind: "initial" };
   }
+  const {
+    headId: id,
+    headLastSeqId: lastSeqId,
+    headLastEventId: lastEventId,
+    headTerminalSeqId: terminalSeqId,
+    headTerminalEventId: terminalEventId,
+    headObjectKey: objectKey,
+    headArchiveSchemaVersion: schemaVersion,
+  } = candidate;
   if (
-    source.lastSeqId === null ||
-    source.lastSeqId <= 0 ||
-    source.lastEventId === null ||
-    source.objectKey === null ||
-    source.objectKey.trim().length === 0 ||
-    source.schemaVersion === null
+    lastSeqId === null ||
+    lastSeqId <= 0 ||
+    lastEventId === null ||
+    objectKey === null ||
+    objectKey.trim().length === 0 ||
+    schemaVersion === null ||
+    !(
+      (terminalSeqId === 0 && terminalEventId === null) ||
+      (terminalSeqId !== null &&
+        terminalSeqId > 0 &&
+        terminalSeqId <= lastSeqId &&
+        terminalEventId !== null)
+    )
   ) {
-    return { kind: "skipped", reason: "incomplete" };
-  }
-  if (!(
-    (source.terminalSeqId === 0 && source.terminalEventId === null) ||
-    (source.terminalSeqId !== null &&
-      source.terminalSeqId > 0 &&
-      source.terminalSeqId <= source.lastSeqId &&
-      source.terminalEventId !== null)
-  )) {
     return { kind: "skipped", reason: "incomplete" };
   }
   return {
     kind: "reusable",
     source: {
-      id: source.id,
-      lastSeqId: source.lastSeqId,
-      lastEventId: source.lastEventId,
-      terminalSeqId: source.terminalSeqId,
-      terminalEventId: source.terminalEventId,
-      objectKey: source.objectKey,
-      schemaVersion: source.schemaVersion,
+      id,
+      lastSeqId,
+      lastEventId,
+      terminalSeqId,
+      terminalEventId,
+      objectKey,
+      schemaVersion,
     },
   };
-}
-
-function candidateHeadResolution(
-  candidate: SnapshotCandidate,
-): SnapshotSourceResolution {
-  return resolveSnapshotSource(
-    candidate.headId === null
-      ? undefined
-      : {
-          id: candidate.headId,
-          lastSeqId: candidate.headLastSeqId,
-          lastEventId: candidate.headLastEventId,
-          terminalSeqId: candidate.headTerminalSeqId,
-          terminalEventId: candidate.headTerminalEventId,
-          objectKey: candidate.headObjectKey,
-          schemaVersion: candidate.headArchiveSchemaVersion,
-        },
-  );
 }
 
 type SnapshotPrefixResolution =
@@ -437,36 +394,6 @@ interface SnapshotPrefixArgs {
   readonly bucket: string;
   readonly chatThreadId: string;
   readonly source: SnapshotSource;
-}
-
-function validateSnapshotPrefixRows(
-  rows: readonly ChatEventRow[],
-  args: SnapshotPrefixArgs,
-): void {
-  for (const [index, row] of rows.entries()) {
-    if (
-      row.chatThreadId !== args.chatThreadId ||
-      row.seqId > args.source.lastSeqId ||
-      (index > 0 && row.seqId <= (rows[index - 1]?.seqId ?? 0))
-    ) {
-      throw new Error("Chat Event Snapshot body violates prefix ordering");
-    }
-  }
-}
-
-function validateSnapshotPrefixTerminal(
-  args: SnapshotPrefixArgs,
-  terminalSeqId: number,
-  terminalEventId: string | null,
-): void {
-  if (
-    args.source.terminalSeqId !== terminalSeqId ||
-    args.source.terminalEventId !== terminalEventId
-  ) {
-    throw new Error(
-      "Chat Event Snapshot body does not match its terminal cursor",
-    );
-  }
 }
 
 async function decodeSnapshotStage<T>(
@@ -513,22 +440,101 @@ async function decodeSnapshotPrefix(
     validateChatEventSnapshotRows(decodedRows);
   });
   await decodeSnapshotStage("prefix", () => {
-    validateSnapshotPrefixRows(decodedRows, args);
-  });
-  await decodeSnapshotStage("terminal", () => {
-    validateSnapshotPrefixTerminal(
-      args,
-      decodedRows.at(-1)?.seqId ?? 0,
-      decodedRows.at(-1)?.id ?? null,
-    );
+    for (const [index, row] of decodedRows.entries()) {
+      if (
+        row.chatThreadId !== args.chatThreadId ||
+        row.seqId > args.source.lastSeqId ||
+        (index > 0 && row.seqId <= (decodedRows[index - 1]?.seqId ?? 0))
+      ) {
+        throw new Error("Chat Event Snapshot body violates prefix ordering");
+      }
+    }
   });
   const terminal = decodedRows.at(-1);
+  const terminalSeqId = terminal?.seqId ?? 0;
+  const terminalEventId = terminal?.id ?? null;
+  await decodeSnapshotStage("terminal", () => {
+    if (
+      args.source.terminalSeqId !== terminalSeqId ||
+      args.source.terminalEventId !== terminalEventId
+    ) {
+      throw new Error(
+        "Chat Event Snapshot body does not match its terminal cursor",
+      );
+    }
+  });
   return {
     // Preserve stored bytes; terminal presentation belongs to the read projection.
     body: decompressed,
-    terminalSeqId: terminal?.seqId ?? 0,
-    terminalEventId: terminal?.id ?? null,
+    terminalSeqId,
+    terminalEventId,
   };
+}
+
+const DOWNLOAD_ERROR_NAME_CLASSES: Readonly<
+  Partial<Record<string, SnapshotDownloadFailureClass>>
+> = Object.freeze({
+  NoSuchKey: "not_found",
+  NotFound: "not_found",
+  AccessDenied: "access_denied",
+  InvalidAccessKeyId: "access_denied",
+  SignatureDoesNotMatch: "access_denied",
+  ExpiredToken: "access_denied",
+  InvalidToken: "access_denied",
+  SlowDown: "throttled",
+  Throttling: "throttled",
+  ThrottlingException: "throttled",
+  TimeoutError: "timeout",
+  RequestTimeout: "timeout",
+  RequestTimeoutException: "timeout",
+});
+
+const DOWNLOAD_ERROR_CODE_CLASSES: Readonly<
+  Partial<Record<string, SnapshotDownloadFailureClass>>
+> = Object.freeze({
+  ETIMEDOUT: "timeout",
+  ECONNRESET: "transport",
+  ECONNREFUSED: "transport",
+  ENOTFOUND: "transport",
+  EAI_AGAIN: "transport",
+  EPIPE: "transport",
+  UND_ERR_SOCKET: "transport",
+});
+
+function errorStringProperty(
+  error: unknown,
+  key: "name" | "code",
+): string | undefined {
+  if (typeof error !== "object" || error === null) {
+    return undefined;
+  }
+  const value =
+    key === "name"
+      ? "name" in error
+        ? error.name
+        : undefined
+      : "code" in error
+        ? error.code
+        : undefined;
+  return typeof value === "string" ? value : undefined;
+}
+
+function providerStatusFailureClass(
+  providerStatus: number | undefined,
+): SnapshotDownloadFailureClass | undefined {
+  if (providerStatus === 404) {
+    return "not_found";
+  }
+  if (providerStatus === 401 || providerStatus === 403) {
+    return "access_denied";
+  }
+  if (providerStatus === 429) {
+    return "throttled";
+  }
+  if (providerStatus !== undefined && providerStatus >= 500) {
+    return "upstream";
+  }
+  return undefined;
 }
 
 function snapshotDownloadFailureClass(
@@ -536,73 +542,40 @@ function snapshotDownloadFailureClass(
   stage: S3DownloadFailureDiagnostics["stage"] | undefined,
   providerStatus: number | undefined,
 ): SnapshotDownloadFailureClass {
-  const name =
-    typeof error === "object" && error !== null && "name" in error
-      ? error.name
+  const statusClass = providerStatusFailureClass(providerStatus);
+  const name = errorStringProperty(error, "name");
+  const code = errorStringProperty(error, "code");
+  const nameClass =
+    name !== undefined && Object.hasOwn(DOWNLOAD_ERROR_NAME_CLASSES, name)
+      ? DOWNLOAD_ERROR_NAME_CLASSES[name]
       : undefined;
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? error.code
+  // Preserve historical precedence: HTTP status/name checks for 404/401/403/429
+  // precede 5xx upstream, which precedes timeout/transport error names and codes.
+  if (
+    statusClass === "not_found" ||
+    statusClass === "access_denied" ||
+    statusClass === "throttled"
+  ) {
+    return statusClass;
+  }
+  if (
+    nameClass === "not_found" ||
+    nameClass === "access_denied" ||
+    nameClass === "throttled"
+  ) {
+    return nameClass;
+  }
+  if (statusClass !== undefined) {
+    return statusClass;
+  }
+  if (nameClass !== undefined) {
+    return nameClass;
+  }
+  const codeClass =
+    code !== undefined && Object.hasOwn(DOWNLOAD_ERROR_CODE_CLASSES, code)
+      ? DOWNLOAD_ERROR_CODE_CLASSES[code]
       : undefined;
-  if (
-    providerStatus === 404 ||
-    ["NoSuchKey", "NotFound"].some((allowed) => {
-      return name === allowed;
-    })
-  ) {
-    return "not_found";
-  }
-  if (
-    providerStatus === 401 ||
-    providerStatus === 403 ||
-    [
-      "AccessDenied",
-      "InvalidAccessKeyId",
-      "SignatureDoesNotMatch",
-      "ExpiredToken",
-      "InvalidToken",
-    ].some((allowed) => {
-      return name === allowed;
-    })
-  ) {
-    return "access_denied";
-  }
-  if (
-    providerStatus === 429 ||
-    ["SlowDown", "Throttling", "ThrottlingException"].some((allowed) => {
-      return name === allowed;
-    })
-  ) {
-    return "throttled";
-  }
-  if (providerStatus !== undefined && providerStatus >= 500) {
-    return "upstream";
-  }
-  if (
-    ["TimeoutError", "RequestTimeout", "RequestTimeoutException"].some(
-      (allowed) => {
-        return name === allowed;
-      },
-    ) ||
-    code === "ETIMEDOUT"
-  ) {
-    return "timeout";
-  }
-  if (
-    [
-      "ECONNRESET",
-      "ECONNREFUSED",
-      "ENOTFOUND",
-      "EAI_AGAIN",
-      "EPIPE",
-      "UND_ERR_SOCKET",
-    ].some((allowed) => {
-      return code === allowed;
-    })
-  ) {
-    return "transport";
-  }
-  return stage === "read_body" ? "body" : "unknown";
+  return codeClass ?? (stage === "read_body" ? "body" : "unknown");
 }
 
 function snapshotLocalResourceErrorCode(
@@ -771,36 +744,32 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
         objectKey,
         createdAt: nowDate(),
       })
-      .where(exactSnapshotPointer(source))
-      .returning({ id: chatEventSnapshots.id });
-    if (updated.length === 0) {
-      return false;
-    }
-    return true;
+      .where(exactSnapshotPointer(source));
+    return (updated.rowCount ?? 0) > 0;
   }
 
-  const [inserted] = await db
-    .insert(chatEventSnapshots)
-    .values({
-      chatThreadId: candidate.chatThreadId,
-      lastSeqId,
-      lastEventId,
-      terminalSeqId,
-      terminalEventId,
-      archiveSchemaVersion: CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-      objectKey,
-    })
-    .returning({ id: chatEventSnapshots.id });
-  if (inserted === undefined) {
-    return false;
-  }
-  return true;
+  const inserted = await db.insert(chatEventSnapshots).values({
+    chatThreadId: candidate.chatThreadId,
+    lastSeqId,
+    lastEventId,
+    terminalSeqId,
+    terminalEventId,
+    archiveSchemaVersion: CURRENT_CHAT_EVENT_SCHEMA_VERSION,
+    objectKey,
+  });
+  return Boolean(inserted.rowCount);
 });
 
 interface ArchivedThread {
   readonly archivedEvents: number | null;
   readonly skippedHead: SnapshotSkipReason | null;
   readonly normalization: DuplicateEventIdNormalizationStats;
+}
+
+function emptyArchivedThread(
+  normalization: DuplicateEventIdNormalizationStats = NO_DUPLICATE_EVENT_ID_NORMALIZATION,
+): ArchivedThread {
+  return { archivedEvents: null, skippedHead: null, normalization };
 }
 
 function skippedArchivedThread(
@@ -885,86 +854,18 @@ function resolveArchivePrefix(
   });
 }
 
-function physicalSnapshotEventId(
-  archiveLastEventId: string | null,
-  source: SnapshotSource | null,
-): string {
-  const lastEventId = archiveLastEventId ?? source?.lastEventId;
-  if (lastEventId === undefined) {
-    throw new Error("Chat Event Snapshot has no terminal event ID");
-  }
-  return lastEventId;
-}
-
-function terminalSnapshotCursor(
-  archive: {
-    readonly lastRetainedEventId: string | null;
-    readonly lastRetainedSeqId: number | null;
-  },
-  prefix: {
-    readonly terminalEventId: string | null;
-    readonly terminalSeqId: number;
-  },
-): { readonly eventId: string | null; readonly seqId: number } {
-  if (archive.lastRetainedSeqId === null) {
-    return {
-      eventId: prefix.terminalEventId,
-      seqId: prefix.terminalSeqId,
-    };
-  }
-  if (archive.lastRetainedEventId === null) {
-    throw new Error("Chat Event Snapshot retained cursor is incomplete");
-  }
-  return {
-    eventId: archive.lastRetainedEventId,
-    seqId: archive.lastRetainedSeqId,
-  };
-}
-
-function isCurrentSnapshotWithoutTail(
-  archiveEventCount: number,
-  source: SnapshotSource | null,
-): boolean {
-  return (
-    archiveEventCount === 0 &&
-    source?.schemaVersion === CURRENT_CHAT_EVENT_SCHEMA_VERSION &&
-    isCurrentChatEventSnapshotObjectKey(source.objectKey)
-  );
-}
-
-interface PreparedSnapshotArchive {
+function prepareSnapshotArchive(
+  candidate: SnapshotCandidate,
+  prefix: Buffer | null,
+  prefixTerminalSeqId: number,
+  archive: CanonicalEventArchive,
+): {
   readonly body: Buffer;
   readonly terminalSeqId: number;
   readonly terminalEventId: string | null;
   readonly normalization: DuplicateEventIdNormalizationStats;
-}
-
-function logDuplicateEventIdNormalization(
-  chatThreadId: string,
-  normalization: DuplicateEventIdNormalizationStats,
-): void {
-  if (normalization.conflictingEventIds === 0) {
-    return;
-  }
-  log.warn("Normalized duplicate chat event IDs in snapshot", {
-    type: "chat_event_snapshot_duplicate_ids_normalized",
-    chatThreadId,
-    conflictingEventIdCount: normalization.conflictingEventIds,
-    remappedEventIdCount: normalization.remappedEventIds,
-    remappedReferenceCount: normalization.remappedEventReferences,
-  });
-}
-
-function prepareSnapshotArchive(
-  candidate: SnapshotCandidate,
-  prefix: Buffer | null,
-  prefixTerminal: {
-    readonly terminalSeqId: number;
-    readonly terminalEventId: string | null;
-  },
-  archive: CanonicalEventArchive,
-): PreparedSnapshotArchive {
-  const terminal = terminalSnapshotCursor(archive, prefixTerminal);
+} {
+  const expectedTerminalSeqId = archive.lastSeqId ?? prefixTerminalSeqId;
   const prepared =
     prefix === null
       ? {
@@ -976,15 +877,20 @@ function prepareSnapshotArchive(
           prefix,
           archive.lines,
         );
-  logDuplicateEventIdNormalization(
-    candidate.chatThreadId,
-    prepared.normalization,
-  );
+  if (prepared.normalization.conflictingEventIds > 0) {
+    log.warn("Normalized duplicate chat event IDs in snapshot", {
+      type: "chat_event_snapshot_duplicate_ids_normalized",
+      chatThreadId: candidate.chatThreadId,
+      conflictingEventIdCount: prepared.normalization.conflictingEventIds,
+      remappedEventIdCount: prepared.normalization.remappedEventIds,
+      remappedReferenceCount: prepared.normalization.remappedEventReferences,
+    });
+  }
   const preparedRows = decodeChatEventSnapshotBody(prepared.body);
   validateChatEventSnapshotRows(preparedRows);
   const preparedTerminal = preparedRows.at(-1);
   const terminalSeqId = preparedTerminal?.seqId ?? 0;
-  if (terminalSeqId !== terminal.seqId) {
+  if (terminalSeqId !== expectedTerminalSeqId) {
     throw new Error("Chat Event Snapshot normalization changed event ordering");
   }
   return {
@@ -1008,11 +914,7 @@ function archivedThreadFromPublication(
     ) {
       throw published.error;
     }
-    return {
-      archivedEvents: null,
-      skippedHead: null,
-      normalization,
-    };
+    return emptyArchivedThread(normalization);
   }
   return {
     archivedEvents: published.value ? archiveCount : null,
@@ -1052,7 +954,7 @@ const archiveThread$ = command(async function archiveThread(
   if (resolved.kind === "skipped") {
     return skippedArchivedThread(resolved);
   }
-  const { source, prefix, terminalSeqId, terminalEventId } = resolved;
+  const { source, prefix, terminalSeqId } = resolved;
   const targetSeqId = Math.max(candidate.indexedSeqId, source?.lastSeqId ?? 0);
   recorder.stage = "read_events";
   const archive = await set(
@@ -1061,12 +963,12 @@ const archiveThread$ = command(async function archiveThread(
     source?.lastSeqId ?? 0,
   );
   signal.throwIfAborted();
-  if (isCurrentSnapshotWithoutTail(archive.count, source)) {
-    return {
-      archivedEvents: null,
-      skippedHead: null,
-      normalization: NO_DUPLICATE_EVENT_ID_NORMALIZATION,
-    };
+  if (
+    archive.count === 0 &&
+    source?.schemaVersion === CURRENT_CHAT_EVENT_SCHEMA_VERSION &&
+    isCurrentChatEventSnapshotObjectKey(source.objectKey)
+  ) {
+    return emptyArchivedThread();
   }
   if (archive.count === 0 && source === null) {
     // A thread can be deleted after candidate selection but before this read.
@@ -1077,27 +979,20 @@ const archiveThread$ = command(async function archiveThread(
       .limit(1);
     signal.throwIfAborted();
     if (thread === undefined) {
-      return {
-        archivedEvents: null,
-        skippedHead: null,
-        normalization: NO_DUPLICATE_EVENT_ID_NORMALIZATION,
-      };
+      return emptyArchivedThread();
     }
     throw new Error(
       `chat event snapshot rebuild for ${candidate.chatThreadId} contained no events through indexed seq ${candidate.indexedSeqId.toString()}`,
     );
   }
-  const lastEventId = physicalSnapshotEventId(
-    archive.lastPhysicalEventId,
-    source,
-  );
+  const lastEventId = archive.lastEventId ?? source?.lastEventId;
+  if (lastEventId === undefined) {
+    throw new Error("Chat Event Snapshot has no terminal event ID");
+  }
   const prepared = prepareSnapshotArchive(
     candidate,
     prefix,
-    {
-      terminalSeqId,
-      terminalEventId,
-    },
+    terminalSeqId,
     archive,
   );
   recorder.stage = "compress";
@@ -1154,11 +1049,7 @@ const archiveThread$ = command(async function archiveThread(
 
 /** Repair or extend one thread without running the global R2 garbage collector. */
 export const refreshChatEventSnapshotThread$ = command(
-  async (
-    { set },
-    chatThreadId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ set }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
     // Preserve primary receiver initialization before the selection preflight.
     set(writeDb$);
     const [candidate] = await set(
@@ -1170,9 +1061,9 @@ export const refreshChatEventSnapshotThread$ = command(
     );
     signal.throwIfAborted();
     if (candidate === undefined) {
-      return false;
+      return;
     }
-    const archived = await set(
+    await set(
       archiveThread$,
       {
         bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
@@ -1182,22 +1073,22 @@ export const refreshChatEventSnapshotThread$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return archived.archivedEvents !== null;
   },
 );
 
-interface R2GcStats {
-  readonly scanned: number;
-  readonly measured: number;
-  readonly deleted: number;
-  readonly bytesMeasured: number;
-  readonly bytesDeleted: number;
-  readonly shardsScanned: number;
-  readonly subpartitionedShards: number;
-  readonly pagesScanned: number;
-  readonly deferred: boolean;
-  readonly failed: boolean;
-}
+type R2GcStats = Pick<
+  ChatEventSnapshotStats,
+  | "r2ObjectsScanned"
+  | "r2ObjectsMeasured"
+  | "r2ObjectsDeleted"
+  | "r2BytesMeasured"
+  | "r2BytesDeleted"
+  | "r2GcShardsScanned"
+  | "r2GcSubpartitionedShards"
+  | "r2GcPagesScanned"
+  | "r2GcDeferred"
+  | "r2GcFailed"
+>;
 
 function chatEventSnapshotGcPrefixes(now: Date): readonly string[] {
   const slot = Math.floor(now.getTime() / R2_GC_SLOT_MS);
@@ -1242,15 +1133,16 @@ const findR2SnapshotGarbage$ = command(
     const references = await db
       .select({ objectKey: chatEventSnapshots.objectKey })
       .from(chatEventSnapshots)
-      .where(inArray(chatEventSnapshots.objectKey, keys));
-    signal.throwIfAborted();
-    const exportReferences = await db
-      .selectDistinct({ objectKey: userExportEntries.sourceKey })
-      .from(userExportEntries)
-      .where(inArray(userExportEntries.sourceKey, keys));
+      .where(inArray(chatEventSnapshots.objectKey, keys))
+      .union(
+        db
+          .select({ objectKey: userExportEntries.sourceKey })
+          .from(userExportEntries)
+          .where(inArray(userExportEntries.sourceKey, keys)),
+      );
     signal.throwIfAborted();
     const protectedKeys = new Set(
-      [...references, ...exportReferences].map((reference) => {
+      references.map((reference) => {
         return reference.objectKey;
       }),
     );
@@ -1297,18 +1189,18 @@ const collectR2SnapshotGarbage$ = command(
     const now = nowDate();
     const olderThan = hoursBefore(now, R2_GC_GRACE_HOURS);
     const stats = {
-      scanned: 0,
-      measured: 0,
-      deleted: 0,
-      bytesMeasured: 0,
-      bytesDeleted: 0,
-      deleteAttempts: 0,
-      shardsScanned: 0,
-      subpartitionedShards: 0,
-      pagesScanned: 0,
-      deferred: false,
-      failed: false,
+      r2ObjectsScanned: 0,
+      r2ObjectsMeasured: 0,
+      r2ObjectsDeleted: 0,
+      r2BytesMeasured: 0,
+      r2BytesDeleted: 0,
+      r2GcShardsScanned: 0,
+      r2GcSubpartitionedShards: 0,
+      r2GcPagesScanned: 0,
+      r2GcDeferred: false,
+      r2GcFailed: false,
     };
+    let deleteAttempts = 0;
     const workSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(R2_GC_WORK_BUDGET_MS),
@@ -1317,10 +1209,9 @@ const collectR2SnapshotGarbage$ = command(
     // truncated shard resumes at its own cursor when the rotation visits it next.
     for (const prefix of chatEventSnapshotGcPrefixes(now)) {
       signal.throwIfAborted();
-      const remainingDeleteQuota =
-        SNAPSHOT_GC_DELETE_QUOTA - stats.deleteAttempts;
+      const remainingDeleteQuota = SNAPSHOT_GC_DELETE_QUOTA - deleteAttempts;
       if (remainingDeleteQuota <= 0 || workSignal.aborted) {
-        stats.deferred = true;
+        stats.r2GcDeferred = true;
         break;
       }
       const pageWork = (async () => {
@@ -1356,9 +1247,9 @@ const collectR2SnapshotGarbage$ = command(
           ),
         );
         workSignal.throwIfAborted();
-        stats.shardsScanned++;
-        stats.pagesScanned++;
-        stats.scanned += page.objects.length;
+        stats.r2GcShardsScanned++;
+        stats.r2GcPagesScanned++;
+        stats.r2ObjectsScanned += page.objects.length;
         const garbage = await set(
           findR2SnapshotGarbage$,
           page.objects,
@@ -1366,16 +1257,16 @@ const collectR2SnapshotGarbage$ = command(
           workSignal,
         );
         workSignal.throwIfAborted();
-        stats.measured += garbage.keys.length;
-        stats.bytesMeasured += garbage.bytes;
+        stats.r2ObjectsMeasured += garbage.keys.length;
+        stats.r2BytesMeasured += garbage.bytes;
         if (garbage.keys.length > 0) {
           // Failed and uncertain provider attempts consume the allowance too.
-          stats.deleteAttempts += garbage.keys.length;
+          deleteAttempts += garbage.keys.length;
           // A failed page leaves only this shard's position replayable.
           await get(deleteS3Objects(bucket, garbage.keys, workSignal));
           workSignal.throwIfAborted();
-          stats.deleted += garbage.keys.length;
-          stats.bytesDeleted += garbage.bytes;
+          stats.r2ObjectsDeleted += garbage.keys.length;
+          stats.r2BytesDeleted += garbage.bytes;
         }
         const nextCursor = page.isTruncated ? page.objects.at(-1)?.key : null;
         if (nextCursor === undefined) {
@@ -1386,33 +1277,32 @@ const collectR2SnapshotGarbage$ = command(
           cycleId: page.isTruncated ? state.cycleId : randomUUID(),
         };
         // Fence only progress publication, not idempotent external deletion.
-        const [advanced] = await db
+        const advanced = await db
           .update(chatEventSnapshotGcState)
           .set(nextState)
-          .where(exactSnapshotGcState(bucket, prefix, state))
-          .returning({ bucket: chatEventSnapshotGcState.bucket });
+          .where(exactSnapshotGcState(bucket, prefix, state));
         workSignal.throwIfAborted();
-        if (!advanced || page.isTruncated) {
-          stats.deferred = true;
+        if (!advanced.rowCount || page.isTruncated) {
+          stats.r2GcDeferred = true;
         }
       })();
       const attempt = await settleIncludingAbort(pageWork);
       signal.throwIfAborted();
       if (!attempt.ok) {
-        stats.deferred = true;
+        stats.r2GcDeferred = true;
         // A deadline stops owned work; unrelated errors still report failure.
         const deadlineCancellation =
           workSignal.aborted &&
           (attempt.error === workSignal.reason || isAbortError(attempt.error));
         if (!deadlineCancellation) {
-          if (!stats.failed) {
+          if (!stats.r2GcFailed) {
             log.error("Failed Chat Event Snapshot garbage collection", {
               type: "chat_event_snapshot_gc_failed",
               prefix,
               error: attempt.error,
             });
           }
-          stats.failed = true;
+          stats.r2GcFailed = true;
         }
       }
     }
@@ -1675,8 +1565,7 @@ const loadSnapshotCandidates$ = command(
       return parseRawRows(rowSchema, await db.execute(query));
     }
 
-    const db = get(db$);
-    const rows = await db
+    return await get(db$)
       .select(snapshotCandidateSelection())
       .from(chatThreads)
       .innerJoin(
@@ -1720,42 +1609,23 @@ const loadSnapshotCandidates$ = command(
       )
       .orderBy(asc(chatThreads.lastMessageAt), asc(chatThreads.id))
       .limit(limit);
-
-    return rows.map((row): SnapshotCandidate => {
-      return {
-        chatThreadId: row.chatThreadId,
-        indexedSeqId: row.indexedSeqId,
-        lastMessageAt: row.lastMessageAt,
-        headId: row.headId,
-        headLastSeqId: row.headLastSeqId,
-        headLastEventId: row.headLastEventId,
-        headTerminalSeqId: row.headTerminalSeqId,
-        headTerminalEventId: row.headTerminalEventId,
-        headObjectKey: row.headObjectKey,
-        headArchiveSchemaVersion: row.headArchiveSchemaVersion,
-      };
-    });
   },
 );
 
 const loadGlobalSnapshotCandidatePage$ = command(
   async ({ get, set }): Promise<SnapshotCandidatePage> => {
-    const db = get(db$);
-    const state = await (async (): Promise<SnapshotScanState> => {
-      const [state] = await db
-        .select({
-          cursorChatThreadId: chatEventSnapshotScanState.cursorChatThreadId,
-          cycleUpperBoundLastMessageAt:
-            chatEventSnapshotScanState.cycleUpperBoundLastMessageAt,
-        })
-        .from(chatEventSnapshotScanState)
-        .where(eq(chatEventSnapshotScanState.scope, GLOBAL_SNAPSHOT_SCAN_SCOPE))
-        .limit(1);
-      if (state === undefined) {
-        throw new Error("Global Chat Event Snapshot scan state is missing");
-      }
-      return state;
-    })();
+    const [state] = await get(db$)
+      .select({
+        cursorChatThreadId: chatEventSnapshotScanState.cursorChatThreadId,
+        cycleUpperBoundLastMessageAt:
+          chatEventSnapshotScanState.cycleUpperBoundLastMessageAt,
+      })
+      .from(chatEventSnapshotScanState)
+      .where(eq(chatEventSnapshotScanState.scope, GLOBAL_SNAPSHOT_SCAN_SCOPE))
+      .limit(1);
+    if (state === undefined) {
+      throw new Error("Global Chat Event Snapshot scan state is missing");
+    }
     const limit = chatEventSnapshotThreadBatchSize();
     const candidates = await set(
       loadSnapshotCandidates$,
@@ -1980,16 +1850,12 @@ function summarizeSnapshotCandidateOutcomes(
 function oldestCandidateAgeMs(
   candidates: readonly SnapshotCandidate[],
 ): number {
-  let oldest: number | null = null;
-  for (const candidate of candidates) {
-    const lastMessageAt = candidate.lastMessageAt.getTime();
-    if (oldest === null || lastMessageAt < oldest) {
-      oldest = lastMessageAt;
-    }
-  }
-  if (oldest === null) {
+  if (candidates.length === 0) {
     return 0;
   }
+  const oldest = candidates.reduce((min, candidate) => {
+    return Math.min(min, candidate.lastMessageAt.getTime());
+  }, Number.POSITIVE_INFINITY);
   return Math.max(0, Math.round(nowDate().getTime() - oldest));
 }
 
@@ -2012,32 +1878,25 @@ const finalizeGlobalSnapshotScanState$ = command(
       cursorChatThreadId: nextCursorChatThreadId,
       cycleUpperBoundLastMessageAt: candidatePage.cycleUpperBoundLastMessageAt,
     };
-    const advanced = await (async (): Promise<boolean> => {
-      if (sameSnapshotScanState(expected, next)) {
-        return false;
-      }
-      const db = set(writeDb$);
-      const [updated] = await db
-        .update(chatEventSnapshotScanState)
-        .set({
-          cursorChatThreadId: next.cursorChatThreadId,
-          cycleUpperBoundLastMessageAt: next.cycleUpperBoundLastMessageAt,
-        })
-        .where(
-          and(
-            eq(chatEventSnapshotScanState.scope, GLOBAL_SNAPSHOT_SCAN_SCOPE),
-            exactSnapshotScanCursor(expected.cursorChatThreadId),
-            eq(
-              chatEventSnapshotScanState.cycleUpperBoundLastMessageAt,
-              expected.cycleUpperBoundLastMessageAt,
-            ),
+    if (sameSnapshotScanState(expected, next)) {
+      signal.throwIfAborted();
+      return false;
+    }
+    const updated = await set(writeDb$)
+      .update(chatEventSnapshotScanState)
+      .set(next)
+      .where(
+        and(
+          eq(chatEventSnapshotScanState.scope, GLOBAL_SNAPSHOT_SCAN_SCOPE),
+          exactSnapshotScanCursor(expected.cursorChatThreadId),
+          eq(
+            chatEventSnapshotScanState.cycleUpperBoundLastMessageAt,
+            expected.cycleUpperBoundLastMessageAt,
           ),
-        )
-        .returning({ scope: chatEventSnapshotScanState.scope });
-      return updated !== undefined;
-    })();
+        ),
+      );
     signal.throwIfAborted();
-    return advanced;
+    return Boolean(updated.rowCount);
   },
 );
 
@@ -2086,22 +1945,13 @@ export const snapshotChatEvents$ = command(
     signal.throwIfAborted();
     return {
       ...outcomeStats,
+      ...r2Gc,
       selectedCandidates: candidates.length,
       processedCandidates: processed.attemptedCandidates,
       deferredCandidates: processed.deferredCandidates,
       oldestCandidateAgeMs: candidateAgeMs,
       scanCursorAdvanced,
       scanWrapped: globalCandidatePage.wrapped,
-      r2ObjectsScanned: r2Gc.scanned,
-      r2ObjectsMeasured: r2Gc.measured,
-      r2ObjectsDeleted: r2Gc.deleted,
-      r2BytesMeasured: r2Gc.bytesMeasured,
-      r2BytesDeleted: r2Gc.bytesDeleted,
-      r2GcShardsScanned: r2Gc.shardsScanned,
-      r2GcSubpartitionedShards: r2Gc.subpartitionedShards,
-      r2GcPagesScanned: r2Gc.pagesScanned,
-      r2GcDeferred: r2Gc.deferred,
-      r2GcFailed: r2Gc.failed,
     };
   },
 );

@@ -8,7 +8,7 @@ export {
   buttonVariants,
   type ButtonProps,
 } from "./components/ui/button";
-export { LoadErrorRow, LoadErrorSection } from "./components/ui/load-error";
+export { LoadErrorRow } from "./components/ui/load-error";
 export {
   TransientAlert,
   type TransientAlertProps,
@@ -16,10 +16,6 @@ export {
 export {
   surfaceVariants,
   Card,
-  CardHeader,
-  CardFooter,
-  CardTitle,
-  CardDescription,
   CardContent,
   cardClassName,
 } from "./components/ui/card";
@@ -70,8 +66,6 @@ export {
   CommandEmpty,
   CommandGroup,
   CommandItem,
-  CommandSeparator,
-  CommandShortcut,
 } from "./components/ui/command";
 export {
   DropdownMenu,
@@ -91,7 +85,6 @@ export {
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
 } from "./components/ui/dropdown-menu";
-export { ContextMenu, ContextMenuTrigger } from "./components/ui/context-menu";
 export {
   HoverCard,
   HoverCardTrigger,
@@ -101,6 +94,8 @@ export {
   Popover,
   PopoverTrigger,
   PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
   PopoverClose,
   PopoverItem,
   PopoverLabel,
@@ -115,8 +110,6 @@ export {
   SelectLabel,
   SelectItem,
   SelectSeparator,
-  SelectScrollUpButton,
-  SelectScrollDownButton,
 } from "./components/ui/select";
 export {
   SegmentControl,
@@ -132,7 +125,6 @@ export {
   SheetClose,
   SheetContent,
   SheetHeader,
-  SheetFooter,
   SheetTitle,
   SheetDescription,
 } from "./components/ui/sheet";
@@ -179,7 +171,6 @@ export {
   BrandGithub,
   BrandNotion,
   BrandSlack,
-  BrandStripe,
   BrandTelegram,
 } from "./components/icons/brand-icons";
 export { BrandGoogleDocs } from "./components/icons/google-docs-icon";
@@ -200,9 +191,7 @@ export {
   isEditableTarget,
   type KeyboardEventLike,
 } from "./lib/keyboard-shortcuts";
-export { useCompositionState } from "./lib/use-composition-state";
 export { useMediaQuery } from "./lib/use-media-query";
-export { Shortcut } from "./lib/keyboard-shortcut";
 
 export { PreserveScrollAnchor } from "./components/ui/preserve-scroll-anchor";
 

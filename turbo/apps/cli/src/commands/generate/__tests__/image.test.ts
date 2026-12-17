@@ -750,32 +750,51 @@ describe("okou generate image command", () => {
     );
   });
 
-  it.each(["ink-storefront", "emboss-deboss"])(
-    "prints an R2-backed style packet for %s",
-    async (slug) => {
-      await generateCommand.parseAsync([
-        "node",
-        "cli",
-        "image",
-        "--style",
-        `image-style:${slug}`,
-        "--style-source",
-        "r2",
-        "--prompt",
-        "A florist named Luna Floral",
-        "--compile",
-      ]);
+  it.each([
+    "ink-storefront",
+    "emboss-deboss",
+    "swiss-modernism-poster",
+    "bauhaus-poster",
+    "brutalist-design-poster",
+    "risograph-poster",
+    "art-deco-poster",
+    "mid-century-modern-poster",
+    "punk-collage-poster",
+    "pop-art-poster",
+    "japanese-minimalism-poster",
+    "ukiyo-e-poster",
+    "surrealism-poster",
+    "dark-gothic-poster",
+    "kinetic-type-poster",
+    "cyanotype-poster",
+    "exploded-view",
+    "technical-blueprint",
+    "wireframe-3d",
+    "cutaway-view",
+    "flow-visualization",
+  ])("prints an R2-backed style packet for %s", async (slug) => {
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "image",
+      "--style",
+      `image-style:${slug}`,
+      "--style-source",
+      "r2",
+      "--prompt",
+      "A florist named Luna Floral",
+      "--compile",
+    ]);
 
-      const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(stdout).toContain(`Registry resource: \`image-style:${slug}\``);
-      expect(stdout).toContain(
-        `okou resource pull image-style:${slug} --dir ./generated/resources`,
-      );
-      expect(stdout).toContain(
-        `./generated/resources/illustration-template/${slug}`,
-      );
-    },
-  );
+    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(stdout).toContain(`Registry resource: \`image-style:${slug}\``);
+    expect(stdout).toContain(
+      `okou resource pull image-style:${slug} --dir ./generated/resources`,
+    );
+    expect(stdout).toContain(
+      `./generated/resources/illustration-template/${slug}`,
+    );
+  });
 
   it("should fail with mode guidance when no image prompt mode is selected", async () => {
     await expect(async () => {

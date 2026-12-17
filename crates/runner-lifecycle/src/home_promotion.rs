@@ -7,11 +7,11 @@ use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DI
 use futures_util::FutureExt;
 use guest_contracts::guest_binary::AGENT_PATH;
 use guest_contracts::home_cache_history::{
-    TerminalHomeCachePreparationReport, TerminalHomeCachePreparationRequest,
+    SessionRecoveryReport, TerminalHomeCachePreparationReport, TerminalHomeCachePreparationRequest,
 };
 use runner_host::home_observation::HomeObservationOutcome;
 use sandbox::{EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox};
-use sha2::{Digest, Sha256};
+use tokio::time::{Instant, timeout_at};
 use tracing::{Level, warn};
 
 use crate::error::LifecycleError;
@@ -24,6 +24,9 @@ use crate::home_image_cache::{
 use crate::home_mount::{ensure_home_drive_mounted, freeze_home_drive};
 
 const TERMINAL_CACHE_PREPARATION_TIMEOUT: Duration = Duration::from_secs(10);
+// Staging, replacing the drive and installing share one budget. An
+// unfinished switch dirties the VM and the terminal owner destroys it.
+const SESSION_MIGRATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 enum HomePromotionAction {
     Promoted,
@@ -55,8 +58,22 @@ impl HomeTerminationTiming {
     }
 }
 
+/// Prepares the home image during terminal teardown of an active sandbox.
+///
+/// You must own the sandbox lifecycle exclusively and finish all reads of
+/// private runtime files before calling this function.
+///
+/// If `promotion` is `None`, this returns `None` without touching the sandbox.
+/// With a context, cleanup may remove the current and retained runtime
+/// directories before a capacity check or freeze fails. Returning `None`
+/// does not roll back cleanup or make the sandbox safe to reuse.
+///
+/// Terminate the sandbox even on `None`. If you receive a
+/// [`PreparedHomeImagePromotion`], [publish](PreparedHomeImagePromotion::publish)
+/// the frozen home only after successful termination or
+/// [abandon](PreparedHomeImagePromotion::abandon) it. Always destroy the sandbox.
 pub async fn prepare_home_image_from_active_sandbox(
-    sandbox: &dyn Sandbox,
+    sandbox: &mut dyn Sandbox,
     promotion: Option<HomeImagePromotionContext>,
     reason: &'static str,
 ) -> Option<PreparedHomeImagePromotion> {
@@ -66,7 +83,7 @@ pub async fn prepare_home_image_from_active_sandbox(
 }
 
 async fn prepare_terminal_home(
-    sandbox: &dyn Sandbox,
+    sandbox: &mut dyn Sandbox,
     promotion: HomeImagePromotionContext,
     reclamation: Option<HomeReclamationGuard>,
     reason: &'static str,
@@ -75,8 +92,8 @@ async fn prepare_terminal_home(
     let _reclamation = reclamation;
     let mut promotion = promotion;
     // Existing terminal callers have finished finalization/identity/log readers
-    // and own the sandbox exclusively. The helper captures a proof, cleans all
-    // managed private namespaces, and returns before freeze. No body is copied.
+    // and own the sandbox exclusively. The helper cleans all
+    // managed private namespaces before any terminal recovery or freeze.
     let result = AssertUnwindSafe(async {
         // A privileged workload could have replaced the visible mount since
         // startup. Cleanup must cover the actual home filesystem, never
@@ -163,7 +180,7 @@ fn log_guest_operation_failure(
 }
 
 pub(crate) async fn prepare_terminal_cache_runtime(
-    sandbox: &dyn Sandbox,
+    sandbox: &mut dyn Sandbox,
     promotion: &mut HomeImagePromotionContext,
 ) -> crate::error::LifecycleResult<bool> {
     let timing = promotion.start_timing(HomePhase::TerminalPreparation);
@@ -174,19 +191,10 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     .map_err(|error| LifecycleError::Internal(format!("resolve terminal runtime scope: {error}")))?
     .to_string_lossy()
     .into_owned();
-    let retained_runtime_dir = promotion
-        .restored_session_identity()
-        .and_then(|identity| identity.final_metadata_verification())
-        .map(|verification| verification.runtime_dir.to_owned());
-    let generation = promotion.publication_generation();
     let request = TerminalHomeCachePreparationRequest {
         current_runtime_dir,
-        retained_runtime_dir,
-        generation: generation.clone(),
+        retained_runtime_dir: None,
     };
-    request
-        .validate()
-        .map_err(|error| LifecycleError::Internal(error.to_string()))?;
     let request_bytes = serde_json::to_vec(&request).map_err(|error| {
         LifecycleError::Internal(format!("serialize terminal cleanup: {error}"))
     })?;
@@ -217,36 +225,88 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     }
     let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&result.stdout)
         .map_err(|_| LifecycleError::Internal("invalid terminal home cleanup report".into()))?;
-    if let Some(reason) = report.cleanup.home.home_rejection_reason() {
+    let home = report.cleanup.home;
+    let rejection = home.home_rejection_reason();
+    if report.cleanup.home_cleanup_attempted || rejection.is_some() {
         tracing::info!(run_id = %promotion.run_id(), sandbox_id = %promotion.sandbox_id(),
-            reason, home_available_bytes = report.cleanup.home.available_bytes,
-            home_available_inodes = report.cleanup.home.available_inodes,
-            "home image rejected below reuse reserve");
-        promotion.observe_publication(HomeObservationOutcome::Skipped, reason);
-        timing.finish(HomeObservationOutcome::Skipped);
-        return Ok(false);
+            home_cleanup_attempted = report.cleanup.home_cleanup_attempted,
+            result = rejection.unwrap_or("recovered"), home_available_bytes = home.available_bytes,
+            home_available_inodes = home.available_inodes, "home package cache cleanup");
     }
-    if let Some(binding) = &report.history_proof {
-        binding
-            .validate()
-            .map_err(|error| LifecycleError::Internal(error.to_string()))?;
-        let bytes = binding
-            .proof
-            .to_json_vec()
-            .map_err(|error| LifecycleError::Internal(error.to_string()))?;
-        if binding.proof.generation != generation
-            || hex::encode(Sha256::digest(bytes)) != binding.sha256
-        {
-            return Err(LifecycleError::Internal(
-                "terminal home proof binding mismatch".into(),
-            ));
+    if rejection.is_some() {
+        let deadline = Instant::now() + SESSION_MIGRATION_TIMEOUT;
+        let migration = timeout_at(deadline, recover_session(sandbox, promotion, deadline))
+            .await
+            .unwrap_or(Err("session_migration_timeout"));
+        if let Err(reason) = migration {
+            tracing::info!(run_id = %promotion.run_id(), sandbox_id = %promotion.sandbox_id(),
+                reason, "home Session migration failed");
+            promotion.observe_publication(HomeObservationOutcome::Skipped, reason);
+            timing.finish(HomeObservationOutcome::Skipped);
+            return Ok(false);
         }
+        tracing::info!(run_id = %promotion.run_id(), sandbox_id = %promotion.sandbox_id(),
+            "home Session migration completed");
     }
-    // Clear a previous candidate even on an ordinary history miss. This setter
-    // validates the publication generation before storing optional evidence.
-    promotion.set_home_history_proof(report.history_proof)?;
     timing.finish(HomeObservationOutcome::Completed);
     Ok(true)
+}
+
+// Session contents stay inside the Guest. The outer deadline also bounds
+// the drive replacement and both helper transports together.
+async fn session_helper(
+    sandbox: &dyn Sandbox,
+    run_id: &str,
+    action: &'static str,
+    deadline: Instant,
+) -> Option<SessionRecoveryReport> {
+    let command = format!("{AGENT_PATH} {action}");
+    let result = sandbox
+        .exec_with_diagnostic_label(
+            &ExecRequest {
+                cmd: &command,
+                timeout: deadline.checked_duration_since(Instant::now())?,
+                env: &[],
+                sudo: true,
+                expected_exit_codes: &[],
+                stdin_bytes: Some(run_id.as_bytes()),
+                output_limits: EXEC_OUTPUT_LIMIT_64_KIB,
+            },
+            action,
+        )
+        .await
+        .ok()?;
+    if !helper_exec_succeeded(&result) || result.stdout_truncated {
+        return None;
+    }
+    serde_json::from_slice(&result.stdout).ok()
+}
+
+async fn recover_session(
+    sandbox: &mut dyn Sandbox,
+    promotion: &mut HomeImagePromotionContext,
+    deadline: Instant,
+) -> Result<(), &'static str> {
+    let run_id = promotion.run_id().to_string();
+    if session_helper(sandbox, &run_id, "stage-home-session", deadline).await
+        != Some(SessionRecoveryReport::Staged)
+    {
+        return Err("session_stage_failed");
+    }
+    sandbox
+        .replace_home_drive(&promotion.fresh_home_drive())
+        .await
+        .map_err(|_| "session_drive_replacement_failed")?;
+    let Some(SessionRecoveryReport::Installed(capacity)) =
+        session_helper(sandbox, &run_id, "install-home-session", deadline).await
+    else {
+        return Err("session_install_failed");
+    };
+    if capacity.home_rejection_reason().is_some() {
+        return Err("session_replacement_below_reserve");
+    }
+    promotion.clear_storage_after_replacement();
+    Ok(())
 }
 
 impl PreparedHomeImagePromotion {
@@ -320,6 +380,20 @@ impl PreparedHomeImagePromotion {
     }
 }
 
+/// Prepares the home image during terminal teardown of a parked sandbox.
+///
+/// You must own the sandbox lifecycle exclusively and finish all reads of
+/// private runtime files before calling this function.
+///
+/// If `promotion` is `None`, this returns `None` without touching the sandbox.
+/// With a context, this can return `None` even after terminal unpark succeeds
+/// and cleanup removes the current and retained runtime directories. Failure
+/// does not roll back these operations or permit another run.
+///
+/// Terminate the sandbox even on `None`. If you receive a
+/// [`PreparedHomeImagePromotion`], [publish](PreparedHomeImagePromotion::publish)
+/// the frozen home only after successful termination or
+/// [abandon](PreparedHomeImagePromotion::abandon) it. Always destroy the sandbox.
 pub async fn prepare_home_image_from_parked_sandbox(
     sandbox: &mut dyn Sandbox,
     promotion: Option<HomeImagePromotionContext>,

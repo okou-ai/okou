@@ -1,7 +1,6 @@
 import {
   array,
   boolean,
-  coerce,
   iso,
   literal,
   number,
@@ -13,6 +12,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { connectorCatalogReleaseSchema } from "./connector-catalog";
 import { connectorCatalogSyncAttemptReportSchema } from "./connector-catalog-sync";
 import { apiErrorSchema } from "./errors";
 
@@ -205,10 +205,6 @@ const cronCleanupSuggestionsResponseSchema = object({
   deleted: number().int().nonnegative(),
 });
 
-const cronPhoneUseCleanupResponseSchema = object({
-  cleaned: number().int().nonnegative(),
-});
-
 const cronPruneMemoryVersionsResponseSchema = object({
   retired: number().int().nonnegative(),
 });
@@ -345,6 +341,39 @@ export const cronRetainChatEventsContract = c.router({
   },
 });
 
+export const cronRunEstimatesContract = c.router({
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/reconcile-run-estimates",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        success: literal(true),
+        reconciled: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Pair completed run estimates with settled usage before compaction",
+  },
+  calibrate: {
+    method: "GET",
+    path: "/api/cron/calibrate-run-estimates",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        success: literal(true),
+        samples: number().int().nonnegative(),
+        updatedKinds: array(string()),
+        deletedOutcomes: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Calibrate run estimates and delete outcomes outside the history window",
+  },
+});
+
 export const cronCompactUsageEventsContract = c.router({
   compact: {
     method: "GET",
@@ -450,19 +479,6 @@ export const cronCleanupSuggestionsContract = c.router({
   },
 });
 
-export const cronPhoneUseCleanupContract = c.router({
-  cleanup: {
-    method: "GET",
-    path: "/api/cron/phone-use-cleanup",
-    headers: authHeadersSchema,
-    responses: {
-      200: cronPhoneUseCleanupResponseSchema,
-      401: apiErrorSchema,
-    },
-    summary: "Delete expired phone-use operations and screenshots",
-  },
-});
-
 export const cronPruneMemoryVersionsContract = c.router({
   prune: {
     method: "GET",
@@ -554,7 +570,36 @@ export const cronSyncSkillsContract = c.router({
   },
 });
 
+const catalogPromotion = object({
+  catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+  baselineHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+}).strict();
+export type CatalogPromotion = zInfer<typeof catalogPromotion>;
+
 export const cronConnectorCatalogContract = c.router({
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-connector-catalog",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ versions: number().int(), entries: number().int() }),
+      401: apiErrorSchema,
+    },
+    summary: "Remove retired connector catalog versions",
+  },
+  promote: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-promote",
+    headers: authHeadersSchema,
+    body: catalogPromotion,
+    responses: {
+      200: object({ success: literal(true) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Validate and promote a pinned v5 connector catalog",
+  },
   sync: {
     method: "GET",
     path: "/api/cron/sync-connector-catalog",
@@ -626,7 +671,6 @@ export type CronPruneStoragePresignedUrlsContract =
 export type CronTelegramCleanupContract = typeof cronTelegramCleanupContract;
 export type CronConnectorOauthStateCleanupContract =
   typeof cronConnectorOauthStateCleanupContract;
-export type CronPhoneUseCleanupContract = typeof cronPhoneUseCleanupContract;
 export type CronPruneMemoryVersionsContract =
   typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
@@ -649,7 +693,6 @@ export {
   cronReconcileBillingEntitlementsResponseSchema,
   cronTelegramCleanupResponseSchema,
   cronConnectorOauthStateCleanupResponseSchema,
-  cronPhoneUseCleanupResponseSchema,
   cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
   cronSyncSkillsResponseSchema,
@@ -680,16 +723,11 @@ export const cronProcessBackgroundJobsContract = c.router({
     method: "GET",
     path: "/api/cron/process-background-jobs",
     headers: authHeadersSchema,
-    query: object({
-      marketingRewardsOnly: zEnum(["true", "false"]).optional(),
-      maxRewardEvents: coerce.number().int().min(1).max(100).optional(),
-    }),
+    query: object({}).strict(),
     responses: {
       200: object({
         processed: number(),
         cleaned: number(),
-        sourcePending: number().int().nonnegative().optional(),
-        unobservedInvitations: number().int().nonnegative().optional(),
       }),
       401: apiErrorSchema,
       503: apiErrorSchema,
@@ -699,17 +737,16 @@ export const cronProcessBackgroundJobsContract = c.router({
   },
 });
 
-export const cronProcessMarketingRewardJobsContract = c.router({
+export const cronProcessGetStartedTasksContract = c.router({
   process: {
     method: "GET",
-    path: "/api/cron/process-marketing-reward-jobs",
+    path: "/api/cron/process-get-started-tasks",
     headers: authHeadersSchema,
     responses: {
       200: object({ processed: number() }),
       401: apiErrorSchema,
     },
-    summary:
-      "Observe marketing invitations and deliver pending reward and workflow events",
+    summary: "Observe pending invitations and archive Get Started task history",
   },
 });
 

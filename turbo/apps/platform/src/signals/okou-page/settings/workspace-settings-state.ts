@@ -33,6 +33,9 @@ import type {
 import type { MemberUsageSelection } from "./usage-pack-pricing-state.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { isOrgAdmin$, org$, refreshOrg$ } from "../../org.ts";
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { invalidateRemoteDeviceDirectory$ } from "../../remote-devices.ts";
+import { reverify$ } from "../../reverification.ts";
 import { orgPlanCapabilities$ } from "../org-plan-capabilities.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { clerk$, resolveAppAuthUrl } from "../../auth.ts";
@@ -40,6 +43,7 @@ import { refreshOrgMembers$ } from "../../external/org-members.ts";
 import { accept } from "../../../lib/accept.ts";
 import { i18n } from "../../../i18n/index.ts";
 import {
+  paymentActionRedirectUrl,
   reloadBillingStatus$,
   reloadUsagePackManagement$,
   memberUsagePackOptionsAsync$,
@@ -292,12 +296,16 @@ export const setInviteUsagePackUsd$ = command(
   },
 );
 
+const resetInviteForm$ = command(({ set }) => {
+  set(internalInviteEmail$, "");
+  set(internalInviteTouched$, false);
+  set(internalInviteRole$, "member");
+  set(internalInviteUsagePackUsd$, null);
+});
+
 export const setInviteDialogOpen$ = command(({ set }, open: boolean) => {
   if (open) {
-    set(internalInviteEmail$, "");
-    set(internalInviteTouched$, false);
-    set(internalInviteRole$, "member");
-    set(internalInviteUsagePackUsd$, null);
+    set(resetInviteForm$);
   }
   set(internalInviteDialogOpen$, open);
 });
@@ -443,15 +451,11 @@ interface SaveOrgProfileInput {
 }
 
 const uploadOrgLogo$ = command(
-  async (
-    { get },
-    file: File,
-    signal: AbortSignal,
-  ): Promise<{ readonly logoUrl: string | null }> => {
+  async ({ get }, file: File, signal: AbortSignal): Promise<void> => {
     const formData = new FormData();
     formData.append("file", file);
     const client = get(apiClient$)(orgLogoContract);
-    const result = await accept(
+    await accept(
       client.post({
         body: formData,
         fetchOptions: { signal },
@@ -459,7 +463,45 @@ const uploadOrgLogo$ = command(
       [200],
     );
     signal.throwIfAborted();
-    return result.body;
+  },
+);
+
+export const setComputerAccessLimit$ = command(
+  async ({ get, set }, limit: ComputerAccessDuration, signal: AbortSignal) => {
+    if (!(await set(reverify$, signal))) {
+      return;
+    }
+    signal.throwIfAborted();
+    await accept(
+      get(apiClient$)(orgContract).setComputerAccessLimit({
+        body: { limit },
+        fetchOptions: { signal },
+      }),
+      [204],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(refreshOrg$);
+    set(invalidateRemoteDeviceDirectory$);
+  },
+);
+
+export const setOrgReverification$ = command(
+  async ({ get, set }, enabled: boolean, signal: AbortSignal) => {
+    if (!enabled && !(await set(reverify$, signal))) {
+      return;
+    }
+    signal.throwIfAborted();
+    await accept(
+      get(apiClient$)(orgContract).setReverification({
+        body: { enabled },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(refreshOrg$);
   },
 );
 
@@ -508,54 +550,56 @@ export const saveOrgProfile$ = command(
   },
 );
 
-export const leaveOrg$ = command(
-  async ({ get }, signal: AbortSignal): Promise<void> => {
-    const client = get(apiClient$)(orgLeaveContract);
-    await accept(
-      client.leave({
-        body: {},
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
+const finishWorkspaceExit$ = command(
+  async ({ get }, toastMessage: string, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     await clerk?.setActive({ organization: null });
     signal.throwIfAborted();
-    toast.success(
-      i18n.t(($) => {
-        return $.settings.workspace.toasts.left;
-      }),
-    );
+    toast.success(toastMessage);
     window.location.href = resolveAppAuthUrl(
       "/sign-in/tasks/choose-organization",
     );
   },
 );
 
-export const deleteOrg$ = command(
-  async ({ get }, signal: AbortSignal): Promise<void> => {
-    const client = get(apiClient$)(orgDeleteContract);
+export const leaveOrg$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
     await accept(
-      client.delete({
+      get(apiClient$)(orgLeaveContract).leave({
+        body: {},
+        fetchOptions: { signal },
+      }),
+      [200],
+    );
+    signal.throwIfAborted();
+    await set(
+      finishWorkspaceExit$,
+      i18n.t(($) => {
+        return $.settings.workspace.toasts.left;
+      }),
+      signal,
+    );
+  },
+);
+
+export const deleteOrg$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    await accept(
+      get(apiClient$)(orgDeleteContract).delete({
         body: { confirm: WORKSPACE_DELETE_CONFIRMATION },
         fetchOptions: { signal },
       }),
       [200],
     );
     signal.throwIfAborted();
-    const clerk = await get(clerk$);
-    signal.throwIfAborted();
-    await clerk?.setActive({ organization: null });
-    signal.throwIfAborted();
-    toast.success(
+    await set(
+      finishWorkspaceExit$,
       i18n.t(($) => {
         return $.settings.workspace.toasts.deleted;
       }),
-    );
-    window.location.href = resolveAppAuthUrl(
-      "/sign-in/tasks/choose-organization",
+      signal,
     );
   },
 );
@@ -661,12 +705,12 @@ export const confirmInvitePurchase$ = command(
       [200],
     );
     signal.throwIfAborted();
-    if ("status" in result.body && result.body.status === "pending_payment") {
-      window.location.href = result.body.hostedInvoiceUrl;
-      return;
-    }
-    if ("status" in result.body && result.body.status === "checkout_required") {
-      window.location.href = result.body.checkoutUrl;
+    if (
+      "status" in result.body &&
+      (result.body.status === "pending_payment" ||
+        result.body.status === "checkout_required")
+    ) {
+      window.location.href = paymentActionRedirectUrl(result.body);
       return;
     }
     set(
@@ -683,9 +727,7 @@ export const confirmInvitePurchase$ = command(
       ),
     );
     set(internalInvitePurchasePreview$, null);
-    set(internalInviteEmail$, "");
-    set(internalInviteRole$, "member");
-    set(internalInviteUsagePackUsd$, null);
+    set(resetInviteForm$);
     set(refreshOrgMembers$);
     set(reloadUsagePackManagement$);
     set(reloadBillingStatus$);
@@ -795,44 +837,40 @@ export const revokeInvitation$ = command(
   },
 );
 
-export const acceptRequest$ = command(
-  async ({ get, set }, requestId: string, signal: AbortSignal) => {
-    const createClient = get(apiClient$);
-    const client = createClient(orgMembershipRequestsContract);
+const handleMembershipRequest$ = command(
+  async (
+    { get, set },
+    action: "accept" | "reject",
+    requestId: string,
+    signal: AbortSignal,
+  ) => {
+    const client = get(apiClient$)(orgMembershipRequestsContract);
     await accept(
-      client.accept({
-        body: { requestId },
-        fetchOptions: { signal },
-      }),
+      client[action]({ body: { requestId }, fetchOptions: { signal } }),
       [200],
     );
     signal.throwIfAborted();
     toast.success(
-      i18n.t(($) => {
-        return $.settings.workspace.toasts.membershipRequestAccepted;
-      }),
+      action === "accept"
+        ? i18n.t(($) => {
+            return $.settings.workspace.toasts.membershipRequestAccepted;
+          })
+        : i18n.t(($) => {
+            return $.settings.workspace.toasts.membershipRequestRejected;
+          }),
     );
     set(refreshOrgMembers$);
   },
 );
 
+export const acceptRequest$ = command(
+  async ({ set }, requestId: string, signal: AbortSignal) => {
+    await set(handleMembershipRequest$, "accept", requestId, signal);
+  },
+);
+
 export const rejectRequest$ = command(
-  async ({ get, set }, requestId: string, signal: AbortSignal) => {
-    const createClient = get(apiClient$);
-    const client = createClient(orgMembershipRequestsContract);
-    await accept(
-      client.reject({
-        body: { requestId },
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    toast.success(
-      i18n.t(($) => {
-        return $.settings.workspace.toasts.membershipRequestRejected;
-      }),
-    );
-    set(refreshOrgMembers$);
+  async ({ set }, requestId: string, signal: AbortSignal) => {
+    await set(handleMembershipRequest$, "reject", requestId, signal);
   },
 );

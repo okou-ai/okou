@@ -51,7 +51,7 @@ import {
   apiIntegrationsTelegramHandlers,
   resetMockTelegramIntegration,
 } from "./api-integrations-telegram.ts";
-import { apiMarketingEventsHandlers } from "./api-marketing-events.ts";
+import { apiAcquisitionEventsHandlers } from "./api-acquisition-events.ts";
 import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
 import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
 import { apiModelsV2Handlers } from "./api-models.ts";
@@ -114,7 +114,7 @@ import {
 
 export const handlers = [
   ...apiHostHandlers,
-  ...apiMarketingEventsHandlers,
+  ...apiAcquisitionEventsHandlers,
   ...clerkLocalizationHandlers,
   ...localeResourceHandlers,
   ...chatThreadEmojiHandlers,

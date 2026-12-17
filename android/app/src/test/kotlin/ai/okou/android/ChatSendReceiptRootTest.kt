@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,6 +51,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -268,15 +271,22 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, claimed = true)
 
     @Test
+    fun firstSendReplacesTheWaitingHeaderWithTheAccessMessageWhenHistoryIsDenied() =
+        assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, historyDenied = true)
+
+    @Test
     fun existingChatKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = false)
 
     private fun assertAcknowledgedSendStaysVisibleBeforeHistory(
         newChat: Boolean,
         claimed: Boolean = false,
+        historyDenied: Boolean = false,
     ) {
         val app = compose.activity.application as ComposerRootApplication
         app.fixture.inputDisposition = if (claimed) "consumed" else "queued"
+        val releaseList = CountDownLatch(if (newChat && claimed) 1 else 0)
+        app.fixture.beforeListReturn = { if (it) releaseList.await() }
         val queueStatusRequested = CountDownLatch(1)
         val releaseQueueStatus = CountDownLatch(1)
         val historyRequested = CountDownLatch(1)
@@ -301,6 +311,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 return@response originalResponse(request)
             historyRequested.countDown()
             releaseHistory.await()
+            if (historyDenied) return@response MockResponse().setResponseCode(403)
             val payload = """{"userMessage":${input.getValue("userMessage")}}"""
             val delivered =
                 historyEventWire(
@@ -349,11 +360,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val prompt = "Keep the acknowledged message visible"
             compose.onNodeWithTag("message_input").performTextInput(prompt)
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
+            // The request can reach the fixture before Compose places the pending bubble.
+            awaitConversation {
+                val id = app.fixture.inputs.keys.singleOrNull() ?: return@awaitConversation false
+                messageText(id, prompt).isDisplayed() &&
+                    messageDelivery(id, "Sending…").isDisplayed()
+            }
             val (eventId, input) = app.fixture.inputs.entries.single()
             val target = ComposerTarget(input.getValue("threadId").jsonPrimitive.content)
-            messageText(eventId, prompt).assertIsDisplayed()
-            messageDelivery(eventId, "Sending…").assertIsDisplayed()
 
             app.sendGate.countDown()
             awaitConversation {
@@ -368,6 +382,23 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val avatar = compose.onNodeWithTag("conversation_reply_avatar", useUnmergedTree = true)
             avatar.assertIsDisplayed()
 
+            if (newChat && claimed) {
+                // Promote while the accepted prompt and waiting header are already visible.
+                // Checking only after idle misses the empty layout during position restoration.
+                compose.mainClock.autoAdvance = false
+                try {
+                    releaseList.countDown()
+                    compose.waitUntil("waiting header through list confirmation", 10_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        messageText(eventId, prompt).assertIsDisplayed()
+                        avatar.assertIsDisplayed()
+                        compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+                        compose.onNodeWithText("New conversation").isDisplayed()
+                    }
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
             if (!newChat) {
                 // The existing composer checks the last accepted send when its activity resumes.
                 compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
@@ -391,6 +422,16 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
 
             releaseHistory.countDown()
+            if (historyDenied) {
+                awaitConversation { history.uiState.value.phase == HistoryPhase.Missing }
+                compose
+                    .onNodeWithText(app.getString(UiR.string.history_missing))
+                    .assertIsDisplayed()
+                messageText(eventId, prompt).assertDoesNotExist()
+                compose.onNodeWithText("Waiting to start").assertDoesNotExist()
+                avatar.assertDoesNotExist()
+                return
+            }
             compose.waitUntilExactlyOneExists(hasTestTag("message_$deliveredId"), 10_000)
             messageText(deliveredId, prompt).assertIsDisplayed()
             messageText(eventId, prompt).assertDoesNotExist()
@@ -400,6 +441,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             avatar.assertIsDisplayed()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
+            releaseList.countDown()
             releaseQueueStatus.countDown()
             releaseHistory.countDown()
         }
@@ -638,6 +680,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val reply = "A provisional reply.\n\n$url\n\n| ID | Task |\n| --- | --- |\n| 1 | Ship |"
         val table = "ID\tTask\n1\tShip"
         val wholeReply = "A provisional reply.\n\n$url\n\n$table"
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
@@ -719,7 +764,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == table }
             }
             val tableCopied =
-                hasText(app.getString(R.string.conversation_table_copied)) and
+                hasText(app.getString(UiR.string.conversation_table_copied)) and
                     hasAnyAncestor(hasTestTag("conversation_feedback"))
             if (Build.VERSION.SDK_INT == 32) {
                 compose.waitUntilExactlyOneExists(tableCopied, 5_000)

@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.25.55](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.54...guest-control-server-v0.25.55) (2026-12-17)
+
+## [0.25.54](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.53...guest-control-server-v0.25.54) (2026-12-17)
+
+## [0.25.53](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.52...guest-control-server-v0.25.53) (2026-12-16)
+
+## [0.25.52](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.51...guest-control-server-v0.25.52) (2026-12-16)
+
+## [0.25.51](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.50...guest-control-server-v0.25.51) (2026-12-16)
+
+## [0.25.50](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.49...guest-control-server-v0.25.50) (2026-12-16)
+
+## [0.25.49](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.48...guest-control-server-v0.25.49) (2026-12-16)
+
+## [0.25.48](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.47...guest-control-server-v0.25.48) (2026-12-15)
+
+## [0.25.47](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.46...guest-control-server-v0.25.47) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.25.46](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.45...guest-control-server-v0.25.46) (2026-12-15)
+
+## [0.25.45](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.44...guest-control-server-v0.25.45) (2026-12-15)
+
+## [0.25.44](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.43...guest-control-server-v0.25.44) (2026-12-15)
+
+## [0.25.43](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.42...guest-control-server-v0.25.43) (2026-12-14)
+
+## [0.25.42](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.41...guest-control-server-v0.25.42) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.25.41](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.40...guest-control-server-v0.25.41) (2026-12-13)
 
 ## [0.25.40](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.39...guest-control-server-v0.25.40) (2026-12-13)

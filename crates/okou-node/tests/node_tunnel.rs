@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! Node tunnel behavior over the loopback WebSocket link.
+//! Node tunnel behavior over the Pipe relay and WebRTC.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,9 +11,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use okou_node::directories::DirectoryBrowser;
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
+use okou_node::node::exec_codec;
 use okou_node::node::frame::{self, Control, read_json, write_json};
 use okou_node::node::ticket::{TicketKeys, now_unix};
-use okou_node::node::{exec_codec, server};
 use serde_json::{Value, json};
 use std::future::poll_fn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -70,7 +70,6 @@ fn ticket(scope: &[&str]) -> String {
 }
 
 struct Node {
-    port: u16,
     ctx: Arc<NodeContext>,
 }
 
@@ -88,6 +87,8 @@ async fn start_node() -> Node {
 }
 
 async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
+    // Give worker processes the same activity logging as in-process services.
+    okou_node::configure_activity_log(true, false);
     let home = std::env::temp_dir();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
@@ -102,10 +103,7 @@ async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
             path: env!("CARGO_MANIFEST_DIR").to_string(),
         }];
     });
-    let listener = server::bind(0).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(server::serve(listener, ctx.clone()));
-    Node { port, ctx }
+    Node { ctx }
 }
 
 type Channel = Compat<yamux::Stream>;
@@ -117,8 +115,17 @@ struct Client {
 }
 
 impl Client {
-    async fn connect(port: u16) -> Self {
-        let (ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/v2/tunnel"))
+    async fn connect(node: &Node) -> Self {
+        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay_port = relay.local_addr().unwrap().port();
+        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
+        let ctx = node.ctx.clone();
+        tokio::spawn(async move {
+            let cancel = ctx.session_token();
+            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
+        });
+        let mut ws = accept_relay(&relay).await;
+        ws.send(Message::Text(json!({"type":"paired"}).to_string().into()))
             .await
             .unwrap();
         Self::paired(ws).await
@@ -270,7 +277,7 @@ async fn handshake_rejects_expired_wrong_audience_and_tampered_tickets() {
         ("not-a-ticket".to_string(), "ticket_invalid"),
     ];
     for (ticket, expected) in cases {
-        let mut client = Client::connect(node.port).await;
+        let mut client = Client::connect(&node).await;
         match client.hello(&ticket, "web").await {
             Control::Error { code, .. } => assert_eq!(code, expected),
             other => panic!("expected error, got {other:?}"),
@@ -291,14 +298,14 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
     })
     .await;
     let node = start_node_with(TicketKeys::from_api(&api.base_url())).await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
     assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
 
     // An API from before the keys route answers 404: no ticket verifies.
     let old_api = httpmock::MockServer::start_async().await;
     let node = start_node_with(TicketKeys::from_api(&old_api.base_url())).await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     match client.hello(&ticket(&["svc:meta"]), "web").await {
         Control::Error { code, .. } => assert_eq!(code, "ticket_invalid"),
         other => panic!("expected error, got {other:?}"),
@@ -306,37 +313,10 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
 }
 
 #[tokio::test]
-async fn the_tunnel_upgrade_refuses_origins_outside_the_allowlist() {
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    let node = start_node().await;
-    let url = format!("ws://127.0.0.1:{}/v2/tunnel", node.port);
-    let connect = |origin: &'static str| {
-        let mut request = url.as_str().into_client_request().unwrap();
-        request
-            .headers_mut()
-            .insert("Origin", origin.parse().unwrap());
-        tokio_tungstenite::connect_async(request)
-    };
-
-    // A page from another site cannot open a tunnel to the local node.
-    match connect("https://app.okou.ai.example.com").await.map(|_| ()) {
-        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
-            assert_eq!(response.status().as_u16(), 403);
-        }
-        other => panic!("expected a 403 handshake response, got {other:?}"),
-    }
-    // The App's own origin upgrades and can start a session.
-    let (ws, _) = connect("https://app.okou.ai").await.unwrap();
-    let mut client = Client::paired(ws).await;
-    let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
-}
-
-#[tokio::test]
 async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
     let node = start_node().await;
     let meta_ticket = ticket(&["svc:meta", "svc:fs"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     match client.hello(&meta_ticket, "web").await {
         Control::Welcome {
             node_id,
@@ -391,7 +371,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
 #[tokio::test]
 async fn browser_clients_cannot_open_tcp_targets() {
     let node = start_node().await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
     assert_eq!(
         rejection_code(&client.open("tcp://192.0.2.1:22").await),
@@ -453,7 +433,7 @@ async fn read_exec_messages(client: &mut Client, mut pending: Vec<u8>) -> Vec<(u
 async fn exec_streams_stdio_and_reports_exit() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
     let rest = start_exec(
         &mut client,
@@ -483,6 +463,67 @@ async fn exec_streams_stdio_and_reports_exit() {
     let (_, exit) = messages.last().unwrap();
     let exit: exec_codec::ExitPayload = serde_json::from_slice(exit).unwrap();
     assert_eq!(exit.code, Some(3));
+}
+
+async fn exec_with_inherited_pipe(request: Value) -> (exec_codec::ExitPayload, Value) {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let pending = start_exec_with_headers(
+        &mut client,
+        &auth,
+        request,
+        &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
+    )
+    .await;
+    let messages = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_exec_messages(&mut client, pending),
+    )
+    .await
+    .expect("EXIT should arrive before the inherited pipe closes");
+    let stdout: Vec<_> = messages
+        .iter()
+        .filter(|(tag, _)| *tag == exec_codec::STDOUT)
+        .flat_map(|(_, bytes)| bytes.iter().copied())
+        .collect();
+    assert_eq!(stdout, b"tail");
+    let exit = serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    let records = activity_records(2, |r| r["threadId"] == thread_id).await;
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["status"], "running");
+    (exit, records[1].clone())
+}
+
+#[tokio::test]
+async fn argv_drains_trailing_bytes_without_waiting_for_inherited_stdout() {
+    // Wait for the shell to be reaped before writing the last stdout bytes.
+    let command = r#"
+        (while kill -0 "$$" 2>/dev/null; do sleep 0.01; done
+         printf tail; exec sleep 3) 2>/dev/null &
+    "#;
+    let (exit, record) =
+        exec_with_inherited_pipe(json!({ "argv": ["/bin/sh", "-c", command] })).await;
+    assert!(!exit.timed_out);
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(record["status"], "succeeded");
+    assert_eq!(record["stdout"], "tail");
+}
+
+#[tokio::test]
+async fn argv_reports_timeout_without_waiting_for_inherited_stderr() {
+    // Only the child inherits SIG_IGN and keeps stderr open after TERM.
+    let command = "trap '' TERM; sleep 3 >/dev/null & trap - TERM; printf tail; wait";
+    let (exit, record) = exec_with_inherited_pipe(json!({
+        "argv": ["/bin/sh", "-c", command], "timeoutMs": 150,
+    }))
+    .await;
+    assert!(exit.timed_out);
+    assert_eq!(exit.signal.as_deref(), Some("TERM"));
+    assert_eq!(record["status"], "failed");
+    assert_eq!(record["signal"], "TERM");
 }
 
 /// True while `pid` runs; a killed process that lingers as a zombie until its
@@ -551,47 +592,107 @@ async fn wait_for_exit(pids: &[i32]) -> Vec<i32> {
     survivors
 }
 
+// Allow 64 KiB for the child pipe on top of the 1 MiB stdin queue.
+const STALLED_STDIN_FRAMES: usize = 17;
+
 #[tokio::test]
 async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_cancel() {
     let node = start_node().await;
+    check_argv_reset(&node, 0).await;
+}
+
+#[tokio::test]
+async fn resetting_an_argv_stream_with_stalled_stdin_cancels_only_that_exec() {
+    let node = start_node().await;
+    check_argv_reset(&node, STALLED_STDIN_FRAMES).await;
+}
+
+#[tokio::test]
+async fn resetting_an_argv_stream_with_stalled_stdin_reaches_the_worker() {
+    use okou_node::node::worker::Worker;
+    let node = start_node().await;
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
+    node.ctx.set_worker(Some(
+        Worker::start(exe, env!("CARGO_PKG_VERSION")).await.unwrap(),
+    ));
+    // Also exhaust the receive window between the supervisor and worker.
+    check_argv_reset(&node, 256).await;
+}
+
+async fn check_argv_reset(node: &Node, frames: usize) {
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(node).await;
     client.hello(&exec_ticket, "cli").await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
     // The shell and its background child share the exec's process group.
-    let mut pending = start_exec(
+    let mut pending = start_exec_with_headers(
         &mut client,
         &exec_ticket,
         json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
+        &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
     )
     .await;
     let mut decoder = exec_codec::Decoder::default();
     let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     assert_eq!(pids.len(), 2);
+    if frames > 0 {
+        // Neither process reads stdin. The relay may run out of credit.
+        let frame = exec_codec::encode(exec_codec::STDIN, &vec![42; exec_codec::MAX_PAYLOAD_BYTES]);
+        let stream = client.stream();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..STALLED_STDIN_FRAMES {
+                stream.write_all(&frame).await.unwrap();
+            }
+            stream.flush().await.unwrap();
+        })
+        .await
+        .expect("could not fill stdin");
+        if frames > STALLED_STDIN_FRAMES {
+            let flood = async {
+                for _ in STALLED_STDIN_FRAMES..frames {
+                    stream.write_all(&frame).await.unwrap();
+                }
+            };
+            assert!(
+                tokio::time::timeout(Duration::from_millis(500), flood)
+                    .await
+                    .is_err(),
+                "stalled input should backpressure the client"
+            );
+        }
+    }
     assert!(pids.iter().all(|pid| process_alive(*pid)));
     client.active.take();
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "argv": ["/bin/sh", "-c", "exit 0"] }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, Some(0));
     let survivors = wait_for_exit(&pids).await;
     assert!(
         survivors.is_empty(),
         "exec processes {survivors:?} survived stream reset"
     );
 
-    let shell_pid = pids[0];
-    let cancelled = activity_records(1, |record| {
-        record["pid"] == shell_pid && record["status"] == "cancelled"
+    let records = activity_records(2, |record| {
+        record["threadId"] == thread_id && record["pid"] == pids[0]
     })
     .await;
-    assert_eq!(
-        cancelled.len(),
-        1,
-        "no cancelled activity record for exec {shell_pid}"
-    );
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["status"], "running");
+    assert_eq!(records[1]["status"], "cancelled");
 }
 
 #[tokio::test]
 async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exec() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
@@ -637,7 +738,7 @@ async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exe
 async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
@@ -668,7 +769,7 @@ async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
 async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
     let pending = start_exec(
         &mut client,
@@ -706,6 +807,77 @@ async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     std::fs::remove_dir_all(parent).unwrap();
 }
 
+#[tokio::test]
+async fn preview_keeps_middle_failure_and_final_result_in_one_bounded_reply() {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        &auth,
+        json!({
+            "script": r#"awk 'BEGIN {
+              for (i=1; i<=15000; i++)
+                if (i==8100) print "not ok 8100\nexpected 12, received 11"
+                else print "ok", i
+              print "14999 passed, 1 failed"
+            }'; printf 'warning\n' >&2; exit 3"#,
+            "previewBytes": 16384,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let output = |kind| {
+        messages
+            .iter()
+            .filter(|(t, _)| *t == kind)
+            .flat_map(|(_, p)| p.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let preview = String::from_utf8(output(exec_codec::STDOUT)).unwrap();
+    let stderr = output(exec_codec::STDERR);
+    assert!(preview.len() + stderr.len() <= 16384);
+    assert_eq!(stderr, b"warning\n");
+    assert!(preview.starts_with("L1: ok 1\n"));
+    assert!(preview.contains("L8100: not ok 8100\nL8101: expected 12, received 11"));
+    assert!(preview.contains("L15002: 14999 passed, 1 failed"));
+    let kept: exec_codec::TruncatedPayload =
+        serde_json::from_slice(&output(exec_codec::TRUNCATED)).unwrap();
+    assert_eq!(kept.bytes_sent, preview.len() as u64);
+    let raw = std::fs::read_to_string(&kept.path).unwrap();
+    assert_eq!(raw.lines().count(), 15002);
+    let exit: exec_codec::ExitPayload = serde_json::from_slice(&output(exec_codec::EXIT)).unwrap();
+    assert_eq!(exit.code, Some(3));
+    assert_eq!(exit.stdout_bytes, Some(raw.len() as u64));
+    std::fs::remove_dir_all(std::path::Path::new(&kept.path).parent().unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn binary_preview_points_to_original_bytes_without_sending_them() {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut client,
+        &auth,
+        json!({
+            "script": "printf 'a\\000b'; printf '检查' >&2", "previewBytes": 16384,
+        }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let kept: exec_codec::TruncatedPayload = serde_json::from_slice(&messages[1].1).unwrap();
+    assert_eq!(kept.bytes_sent, 0);
+    assert_eq!(std::fs::read(&kept.path).unwrap(), b"a\0b");
+    assert_eq!(
+        messages[2],
+        (exec_codec::STDERR, "检查".as_bytes().to_vec())
+    );
+    std::fs::remove_dir_all(std::path::Path::new(&kept.path).parent().unwrap()).unwrap();
+}
+
 /// Waits until the Desktop activity log has `count` records matching `filter`.
 async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
     let log = okou_node::config::home_dir()
@@ -732,7 +904,7 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     let node = start_node().await;
     let thread_id = uuid::Uuid::new_v4().to_string();
     let cli_ticket = ticket(&["svc:exec", "tcp"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&cli_ticket, "cli").await;
 
     // Exec: thread labels from headers, the working directory, and the start
@@ -829,7 +1001,7 @@ async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads(
         let mut argv = vec!["rsync", "--server"];
         argv.extend(sender);
         argv.extend(["-logDtpre.iLsfxC", ".", target.as_str()]);
-        let mut client = Client::connect(node.port).await;
+        let mut client = Client::connect(&node).await;
         client.hello(&exec_ticket, "cli").await;
         start_exec(
             &mut client,
@@ -859,7 +1031,7 @@ async fn tcp_half_close_keeps_the_reply_direction_open() {
     let node = start_node().await;
     let target = TcpListener::bind("[::1]:0").await.unwrap();
     let port = target.local_addr().unwrap().port();
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["tcp"]), "cli").await;
     assert_eq!(
         client.open(&format!("tcp://[::1]:{port}")).await,
@@ -893,7 +1065,7 @@ async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
     let held = tokio::spawn(async move { target.accept().await.unwrap() });
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["tcp"]), "cli").await;
     let tcp_target = format!("tcp://127.0.0.1:{target_port}");
     assert_eq!(client.open(&tcp_target).await, Control::Opened);
@@ -959,15 +1131,9 @@ async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
 }
 
 #[tokio::test]
-async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
+async fn restricted_tickets_cannot_open_or_renew_relay_sessions() {
     let node = start_node().await;
-    let mut client = Client::connect(node.port).await;
-    let welcome = client
-        .hello(&link_ticket(&["svc:fs"], "loopback"), "web")
-        .await;
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
-
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     let unknown = client.hello(&link_ticket(&["svc:fs"], "lan"), "web").await;
     assert!(
         matches!(&unknown, Control::Error { code, .. } if code == "ticket_invalid"),
@@ -1021,7 +1187,7 @@ async fn loopback_only_tickets_open_loopback_sessions_and_nothing_else() {
 #[tokio::test]
 async fn reauth_extends_the_ticket_for_the_same_subject() {
     let node = start_node().await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:meta"]), "web").await;
     let exp = now_unix() + 600;
     let reauth = Control::Reauth {
@@ -1031,22 +1197,21 @@ async fn reauth_extends_the_ticket_for_the_same_subject() {
     assert_eq!(reply, Control::ReauthOk { ticket_exp: exp });
 }
 
-async fn direct_http(port: u16, request: &str) -> String {
-    let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    socket.write_all(request.as_bytes()).await.unwrap();
-    let mut response = String::new();
-    socket.read_to_string(&mut response).await.unwrap();
-    response
+async fn service_http(node: &Node, target: &str, request: &str) -> String {
+    let mut client = Client::connect(node).await;
+    client.hello(&ticket(&[target]), "cli").await;
+    client.http(target, request.to_owned()).await
 }
 
 #[tokio::test]
-async fn direct_service_requests_need_a_ticket() {
+async fn service_requests_need_a_ticket() {
     let node = start_node().await;
-    let missing = direct_http(node.port, "GET /v1/meta HTTP/1.1\r\n\r\n").await;
+    let missing = service_http(&node, "svc:meta", "GET /v1/meta HTTP/1.1\r\n\r\n").await;
     assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");
     let meta_ticket = ticket(&["svc:fs"]);
-    let wrong_scope = direct_http(
-        node.port,
+    let wrong_scope = service_http(
+        &node,
+        "svc:meta",
         &format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"),
     )
     .await;
@@ -1059,8 +1224,7 @@ async fn fs_write_then_ranged_read_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("note.txt");
     let fs_ticket = ticket(&["svc:fs"]);
-    let write = direct_http(
-        node.port,
+    let write = service_http(&node, "svc:fs",
         &format!(
             "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
             path.display()
@@ -1069,8 +1233,7 @@ async fn fs_write_then_ranged_read_round_trips() {
     .await;
     assert!(write.starts_with("HTTP/1.1 204"), "{write}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
-    let read = direct_http(
-        node.port,
+    let read = service_http(&node, "svc:fs",
         &format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=6-\r\n\r\n",
             path.display()
@@ -1084,7 +1247,7 @@ async fn fs_write_then_ranged_read_round_trips() {
 #[tokio::test]
 async fn expired_session_tickets_reject_new_streams_until_reauth() {
     let node = start_node().await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client
         .hello(&sign_ticket(NODE_ID, &["svc:meta"], now_unix() + 1), "web")
         .await;
@@ -1104,7 +1267,7 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
 #[tokio::test]
 async fn owner_grant_expiry_closes_the_session_even_after_ticket_renewal() {
     let node = start_node().await;
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     let end = now_unix() + 2;
     let grant = sign_payload(json!({
         "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:meta"],
@@ -1123,14 +1286,14 @@ async fn owner_grant_expiry_closes_the_session_even_after_ticket_renewal() {
 #[tokio::test]
 async fn access_revocation_closes_every_session() {
     let node = start_node().await;
-    let mut first = Client::connect(node.port).await;
-    let mut second = Client::connect(node.port).await;
+    let mut first = Client::connect(&node).await;
+    let mut second = Client::connect(&node).await;
     first.hello(&ticket(&["svc:meta"]), "web").await;
     second.hello(&ticket(&["svc:meta"]), "cli").await;
     node.ctx.revoke_all();
     assert!(first.closed().await);
     assert!(second.closed().await);
-    let mut after = Client::connect(node.port).await;
+    let mut after = Client::connect(&node).await;
     assert!(matches!(
         after.hello(&ticket(&["svc:meta"]), "web").await,
         Control::Welcome { .. }
@@ -1142,15 +1305,15 @@ async fn delegated_session_requires_its_own_pipe_and_exact_services() {
     let node = start_node().await;
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pipe_id = "x".repeat(43);
-    let mut seen = std::collections::HashSet::new();
-    okou_node::node::control::start_pipe(
-        &node.ctx,
-        &json!({
-           "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
-           "hostSig":"h".repeat(43),"relayUrl":format!("ws://127.0.0.1:{}",relay.local_addr().unwrap().port()),
-        }),
-        &mut seen,
-    );
+    let wake = okou_node::pipe_host::parse_pipe_wake_payload(&json!({
+        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
+        "hostSig":"h".repeat(43),"relayUrl":format!("ws://127.0.0.1:{}",relay.local_addr().unwrap().port()),
+    })).unwrap();
+    let _host = tokio::spawn(okou_node::node::link_relay::run_woken_tunnel(
+        wake,
+        node.ctx.clone(),
+        node.ctx.session_token(),
+    ));
     let mut ws = accept_relay(&relay).await;
     ws.send(Message::Text(r#"{"type":"paired"}"#.into()))
         .await
@@ -1208,8 +1371,6 @@ async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
             "desktop",
             "--app-version",
             "1.8.0",
-            "--port",
-            "0",
             "--api-url",
             &api.base_url(),
             "--dev-node-id",
@@ -1220,7 +1381,7 @@ async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let wake = json!({"type":"pipeWake","payload":{
+    let wake = json!({"type":"devPipeWake","payload":{
         "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
         "hostSig":"h".repeat(43),"relayUrl":relay,
     }});
@@ -1303,8 +1464,8 @@ async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
 #[tokio::test]
 async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     let node = start_node().await;
-    let mut owner = Client::connect(node.port).await;
-    let mut agent = Client::connect(node.port).await;
+    let mut owner = Client::connect(&node).await;
+    let mut agent = Client::connect(&node).await;
     let signed = sign_payload(json!({
         "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
         "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
@@ -1324,7 +1485,7 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
         response.push_str(&String::from_utf8(owner.read().await).unwrap());
     }
     let data: Value = serde_json::from_str(response.split_once("data: ").unwrap().1).unwrap();
-    assert_eq!(data["link"]["transport"], "Loopback");
+    assert_eq!(data["link"]["transport"], "Relay");
     assert!(data["cores"].as_u64().unwrap() > 0);
     assert!(data["memoryTotal"].as_u64().unwrap() > 0);
     node.ctx.revoke_agents();
@@ -1496,8 +1657,7 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
     std::fs::write(&file_path, b"hello").unwrap();
     let fs_ticket = ticket(&["svc:fs"]);
 
-    let unsatisfiable = direct_http(
-        node.port,
+    let unsatisfiable = service_http(&node, "svc:fs",
         &format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=99-100\r\n\r\n",
             file_path.display()
@@ -1517,8 +1677,9 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
 
     let fifo_resp = tokio::time::timeout(
         Duration::from_secs(2),
-        direct_http(
-            node.port,
+        service_http(
+            &node,
+            "svc:fs",
             &format!(
                 "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n",
                 fifo_path.display()
@@ -1538,8 +1699,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     let write_path = dir.path().join("out.bin");
     let all_ticket = ticket(&["svc:meta", "svc:fs", "svc:exec"]);
 
-    let bad_len = direct_http(
-        node.port,
+    let bad_len = service_http(&node, "svc:meta",
         &format!(
             "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: nope\r\n\r\n"
         ),
@@ -1547,8 +1707,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     .await;
     assert!(bad_len.starts_with("HTTP/1.1 400"), "{bad_len}");
 
-    let too_large_meta = direct_http(
-        node.port,
+    let too_large_meta = service_http(&node, "svc:meta",
         &format!(
             "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: 99999999\r\n\r\n"
         ),
@@ -1559,8 +1718,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
         "{too_large_meta}"
     );
 
-    let too_large_exec = direct_http(
-        node.port,
+    let too_large_exec = service_http(&node, "svc:exec",
         &format!(
             "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 99999999\r\n\r\n"
         ),
@@ -1572,8 +1730,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     );
 
     for bad_chunked in ["+5\r\nhello\r\n0\r\n\r\n", "5\r\nhelloJUNK\r\n0\r\n\r\n"] {
-        let resp = direct_http(
-            node.port,
+        let resp = service_http(&node, "svc:fs",
             &format!(
                 "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
                 write_path.display()
@@ -1589,7 +1746,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
 async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(node.port).await;
+    let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
 
     // 1. Timeout sends SIGTERM and reports timed_out cleanly.
@@ -1611,18 +1768,32 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     assert_eq!(exit.signal.as_deref(), Some("TERM"));
 
     // 2. Streaming > STDIN_BUFFER_BYTES (1 MiB) through `cat` must not deadlock on backpressure.
-    let pending = start_exec(&mut client, &exec_ticket, json!({ "argv": ["/bin/cat"] })).await;
+    // Keep the pipe full until the client has queued more than 1 MiB.
+    let dir = tempfile::tempdir().unwrap();
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({
+            "argv": ["/bin/sh", "-c", "while [ ! -f ready ]; do sleep 0.01; done; exec /bin/cat"],
+            "cwd": dir.path()
+        }),
+    )
+    .await;
     let stream = client.active.take().unwrap();
     let (mut reader, mut writer) = tokio::io::split(stream);
     let total_chunks = 48usize;
     let chunk_len = 32 * 1024usize;
     let total_bytes = total_chunks * chunk_len;
 
+    let ready = dir.path().join("ready");
     let writer_task = tokio::spawn(async move {
         for i in 0..total_chunks {
             let chunk = vec![(i % 251) as u8; chunk_len];
             let frame = exec_codec::encode(exec_codec::STDIN, &chunk);
             writer.write_all(&frame).await.unwrap();
+            if (i + 1) * chunk_len == STALLED_STDIN_FRAMES * exec_codec::MAX_PAYLOAD_BYTES {
+                std::fs::write(&ready, b"").unwrap();
+            }
         }
         writer
             .write_all(&exec_codec::encode(exec_codec::STDIN_EOF, b""))
@@ -1640,7 +1811,12 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
         loop {
             while let Some((msg_type, payload)) = decoder.next_message().unwrap() {
                 match msg_type {
-                    exec_codec::STDOUT => received += payload.len(),
+                    exec_codec::STDOUT => {
+                        for byte in payload {
+                            assert_eq!(byte, (received / chunk_len) as u8);
+                            received += 1;
+                        }
+                    }
                     exec_codec::EXIT => {
                         exit_payload = Some(
                             serde_json::from_slice::<exec_codec::ExitPayload>(&payload).unwrap(),
@@ -1661,4 +1837,266 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     writer_task.await.unwrap();
     assert_eq!(received, total_bytes);
     assert_eq!(exit_payload.unwrap().code, Some(0));
+}
+
+#[tokio::test]
+async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let fs_ticket = ticket(&["svc:fs"]);
+    // Non-UTF-8 Range header must be rejected with 416 rather than falling back to 200.
+    let dir = tempfile::tempdir().unwrap();
+    let sample_path = dir.path().join("sample.txt");
+    std::fs::write(&sample_path, b"hello").unwrap();
+    let mut raw_range = Vec::new();
+    raw_range.extend_from_slice(
+        format!(
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=0-",
+            sample_path.display()
+        )
+        .as_bytes(),
+    );
+    raw_range.push(0xff);
+    raw_range.extend_from_slice(b"\r\n\r\n");
+    let mut range_client = Client::connect(&node).await;
+    range_client.hello(&fs_ticket, "cli").await;
+    assert_eq!(range_client.open("svc:fs").await, Control::Opened);
+    let range_tcp = range_client.stream();
+    range_tcp.write_all(&raw_range).await.unwrap();
+    let mut range_resp = String::new();
+    range_tcp.read_to_string(&mut range_resp).await.unwrap();
+    assert!(range_resp.starts_with("HTTP/1.1 416"), "{range_resp}");
+    assert!(
+        range_resp.contains("Content-Range: bytes */5"),
+        "{range_resp}"
+    );
+
+    // POST /v1/exec rejects missing Upgrade, HTTP/1.0, invalid JSON, and ambiguous argv+script.
+    let missing_upgrade = service_http(&node, "svc:exec",
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nContent-Length: 2\r\n\r\n{{}}"
+        ),
+    )
+    .await;
+    assert!(
+        missing_upgrade.starts_with("HTTP/1.1 400"),
+        "{missing_upgrade}"
+    );
+    assert!(
+        missing_upgrade.contains("Upgrade: okou-exec/1 is required"),
+        "{missing_upgrade}"
+    );
+
+    let http10_exec = service_http(&node, "svc:exec",
+        &format!(
+            "POST /v1/exec HTTP/1.0\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 2\r\n\r\n{{}}"
+        ),
+    )
+    .await;
+    assert!(http10_exec.starts_with("HTTP/1.0 400"), "{http10_exec}");
+    assert!(
+        http10_exec.contains("Upgrade: okou-exec/1 is required"),
+        "{http10_exec}"
+    );
+
+    let bad_json = service_http(&node, "svc:exec",
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 3\r\n\r\nnot"
+        ),
+    )
+    .await;
+    assert!(bad_json.starts_with("HTTP/1.1 400"), "{bad_json}");
+    assert!(bad_json.contains("Invalid exec request"), "{bad_json}");
+
+    let both_modes_body = json!({ "argv": ["/bin/echo", "hi"], "script": "echo hi" }).to_string();
+    let both_modes = service_http(&node, "svc:exec",
+        &format!(
+            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: {}\r\n\r\n{both_modes_body}",
+            both_modes_body.len()
+        ),
+    )
+    .await;
+    assert!(both_modes.starts_with("HTTP/1.1 400"), "{both_modes}");
+    assert!(
+        both_modes.contains("Provide exactly one of argv or script"),
+        "{both_modes}"
+    );
+
+    // Chunked POST /v1/exec upgrades and preserves pipelined exec frames.
+    let body = json!({ "argv": ["/bin/cat"] }).to_string();
+    let mut chunked_request = format!(
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    chunked_request.extend_from_slice(&exec_codec::encode(exec_codec::STDIN, b"pipelined-ok"));
+    chunked_request.extend_from_slice(&exec_codec::encode(exec_codec::STDIN_EOF, b""));
+    let mut exec_client = Client::connect(&node).await;
+    exec_client.hello(&exec_ticket, "cli").await;
+    assert_eq!(exec_client.open("svc:exec").await, Control::Opened);
+    let tcp = exec_client.stream();
+    tcp.write_all(&chunked_request).await.unwrap();
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; 4096];
+    let pending = loop {
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF waiting for 101");
+        bytes.extend_from_slice(&buf[..n]);
+        if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&bytes[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break bytes[end + 4..].to_vec();
+        }
+    };
+    let mut decoder = exec_codec::Decoder::default();
+    decoder.push(&pending);
+    let mut stdout = Vec::new();
+    let mut exit = None;
+    loop {
+        while let Some((kind, payload)) = decoder.next_message().unwrap() {
+            match kind {
+                exec_codec::STDOUT => stdout.extend_from_slice(&payload),
+                exec_codec::EXIT => {
+                    exit =
+                        Some(serde_json::from_slice::<exec_codec::ExitPayload>(&payload).unwrap());
+                }
+                _ => {}
+            }
+        }
+        if exit.is_some() {
+            break;
+        }
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert_ne!(n, 0, "unexpected EOF before EXIT");
+        decoder.push(&buf[..n]);
+    }
+    assert_eq!(stdout, b"pipelined-ok");
+    assert_eq!(exit.unwrap().code, Some(0));
+
+    // Chunked POST /v1/exec upgrades and streams output over a Yamux tunnel stream.
+    let mut client = Client::connect(&node).await;
+    client.hello(&exec_ticket, "cli").await;
+    assert_eq!(client.open("svc:exec").await, Control::Opened);
+    let tunnel_body = json!({ "argv": ["/bin/sh", "-c", "printf tunnel-ok"] }).to_string();
+    let tunnel_chunked = format!(
+        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{tunnel_body}\r\n0\r\n\r\n",
+        tunnel_body.len()
+    );
+    client
+        .stream()
+        .write_all(tunnel_chunked.as_bytes())
+        .await
+        .unwrap();
+    let mut tunnel_bytes = Vec::new();
+    let tunnel_pending = loop {
+        tunnel_bytes.extend_from_slice(&client.read().await);
+        if let Some(end) = tunnel_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&tunnel_bytes[..end]).to_string();
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            break tunnel_bytes[end + 4..].to_vec();
+        }
+    };
+    let messages = read_exec_messages(&mut client, tunnel_pending).await;
+    let tunnel_stdout: Vec<u8> = messages
+        .iter()
+        .filter(|(kind, _)| *kind == exec_codec::STDOUT)
+        .flat_map(|(_, data)| data.iter().copied())
+        .collect();
+    let tunnel_exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(tunnel_stdout, b"tunnel-ok");
+    assert_eq!(tunnel_exit.code, Some(0));
+}
+
+/// Exercise a real worker process per generation, reusing one authenticated
+/// connection for every new command while other streams are backpressured.
+#[tokio::test]
+async fn live_updates_preserve_exec_download_and_forward() {
+    use okou_node::node::worker::Worker;
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
+    let version = env!("CARGO_PKG_VERSION");
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec", "svc:fs", "tcp"]);
+    let mut commands = Client::connect(&node).await;
+    commands.hello(&auth, "cli").await;
+    let mut file = Client::connect(&node).await;
+    file.hello(&auth, "cli").await;
+    let mut forward = Client::connect(&node).await;
+    forward.hello(&auth, "cli").await;
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    assert_eq!(
+        forward
+            .open(&format!("tcp://{}", target.local_addr().unwrap()))
+            .await,
+        Control::Opened
+    );
+    let (mut socket, _) = target.accept().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large");
+    let data = vec![0xab; 4 * 1024 * 1024];
+    std::fs::write(&path, &data).unwrap();
+    node.ctx
+        .set_worker(Some(Worker::start(exe, version).await.unwrap()));
+    let mut long = Client::connect(&node).await;
+    long.hello(&auth, "cli").await;
+    let pending = start_exec(
+        &mut long,
+        &auth,
+        json!({"script":"read line; echo done:$line"}),
+    )
+    .await;
+    assert_eq!(file.open("svc:fs").await, Control::Opened);
+    file.stream()
+        .write_all(
+            format!(
+                "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {auth}\r\n\r\n",
+                path.display()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut bytes = file.read().await;
+    let mut parents = std::collections::HashSet::new();
+    for n in 1..=3 {
+        node.ctx
+            .set_worker(Some(Worker::start(exe, version).await.unwrap()));
+        let rest = start_exec(&mut commands, &auth, json!({"script":"echo $PPID"})).await;
+        let messages = read_exec_messages(&mut commands, rest).await;
+        let stdout: Vec<_> = messages
+            .into_iter()
+            .filter(|(tag, _)| *tag == exec_codec::STDOUT)
+            .flat_map(|(_, data)| data)
+            .collect();
+        let pid = String::from_utf8(stdout)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        assert_ne!(pid, std::process::id());
+        assert!(parents.insert(pid));
+        socket.write_all(&[n]).await.unwrap();
+        assert_eq!(forward.read().await, [n]);
+    }
+    assert!(Worker::start(exe, "0.0.0").await.is_err());
+    long.stream()
+        .write_all(&exec_codec::encode(exec_codec::STDIN, b"ok\n"))
+        .await
+        .unwrap();
+    let result = read_exec_messages(&mut long, pending).await;
+    assert!(
+        result
+            .iter()
+            .any(|(t, p)| *t == exec_codec::STDOUT && p == b"done:ok\n")
+    );
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        file.stream().read_to_end(&mut bytes),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (_, body) = bytes.split_at(bytes.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4);
+    assert_eq!(body.len(), data.len());
+    assert!(body == data);
 }

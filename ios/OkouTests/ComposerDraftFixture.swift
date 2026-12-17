@@ -49,7 +49,13 @@ final class DraftServer: Sendable {
       }
       if let failure { throw URLError(failure) }
       if let rejection = state.value.withLock({ $0.rejection }) { return rejection }
-      if path == "/api/web/file-url" { return ChatHTTPResponse(body: "{}") }
+      if path == "/api/web/file-url" {
+        let object = try XCTUnwrap(URL(string: "/storage/object", relativeTo: request.url))
+        return try ChatHTTPResponse(json: [
+          "url": object.absoluteString, "downloadUrl": object.absoluteString, "publicUrl": nil,
+          "expiresAt": "2099-01-01T00:00:00Z"
+        ])
+      }
       if path == "/api/uploads/prepare" {
         return ChatHTTPResponse(
           status: 503, body: #"{"error":{"message":"Upload unavailable for the interrupted file"}}"#

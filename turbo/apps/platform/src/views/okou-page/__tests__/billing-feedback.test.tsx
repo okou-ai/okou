@@ -401,6 +401,46 @@ test("an already rewarded workspace is not offered another rewarded survey", asy
   expect(surveyImpressions(telemetry)).toStrictEqual([]);
 });
 
+test.each([
+  {
+    id: "user_alex",
+    first: "I want to try it more first",
+    second: "It's too expensive",
+  },
+  {
+    id: "user_chris",
+    first: "It's too expensive",
+    second: "I want to try it more first",
+  },
+])(
+  "checkout feedback orders choices for $id and submits the displayed answer",
+  async ({ id, first, second }) => {
+    const telemetry = prepareBilling();
+    await setupPage({
+      context,
+      path: "/?billing=canceled",
+      host: "app.okou.ai",
+      auth: { user: { id, fullName: "Test User" } },
+    });
+    const feedback = await screen.findByRole("dialog", {
+      name: "What stopped you from completing your purchase?",
+    });
+    const choices = within(feedback).getAllByRole("radio");
+    expect(choices[0]).toHaveAccessibleName(first);
+    expect(choices[1]).toHaveAccessibleName(second);
+    expect(choices[2]).toHaveAccessibleName("Something else");
+    click(choices[0]);
+    click(button("Submit feedback", feedback));
+    expect(
+      telemetry.events.find((event) => {
+        return event.name === "survey sent";
+      })?.properties,
+    ).toMatchObject({
+      $survey_response: first,
+    });
+  },
+);
+
 test("a grouped selection submits a completed PostHog response with the signed reward offer only once", async () => {
   const telemetry = prepareBilling();
   initPostHog();
@@ -457,10 +497,14 @@ test("translated other feedback requires text and sends the localized answer", a
     path: "/?billing=canceled",
     host: "app.okou.ai",
     locale: "zh-Hans",
+    auth: { user: { id: "user_alex", fullName: "Test User" } },
   });
   const feedback = await screen.findByRole("dialog", {
     name: "是什么让你没有完成购买？",
   });
+  const choices = within(feedback).getAllByRole("radio");
+  expect(choices[0]).toHaveAccessibleName("想再多试用一下");
+  expect(choices[2]).toHaveAccessibleName("其他原因");
   click(
     within(feedback).getByLabelText("其他原因", { selector: '[role="radio"]' }),
   );
@@ -531,7 +575,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   );
   await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
   const drawer = await screen.findByRole("dialog", {
-    name: "Your request is queued",
+    name: "All cloud computers are busy",
   });
   await waitFor(() => {
     return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
@@ -648,20 +692,20 @@ test.each([false, true])(
     );
     await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
     const drawer = await screen.findByRole("dialog", {
-      name: "Your request is queued",
+      name: "All cloud computers are busy",
     });
     await fill(
       await within(drawer).findByRole("textbox", { name: "Quantity" }),
       "1",
     );
-    click(button("Buy $5/month", drawer));
+    click(button("Add cloud computers · $5/month", drawer));
     if (reviewAvailable) {
       const review = await screen.findByRole("dialog", {
-        name: "Review concurrency purchase",
+        name: "Review cloud computer purchase",
       });
-      click(button("Pay and add slots", review));
+      click(button("Pay and add cloud computers", review));
     }
-    await screen.findByText(/^Concurrency added\./u);
+    await screen.findByText(/^Cloud computers added\./u);
     const entry = telemetry.events.find((event) => {
       return event.name === "billing_entry_clicked";
     });

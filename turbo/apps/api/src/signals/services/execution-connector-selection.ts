@@ -8,7 +8,7 @@ import type {
   CustomConnectorExecutionDefinition,
   CustomConnectorExecutionOAuthConfig,
 } from "./custom-connector-definition-selection";
-import { normaliseCustomConnectorConnectionDefinition } from "./custom-connector.service";
+import { customConnectorDefinitionForRun } from "./custom-connector.service";
 
 interface SelectedCustomConnector {
   readonly customConnectorId: string;
@@ -46,20 +46,26 @@ export function executionConnectorSelectionFromRows(
       return parsed.success ? [parsed.data] : [];
     })
     .sort();
-  const customConnectors = customRows
-    .map(({ connector }): SelectedCustomConnector => {
-      return {
-        customConnectorId: connector.id,
-        connectorSlug: connector.slug,
-        hasSkill: connector.hasSkill,
-        skillContentBundle: connector.skillContentBundle,
-        permissionBundleRef: connector.permissionBundleRef,
-        isMcp: connector.mcpEndpoint !== null,
-      };
-    })
-    .sort((a, b) => {
-      return a.customConnectorId.localeCompare(b.customConnectorId);
+  const customConnectors: SelectedCustomConnector[] = [];
+  const customConnectorDefinitions: CustomConnectorExecutionDefinition[] = [];
+  for (const { connector, oauthConfig } of customRows) {
+    const definition = customConnectorDefinitionForRun(connector, oauthConfig);
+    if (!definition) {
+      continue;
+    }
+    customConnectorDefinitions.push(definition);
+    customConnectors.push({
+      customConnectorId: connector.id,
+      connectorSlug: connector.slug,
+      hasSkill: connector.hasSkill,
+      skillContentBundle: connector.skillContentBundle,
+      permissionBundleRef: connector.permissionBundleRef,
+      isMcp: definition.kind === "mcp",
     });
+  }
+  customConnectors.sort((a, b) => {
+    return a.customConnectorId.localeCompare(b.customConnectorId);
+  });
   return {
     scope: {
       allowedConnectorSlugs,
@@ -68,7 +74,7 @@ export function executionConnectorSelectionFromRows(
       }),
     },
     customConnectors,
-    customConnectorDefinitions: customRows.map(executionDefinitionFromRow),
+    customConnectorDefinitions,
   };
 }
 
@@ -77,37 +83,3 @@ type SelectedDefinitionRow = {
     Pick<SelectedCustomConnector, "hasSkill" | "skillContentBundle">;
   readonly oauthConfig: CustomConnectorExecutionOAuthConfig | null;
 };
-
-function executionDefinitionFromRow(
-  row: SelectedDefinitionRow,
-): CustomConnectorExecutionDefinition {
-  const definition = normaliseCustomConnectorConnectionDefinition(
-    row.connector,
-    row.oauthConfig,
-  );
-  const shared = {
-    id: definition.id,
-    orgId: definition.orgId,
-    slug: definition.slug,
-    displayName: definition.displayName,
-    fields: definition.fields,
-    headerInjections: definition.headerInjections,
-    queryInjections: definition.queryInjections,
-    authMode: definition.authMode,
-    storageVersion: definition.storageVersion,
-    oauthConfig: definition.oauthConfig,
-  };
-  return definition.kind === "http"
-    ? {
-        ...shared,
-        kind: "http",
-        prefixTemplates: definition.prefixTemplates,
-        permissionBundleRef: definition.permissionBundleRef,
-      }
-    : {
-        ...shared,
-        kind: "mcp",
-        endpoint: definition.endpoint,
-        transport: definition.transport,
-      };
-}

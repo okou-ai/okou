@@ -34,7 +34,7 @@ struct History {
     generation: RunId,
     id: SandboxId,
     backing: String,
-    thread: String,
+    thread: uuid::Uuid,
     bytes: Vec<u8>,
     private: Vec<RunId>,
 }
@@ -120,12 +120,12 @@ pub async fn exercise(setup: Setup<'_>) -> TestResult<()> {
         if prepared.sandbox.park().await? != SandboxParkOutcome::Reusable { return Err(failure("dual original failed to park")); }
         let cache_key = prepared.home.cache_key().ok_or_else(|| failure("dual original entry key missing"))?.to_owned();
         let history = History { original, generation: original, id, backing: backing.identity().generation().to_string(),
-            thread: original_fixture.session()?.0, bytes: prepared.history.clone(), private: vec![original] };
+            thread: prepared.thread, bytes: prepared.history.clone(), private: vec![original] };
         proof.dual_history_witness("original_prepared", json!({
             "run_id":original,"sandbox_id":id,"backing_generation":history.backing,"thread_id":history.thread,
             "history_hex":hex::encode(&history.bytes),"cache_key":cache_key,"reuse_key":key,
             "profile":fixture::PROFILE,"home_bytes":fixture::IMAGE_BYTES,"exit_code":prepared.exit_code,
-            "final_identity_verified":prepared.identity.is_some(),"allocated":budget.allocated(),
+            "history_read":!prepared.history.is_empty(),"allocated":budget.allocated(),
         }))?;
         Ok((backing, cache_key, history))
     }.await;
@@ -144,7 +144,6 @@ pub async fn exercise(setup: Setup<'_>) -> TestResult<()> {
         .into_promotion_context(HomeImagePromotionRequest {
             run_id: original,
             sandbox_id: id,
-            restored_session_identity: prepared.identity.as_ref(),
             terminal_status: if nonzero {
                 HomeCacheTerminalStatus::NonzeroExit
             } else {
@@ -168,15 +167,9 @@ pub async fn exercise(setup: Setup<'_>) -> TestResult<()> {
         .with_profile_name(fixture::PROFILE)
         .with_rootfs_hash(&rootfs)
         .with_source_run_id(original)
-        .with_native_generation_run_id(original)
         .with_home_promotion(promotion)
         .with_storage_fingerprints(prepared.storage);
-    let mut candidate = if let Some(identity) = prepared.identity {
-        candidate.with_restored_session_identity(identity)
-    } else {
-        candidate
-    }
-    .build();
+    let mut candidate = candidate.build();
     if let Err(e) = candidate.capture_retirement_backing() {
         proof.retain(candidate);
         proof.retain(original_fixture);
@@ -288,7 +281,7 @@ impl Histories {
                     && observation.reuse_key.as_deref() == Some(context.reuse_key.as_str())
                     && observation.profile_name.as_deref() == Some(fixture::PROFILE)
             });
-            if prepared.home.result()!=HomeCacheCheckoutResult::LockBusy || !locked || prepared.identity.is_none() {
+            if prepared.home.result()!=HomeCacheCheckoutResult::LockBusy || !locked {
                 return Err(failure("dual incoming did not retain a complete LockBusy history"));
             }
             fixture::prepare_started_guest(&mut *prepared.sandbox, run).await?;
@@ -296,12 +289,12 @@ impl Histories {
             let backing = prepared.sandbox.backing_process().ok_or_else(||failure("dual incoming backing missing"))?;
             if prepared.sandbox.park().await? != SandboxParkOutcome::Reusable {return Err(failure("dual incoming failed to park"));}
             let history = History {original:run,generation:run,id,backing:backing.identity().generation().to_string(),
-                thread:self.incoming_fixture.session()?.0,bytes:prepared.history.clone(),private:vec![run]};
+                thread:prepared.thread,bytes:prepared.history.clone(),private:vec![run]};
             if history.thread==self.original.thread || history.bytes==self.original.bytes {return Err(failure("dual histories are not independent"));}
             self.proof.dual_history_witness("incoming_prepared",json!({
                 "run_id":run,"sandbox_id":id,"backing_generation":history.backing,"thread_id":history.thread,
                 "history_hex":hex::encode(&history.bytes),"cache_key":self.cache_key,"reuse_key":context.reuse_key,
-                "initial_checkout":"LockBusy","lock_owner":"finalizing","final_identity_verified":true,"incoming_full_lease_active":self.active()?,
+                "initial_checkout":"LockBusy","lock_owner":"finalizing","history_read":true,"incoming_full_lease_active":self.active()?,
                 "allocated":context.budget.allocated(),
             }))?;
             self.incoming=Some(history);
@@ -326,11 +319,6 @@ impl Histories {
             phase_settled: true,
             separate_incoming_lease: true,
         };
-        let Some(identity) = prepared.identity.take() else {
-            self.proof.retain(prepared);
-            self.proof.retain(lease);
-            return Err(failure("dual incoming identity missing"));
-        };
         let mut candidate = ParkedIdleCandidateBuilder::new(&context.reuse_key, lease)
             .with_source_run_id(run)
             .with_sandbox(prepared.sandbox)
@@ -339,8 +327,6 @@ impl Histories {
             .with_profile_name(fixture::PROFILE)
             .with_rootfs_hash(&context.rootfs_hash)
             .with_source_run_id(run)
-            .with_native_generation_run_id(run)
-            .with_restored_session_identity(identity)
             .with_storage_fingerprints(prepared.storage)
             .build();
         if let Err(e) = candidate.capture_retirement_backing() {
@@ -438,7 +424,7 @@ impl Histories {
             self.verify_payload(&*prepared.sandbox,previous).await?;
             let backing=prepared.sandbox.backing_process().ok_or_else(||failure("dual reused backing missing"))?;
             if backing.identity().generation().to_string()!=previous.backing || prepared.home.cache_key()!=Some(self.cache_key.as_str())
-                || self.incoming_fixture.session()?.0!=previous.thread || prepared.history.len()<=previous.bytes.len() {
+                || prepared.thread!=previous.thread || prepared.history.len()<=previous.bytes.len() {
                 return Err(failure("dual continuation changed physical owner/cache/thread or lost history"));
             }
             let private=quote_shell_arg(&fixture::runtime_dir(run)?);
@@ -448,7 +434,7 @@ impl Histories {
                 "run_id":run,"previous_run_id":previous.generation,"sandbox_id":previous.id,"backing_generation":previous.backing,
                 "thread_id":previous.thread,"history_hex":hex::encode(&prepared.history),"original_history_hex":hex::encode(&previous.bytes),
                 "cache_key":self.cache_key,"same_full_lease_active":self.active()?,"active_checkout":"Miss",
-                "actual_executor_reuse":true,"final_identity_verified":prepared.identity.is_some(),"allocated":context.budget.allocated(),
+                "actual_executor_reuse":true,"history_read":!prepared.history.is_empty(),"allocated":context.budget.allocated(),
             }))?;
             Ok(backing)
         }.await;
@@ -465,21 +451,15 @@ impl Histories {
             generation: run,
             id: previous.id,
             backing: previous.backing.clone(),
-            thread: previous.thread.clone(),
+            thread: previous.thread,
             bytes: prepared.history.clone(),
             private: vec![previous.original, run],
-        };
-        let Some(identity) = prepared.identity.take() else {
-            self.proof.retain(prepared);
-            self.proof.retain(lease);
-            return Err(failure("dual continued identity missing"));
         };
         let promotion = prepared
             .home
             .into_promotion_context(HomeImagePromotionRequest {
                 run_id: run,
                 sandbox_id: history.id,
-                restored_session_identity: Some(&identity),
                 terminal_status: HomeCacheTerminalStatus::Success,
                 completed_at: chrono::Utc::now().to_rfc3339(),
                 storage_fingerprints: prepared.storage.clone(),
@@ -497,9 +477,7 @@ impl Histories {
             .with_profile_name(fixture::PROFILE)
             .with_rootfs_hash(&context.rootfs_hash)
             .with_source_run_id(run)
-            .with_native_generation_run_id(run)
             .with_storage_fingerprints(prepared.storage)
-            .with_restored_session_identity(identity)
             .with_home_promotion(promotion)
             .build();
         if let Err(e) = candidate.capture_retirement_backing() {
@@ -622,8 +600,8 @@ impl Histories {
         let checked:TestResult<()> = async {
             let (home,workspace,ordinary)=self.verify_payload(&*prepared.sandbox,history).await?;
             for private in &history.private {fixture::exec(&*prepared.sandbox,&format!("test ! -e {}",quote_shell_arg(&fixture::runtime_dir(*private)?))).await?;}
-            let generation=&prepared.home.history_proof_binding().ok_or_else(||failure("dual restored history binding missing"))?.proof.generation;
-            if generation!=&history.generation.to_string() || prepared.home.cache_key()!=Some(self.cache_key.as_str()) {return Err(failure("dual restored the wrong physical entry/generation"));}
+            let generation=prepared.home.source_identity().ok_or_else(||failure("dual restored Home missing"))?.image_generation;
+            if generation!=history.generation.to_string() || prepared.home.cache_key()!=Some(self.cache_key.as_str()) {return Err(failure("dual restored the wrong physical entry/generation"));}
             let prefix=prepared.history.get(..history.bytes.len()).ok_or_else(||failure("dual restored prefix truncated"))?;
             if prefix!=history.bytes{return Err(failure("dual complete original history changed"));}
             self.proof.dual_history_witness(phase,json!({
@@ -633,7 +611,7 @@ impl Histories {
                 "history_hex":hex::encode(&history.bytes),"restored_history_hex":hex::encode(prefix),
                 "home_hex":hex::encode(home),"workspace_hex":hex::encode(workspace),"ordinary_hex":hex::encode(ordinary),
                 "private_generations_removed":history.private,
-                "history_proof_generation":generation,"cache_hit":prepared.home.is_cache_hit(),"allocated":context.budget.allocated(),
+                "image_generation":generation,"cache_hit":prepared.home.is_cache_hit(),"allocated":context.budget.allocated(),
             }))?;
             Ok(())
         }.await;

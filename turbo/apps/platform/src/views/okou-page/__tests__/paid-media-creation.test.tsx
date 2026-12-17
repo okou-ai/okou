@@ -1,5 +1,4 @@
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -10,6 +9,8 @@ import {
   sendComposerMessage,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
 const context = testContext();
 function preferences(beforeSave?: () => Promise<void>) {
   let disabled = true;
@@ -28,28 +29,50 @@ function preferences(beforeSave?: () => Promise<void>) {
     },
   );
 }
+
+async function findImagePicker(label: string) {
+  const picker = await screen.findByRole("combobox", {
+    name: "Image generation",
+  });
+  await waitFor(() => {
+    expect(picker).toHaveTextContent(label);
+    expect(picker).toBeEnabled();
+  });
+  return picker;
+}
+
+test("The composer can turn off image generation and restore the same model", async () => {
+  preferences();
+  await setupPage({ context, path: "/" });
+  click(await findFastControl("button", "Image"));
+  click(await findImagePicker("Off"));
+  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
+  click(await findImagePicker("Qwen Image 3"));
+  click(await screen.findByRole("option", { name: "Off" }));
+  click(await findImagePicker("Off"));
+  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
+  await expect(findImagePicker("Qwen Image 3")).resolves.toBeEnabled();
+});
+
 test("paid-media-creation-004 the disabled image category leaves Website templates available", async () => {
   preferences();
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: true },
   });
-  click(await findFastControl("button", "Image"));
-  await screen.findByText("Image generation is off for you");
-  expect(
-    screen.queryByRole("combobox", { name: "Image generation" }),
-  ).toBeNull();
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  click(await within(types).findByText("Website"));
-  const shelf = await screen.findByRole("group", { name: "Website templates" });
+  await clickComposerAddMenuItem("Create");
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(within(types).getByText("Image", { selector: '[role="tab"]' }));
+  await expect(findImagePicker("Off")).resolves.toBeEnabled();
   expect(screen.queryByText("Image generation is off for you")).toBeNull();
+  click(within(types).getByText("Website", { selector: '[role="tab"]' }));
+  const shelf = await screen.findByRole("group", { name: "Website templates" });
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();
 });
 
-test("An image prompt reaches the new conversation after the disabled tool is enabled in settings", async () => {
+test("An image prompt reaches the new conversation after the disabled tool is enabled in the composer", async () => {
   const saving = context.mocks.deferred<void>();
   const confirm = context.mocks.deferred<void>();
   preferences(async () => {
@@ -71,35 +94,21 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: true },
   });
   click(await findFastControl("button", "Image"));
-  await screen.findByText("Image generation is off for you");
-  click(await findFastControl("button", "Open settings"));
-  const settings = await screen.findByRole("dialog");
-  const image = await within(settings).findByRole("switch", {
-    name: "Image generation",
-  });
-  expect(image).not.toBeChecked();
-  click(image);
+  const picker = await findImagePicker("Off");
+  click(picker);
+  click(await screen.findByRole("option", { name: "GPT Image 2 $$$" }));
   await saving.promise;
+  await waitFor(() => {
+    expect(picker).toBeDisabled();
+  });
   confirm.resolve();
-  await waitFor(() => {
-    expect(image).toBeChecked();
-    expect(image).toBeEnabled();
-  });
-  click(await findFastControl("button", "Close", settings));
-  await waitFor(() => {
-    expect(settings).not.toBeInTheDocument();
-    expect(screen.queryByText("Image generation is off for you")).toBeNull();
-  });
+  await findImagePicker("GPT Image 2");
   await expect(
     findFastControl("button", "Remove Image"),
   ).resolves.toBeEnabled();
   const shelf = await screen.findByRole("group", { name: "Image styles" });
-  await expect(
-    screen.findByRole("combobox", { name: "Image generation" }),
-  ).resolves.toHaveTextContent("GPT Image 2");
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.writeDidNotExecute
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -125,10 +126,7 @@ internal class ChatRowMutationOwner(
             requireCurrent()
             // Rename keeps the confirmed title and ends even when delivery was ambiguous.
             if (
-                submittedCount > 0 &&
-                    (action == ChatRowAction.Rename ||
-                        connectionFailed ||
-                        error.rejectsEdit(action))
+                submittedCount > 0 && (action == ChatRowAction.Rename || error.rejectsEdit(action))
             ) {
                 submittedCount--
             } else if (submittedCount > 0) {
@@ -258,20 +256,12 @@ internal class ChatRowMutationOwner(
 
     private fun Exception.rejectsEdit(action: ChatRowAction): Boolean =
         when (this) {
-            is ApiFailure.Unauthenticated -> true
             is ApiFailure.Http ->
                 when (status) {
-                    // Validation, authorization, target lookup, and rate limiting precede the
-                    // write.
-                    400,
-                    401,
-                    403,
-                    404,
-                    429 -> true
                     402 -> action == ChatRowAction.Delete
                     409 -> action == ChatRowAction.MoveProject
-                    else -> false
+                    else -> writeDidNotExecute()
                 }
-            else -> false
+            else -> writeDidNotExecute()
         }
 }

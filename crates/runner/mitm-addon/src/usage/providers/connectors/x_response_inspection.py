@@ -13,7 +13,6 @@ import flow_metadata_keys as metadata_keys
 import response_inspection
 import stream_capture
 from body_limits import LARGE_RESPONSE_DECOMPRESS_LIMIT
-from runtime_url_parsing import runtime_url_path
 from utc_timestamp import utc_millisecond_timestamp
 
 from ...json_selective import (
@@ -128,19 +127,6 @@ def _parse_x_json_response_fields(extracted: JsonExtractionResult) -> dict:
     if total_tweet_count is not None:
         result["response_total_tweet_count"] = total_tweet_count
 
-    return result
-
-
-def parse_json_response_fields_from_body(body: bytes) -> dict | None:
-    """Extract billing-relevant fields from one complete X JSON body."""
-    extractor = _create_x_json_selective_extractor()
-    extractor.feed(body)
-    extracted = extractor.finish()
-    if not extracted.complete or () not in extracted.object_present:
-        return None
-    result = _parse_x_json_response_fields(extracted)
-    result["resource_identities"] = inspect_identities(body)
-    result["observed_at"] = utc_millisecond_timestamp()
     return result
 
 
@@ -417,8 +403,8 @@ class _XJsonResponseExtractor:
 
 def create_response_parser(
     flow: http.HTTPFlow,
-    original_url: str,
     *,
+    is_stream: bool,
     buffered_response: bool,
     on_row: Callable[[dict, int], None],
 ) -> ConnectorResponseParser | None:
@@ -430,10 +416,7 @@ def create_response_parser(
     if not (_HTTP_STATUS_OK_MIN <= status_code < _HTTP_STATUS_REDIRECT_MIN):
         return None
 
-    # Use the dispatcher-required original URL so parser registration and
-    # final request metadata cannot diverge.
-    stream_path = runtime_url_path(original_url)
-    if is_stream_path(stream_path):
+    if is_stream:
         extractor = _NdjsonExtractor(on_row, is_read=flow.request.method.upper() == "GET")
         # Deliberately NOT "model_provider_usage" — that key routes through
         # report_model_provider_usage and triggers the model-provider webhook.

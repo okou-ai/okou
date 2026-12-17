@@ -1,10 +1,8 @@
 import { pageVersion$ } from "../page-signal.ts";
 import type { SuggestionImpression } from "../../lib/posthog.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { accept } from "../../lib/accept.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -42,17 +40,17 @@ export const forYouSummary$ = computed(async (get) => {
   };
 });
 
-export const forYouEntryVisible$ = computed(async (get) => {
-  const switches = await get(featureSwitches$);
-  if (!switches[FeatureSwitchKey.HideEmptyForYou]) {
-    return true;
-  }
-  const [result] = await Promise.allSettled([get(forYouSummary$)]);
-  if (result.status === "rejected") {
-    // An unavailable feed has no row to show or stop on during navigation.
-    return false;
-  }
-  return Boolean(result.value.firstItem);
+// Capture one summary request per visit or delivery. Reading a card can
+// change the sidebar badge without changing this snapshot.
+export const forYouPageSummary$ = computed((get) => {
+  get(pageVersion$);
+  get(authenticatedSessionKey$);
+  return state<ReturnType<typeof forYouSummary$.read> | undefined>(undefined);
+});
+
+// Marking a card read only changes the badge. Deliveries change the deck.
+export const forYouFeedVersion$ = computed((get) => {
+  return get(get(sourceState$).version$);
 });
 
 export const reloadForYouSources$ = command(({ get, set }) => {
@@ -68,6 +66,10 @@ export const reloadForYouSources$ = command(({ get, set }) => {
   set(state.summaryVersion$, (version) => {
     return version + 1;
   });
+  const snapshot$ = get(forYouPageSummary$);
+  if (get(snapshot$)) {
+    set(snapshot$, get(forYouSummary$));
+  }
 });
 
 /** Notifications can arrive while the mobile chat list is off screen. */
@@ -113,11 +115,19 @@ export const activeSuggestionImpression$ = computed((get) => {
   return state<SuggestionImpression | null>(null);
 });
 
-export function createForYouReadRef(id: string) {
+export function createForYouReadRef(
+  id: string,
+  show$?: Command<SuggestionImpression, []>,
+) {
   return onRef(
     command(
       async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
         signal.throwIfAborted();
+        if (show$) {
+          set(show$);
+        } else {
+          set(get(activeSuggestionImpression$), null);
+        }
         if (document.hidden) {
           const visible = createDeferredPromise<void>(signal);
           const onVisibilityChange = () => {

@@ -1,6 +1,6 @@
 {
   "name": "@okouai/browser-extension",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -26,6 +26,6 @@
     "globals": "17.14.0",
     "oxlint": "^1.75.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "^8.1.6"
+    "vite": "^8.3.7"
   }
 }

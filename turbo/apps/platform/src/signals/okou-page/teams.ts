@@ -15,6 +15,17 @@ type TeamsConnectionState = Pick<
   "isInstalled" | "isConnected"
 >;
 
+// Works can paint the last successful status on return. Keep the underlying
+// request page-scoped so OAuth and onboarding still await a fresh response.
+const teamsSnapshot$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return state<TeamsConnectStatus | null>(null);
+});
+
+export const lastTeamsStatus$ = computed((get) => {
+  return get(get(teamsSnapshot$));
+});
+
 // Status requests belong to the page and authenticated actor. Keeping the
 // request promise in this graph gives views a loadable without retaining a
 // previous actor's result. Requests inherit their caller's route lifetime;
@@ -43,9 +54,10 @@ function createTeamsStatus(owner: string | null) {
     set(request$, request);
     const next = await request;
     signal.throwIfAborted();
-    if (get(request$) !== request) {
+    if (get(request$) !== request || get(authenticatedSessionKey$) !== owner) {
       return false;
     }
+    set(get(teamsSnapshot$), next);
     const previous = get(previous$);
     const current = {
       isInstalled: next.isInstalled,
@@ -64,10 +76,6 @@ export const teamsClient$ = computed(async (get) => {
   const identity = get(authenticatedSessionKey$);
   const createClient = get(apiClient$);
   const clerk = await get(clerk$);
-  const orgId = clerk.organization?.id;
-  if (!orgId) {
-    throw new DOMException("Teams owner changed", "AbortError");
-  }
   const assertCurrent = () => {
     if (
       !identity ||
@@ -87,7 +95,6 @@ export const teamsClient$ = computed(async (get) => {
   return {
     assertCurrent,
     identity,
-    orgId,
     client: createClient(teamsConnectContract, {
       getTokenGuard: () => {
         assertCurrent();

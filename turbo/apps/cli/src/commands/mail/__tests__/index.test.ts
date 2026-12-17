@@ -1,3 +1,4 @@
+import { commandHelp } from "../../__tests__/helpers/command-help";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,6 +87,29 @@ describe("okou mail", () => {
       expect(mockConsoleLog).not.toHaveBeenCalled();
     },
   );
+
+  it("uses MCP draft guidance for an enabled run", () => {
+    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    const link = commandHelp(mailCommand, "link");
+    expect(link).toContain("create_draft");
+    expect(link).not.toContain("update_draft");
+    expect(link).toContain("edit the same draft in Gmail");
+    expect(link).not.toContain("GMAIL_TOKEN");
+    expect(link).not.toContain("sendAs");
+    expect(link).toContain('IdType="ImmutableId"');
+  });
+
+  it("routes web mail through review and provider verification", () => {
+    const help = commandHelp(mailCommand);
+    expect(help).toContain("Web email is draft-only");
+    expect(help).toContain("okou mail link --help");
+    expect(help).toContain("reuse its review link");
+    const link = commandHelp(mailCommand, "link");
+    expect(link).toContain("users/me/settings/sendAs");
+    expect(link).toContain("the SENT label on the message");
+    expect(link).toContain('IdType="ImmutableId"');
+    expect(link).toContain("isDraft=false and sentDateTime");
+  });
 
   it("lists the exact mail account used by the run and keeps unadmitted mail unavailable", async () => {
     server.use(
@@ -210,7 +234,10 @@ describe("okou mail", () => {
       {
         provider: "gmail",
         action: "reconnect",
-        url: `http://localhost:3000/connectors/gmail/reconnect/${RUN_GMAIL_CONNECTION_ID}?threadId=${THREAD_ID}`,
+        url: null,
+        command: expect.stringContaining(
+          "okou connector search gmail --limit 1 --callback-prompt",
+        ),
         context: "run",
         connectionId: RUN_GMAIL_CONNECTION_ID,
       },

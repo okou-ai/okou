@@ -463,8 +463,8 @@ describe("Run completion metadata", () => {
     cliAgentSessionHistoryDisposition: "native_only",
   };
   const body = { runId: "run", exitCode: 0 };
-  it("accepts native Guest finalization and metadata-free Runner fallback", () => {
-    for (const metadata of [{ completion }, {}]) {
+  it("accepts both Guest formats and metadata-free Runner fallback", () => {
+    for (const metadata of [{ completion }, { completion: {} }, {}]) {
       expect(
         webhookCompleteContract.complete.body.parse({ ...body, ...metadata }),
       ).toStrictEqual({ ...body, ...metadata });
@@ -481,17 +481,22 @@ describe("Run completion metadata", () => {
         },
       ],
     ]) {
-      const request = {
-        ...body,
-        completion: { ...completion, storageOutputs: outputs },
-      };
-      expect(
-        webhookCompleteContract.complete.body.parse(request),
-      ).toStrictEqual(request);
+      for (const identity of [completion, {}]) {
+        const request = {
+          ...body,
+          completion: { ...identity, storageOutputs: outputs },
+        };
+        expect(
+          webhookCompleteContract.complete.body.parse(request),
+        ).toStrictEqual(request);
+      }
     }
   });
-  it("requires complete native identity metadata", () => {
+  it("rejects partial identities, unknown fields and malformed outputs", () => {
     for (const invalid of [
+      { cliAgentSessionId: "native-session", storageOutputs: [] },
+      { unexpected: true },
+      { storageOutputs: [{ name: "memory" }] },
       { ...completion, cliAgentSessionId: "" },
       { ...completion, cliAgentType: "" },
       { ...completion, cliAgentSessionHistoryDisposition: undefined },
@@ -572,6 +577,7 @@ describe("agent completion failure reasons", () => {
       "invalid_credentials",
       "terms_acceptance_required",
       "account_verification_required",
+      "google_account_verification_required",
       "context_window_exceeded",
       "input_too_large",
       "provider_image_too_large",

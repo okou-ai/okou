@@ -1,6 +1,6 @@
 import {
-  liveArtifactFile$,
-  resolveInvitedArtifactFile$,
+  fileOrImageArtifactPredicate,
+  readLiveArtifactFiles$,
 } from "./artifact-file-share-access.service";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
@@ -8,8 +8,12 @@ import { uuid } from "zod";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { isArtifactDeliveryFilePath } from "@okouai/api-contracts/contracts/artifact-delivery";
 import type { ArtifactFavoriteDetail } from "@okouai/api-contracts/contracts/artifact-favorites";
-import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
+import {
+  CURRENT_LINK_LAYOUT,
+  linkLayoutFromSegment,
+} from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { files } from "@okouai/db/schema/file";
 import { sharedThreads } from "@okouai/db/schema/shared-thread";
 import {
@@ -22,6 +26,7 @@ import {
   buildFileUrlFromKey,
   canonicalOkouArtifactCatalogUrl,
 } from "../../lib/file-url";
+import { inferMimetype } from "../../lib/mimetype";
 import { nowDate } from "../../lib/time";
 import {
   isSharedThreadArtifactLogicalKey,
@@ -30,22 +35,31 @@ import {
 } from "../../lib/shared-thread-artifact";
 import { db$ } from "../external/db";
 import { s3ObjectHead } from "../external/s3";
-import { getArtifactCatalogEntry$ } from "./artifact-catalog.service";
+import {
+  ownedChatThreadJoin,
+  toArtifactSummary,
+} from "./artifact-catalog.service";
 import { readArtifactDeliveryRecord$ } from "./artifact-delivery.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import { publicArtifactKeyFromUrl } from "./artifact-storage.service";
 import { messageArtifactAddress } from "./message-artifact.service";
-import { resolveFileUrl$ } from "./private-artifact-storage.service";
 import {
-  resolveArtifactTargetShare$,
-  resolvePublicArtifactUrl$,
-} from "./artifact-shares.service";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
-import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
+  privateArtifactFromRow,
+  type PrivateArtifactRecord,
+} from "./private-artifact-storage.service";
+import { readArtifactViewerGrants$ } from "./artifact-email-invitations.service";
+import {
+  artifactPreviewUrlKey,
+  resolveArtifactPreviewUrls$,
+} from "./artifact-preview-url.service";
+import { uploadedArtifactPreviewImageUrls$ } from "./uploaded-artifact.service";
 import { sharedThreadArtifactsReadable$ } from "./shared-thread-artifacts.service";
-import { getHostedSiteFiles$ } from "./host.service";
-import { readHostedSitePolicy$ } from "./hosted-site-access.service";
-import { createHostedSitePreviewGrant$ } from "./private-hosted-preview.service";
+import {
+  readHostedSitePolicies$,
+  readableSiteIds$,
+  isClerkOrgMember$,
+} from "./hosted-site-access.service";
+import { createHostedSitePreviewGrants$ } from "./private-hosted-preview.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
 
@@ -56,16 +70,21 @@ interface Viewer {
 
 interface CatalogTarget {
   readonly artifact: typeof artifacts.$inferSelect;
-  readonly category: ArtifactCatalogCategory | null;
-}
-
-interface TargetRead extends Viewer {
-  readonly target: CatalogTarget;
+  readonly sourceChatThreadId: string | null;
 }
 
 interface ReadableFavorite {
   readonly detail: ArtifactFavoriteDetail;
   readonly category: ArtifactCatalogCategory;
+}
+
+function ownerArtifactSummary(target: CatalogTarget, isOwner: boolean) {
+  return {
+    ...toArtifactSummary(target.artifact),
+    ...(isOwner && target.sourceChatThreadId
+      ? { sourceChatThreadId: target.sourceChatThreadId }
+      : {}),
+  };
 }
 
 function viewerDetail(detail: ArtifactFavoriteDetail): ArtifactFavoriteDetail {
@@ -137,375 +156,741 @@ function viewerDetail(detail: ArtifactFavoriteDetail): ArtifactFavoriteDetail {
   };
 }
 
-const readSharedThreadFavorite$ = command(
-  async (
-    { get, set },
-    args: TargetRead,
-    signal: AbortSignal,
-  ): Promise<ReadableFavorite | null> => {
-    const catalog = args.target.artifact;
-    const [thread] = await get(db$)
-      .select()
-      .from(sharedThreads)
-      .where(
-        and(
-          eq(sharedThreads.id, catalog.entityId),
-          eq(sharedThreads.orgId, catalog.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (
-      !thread ||
-      thread.orgId === null ||
-      thread.orgId !== catalog.orgId ||
-      catalog.authorUserId !==
-        sharedThreadArtifactAuthorUserId(thread.userId) ||
-      !(await set(sharedThreadArtifactsReadable$, thread, args.userId, signal))
-    ) {
-      return null;
-    }
-    const detail = await set(
-      getArtifactCatalogEntry$,
-      { artifactId: catalog.id, orgId: thread.orgId, userId: thread.userId },
-      signal,
-    );
-    return detail
-      ? {
-          detail: viewerDetail({
-            ...detail,
-            isOwner:
-              thread.userId === args.userId && thread.orgId === args.orgId,
-          }),
-          category: args.target.category ?? "other",
-        }
-      : null;
-  },
-);
+interface FavoriteTarget {
+  readonly index: number;
+  readonly target: CatalogTarget;
+}
 
-const favoriteSiteDeployment$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly siteId: string;
-      readonly owner: Viewer;
-    },
-    signal: AbortSignal,
-  ) => {
-    const policy = await set(readHostedSitePolicy$, args.siteId, signal);
-    if (
-      !policy ||
-      policy.site.userId !== args.owner.userId ||
-      policy.site.orgId !== args.owner.orgId
-    ) {
-      return null;
-    }
-    // Match the canonical catalog: the active Site publication, or the latest
-    // ready historical owner-private deployment when no publication is active.
-    const deploymentId = policy.site.activeDeploymentId;
-    const [deployment] = deploymentId
-      ? await get(db$)
-          .select()
-          .from(hostedDeployments)
-          .where(
-            and(
-              eq(hostedDeployments.id, deploymentId),
-              eq(hostedDeployments.siteId, args.siteId),
-              eq(hostedDeployments.userId, args.owner.userId),
-              eq(hostedDeployments.orgId, args.owner.orgId),
-            ),
-          )
-          .limit(1)
-      : await get(db$)
-          .select()
-          .from(privateHostedDeployments)
-          .where(
-            and(
-              eq(privateHostedDeployments.siteId, args.siteId),
-              eq(privateHostedDeployments.userId, args.owner.userId),
-              eq(privateHostedDeployments.orgId, args.owner.orgId),
-              eq(privateHostedDeployments.status, "ready"),
-            ),
-          )
-          .orderBy(desc(privateHostedDeployments.createdAt))
-          .limit(1);
-    signal.throwIfAborted();
-    return deployment?.status === "ready" ? { deployment, policy } : null;
-  },
-);
+interface FavoriteGroup extends Viewer {
+  readonly items: readonly FavoriteTarget[];
+}
 
-const readSiteFavorite$ = command(
-  async (
-    { set },
-    args: TargetRead,
-    signal: AbortSignal,
-  ): Promise<ReadableFavorite | null> => {
-    const catalog = args.target.artifact;
-    const owner = { orgId: catalog.orgId, userId: catalog.authorUserId };
-    const isOwner = owner.userId === args.userId && owner.orgId === args.orgId;
-    const siteId = uuid().parse(catalog.logicalKey.slice("site:".length));
-    const current = await set(
-      favoriteSiteDeployment$,
-      { siteId, owner },
-      signal,
-    );
-    if (!current) {
-      return null;
-    }
-    const { deployment, policy } = current;
-    const deploymentId = deployment.id;
-    if (!isOwner) {
-      // The production files authority checks exact-version grants as well as
-      // current visibility and direct/channel recipients. An old HTML share
-      // cannot authorize a newer owner-private deployment of the same Site.
-      const access = await set(
-        getHostedSiteFiles$,
-        {
-          publicSlug: `dpl-${deploymentId}`,
-          userId: args.userId,
-          orgId: args.orgId,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (access.status === "not_found") {
-        return null;
-      }
-      if (access.status !== "ok") {
-        throw new Error(access.message);
-      }
-      if (access.body.deploymentId !== deploymentId) {
-        throw new Error(
-          "Authorized website does not match the current version",
-        );
-      }
-    }
-    // This owner-only helper projects metadata AFTER the viewer is authorized.
-    const detail = await set(
-      getArtifactCatalogEntry$,
-      { artifactId: catalog.id, ...owner },
-      signal,
-    );
-    // An active publication cannot substitute for a newer owner-private source
-    // named by the current catalog projection.
-    if (
-      !detail ||
-      !("site" in detail) ||
-      detail.site.id !== siteId ||
-      detail.site.deploymentVersion !==
-        (deployment.manifest.deploymentVersion ?? null) ||
-      (catalog.sourceUrl !== null &&
-        catalog.sourceUrl !== (deployment.artifactUrl ?? deployment.url))
-    ) {
-      return null;
-    }
-    const preview = await set(
-      createHostedSitePreviewGrant$,
-      {
-        siteId,
-        deploymentId,
-        prefix: deployment.r2Prefix,
-        revision: policy.revision,
-        ...(deployment.manifest.immutableContent === true
-          ? { immutableContent: true as const }
-          : {}),
-      },
-      signal,
-    );
-    const cover = catalog.thumbnail?.url;
-    signal.throwIfAborted();
-    return {
-      detail: viewerDetail({
-        ...detail,
-        thumbnail: cover ? { url: cover } : null,
-        sourceUrl: isOwner ? detail.sourceUrl : preview.url,
-        site: { ...detail.site, url: preview.url },
-        isOwner,
+const readSharedThreadFavorites$ = command(
+  async ({ get, set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
+    const ids = new Set(
+      args.items.map(({ target }) => {
+        return target.artifact.entityId;
       }),
-      category: args.target.category ?? "other",
-    };
-  },
-);
-
-const favoriteFileSource$ = command(
-  async (
-    { get, set },
-    catalog: typeof artifacts.$inferSelect,
-    signal: AbortSignal,
-  ) => {
-    let fileId = catalog.kind === "file" ? catalog.entityId : null;
-    if (catalog.kind === "image") {
-      const [image] = await get(db$)
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, catalog.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      fileId = image?.fileId ?? null;
-    }
-    if (!fileId) {
-      return null;
-    }
-    const [source] = await get(db$)
+    );
+    const rows = await get(db$)
       .select({
-        id: files.id,
-        storageKey: files.storageKey,
-        filename: files.filename,
+        id: sharedThreads.id,
+        userId: sharedThreads.userId,
+        orgId: sharedThreads.orgId,
+        hasArtifactSnapshot: sharedThreads.hasArtifactSnapshot,
+        linkLayoutSegment: sharedThreads.linkLayoutSegment,
       })
-      .from(files)
-      .where(
-        and(
-          eq(files.id, fileId),
-          eq(files.ownerUserId, catalog.authorUserId),
-          eq(files.orgId, catalog.orgId),
-          isNull(files.deletedAt),
-        ),
-      )
-      .limit(1);
+      .from(sharedThreads)
+      .where(inArray(sharedThreads.id, [...ids]));
     signal.throwIfAborted();
-    if (!source?.storageKey || !source.filename) {
-      return null;
+    const threads = new Map(
+      rows.map((row) => {
+        return [row.id, row];
+      }),
+    );
+    // Snapshot policies live in R2. Only their identities come from SQL.
+    await Promise.all(
+      args.items.map(async ({ index, target }) => {
+        const catalog = target.artifact;
+        const thread = threads.get(catalog.entityId);
+        if (
+          !thread ||
+          thread.orgId !== catalog.orgId ||
+          catalog.authorUserId !==
+            sharedThreadArtifactAuthorUserId(thread.userId) ||
+          !(await set(
+            sharedThreadArtifactsReadable$,
+            thread,
+            args.userId,
+            signal,
+          ))
+        ) {
+          return;
+        }
+        const isOwner =
+          thread.userId === args.userId && thread.orgId === args.orgId;
+        results.set(index, {
+          detail: viewerDetail({
+            ...ownerArtifactSummary(target, isOwner),
+            kind: "shared-thread",
+            sharedThreadId: thread.id,
+            sharedThread: { id: thread.id },
+            isOwner,
+          }),
+          category: catalog.category ?? "other",
+        });
+      }),
+    );
+    signal.throwIfAborted();
+    return results;
+  },
+);
+
+const readFavoriteDeployments$ = command(
+  async (
+    { get },
+    args: Viewer,
+    activeIds: string[],
+    privateIds: string[],
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const deployments = new Map<
+      string,
+      typeof hostedDeployments.$inferSelect
+    >();
+    if (activeIds.length) {
+      const rows = await db
+        .select()
+        .from(hostedDeployments)
+        .where(
+          and(
+            inArray(hostedDeployments.id, activeIds),
+            eq(hostedDeployments.status, "ready"),
+          ),
+        );
+      signal.throwIfAborted();
+      for (const row of rows) {
+        deployments.set(row.siteId, row);
+      }
     }
-    const url = await set(
-      resolveFileUrl$,
+    if (privateIds.length) {
+      const d = privateHostedDeployments;
+      const rows = await db
+        .selectDistinctOn([d.siteId])
+        .from(d)
+        .where(
+          and(
+            inArray(d.siteId, privateIds),
+            eq(d.userId, args.userId),
+            eq(d.orgId, args.orgId),
+            eq(d.status, "ready"),
+          ),
+        )
+        .orderBy(d.siteId, desc(d.createdAt));
+      signal.throwIfAborted();
+      for (const row of rows) {
+        deployments.set(row.siteId, row);
+      }
+    }
+    return deployments;
+  },
+);
+
+const readSiteFavorites$ = command(
+  async ({ set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
+    const items = new Map(
+      args.items.map((item) => {
+        return [item.target.artifact.id, item];
+      }),
+    );
+    const ids = new Set(
+      args.items.map(({ target }) => {
+        return uuid().parse(target.artifact.logicalKey.slice("site:".length));
+      }),
+    );
+    const policies = await set(readHostedSitePolicies$, [...ids], signal);
+    const activeIds: string[] = [];
+    const privateIds: string[] = [];
+    const candidates = policies.flatMap((policy) => {
+      const { site, artifactId } = policy;
+      const item = artifactId && items.get(artifactId);
+      if (!item) {
+        return [];
+      }
+      const catalog = item.target.artifact;
+      if (
+        catalog.logicalKey !== "site:" + site.id ||
+        catalog.authorUserId !== site.userId ||
+        catalog.orgId !== site.orgId ||
+        (catalog.kind !== "hosted-site" && catalog.kind !== "presentation")
+      ) {
+        return [];
+      }
+      const isOwner = site.userId === args.userId && site.orgId === args.orgId;
+      // Exact deployment downloads admit historical private versions only
+      // for their creator in the original workspace.
+      if (site.activeDeploymentId) {
+        activeIds.push(site.activeDeploymentId);
+      } else if (isOwner) {
+        privateIds.push(site.id);
+      } else {
+        return [];
+      }
+      return [{ ...item, policy, isOwner, kind: catalog.kind }];
+    });
+    const deployments = await set(
+      readFavoriteDeployments$,
+      args,
+      activeIds,
+      privateIds,
+      signal,
+    );
+    const current = candidates.flatMap((candidate) => {
+      const site = candidate.policy.site;
+      const deployment = deployments.get(site.id);
+      const source = candidate.target.artifact.sourceUrl;
+      if (
+        !deployment ||
+        deployment.orgId !== site.orgId ||
+        deployment.userId !== site.userId ||
+        (site.activeDeploymentId &&
+          deployment.id !== site.activeDeploymentId) ||
+        (source !== null &&
+          source !== (deployment.artifactUrl ?? deployment.url))
+      ) {
+        return [];
+      }
+      return [{ ...candidate, deployment }];
+    });
+    const allowed = await set(
+      readableSiteIds$,
+      current.map(({ policy }) => {
+        return policy;
+      }),
+      args.userId,
+      signal,
+    );
+    const grants = await set(
+      createHostedSitePreviewGrants$,
+      current.flatMap(({ policy, deployment }) => {
+        return allowed.has(policy.site.id)
+          ? [
+              {
+                siteId: policy.site.id,
+                deploymentId: deployment.id,
+                prefix: deployment.r2Prefix,
+                revision: policy.revision,
+                ...(deployment.manifest.immutableContent === true
+                  ? { immutableContent: true as const }
+                  : {}),
+              },
+            ]
+          : [];
+      }),
+      signal,
+    );
+    for (const {
+      index,
+      target,
+      kind,
+      policy,
+      deployment,
+      isOwner,
+    } of current) {
+      const preview = grants.get(policy.site.id);
+      if (!preview) {
+        continue;
+      }
+      const catalog = target.artifact;
+      const cover = catalog.thumbnail?.url;
+      const summary = ownerArtifactSummary(target, isOwner);
+      results.set(index, {
+        detail: viewerDetail({
+          ...summary,
+          kind,
+          thumbnail: cover ? { url: cover } : null,
+          sourceUrl: isOwner ? summary.sourceUrl : preview.url,
+          site: {
+            id: policy.site.id,
+            slug: policy.site.requestedSlug ?? policy.site.slug,
+            publicSlug: policy.site.publicSlug,
+            url: preview.url,
+            deploymentVersion: deployment.manifest.deploymentVersion ?? null,
+            entrypoint: deployment.entrypoint,
+            spaFallback: deployment.spaFallback,
+          },
+          isOwner,
+        }),
+        category: catalog.category ?? "other",
+      });
+    }
+    return results;
+  },
+);
+
+function isUsableFavoriteFile(
+  original: typeof files.$inferSelect | undefined,
+  catalog: typeof artifacts.$inferSelect,
+): original is typeof files.$inferSelect & {
+  readonly storageKey: string;
+  readonly filename: string;
+} {
+  return (
+    original !== undefined &&
+    original.deletedAt === null &&
+    original.ownerUserId === catalog.authorUserId &&
+    original.orgId === catalog.orgId &&
+    Boolean(original.storageKey) &&
+    Boolean(original.filename)
+  );
+}
+
+interface FavoriteImageInfo {
+  readonly model: string | null;
+  readonly provider: string | null;
+}
+
+interface FavoriteFileFacts {
+  readonly fileId: string;
+  readonly detailRow: typeof files.$inferSelect;
+  readonly image: FavoriteImageInfo | null;
+}
+
+interface FavoriteFilePreview {
+  readonly url: string;
+  readonly previewImageUrl?: string;
+}
+
+function buildReadableFileFavorite(args: {
+  readonly target: CatalogTarget;
+  readonly facts: FavoriteFileFacts;
+  readonly preview: FavoriteFilePreview;
+  readonly isOwner: boolean;
+}): ReadableFavorite {
+  const { target, facts, preview, isOwner } = args;
+  const summary = ownerArtifactSummary(target, isOwner);
+  const filename = facts.detailRow.filename!;
+  const contentType = facts.detailRow.contentType || inferMimetype(filename);
+  const cover =
+    preview.previewImageUrl ??
+    (contentType.startsWith("image/") ? preview.url : null);
+  const file = {
+    id: facts.fileId,
+    filename,
+    contentType,
+    size: facts.detailRow.sizeBytes ?? 0,
+    url: preview.url,
+    previewImageUrl: cover,
+  };
+  const common = {
+    ...summary,
+    file,
+    thumbnail: cover ? { url: cover } : null,
+    sourceUrl: isOwner ? summary.sourceUrl : preview.url,
+    isOwner,
+  };
+  const detail: ArtifactFavoriteDetail = facts.image
+    ? {
+        ...common,
+        kind: "image",
+        model: facts.image.model,
+        provider: facts.image.provider,
+      }
+    : summary.kind === "avatar"
+      ? { ...common, kind: "avatar", model: null, durationSeconds: null }
+      : { ...common, kind: "file" };
+  return {
+    detail: viewerDetail(detail),
+    category: target.artifact.category ?? "other",
+  };
+}
+
+export interface FavoritePageRow {
+  readonly artifactId: string;
+  readonly createdAt: Date;
+  readonly artifact: typeof artifacts.$inferSelect | null;
+  readonly sourceChatThreadId: string | null;
+}
+
+export interface HydratedFavoritePageRow {
+  readonly row: FavoritePageRow;
+  readonly current: ReadableFavorite | null;
+}
+
+const loadFavoriteFilePageMaps$ = command(
+  async (
+    { get },
+    catalogs: readonly (typeof artifacts.$inferSelect)[],
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const imageEntityIds = [
+      ...new Set(
+        catalogs.flatMap((catalog) => {
+          return catalog.kind === "image" ? [catalog.entityId] : [];
+        }),
+      ),
+    ];
+    const imageById = new Map<
+      string,
+      { readonly fileId: string; readonly image: FavoriteImageInfo }
+    >();
+    if (imageEntityIds.length > 0) {
+      const imageRows = await db
+        .select({
+          id: imageArtifacts.id,
+          fileId: imageArtifacts.fileId,
+          model: imageArtifacts.model,
+          provider: imageArtifacts.provider,
+        })
+        .from(imageArtifacts)
+        .where(inArray(imageArtifacts.id, imageEntityIds));
+      signal.throwIfAborted();
+      for (const row of imageRows) {
+        imageById.set(row.id, {
+          fileId: row.fileId,
+          image: { model: row.model, provider: row.provider },
+        });
+      }
+    }
+    const fileIdSet = new Set<string>();
+    for (const catalog of catalogs) {
+      const fileId =
+        catalog.kind === "file"
+          ? catalog.entityId
+          : catalog.kind === "image"
+            ? (imageById.get(catalog.entityId)?.fileId ?? null)
+            : null;
+      if (fileId) {
+        fileIdSet.add(fileId);
+        if (catalog.currentFileId) {
+          fileIdSet.add(catalog.currentFileId);
+        }
+      }
+    }
+    const fileById = new Map<string, typeof files.$inferSelect>();
+    if (fileIdSet.size > 0) {
+      const fileRows = await db
+        .select()
+        .from(files)
+        .where(inArray(files.id, [...fileIdSet]));
+      signal.throwIfAborted();
+      for (const row of fileRows) {
+        fileById.set(row.id, row);
+      }
+    }
+    return { imageById, fileById };
+  },
+);
+
+interface PrivateCandidate extends FavoriteTarget {
+  readonly facts: FavoriteFileFacts & {
+    readonly original: PrivateArtifactRecord;
+  };
+  readonly file: PrivateArtifactRecord;
+  readonly isOwner: boolean;
+  readonly cover?: string;
+}
+
+const readablePrivateFiles$ = command(
+  async (
+    { set },
+    candidates: readonly PrivateCandidate[],
+    userId: string,
+    signal: AbortSignal,
+  ) => {
+    const shared = candidates.filter((item) => {
+      return !item.isOwner;
+    });
+    const granted = await set(
+      readArtifactViewerGrants$,
+      shared.map(({ target }) => {
+        return { artifactId: target.artifact.id, orgId: target.artifact.orgId };
+      }),
+      userId,
+      signal,
+    );
+    const remaining = shared.filter((item) => {
+      return !granted.has(item.target.artifact.id);
+    });
+    const live = await set(
+      readLiveArtifactFiles$,
+      remaining.map((item) => {
+        return item.facts.original;
+      }),
+      signal,
+    );
+    const orgIds = new Set<string>();
+    for (const { artifact, file } of live.values()) {
+      if (artifact?.visibility === "organization") {
+        orgIds.add(file.orgId);
+      }
+    }
+    const memberships = new Set<string>();
+    await Promise.all(
+      [...orgIds].map(async (orgId) => {
+        if (await set(isClerkOrgMember$, { orgId, userId }, signal)) {
+          memberships.add(orgId);
+        }
+      }),
+    );
+    signal.throwIfAborted();
+    return candidates.flatMap((item): PrivateCandidate[] => {
+      const catalog = item.target.artifact;
+      if (item.isOwner) {
+        return [item];
+      }
+      if (granted.has(catalog.id)) {
+        return [{ ...item, cover: catalog.thumbnail?.url }];
+      }
+      const current = live.get(item.file.id);
+      const artifact = current?.artifact;
+      if (
+        !current?.file.isReady ||
+        !artifact ||
+        artifact.visibility === "private" ||
+        (artifact.visibility === "organization" &&
+          !memberships.has(current.file.orgId))
+      ) {
+        return [];
+      }
+      return [{ ...item, file: current.file, cover: artifact.thumbnail?.url }];
+    });
+  },
+);
+
+function favoriteFileCandidates(
+  args: FavoriteGroup,
+  {
+    imageById,
+    fileById,
+  }: Awaited<ReturnType<typeof loadFavoriteFilePageMaps$.write>>,
+) {
+  const candidates: PrivateCandidate[] = [];
+  const legacy: (FavoriteTarget & {
+    facts: FavoriteFileFacts;
+    isOwner: boolean;
+    url: string;
+    key: string | null;
+  })[] = [];
+  for (const item of args.items) {
+    const catalog = item.target.artifact;
+    const image =
+      catalog.kind === "image" ? imageById.get(catalog.entityId) : undefined;
+    const fileId = catalog.kind === "file" ? catalog.entityId : image?.fileId;
+    if (!fileId) {
+      continue;
+    }
+    const original = fileById.get(fileId);
+    if (!isUsableFavoriteFile(original, catalog)) {
+      continue;
+    }
+    const detailRow = catalog.currentFileId
+      ? fileById.get(catalog.currentFileId)
+      : original;
+    if (!isUsableFavoriteFile(detailRow, catalog)) {
+      continue;
+    }
+    const isOwner =
+      catalog.authorUserId === args.userId && catalog.orgId === args.orgId;
+    const privateOriginal = privateArtifactFromRow(original);
+    const facts = { fileId, detailRow, image: image?.image ?? null };
+    if (privateOriginal) {
+      const current = catalog.currentFileId
+        ? privateArtifactFromRow(detailRow)
+        : privateOriginal;
+      if (current?.isReady) {
+        candidates.push({
+          ...item,
+          facts: { ...facts, original: privateOriginal },
+          file: { ...current, id: fileId },
+          isOwner,
+        });
+      }
+      continue;
+    }
+    const url = buildFileUrlFromKey(original.storageKey, CURRENT_LINK_LAYOUT);
+    const key = publicArtifactKeyFromUrl(url);
+    if (isOwner || key !== null) {
+      legacy.push({ ...item, facts, isOwner, url, key });
+    }
+  }
+  return { candidates, legacy };
+}
+
+const readFavoriteFileRows$ = command(
+  async ({ get, set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
+    const { imageById, fileById } = await set(
+      loadFavoriteFilePageMaps$,
+      args.items.map((item) => {
+        return item.target.artifact;
+      }),
+      signal,
+    );
+    const { candidates, legacy } = favoriteFileCandidates(args, {
+      imageById,
+      fileById,
+    });
+    const readable = await set(
+      readablePrivateFiles$,
+      candidates,
+      args.userId,
+      signal,
+    );
+    // Only object storage reads fan out. Check presence before signing.
+    await Promise.all(
+      legacy.map(async ({ index, target, facts, isOwner, url, key }) => {
+        if (
+          key !== null &&
+          (await get(s3ObjectHead(env("R2_USER_ARTIFACTS_BUCKET_NAME"), key)))
+            .kind === "missing"
+        ) {
+          return;
+        }
+        results.set(
+          index,
+          buildReadableFileFavorite({
+            target,
+            facts,
+            isOwner,
+            preview: { url },
+          }),
+        );
+      }),
+    );
+    signal.throwIfAborted();
+    const checked = await Promise.all(
+      readable.map(async (item) => {
+        const head = await get(s3ObjectHead(item.file.bucket, item.file.key));
+        return head.kind === "missing" ? null : item;
+      }),
+    );
+    signal.throwIfAborted();
+    const existing = checked.filter((item) => {
+      return item !== null;
+    });
+    const signed = await set(
+      resolveArtifactPreviewUrls$,
       {
-        id: source.id,
-        storageKey: source.storageKey,
-        filename: source.filename,
+        targets: existing.map(({ file }) => {
+          return { bucket: file.bucket, key: file.key };
+        }),
+        signingDate: nowDate(),
       },
       signal,
     );
-    return { id: source.id, url };
-  },
-);
-
-const favoriteFileLocation$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly fileId: string;
-      readonly sourceUrl: string;
-      readonly owner: Viewer;
-      readonly viewer: Viewer;
-    },
-    signal: AbortSignal,
-  ) => {
-    const file = await set(liveArtifactFile$, args.fileId, signal);
-    // Private records always take precedence over a historical public URL.
-    const publicKey = file ? null : publicArtifactKeyFromUrl(args.sourceUrl);
-    const isOwner =
-      args.owner.userId === args.viewer.userId &&
-      args.owner.orgId === args.viewer.orgId;
-    let preview: {
-      readonly url: string;
-      readonly previewImageUrl?: string;
-    } | null = null;
-    if (file) {
-      if (!file.isReady) {
-        return null;
+    const covers = await set(
+      uploadedArtifactPreviewImageUrls$,
+      {
+        ids: existing.flatMap((item) => {
+          return item.isOwner ? [item.file.id] : [];
+        }),
+        userId: args.userId,
+        orgId: args.orgId,
+      },
+      signal,
+    );
+    for (const { target, index, file, facts, isOwner, cover } of existing) {
+      const preview = signed.get(artifactPreviewUrlKey(file));
+      if (!preview) {
+        throw new Error("Private artifact preview URL was not resolved");
       }
-      if (isOwner) {
-        const signed = await set(
-          resolveArtifactPreviewUrl$,
-          { bucket: file.bucket, key: file.key, signingDate: nowDate() },
-          signal,
-        );
-        const cover = await set(
-          uploadedArtifactPreviewImageUrl$,
-          { id: args.fileId, ...args.owner },
-          signal,
-        );
-        preview = {
-          url: signed.url,
-          ...(cover ? { previewImageUrl: cover } : {}),
-        };
-      } else {
-        preview =
-          (await set(
-            resolveInvitedArtifactFile$,
-            { file, userId: args.viewer.userId },
-            signal,
-          )) ??
-          (await set(
-            resolveArtifactTargetShare$,
-            {
-              target: { kind: "file", id: args.fileId },
-              targetId: args.fileId,
-              userId: args.viewer.userId,
-            },
-            signal,
-          ));
-      }
-    } else if (isOwner || publicKey !== null) {
-      // Public authority is the recognized durable object, never accessLevel.
-      preview = { url: args.sourceUrl };
-    }
-    if (!preview) {
-      const published = await set(
-        resolvePublicArtifactUrl$,
-        { kind: "file", id: args.fileId },
-        signal,
+      const thumbnail = isOwner ? covers.get(file.id) : cover;
+      results.set(
+        index,
+        buildReadableFileFavorite({
+          target,
+          facts,
+          isOwner,
+          preview: {
+            url: preview.url,
+            ...(thumbnail ? { previewImageUrl: thumbnail } : {}),
+          },
+        }),
       );
-      preview = published ? { url: published.downloadUrl } : null;
     }
-    signal.throwIfAborted();
-    if (!preview) {
-      return null;
-    }
-    const object = file
-      ? await get(s3ObjectHead(file.bucket, file.key))
-      : publicKey !== null
-        ? await get(
-            s3ObjectHead(env("R2_USER_ARTIFACTS_BUCKET_NAME"), publicKey),
-          )
-        : null;
-    signal.throwIfAborted();
-    return object?.kind === "missing" ? null : preview;
+    return results;
   },
 );
 
-const readFileFavorite$ = command(
+const resolveFavoriteTargets$ = command(
   async (
     { set },
-    args: TargetRead,
+    args: Viewer & { readonly targets: readonly (CatalogTarget | null)[] },
     signal: AbortSignal,
-  ): Promise<ReadableFavorite | null> => {
-    const catalog = args.target.artifact;
-    const owner = { orgId: catalog.orgId, userId: catalog.authorUserId };
-    const source = await set(favoriteFileSource$, catalog, signal);
-    if (!source) {
-      return null;
+  ) => {
+    const results: (ReadableFavorite | null)[] = Array.from(
+      { length: args.targets.length },
+      () => {
+        return null;
+      },
+    );
+    const threads: FavoriteTarget[] = [];
+    const sites: FavoriteTarget[] = [];
+    const files: FavoriteTarget[] = [];
+    for (const [index, target] of args.targets.entries()) {
+      if (!target) {
+        continue;
+      }
+      const key = target.artifact.logicalKey;
+      const group = isSharedThreadArtifactLogicalKey(key)
+        ? threads
+        : key.startsWith("site:")
+          ? sites
+          : files;
+      group.push({ index, target });
     }
-    const preview = await set(
-      favoriteFileLocation$,
-      { fileId: source.id, sourceUrl: source.url, owner, viewer: args },
+    const viewer = { userId: args.userId, orgId: args.orgId };
+    const groups: ReadonlyMap<number, ReadableFavorite>[] = [];
+    if (files.length) {
+      groups.push(
+        await set(readFavoriteFileRows$, { ...viewer, items: files }, signal),
+      );
+    }
+    if (sites.length) {
+      groups.push(
+        await set(readSiteFavorites$, { ...viewer, items: sites }, signal),
+      );
+    }
+    if (threads.length) {
+      groups.push(
+        await set(
+          readSharedThreadFavorites$,
+          { ...viewer, items: threads },
+          signal,
+        ),
+      );
+    }
+    for (const group of groups) {
+      for (const [index, favorite] of group) {
+        results[index] = favorite;
+      }
+    }
+    signal.throwIfAborted();
+    return results;
+  },
+);
+
+export const readFavoriteArtifactRows$ = command(
+  async (
+    { set },
+    args: Viewer & { readonly rows: readonly FavoritePageRow[] },
+    signal: AbortSignal,
+  ): Promise<readonly HydratedFavoritePageRow[]> => {
+    const resolved = await set(
+      resolveFavoriteTargets$,
+      {
+        userId: args.userId,
+        orgId: args.orgId,
+        targets: args.rows.map((row) => {
+          return row.artifact
+            ? {
+                artifact: row.artifact,
+                sourceChatThreadId: row.sourceChatThreadId,
+              }
+            : null;
+        }),
+      },
       signal,
     );
-    if (!preview) {
-      return null;
+    if (resolved.length !== args.rows.length) {
+      throw new Error(
+        `Favorite batch resolution length mismatch: expected ${args.rows.length}, got ${resolved.length}`,
+      );
     }
-    const detail = await set(
-      getArtifactCatalogEntry$,
-      { artifactId: catalog.id, ...owner },
-      signal,
-    );
-    if (!detail || !("file" in detail) || detail.file.id !== source.id) {
-      return null;
-    }
-    const isOwner = owner.userId === args.userId && owner.orgId === args.orgId;
-    const cover =
-      preview.previewImageUrl ??
-      (detail.file.contentType.startsWith("image/") ? preview.url : null);
-    return {
-      detail: viewerDetail({
-        ...detail,
-        file: { ...detail.file, url: preview.url, previewImageUrl: cover },
-        thumbnail: cover ? { url: cover } : null,
-        sourceUrl: isOwner ? detail.sourceUrl : preview.url,
-        isOwner,
-      }),
-      category: args.target.category ?? "other",
-    };
+    return args.rows.map((row, index) => {
+      const current = resolved[index];
+      if (current === undefined) {
+        throw new Error(
+          `Missing favorite batch resolution entry at index ${index}`,
+        );
+      }
+      return { row, current };
+    });
   },
 );
 
@@ -519,9 +904,10 @@ export const readFavoriteArtifact$ = command(
     const [target] = await get(db$)
       .select({
         artifact: artifacts,
-        category: artifacts.category,
+        sourceChatThreadId: chatThreads.id,
       })
       .from(artifacts)
+      .leftJoin(chatThreads, ownedChatThreadJoin(args))
       .where(
         and(eq(artifacts.id, args.artifactId), isNull(artifacts.deletedAt)),
       )
@@ -530,23 +916,29 @@ export const readFavoriteArtifact$ = command(
     if (!target) {
       return null;
     }
-    if (isSharedThreadArtifactLogicalKey(target.artifact.logicalKey)) {
-      return await set(readSharedThreadFavorite$, { ...args, target }, signal);
+    const resolved = await set(
+      resolveFavoriteTargets$,
+      { userId: args.userId, orgId: args.orgId, targets: [target] },
+      signal,
+    );
+    if (resolved.length !== 1 || resolved[0] === undefined) {
+      throw new Error(
+        `Expected single favorite resolution for artifact ${args.artifactId}`,
+      );
     }
-    return target.artifact.logicalKey.startsWith("site:")
-      ? await set(readSiteFavorite$, { ...args, target }, signal)
-      : await set(readFileFavorite$, { ...args, target }, signal);
+    return resolved[0];
   },
 );
 
 const favoriteDeploymentSiteId$ = command(
   async ({ get }, deploymentId: string, signal: AbortSignal) => {
-    const [deployment] = await get(db$)
+    const db = get(db$);
+    const [deployment] = await db
       .select({ siteId: hostedDeployments.siteId })
       .from(hostedDeployments)
       .where(eq(hostedDeployments.id, deploymentId))
       .union(
-        get(db$)
+        db
           .select({ siteId: privateHostedDeployments.siteId })
           .from(privateHostedDeployments)
           .where(eq(privateHostedDeployments.id, deploymentId)),
@@ -722,22 +1114,7 @@ export const favoriteArtifactIdFromUrl$ = command(
         ? eq(artifacts.logicalKey, sharedThreadArtifactLogicalKey(threadId))
         : undefined,
       validFile.success
-        ? or(
-            and(
-              eq(artifacts.kind, "file"),
-              eq(artifacts.entityId, validFile.data),
-            ),
-            and(
-              eq(artifacts.kind, "image"),
-              inArray(
-                artifacts.entityId,
-                get(db$)
-                  .select({ id: imageArtifacts.id })
-                  .from(imageArtifacts)
-                  .where(eq(imageArtifacts.fileId, validFile.data)),
-              ),
-            ),
-          )
+        ? fileOrImageArtifactPredicate(validFile.data)
         : undefined,
       inArray(artifacts.sourceUrl, address.urls),
       inArray(artifacts.aliasUrl, address.urls),

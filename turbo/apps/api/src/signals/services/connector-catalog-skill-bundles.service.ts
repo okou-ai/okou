@@ -9,7 +9,7 @@ import { command } from "ccstate";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db$, writeDb$ } from "../external/db";
 import {
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   isS3NotFoundError,
 } from "../external/s3";
 import { safeSync, settle } from "../utils";
@@ -49,13 +49,14 @@ export const prepareConnectorCatalogSkillBundles$ = command(
     signal.throwIfAborted();
     const source = connectorCatalogSource();
     const downloaded = await settle(
-      get(
-        downloadS3BufferWithMaxBytes(
-          source.bucket,
-          connectorSkillBundleReceiptKey(hash),
-          CONNECTOR_SKILL_BUNDLE_RECEIPT_MAX_BYTES,
-          signal,
-        ),
+      set(
+        downloadS3BufferWithMaxBytes$,
+        {
+          bucket: source.bucket,
+          key: connectorSkillBundleReceiptKey(hash),
+          maxBytes: CONNECTOR_SKILL_BUNDLE_RECEIPT_MAX_BYTES,
+        },
+        signal,
       ),
       signal,
     );
@@ -64,7 +65,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
       if (isS3NotFoundError(downloaded.error)) {
         throw new ConnectorCatalogSkillError({
           code: "invalid-reference",
-          cacheable: false,
         });
       }
       throw downloaded.error;
@@ -79,7 +79,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
     if (!("ok" in parsed)) {
       throw new ConnectorCatalogSkillError({
         code: "invalid-reference",
-        cacheable: false,
       });
     }
     const bySlug = new Map(
@@ -97,7 +96,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
       ) {
         throw new ConnectorCatalogSkillError({
           code: "invalid-reference",
-          cacheable: false,
         });
       }
     }

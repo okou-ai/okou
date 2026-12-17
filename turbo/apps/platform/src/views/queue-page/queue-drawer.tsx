@@ -1,3 +1,5 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { Link } from "../router/link.tsx";
 import {
   useGet,
   useSet,
@@ -8,6 +10,13 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  Skeleton,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -24,7 +33,9 @@ import {
   concurrencyQuantity$,
   queueDrawerOpen$,
   setConcurrencyQuantity$,
-  setQueueDrawerOpen$,
+  closeQueuePanel$,
+  computerCapacityDialogOpen$,
+  openComputerCapacityDialog$,
 } from "../../signals/queue-page/queue-drawer-state.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -100,6 +111,7 @@ function formatConcurrencyMonthlyTotal(
 }
 
 function useUpgradePath(tier: string): UpgradePath | undefined {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
   const starterPack =
@@ -165,7 +177,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
           ]),
       t(
         ($) => {
-          return $.queue.concurrentRuns;
+          return computers ? $.computers.quantity : $.queue.concurrentRuns;
         },
         { count: base.concurrentRuns },
       ),
@@ -210,6 +222,7 @@ function CurrentPlanStatus({
   readonly tierColor: string;
   readonly tierLabel: string;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const { memberUsage } = concurrency;
   const hasUsageDetails = memberUsage.length > 0;
@@ -217,7 +230,7 @@ function CurrentPlanStatus({
   const slotCountLabel = (count: number): string => {
     return t(
       ($) => {
-        return $.billing.concurrency.slot;
+        return computers ? $.computers.quantity : $.billing.concurrency.slot;
       },
       { count, value: numberFormat.format(count) },
     );
@@ -240,16 +253,26 @@ function CurrentPlanStatus({
         })}
       </div>
       <p className="text-lg font-medium text-foreground">
-        {t(
-          ($) => {
-            return $.queue.status.inUse;
-          },
-          {
-            active: concurrency.active,
-            count: concurrency.limit,
-            limit: concurrency.limit,
-          },
-        )}
+        {computers
+          ? t(
+              ($) => {
+                return $.computers.usage;
+              },
+              {
+                active: concurrency.active,
+                limit: concurrency.limit || "∞",
+              },
+            )
+          : t(
+              ($) => {
+                return $.queue.status.inUse;
+              },
+              {
+                active: concurrency.active,
+                count: concurrency.limit,
+                limit: concurrency.limit,
+              },
+            )}
       </p>
       <div className="mt-3">
         {hasUsageDetails && (
@@ -307,11 +330,12 @@ function UpgradeCard({
   readonly tierColor: string;
   readonly upgrade: UpgradePath;
 }) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const currencyFormat = useGet(usdWholeFormat$);
   return (
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">
-      <div className="flex items-start justify-between mb-2">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-1">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
           {upgrade.targetLabel}
         </h3>
@@ -326,7 +350,7 @@ function UpgradeCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return $.queue.concurrentRuns;
+            return computers ? $.computers.quantity : $.queue.concurrentRuns;
           },
           { count: upgrade.concurrentRuns },
         )}
@@ -367,7 +391,7 @@ function UpgradeCard({
 
       <div className="mt-auto pt-5">
         <Button
-          className="w-full h-11 text-sm font-medium"
+          className="h-auto min-h-11 w-full py-2 text-sm font-medium whitespace-normal"
           disabled={loading || !upgrade.available}
           onClick={(e) => {
             onCheckout(e.metaKey || e.ctrlKey);
@@ -401,7 +425,7 @@ function ConcurrencyQuantityControl({
   const { t } = useTranslation();
   return (
     <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.queue.purchase.quantity;
@@ -486,6 +510,16 @@ function ConcurrencyQuantityControl({
   );
 }
 
+interface ConcurrencyPurchaseCardProps {
+  readonly loading: boolean;
+  readonly onCheckout: (newTab: boolean) => void;
+  readonly onQuantityChange: (quantity: number | null) => void;
+  readonly quantity: number | null;
+  readonly reviewingInApp: boolean;
+  readonly tierColor: string;
+  readonly unitAmountCents: number | undefined;
+}
+
 function ConcurrencyPurchaseCard({
   loading,
   onCheckout,
@@ -494,15 +528,8 @@ function ConcurrencyPurchaseCard({
   reviewingInApp,
   tierColor,
   unitAmountCents,
-}: {
-  readonly loading: boolean;
-  readonly onCheckout: (newTab: boolean) => void;
-  readonly onQuantityChange: (quantity: number | null) => void;
-  readonly quantity: number | null;
-  readonly reviewingInApp: boolean;
-  readonly tierColor: string;
-  readonly unitAmountCents: number | undefined;
-}) {
+}: ConcurrencyPurchaseCardProps) {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const usdFormat = useGet(usdFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
@@ -515,10 +542,10 @@ function ConcurrencyPurchaseCard({
   );
   return (
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">
-      <div className="flex items-start justify-between mb-2">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-1">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
           {t(($) => {
-            return $.queue.purchase.title;
+            return computers ? $.computers.increase : $.queue.purchase.title;
           })}
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
@@ -532,14 +559,18 @@ function ConcurrencyPurchaseCard({
       <p className="text-lg font-medium text-foreground mb-1">
         {t(
           ($) => {
-            return $.queue.purchase.subscription;
+            return computers
+              ? $.computers.quantity
+              : $.queue.purchase.subscription;
           },
           { count: effectiveQuantity },
         )}
       </p>
       <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
         {t(($) => {
-          return $.queue.purchase.description;
+          return computers
+            ? $.computers.purchase
+            : $.queue.purchase.description;
         })}
       </p>
 
@@ -585,7 +616,7 @@ function ConcurrencyPurchaseCard({
 
       <div className="mt-auto pt-5">
         <Button
-          className="w-full h-11 text-sm font-medium"
+          className="h-auto min-h-11 w-full py-2 text-sm font-medium whitespace-normal"
           disabled={loading || quantity === null}
           onClick={(e) => {
             onCheckout(e.metaKey || e.ctrlKey);
@@ -602,12 +633,14 @@ function ConcurrencyPurchaseCard({
             : monthlyTotal
               ? t(
                   ($) => {
-                    return $.queue.purchase.buy;
+                    return computers ? $.computers.buy : $.queue.purchase.buy;
                   },
                   { price: monthlyTotal },
                 )
               : t(($) => {
-                  return $.billing.concurrency.buyButton;
+                  return computers
+                    ? $.computers.increase
+                    : $.billing.concurrency.buyButton;
                 })}
         </Button>
       </div>
@@ -637,11 +670,9 @@ function isQueueConcurrencyReviewOpen({
 }
 
 function ConcurrencyPurchaseCardMount({
-  canManageBilling,
-  tierColor,
+  showStatus,
 }: {
-  readonly canManageBilling: boolean;
-  readonly tierColor: string;
+  readonly showStatus: boolean;
 }) {
   const pageSignal = useGet(pageSignal$);
   const [checkoutLoadable, checkout] = useLoadableSet(
@@ -656,7 +687,10 @@ function ConcurrencyPurchaseCardMount({
   const quantity = useGet(concurrencyQuantity$);
   const confirmDialog = useGet(concurrencyConfirmDialog$);
   const setQuantity = useSet(setConcurrencyQuantity$);
-  const billingStatus = useLastResolved(billingStatusAsync$);
+  const billing = useLastLoadable(billingStatusAsync$);
+  const billingStatus = billing.state === "hasData" ? billing.data : undefined;
+  const { t } = useTranslation();
+
   const capabilities = billingStatus
     ? orgPlanCapabilitiesFromBilling(billingStatus)
     : undefined;
@@ -682,8 +716,17 @@ function ConcurrencyPurchaseCardMount({
     purchaseReviewLoadable.state === "loading" ||
     reviewDialogOpen;
 
-  if (!canManageBilling || capabilities?.canBuyConcurrency !== true) {
-    return null;
+  if (showStatus && billing.state === "loading") {
+    return <Skeleton className="h-48" aria-busy="true" />;
+  }
+  if (!capabilities?.canBuyConcurrency) {
+    return showStatus ? (
+      <p role="alert" className="text-sm text-destructive">
+        {t(($) => {
+          return $.billing.plans.usagePacks.planChangeError;
+        })}
+      </p>
+    ) : null;
   }
 
   return (
@@ -729,18 +772,106 @@ function ConcurrencyPurchaseCardMount({
   );
 }
 
-function QueueDrawerContent() {
+const tierColor = "text-[#D27939]";
+
+function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
+  const inDialog = useGet(computerCapacityDialogOpen$);
   const { t } = useTranslation();
-  const dataLoadable = useLastLoadable(queueData$);
-  const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
   const pageSignal = useGet(pageSignal$);
-  const isAdminLoadable = useLastLoadable(isOrgAdmin$);
   const [planCheckoutLoadable, checkout] = useLoadableSet(
     startQueuePlanUpgrade$,
   );
   const planCheckoutLoading = planCheckoutLoadable.state === "loading";
-  const upgrade = useUpgradePath(data?.concurrency.tier ?? "");
+  const upgrade = useUpgradePath(tier);
 
+  return (
+    <>
+      {upgrade && (
+        <UpgradeCard
+          loading={planCheckoutLoading}
+          onCheckout={(newTab) => {
+            detach(checkout(newTab, pageSignal), Reason.DomCallback);
+          }}
+          tierColor={tierColor}
+          upgrade={upgrade}
+        />
+      )}
+
+      {planCheckoutLoadable.state === "hasError" && (
+        <p className="text-sm text-destructive">
+          {t(($) => {
+            return $.billing.plans.usagePacks.planChangeError;
+          })}
+        </p>
+      )}
+      <ConcurrencyPurchaseCardMount showStatus={inDialog && !upgrade} />
+    </>
+  );
+}
+
+export function ComputerCapacityDialog({
+  usage,
+}: {
+  readonly usage: ConcurrencyInfo | undefined;
+}) {
+  const { t } = useTranslation();
+  const open = useGet(computerCapacityDialogOpen$);
+  const show = useSet(openComputerCapacityDialog$);
+  const close = useSet(closeQueuePanel$);
+  const title = t(($) => {
+    return $.queue.purchase.title;
+  });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          show();
+        } else {
+          close();
+        }
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button
+            variant="neutral"
+            disabled={!usage}
+            className={!usage ? "invisible" : undefined}
+          />
+        }
+      >
+        <Plus />
+        {title}
+      </DialogTrigger>
+      <DialogContent
+        smMaxWidth={440}
+        contentClassName="grid-cols-1 p-4 sm:p-6"
+        closeLabel={t(($) => {
+          return $.actions.close;
+        })}
+      >
+        <DialogHeader className="text-left">
+          <DialogTitle className="pr-8 leading-snug">{title}</DialogTitle>
+          <DialogDescription>
+            {t(($) => {
+              return $.computers.capacityDescription;
+            })}
+          </DialogDescription>
+        </DialogHeader>
+        {usage && <QueueOffers tier={usage.tier} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function QueueDrawerContent() {
+  const close = useSet(closeQueuePanel$);
+  const computers = useLastResolved(computersEnabled$);
+  const { t } = useTranslation();
+  const dataLoadable = useLastLoadable(queueData$);
+  const data = dataLoadable.state === "hasData" ? dataLoadable.data : null;
+  const admin = useLastLoadable(isOrgAdmin$);
   if (!data) {
     return (
       <div className="flex flex-col gap-4">
@@ -763,12 +894,6 @@ function QueueDrawerContent() {
         : t(($) => {
             return $.queue.tiers.team;
           });
-  const canManageBilling =
-    isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
-  const visibleUpgrade = canManageBilling ? upgrade : undefined;
-
-  const tierColor = "text-[#D27939]";
-
   return (
     <div className="flex flex-col gap-4 h-full">
       <CurrentPlanStatus
@@ -777,36 +902,66 @@ function QueueDrawerContent() {
         tierLabel={tierLabel}
       />
 
-      {visibleUpgrade && (
-        <UpgradeCard
-          loading={planCheckoutLoading}
-          onCheckout={(newTab) => {
-            detach(checkout(newTab, pageSignal), Reason.DomCallback);
+      {computers && (
+        <Link
+          pathname="/computers"
+          onClick={() => {
+            close();
           }}
-          tierColor={tierColor}
-          upgrade={visibleUpgrade}
-        />
-      )}
-
-      {planCheckoutLoadable.state === "hasError" && (
-        <p className="text-sm text-destructive">
+          className="self-start rounded-lg px-2 py-1 text-sm font-medium hover:bg-state-hover"
+        >
           {t(($) => {
-            return $.billing.plans.usagePacks.planChangeError;
+            return $.computers.view;
           })}
-        </p>
+        </Link>
       )}
-      <ConcurrencyPurchaseCardMount
-        canManageBilling={canManageBilling}
-        tierColor={tierColor}
-      />
+      {admin.state === "hasData" && admin.data && (
+        <QueueOffers tier={concurrency.tier} />
+      )}
     </div>
   );
 }
 
-export function QueueDrawer() {
+function QueueDrawerHeader() {
+  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
+  const queue = useLastLoadable(queueData$);
+  const busy =
+    queue.state === "hasData" &&
+    (computers
+      ? queue.data.concurrency.available === 0
+      : queue.data.concurrency.available <= 0);
+  return (
+    <SheetHeader className="shrink-0">
+      <SheetTitle>
+        {t(($) => {
+          return computers
+            ? busy
+              ? $.computers.busy
+              : $.computers.okou
+            : busy
+              ? $.queue.title
+              : $.queue.usageTitle;
+        })}
+      </SheetTitle>
+      <SheetDescription>
+        {t(($) => {
+          return computers
+            ? busy
+              ? $.computers.queued
+              : $.computers.one
+            : busy
+              ? $.queue.description
+              : $.queue.usageDescription;
+        })}
+      </SheetDescription>
+    </SheetHeader>
+  );
+}
+
+export function QueueDrawer() {
   const open = useGet(queueDrawerOpen$);
-  const setOpen = useSet(setQueueDrawerOpen$);
+  const close = useSet(closeQueuePanel$);
 
   return (
     <>
@@ -814,7 +969,7 @@ export function QueueDrawer() {
         open={open}
         onOpenChange={(v) => {
           if (!v) {
-            setOpen(false);
+            close();
           }
         }}
       >
@@ -823,18 +978,7 @@ export function QueueDrawer() {
           className="w-[400px] max-w-full sm:max-w-[400px] flex flex-col"
           initialFocus={false}
         >
-          <SheetHeader className="shrink-0">
-            <SheetTitle>
-              {t(($) => {
-                return $.queue.title;
-              })}
-            </SheetTitle>
-            <SheetDescription>
-              {t(($) => {
-                return $.queue.description;
-              })}
-            </SheetDescription>
-          </SheetHeader>
+          <QueueDrawerHeader />
 
           {/* The list scrolls to the sheet's own padding edges so its scrollbar
             sits at the edge, then re-applies that padding inside itself. The

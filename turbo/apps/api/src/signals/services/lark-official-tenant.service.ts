@@ -69,8 +69,7 @@ export const bindOfficialLarkTenant$ = command(
               eq(feishuOrgInstallations.feishuTenantKey, args.tenantKey),
             ),
           ),
-        )
-        .returning({ id: feishuOrgInstallations.id }),
+        ),
       signal,
     );
     if (!result.ok) {
@@ -84,6 +83,6 @@ export const bindOfficialLarkTenant$ = command(
       }
       throw result.error;
     }
-    return result.value.length > 0;
+    return (result.value.rowCount ?? 0) > 0;
   },
 );

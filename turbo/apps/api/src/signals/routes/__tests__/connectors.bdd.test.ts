@@ -439,6 +439,7 @@ async function sharedSecretsGiven() {
       prefixTemplates: [`https://api.${randomUUID()}.example.test/v1/`],
     }),
   );
+  await connectors.shareCustomConnector(admin, shared.id);
   await connectors.setCustomConnectorSecret(
     member,
     shared.id,
@@ -972,44 +973,36 @@ describe("connectors BDD", () => {
     });
   });
 
-  it("connectors.bdd-064 (1/2) lets only admins create a manual HTTP connector and keeps it ready across an update", async () => {
-    const admin = bdd.user();
-    const member = memberOf(admin);
+  it("connectors.bdd-064 (1/2) lets members create a manual HTTP connector and requires reconnection after a prefix change", async () => {
+    const member = bdd.user({ orgRole: "org:member" });
     bdd.acceptStorageWrites();
     const body = lifecycleBody();
 
-    const memberCreate = await connectors.requestCreateCustomConnector(
-      member,
-      body,
-      [403],
-    );
-    expect(errorCode(memberCreate.body)).toBe("FORBIDDEN");
-
-    const created = await connectors.createCustomConnector(admin, body);
-    await expect(connectors.listCustomConnectors(admin)).resolves.toMatchObject(
-      [
-        {
-          id: created.id,
-          slug: created.slug,
-          displayName: "Lifecycle API",
-          prefixTemplates: body.prefixTemplates,
-          headerInjections: [
-            {
-              name: "Authorization",
-              valueTemplate: "Bearer {{secrets.secret}}",
-            },
-          ],
-        },
-      ],
-    );
+    const created = await connectors.createCustomConnector(member, body);
+    await expect(
+      connectors.listCustomConnectors(member),
+    ).resolves.toMatchObject([
+      {
+        id: created.id,
+        slug: created.slug,
+        displayName: "Lifecycle API",
+        prefixTemplates: body.prefixTemplates,
+        headerInjections: [
+          {
+            name: "Authorization",
+            valueTemplate: "Bearer {{secrets.secret}}",
+          },
+        ],
+      },
+    ]);
 
     await connectors.setCustomConnectorSecret(
-      admin,
+      member,
       created.id,
       "lifecycle-secret-one",
     );
     const connectedAccounts = await connectors.listCustomConnectorAccounts(
-      admin,
+      member,
       created.id,
     );
     expect(connectedAccounts).toMatchObject([
@@ -1018,18 +1011,23 @@ describe("connectors BDD", () => {
     expect(
       JSON.stringify([
         connectedAccounts,
-        await connectors.listCustomConnectors(admin),
+        await connectors.listCustomConnectors(member),
       ]),
     ).not.toContain("lifecycle-secret-one");
 
-    const firstUpdate = await updateLifecyclePrefix(admin, created.id, body, 2);
+    const firstUpdate = await updateLifecyclePrefix(
+      member,
+      created.id,
+      body,
+      2,
+    );
     expect(firstUpdate).toMatchObject({
       displayName: "Lifecycle API v2",
       prefixTemplates: [versionedPrefix(body, 2)],
     });
     await expect(
-      connectors.listCustomConnectorAccounts(admin, created.id),
-    ).resolves.toMatchObject([{ connectionStatus: "connected" }]);
+      connectors.listCustomConnectorAccounts(member, created.id),
+    ).resolves.toMatchObject([{ connectionStatus: "reconnect-required" }]);
   });
 
   it("connectors.bdd-064 (2/2) disconnects, reconnects and deletes an updated manual HTTP connector", async () => {
@@ -1407,11 +1405,11 @@ describe("connectors BDD", () => {
     expect(moved).toMatchObject({
       id: created.id,
       endpoint: movedEndpoint,
-      storageVersion: 1,
+      storageVersion: 2,
     });
     await expect(
       connectors.listCustomConnectorAccounts(admin, created.id),
-    ).resolves.toMatchObject([{ connectionStatus: "connected" }]);
+    ).resolves.toMatchObject([{ connectionStatus: "reconnect-required" }]);
 
     const converted = await connectors.requestUpdateCustomConnector(
       admin,
@@ -1447,7 +1445,7 @@ describe("connectors BDD", () => {
     expect(renamed).toMatchObject({
       displayName: "Renamed MCP",
       endpoint: movedEndpoint,
-      storageVersion: 1,
+      storageVersion: 2,
     });
     expect(JSON.stringify(renamed)).not.toContain("manual-mcp-secret");
 
@@ -1562,7 +1560,7 @@ describe("connectors BDD", () => {
     );
   });
 
-  it("connectors.bdd-090 limits custom connector deletion to admins of the owning organization", async () => {
+  it("connectors.bdd-090 limits custom connector deletion to the creator", async () => {
     const admin = bdd.user();
     const member = memberOf(admin);
     const otherAdmin = bdd.user();
@@ -1587,7 +1585,7 @@ describe("connectors BDD", () => {
       [403],
     );
     expect(errorMessage(memberDelete.body)).toContain(
-      "Only org admins can delete custom connectors",
+      "Only the creator can delete this connector",
     );
     await expect(
       connectors.readCustomConnector(admin, original.id),
@@ -2871,6 +2869,7 @@ describe("connectors BDD", () => {
       clientSecret: "custom-oauth-app-secret",
     });
     const created = await connectors.createCustomConnector(admin, createdBody);
+    await connectors.shareCustomConnector(admin, created.id);
     expect(created).toMatchObject({
       authMode: "oauth",
       storageVersion: 1,
@@ -2880,6 +2879,16 @@ describe("connectors BDD", () => {
       }),
     });
     expect(JSON.stringify(created)).not.toContain("custom-oauth-app-secret");
+
+    await connectors.updateCustomConnector(admin, created.id, {
+      ...oauthHttpBody({
+        displayName: "Custom OAuth API",
+        prefix: `${prefixBase}/v2/`,
+        authorizationUrl: provider.authorizationUrl,
+        tokenUrl: provider.tokenUrl,
+        scopes: ["read", "write"],
+      }),
+    });
 
     const authUrlString = await connectors.startCustomConnectorOAuth2(
       member,
@@ -2899,16 +2908,6 @@ describe("connectors BDD", () => {
       "https://app.okou.test/connectors/custom/callback",
     );
 
-    await connectors.updateCustomConnector(admin, created.id, {
-      ...oauthHttpBody({
-        displayName: "Custom OAuth API",
-        prefix: `${prefixBase}/v2/`,
-        authorizationUrl: provider.authorizationUrl,
-        tokenUrl: provider.tokenUrl,
-        scopes: ["read", "write"],
-      }),
-    });
-
     const firstCallback =
       await connectors.completeCustomConnectorOAuth2CallbackResult({
         code: "custom-code-1",
@@ -2916,6 +2915,7 @@ describe("connectors BDD", () => {
       });
     expect(firstCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     expect(firstCallback.headers.get("cache-control")).toBe("no-store");
@@ -2954,6 +2954,7 @@ describe("connectors BDD", () => {
       });
     expect(reconnectCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     const accountsAfterReconnect = await connectors.listCustomConnectorAccounts(
@@ -2979,6 +2980,7 @@ describe("connectors BDD", () => {
       });
     expect(deletedCallback.body).toStrictEqual({
       status: "error",
+      customConnectorId: created.id,
       message: "Connector account not found",
     });
     await expect(
@@ -2997,6 +2999,7 @@ describe("connectors BDD", () => {
       });
     expect(freshCallback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     await expect(
@@ -3021,6 +3024,7 @@ describe("connectors BDD", () => {
         clientSecret: "scoped-secret",
       }),
     );
+    await connectors.shareCustomConnector(admin, custom.id);
 
     const ownerAuthUrl = await connectors.startCustomConnectorOAuth2(
       owner,
@@ -3055,6 +3059,7 @@ describe("connectors BDD", () => {
       });
     expect(succeeded.body).toStrictEqual({
       status: "success",
+      customConnectorId: custom.id,
       username: null,
     });
     await expect(
@@ -3088,6 +3093,7 @@ describe("connectors BDD", () => {
     );
     expect(denied.body).toStrictEqual({
       status: "error",
+      customConnectorId: custom.id,
       message: "Provider denied access",
     });
     const deniedReplay =
@@ -3192,6 +3198,7 @@ describe("connectors BDD", () => {
         clientSecret: "mcp-confidential-secret",
       }),
     );
+    await connectors.shareCustomConnector(admin, created.id);
     expect(created).toMatchObject({
       kind: "mcp",
       authMode: "oauth",
@@ -3202,10 +3209,6 @@ describe("connectors BDD", () => {
     ).resolves.toStrictEqual([]);
     expect(JSON.stringify(created)).not.toContain("mcp-confidential-secret");
 
-    const authUrl = await connectors.startCustomConnectorOAuth2(
-      member,
-      created.id,
-    );
     const moved = await connectors.updateCustomConnector(
       admin,
       created.id,
@@ -3218,7 +3221,11 @@ describe("connectors BDD", () => {
       }),
     );
     expect(moved.id).toBe(created.id);
-    expect(moved.storageVersion).toBe(1);
+    expect(moved.storageVersion).toBe(2);
+    const authUrl = await connectors.startCustomConnectorOAuth2(
+      member,
+      created.id,
+    );
 
     const callback =
       await connectors.completeCustomConnectorOAuth2CallbackResult({
@@ -3227,6 +3234,7 @@ describe("connectors BDD", () => {
       });
     expect(callback.body).toStrictEqual({
       status: "success",
+      customConnectorId: created.id,
       username: null,
     });
     expect(provider.tokenBodies[0]?.get("client_secret")).toBe(
@@ -3282,6 +3290,7 @@ describe("connectors BDD", () => {
       });
     expect(callback.body).toStrictEqual({
       status: "success",
+      customConnectorId: connector.id,
       username: null,
     });
     expect(provider.registrationBodies).toStrictEqual([]);
@@ -3540,6 +3549,7 @@ describe("connectors BDD", () => {
       });
     expect(failingCallback.body).toStrictEqual({
       status: "error",
+      customConnectorId: dcrConnector.id,
       message: "OAuth token exchange failed - please try again",
     });
 
@@ -3618,6 +3628,7 @@ describe("connectors BDD", () => {
         clientSecret: "incompat-oauth-secret",
       }),
     );
+    await connectors.shareCustomConnector(admin, created.id);
     const firstAuthUrl = await connectors.startCustomConnectorOAuth2(
       member,
       created.id,
@@ -3647,7 +3658,9 @@ describe("connectors BDD", () => {
       updatedBody,
       [403],
     );
-    expect(errorMessage(memberUpdate.body)).toContain("Only org admins");
+    expect(errorMessage(memberUpdate.body)).toContain(
+      "You cannot edit this connector",
+    );
 
     const adminUpdated = await connectors.updateCustomConnector(
       admin,
@@ -5176,7 +5189,6 @@ describe("connectors BDD Run flows", () => {
             },
           ],
           queryInjections: [],
-          storageVersion: updated.storageVersion,
         }),
         accept(
           runCustomConnectorsApi.create({

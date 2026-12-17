@@ -11,7 +11,6 @@ from mitmproxy.flow import Error
 
 import auth
 import auth_base_forwarder
-import builtin_host_policy
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import public_destination
@@ -1401,7 +1400,6 @@ async def test_firewall_allow_header_auth_requestheaders_blocks_public_destinati
         "base": "https://strapi.example.com",
         "auth": {"headers": {"Authorization": "Bearer ${{ secrets.TEST_TOKEN }}"}},
         "hostPolicy": {"kind": "publicDestination"},
-        builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER: True,
         "permissions": [{"name": "full-access", "rules": ["ANY /{path+}"]}],
     }
     reg_path = _write_registry(

@@ -5,6 +5,7 @@ import {
   chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import type {
@@ -19,6 +20,8 @@ import {
   webhookEventsContract,
   webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { v5 as uuidv5 } from "uuid";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -36,6 +39,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -54,6 +58,7 @@ import {
   userMessages,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -167,11 +172,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         exitCode: 0,
         sandboxReuseResult: legacyFields.sandboxReuseResult,
         homeReuseResult: legacyFields.homeReuseResult,
-        completion: {
-          cliAgentType: run.cliAgentType,
-          cliAgentSessionId: run.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       }),
     });
     if (response.status === 200) {
@@ -187,11 +188,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         body: {
           runId: run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: run.cliAgentType,
-            cliAgentSessionId: run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -677,6 +674,135 @@ describe("run-lifecycle-chat-events.bdd", () => {
       },
     );
 
+    it.each([false, true])(
+      "keeps Codex async questions in one thread-bound message with chat forms enabled=%s",
+      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      async (enabled) => {
+        const actor = await prepareNativeCodexActor();
+        if (!actor.orgId) {
+          throw new Error("Expected an organization member");
+        }
+        if (enabled) {
+          await updateFeatureSwitchesForUser(
+            context,
+            { ...actor, orgId: actor.orgId },
+            { [FeatureSwitchKey.ChatForms]: true },
+          );
+        }
+        const owner = publicRunOwner(context, actor);
+        await owner.run(async () => {
+          const { runId, threadId } = await sendChatRun(actor, {
+            prompt: "Ask about the audience and deadline",
+            model: "gpt-6-astra",
+          });
+          const execution = await owner.executionInput(runId);
+          expect(
+            execution.appendSystemPrompt?.includes("okou chat form --help"),
+          ).toBe(enabled);
+          const headers = { authorization: `Bearer ${execution.sandboxToken}` };
+          const features = setupAppWithRoutes({
+            context,
+            routes: featureSwitchesRoutes,
+          })(featureSwitchesContract);
+          const switches = await accept(features.enabled({ headers }), [200]);
+          expect(
+            switches.body.enabled.includes(FeatureSwitchKey.ChatForms),
+          ).toBe(enabled);
+
+          const text = "Audience?\n- Design\n- Engineering\n\nDeadline?";
+          const item = {
+            type: "agent_message",
+            delivery: "async",
+            id: "question-set",
+            text,
+            questions: [
+              { title: "Audience?", options: ["Design", "Engineering"] },
+              { title: "Deadline?", options: null },
+            ],
+          };
+          const items = [
+            item,
+            { ...item, id: "note", text: "Progress", questions: null },
+            { ...item, id: "regular", text: "Regular message", delivery: null },
+            {
+              ...item,
+              id: "invalid",
+              text: "Original question",
+              questions: [{ title: "Pick one", options: ["A", "A"] }],
+            },
+            {
+              ...item,
+              id: "large",
+              text: "Long question",
+              questions: [
+                {
+                  title: "Pick one",
+                  options: Array.from({ length: 32 }, (_, i) => {
+                    return String(i) + "x".repeat(230);
+                  }),
+                },
+              ],
+            },
+          ];
+          const request = {
+            headers,
+            body: {
+              runId,
+              events: items.map((item, index) => {
+                return {
+                  type: "item.completed",
+                  sequenceNumber: index + 1,
+                  item,
+                };
+              }),
+            },
+          };
+          await accept(webhookEventsClient.send(request), [200]);
+          await accept(webhookEventsClient.send(request), [200]);
+          await flushWaitUntilForTest();
+
+          const outputs = eventBackedContents(
+            await listThreadEvents(actor, threadId),
+            runId,
+          );
+          expect(outputs).toHaveLength(items.length);
+          expect(
+            outputs.slice(1).map((output) => {
+              return output.content;
+            }),
+          ).toStrictEqual([
+            "Progress",
+            "Regular message",
+            "Original question",
+            "Long question",
+          ]);
+          const first = outputs[0]!;
+          if (!enabled) {
+            expect(first.content).toBe(text);
+            return;
+          }
+          const form = parseElicitationActionUrlParts(
+            new URL(first.content),
+            first.content,
+          );
+          expect(form?.threadId).toBe(threadId);
+          expect(form?.requestId).not.toBe(first.id);
+          expect(form?.payload.requestedSchema).toStrictEqual({
+            type: "object",
+            properties: {
+              q1: {
+                type: "string",
+                title: "Audience?",
+                enum: ["Design", "Engineering"],
+              },
+              q2: { type: "string", title: "Deadline?" },
+            },
+            required: ["q1", "q2"],
+          });
+        });
+      },
+    );
+
     it(
       "run-lifecycle-chat-events.bdd-006 records a Codex agent message as the first real assistant output",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -875,11 +1001,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
                 runId: launched.runId,
                 exitCode: 0,
                 lastEventSequence: 1,
-                completion: {
-                  cliAgentType: "claude-code",
-                  cliAgentSessionId: `bdd-claude-${launched.runId}`,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],

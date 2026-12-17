@@ -8,9 +8,10 @@ import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { whatsappUserLinks } from "@okouai/db/schema/whatsapp";
 import { agentphoneChatThreadRoutes } from "@okouai/db/schema/agentphone-chat-thread-route";
 import { command } from "ccstate";
-import { inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 
+import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
@@ -248,6 +249,81 @@ export const resolveAgentPhoneParticipantVisibilityRecipients$ = command(
   },
 );
 
+export function isAgentPhoneProviderNetworkError(error: unknown): boolean {
+  return (
+    isAgentPhoneApiError(error) ||
+    error instanceof TypeError ||
+    error instanceof SyntaxError
+  );
+}
+
+export function isAgentPhoneDefinitiveRejection(error: unknown) {
+  return (
+    isAgentPhoneApiError(error) &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.code !== "DELIVERY_UNCONFIRMED"
+  );
+}
+
+export const loadAgentPhoneUserLink$ = command(
+  async (
+    { get },
+    args: { readonly userId: string; readonly orgId: string },
+    signal: AbortSignal,
+  ) => {
+    const [userLink] = await get(db$)
+      .select()
+      .from(agentphoneUserLinks)
+      .where(
+        and(
+          eq(agentphoneUserLinks.userId, args.userId),
+          eq(agentphoneUserLinks.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return userLink ?? null;
+  },
+);
+
+export const resolveAgentPhoneDirectAgent$ = command(
+  async (
+    { get },
+    args: {
+      readonly userLinkId: string;
+      readonly phoneHandle: string;
+      readonly userChannel: AgentPhoneChannel;
+      readonly requestedAgentId?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const [message] = await get(db$)
+      .select({ agentphoneAgentId: agentphoneMessages.agentphoneAgentId })
+      .from(agentphoneMessages)
+      .where(
+        and(
+          eq(agentphoneMessages.agentphoneUserLinkId, args.userLinkId),
+          args.requestedAgentId
+            ? eq(agentphoneMessages.agentphoneAgentId, args.requestedAgentId)
+            : undefined,
+          eq(
+            agentphoneMessages.phoneHandle,
+            normalizeAgentPhoneHandle(args.phoneHandle, args.userChannel),
+          ),
+        ),
+      )
+      .orderBy(desc(agentphoneMessages.createdAt))
+      .limit(1);
+    signal.throwIfAborted();
+    return args.requestedAgentId &&
+      args.requestedAgentId === optionalEnv("AGENTPHONE_AGENT_ID")
+      ? args.requestedAgentId
+      : (message?.agentphoneAgentId ?? null);
+  },
+);
+
 export const resolveAgentPhoneConversationVisibilityRecipients$ = command(
   async (
     { set },
@@ -259,11 +335,7 @@ export const resolveAgentPhoneConversationVisibilityRecipients$ = command(
       signal,
     );
     if (!result.ok) {
-      if (
-        isAgentPhoneApiError(result.error) ||
-        result.error instanceof TypeError ||
-        result.error instanceof SyntaxError
-      ) {
+      if (isAgentPhoneProviderNetworkError(result.error)) {
         return [];
       }
       throw result.error;

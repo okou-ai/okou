@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { number, object, record, string } from "zod";
 
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
@@ -8,65 +6,79 @@ import { mockEnv } from "../../../../lib/env";
 import { mockNow, now } from "../../../../lib/time";
 import { createBddApi } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
-import { createWebhookCallbackApi } from "./api-bdd-webhooks";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../mocks/server";
+import { apiTestRewardCatalog } from "../../../../test-fixtures/reward-catalog";
+import { deliverSignedStripeEvent } from "./signed-stripe-event";
+import { useStripeHttp } from "./stripe-http";
+
+const stripeApi = "https://api.stripe.com/v1";
+function serveCustomer(id: string, orgId: string) {
+  server.use(
+    http.get(`${stripeApi}/customers/${id}`, () => {
+      return HttpResponse.json({ id, object: "customer", metadata: { orgId } });
+    }),
+  );
+}
+
+function serveStripeWorkspace(customer: string, orgId: string) {
+  serveCustomer(customer, orgId);
+  const cancellations: string[] = [];
+  server.use(
+    http.get(`${stripeApi}/products/${apiTestRewardCatalog.id}`, () => {
+      return HttpResponse.json(apiTestRewardCatalog);
+    }),
+    http.post(`${stripeApi}/customers`, async ({ request }) => {
+      const requestedOrgId = new URLSearchParams(await request.text()).get(
+        "metadata[orgId]",
+      );
+      if (!requestedOrgId) {
+        return HttpResponse.json(
+          { error: { message: "Missing orgId" } },
+          { status: 400 },
+        );
+      }
+      return HttpResponse.json({
+        id: apiTestStripeCustomerId(requestedOrgId),
+        metadata: { orgId: requestedOrgId },
+      });
+    }),
+    http.get(`${stripeApi}/prices/:id`, ({ params }) => {
+      if (params.id === "price_bdd_concurrency") {
+        return HttpResponse.json({
+          id: params.id,
+          active: true,
+          currency: "usd",
+          unit_amount: 4200,
+          type: "recurring",
+          recurring: { interval: "month", interval_count: 1 },
+          product: "prod_concurrency",
+        });
+      }
+      return HttpResponse.json({
+        id: params.id,
+        active: true,
+        currency: "usd",
+        type: "one_time",
+        product: { id: "prod_grant", metadata: {} },
+      });
+    }),
+    http.get(`${stripeApi}/subscriptions`, () => {
+      return HttpResponse.json({ data: [], has_more: false });
+    }),
+    http.delete(`${stripeApi}/subscriptions/:id`, ({ request }) => {
+      cancellations.push(request.url);
+      return HttpResponse.json({ status: "canceled" });
+    }),
+  );
+  return cancellations;
+}
 
 export const proPrice = "price_one_time_pro";
 export const teamPrice = "price_one_time_team";
 export const singleCreditPrice = "price_single_credit";
 export const thousandCreditPrice = "price_thousand_credits";
 export const ends = "2026-06-08T12:00:00.000Z";
-
-function readHistoricalPlanFixture() {
-  const source = new URL(
-    "../../../../../../../../docs/billing/stripe-contract.md",
-    import.meta.url,
-  );
-  const block =
-    /^```json historical-plan-invoice-fixtures\r?\n([\s\S]*?)\r?\n```$/m.exec(
-      readFileSync(source, "utf8"),
-    );
-  if (!block?.[1]) {
-    throw new Error(
-      "Missing historical plan invoice fixtures in the Stripe contract",
-    );
-  }
-  const fields = record(string(), string());
-  return object({
-    subscriptionStatus: string(),
-    line: object({
-      price: object({ id: string() }),
-      quantity: number().int().positive(),
-      period: object({ start: number().int(), end: number().int() }),
-    }),
-    planMetadata: fields,
-    bundledMetadata: fields,
-  }).parse(JSON.parse(block[1]));
-}
-
-export const historicalPlanFixture = readHistoricalPlanFixture();
-
-export function historicalPlanInvoice(
-  customer: string,
-  recipient: { orgId: string; tier: "pro" | "team"; userId?: string },
-) {
-  const template = recipient.userId
-    ? historicalPlanFixture.bundledMetadata
-    : historicalPlanFixture.planMetadata;
-  return {
-    id: `in_${randomUUID()}`,
-    customer,
-    status: "paid",
-    amount_paid: 0,
-    subtotal: 0,
-    total: 0,
-    metadata: { ...template, ...recipient },
-    parent: null,
-    lines: {
-      has_more: false,
-      data: [{ id: `il_${randomUUID()}`, ...historicalPlanFixture.line }],
-    },
-  };
-}
 
 export function grantInvoice(
   customer: string,
@@ -118,10 +130,13 @@ export function grantInvoice(
 export function createInvoiceGrantFixture(context: TestContext) {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
-  const webhooks = createWebhookCallbackApi(context);
-  async function workspace() {
+
+  async function workspace(options: { readonly provisionOnly?: boolean } = {}) {
     mockNow(Date.parse("2026-06-01T12:00:00.000Z"));
-    webhooks.configureStripeBillingEnv();
+    await useStripeHttp(context.signal);
+    mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
+    mockEnv("OKOU_PRICE_TEAM", "price_bdd_team");
+    mockEnv("OKOU_PRICE_CONCURRENCY", "price_bdd_concurrency");
     mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", proPrice);
     mockEnv("OKOU_PRICE_PLAN_GRANT_TEAM", teamPrice);
     mockEnv("OKOU_PRICE_CREDIT_SINGLE", singleCreditPrice);
@@ -129,18 +144,15 @@ export function createInvoiceGrantFixture(context: TestContext) {
     const orgId = `org_${randomUUID()}`;
     const admin = bdd.user({ orgId });
     const customer = apiTestStripeCustomerId(orgId);
-    await bdd.bootstrapLimitedFreeOnboarding(admin);
-    context.mocks.stripe.customers.retrieve.mockResolvedValue({
-      id: customer,
-      object: "customer",
-      metadata: { orgId },
-    });
-    context.mocks.stripe.subscriptions.list.mockResolvedValue({
-      data: [],
-      has_more: false,
-    });
+    const cancellations = serveStripeWorkspace(customer, orgId);
+    if (options.provisionOnly) {
+      await bdd.provisionWorkspace(admin);
+    } else {
+      await bdd.bootstrapLimitedFreeOnboarding(admin);
+    }
     return {
       admin,
+      cancellations,
       orgId,
       customer,
       status: () => {
@@ -153,14 +165,10 @@ export function createInvoiceGrantFixture(context: TestContext) {
   }
 
   function deliver(type: string, object: unknown, status: 200 | 500 = 200) {
-    return webhooks.postStripeEvent(
-      {
-        id: `evt_${randomUUID()}`,
-        type,
-        created: Math.floor(now() / 1000),
-        data: { object },
-      },
-      [status],
+    return deliverSignedStripeEvent(
+      context.signal,
+      { type, data: { object } },
+      status,
     );
   }
 

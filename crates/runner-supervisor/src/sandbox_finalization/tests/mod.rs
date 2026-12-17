@@ -1,5 +1,6 @@
 use super::*;
 use cli_test_support::json_fixture::parse_json_lines;
+use runner_executor::executor::SandboxReuseTerminal;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,12 +10,8 @@ use tracing_test_support::{
 
 use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
 use guest_contracts::reuse_preparation::{FilesystemCapacity, ReusePreparationReport};
-use guest_contracts::session_history_identity::{
-    SessionHistoryFramework, SessionHistoryIdentity, SessionHistoryRefKind, SessionHistorySourceRef,
-};
 use sandbox::{ExecResult, SandboxFactory, SandboxId};
 use sandbox_mock::{MockLifecycleGate, MockSandbox, MockSandboxFactory, MockSandboxOverrides};
-use sha2::{Digest, Sha256};
 use tracing::Level;
 use tracing_test_support::CapturedEvent;
 
@@ -38,7 +35,6 @@ use runner_lifecycle::idle_reuse_preparation::{
     add_healthy_reuse_preparation_matcher, mock_sandbox_ready_for_idle_reuse,
 };
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
-use runner_lifecycle::restored_session_identity::RestoredSessionIdentity;
 use runner_lifecycle::status::StatusTracker;
 use runner_network::network_log_drain::NetworkLogDrainCoordinator;
 use runner_network::network_log_manager::NetworkLogManager;
@@ -87,7 +83,7 @@ fn test_active_runs() -> ActiveRuns {
 }
 
 async fn prepare_and_publish_home_image(
-    sandbox: &dyn Sandbox,
+    sandbox: &mut dyn Sandbox,
     promotion: HomeImagePromotionContext,
 ) -> bool {
     prepare_home_image_from_active_sandbox(sandbox, Some(promotion), "test")
@@ -222,9 +218,6 @@ impl FinalizeTestFixture {
             profile_name: "vm0/default".into(),
             rootfs_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
             reuse_key: Some(session_id.into()),
-            cli_agent_session_id: Some(session_id.into()),
-            discovered_cli_agent_session_id: None,
-            restored_session_identity: None,
             source_ip: "10.0.0.1".into(),
             network_log_session: Some(network_log_session),
             home_image: None,
@@ -305,50 +298,6 @@ async fn prepare_test_home_image_lease(
     lease
 }
 
-fn test_verified_restored_session_identity(
-    framework: SessionHistoryFramework,
-    session_id: &str,
-    history: &[u8],
-) -> RestoredSessionIdentity {
-    let history_source = match framework {
-        SessionHistoryFramework::ClaudeCode => SessionHistorySourceRef::ClaudeCode {
-            config_dir: "/home/user/.claude".to_string(),
-            working_dir: CANONICAL_WORKING_DIR.to_string(),
-            session_id: session_id.to_string(),
-        },
-        SessionHistoryFramework::Codex => SessionHistorySourceRef::Codex {
-            sessions_dir: "/home/user/.codex/sessions".to_string(),
-            thread_id: session_id.to_string(),
-        },
-        SessionHistoryFramework::Pi => SessionHistorySourceRef::Pi {
-            session_path: format!(
-                "{}/restored-{session_id}.jsonl",
-                api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR,
-            ),
-            session_id: session_id.to_string(),
-        },
-        SessionHistoryFramework::Antigravity => SessionHistorySourceRef::Antigravity {
-            conversations_dir: "/home/user/.gemini/antigravity-cli/conversations".to_string(),
-            session_id: session_id.to_string(),
-        },
-    };
-    let metadata = SessionHistoryIdentity::new(
-        framework,
-        hex::encode(Sha256::digest(session_id.as_bytes())),
-        SessionHistoryRefKind::Blob,
-        hex::encode(Sha256::digest(history)),
-        history.len() as u64,
-        history_source,
-    )
-    .unwrap();
-    RestoredSessionIdentity::from_final_metadata(
-        metadata,
-        "/home/user/.vm0/guest-agent/runs/run-b/final-session-history-identity.json",
-        "/home/user/.vm0/guest-agent/runs/run-b",
-    )
-    .unwrap()
-}
-
 async fn home_seed_path(lease: &mut HomeImageLease) -> std::path::PathBuf {
     let drive = lease
         .home_drive_config()
@@ -411,7 +360,6 @@ fn test_promotion_context(
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: None,
             terminal_status,
             completed_at: local_completed_at(),
             storage_fingerprints,
@@ -500,6 +448,7 @@ async fn finalizer_emits_joined_severe_memory_retention_warning() {
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
     let report = ReusePreparationReport {
+        home_cleanup_attempted: false,
         before: FilesystemCapacity {
             available_bytes: 256 * 1024 * 1024,
             available_inodes: 2048,
@@ -644,6 +593,7 @@ async fn finalizer_preserves_success_when_reuse_preparation_rejects_guest() {
         pattern: "prepare-for-reuse".into(),
         exit_code: 0,
         stdout: serde_json::to_vec(&ReusePreparationReport {
+            home_cleanup_attempted: false,
             before: FilesystemCapacity {
                 available_bytes: 64 * 1024 * 1024,
                 available_inodes: 4096,
@@ -697,6 +647,152 @@ async fn finalizer_preserves_success_when_reuse_preparation_rejects_guest() {
         "parked sandbox rejected by idle capacity admission, destroying instead of reusing",
     );
     assert_eq!(lifecycle_event.level, Level::INFO);
+}
+
+#[tokio::test]
+async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hints() {
+    use guest_contracts::home_cache_history::{
+        SessionRecoveryReport, TerminalHomeCachePreparationReport,
+    };
+    use sandbox::SandboxFinalExecParkHandoffPoint::{BeforeBalloon, DuringDeflation};
+
+    for (bytes, inodes, handoff, installed) in [
+        (0, 4096, None, true),
+        (256 << 20, 0, None, true),
+        (0, 0, None, false),
+        (0, 4096, Some(DuringDeflation), true),
+        (256 << 20, 0, Some(BeforeBalloon), false),
+    ] {
+        let (_budget, lease) = test_budget_lease();
+        let fixture = FinalizeTestFixture::new().await;
+        let run_id = RunId::new_v4();
+        let sandbox_id = SandboxId::new_v4();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = RunnerPaths::new(dir.path().join("runner"));
+        tokio::fs::create_dir_all(paths.base_dir()).await.unwrap();
+        let cache = HomeImageCache::new(paths.clone());
+        let key = "thread:full-home";
+        let mut context = fixture.finalize_context(
+            run_id,
+            sandbox_id,
+            key,
+            fixture.network_log_session().await,
+            RunCancellationHandle::new(),
+        );
+        context.home_image =
+            Some(prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, key).await);
+        context.home_image_size_bytes = TEST_HOME_IMAGE_SIZE as u64;
+        context.storage_fingerprints.storages.insert(
+            "/home/user/storage".into(),
+            StorageFingerprint::new("data", "v1"),
+        );
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        if let Some(point) = handoff {
+            assert!(context.active_run_reuse.handoff_signal().request());
+            overrides.push_final_exec_park_handoff_point(point);
+        }
+        let mut cleanup =
+            runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report();
+        let healthy = cleanup.home;
+        cleanup.home = FilesystemCapacity {
+            available_bytes: bytes,
+            available_inodes: inodes,
+        };
+        cleanup.home_cleanup_attempted = true;
+        overrides.add_exec_result_matcher(
+            "prepare-for-reuse",
+            ExecResult::new(0, serde_json::to_vec(&cleanup).unwrap(), vec![]),
+        );
+        cleanup.home_cleanup_attempted = false;
+        overrides.add_exec_result_matcher(
+            "prepare-for-cache",
+            ExecResult::new(
+                0,
+                serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+                vec![],
+            ),
+        );
+        overrides.add_exec_result_matcher(
+            "stage-home-session",
+            ExecResult::new(
+                0,
+                serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap(),
+                vec![],
+            ),
+        );
+        overrides.add_exec_result_matcher(
+            "install-home-session",
+            if installed {
+                ExecResult::new(
+                    0,
+                    serde_json::to_vec(&SessionRecoveryReport::Installed(healthy)).unwrap(),
+                    vec![],
+                )
+            } else {
+                ExecResult::new(1, vec![], b"private Session content".to_vec())
+            },
+        );
+        let (factory, sandbox) = sandbox_with_overrides(sandbox_id, overrides.clone()).await;
+        context.factory = factory;
+        let cleanup_state = context.cleanup_state.clone();
+        let (ready, events) = capture_async_log_events(finalize_sandbox_for_completion(
+            Some(sandbox),
+            ActiveBudgetLease::new(lease),
+            context,
+        ))
+        .await;
+        assert_eq!(
+            cleanup_state.disposition(),
+            RunCleanupDisposition::DestroyCompleted
+        );
+        assert_eq!(overrides.destroy_call_count(), 1);
+        assert!(fixture.idle_pool.lock().await.is_empty());
+        assert_eq!(
+            overrides.completed_final_exec_park_handoff_points(),
+            handoff.as_slice()
+        );
+        assert_eq!(overrides.park_call_count(), u32::from(handoff.is_none()));
+        assert_eq!(overrides.terminal_unpark_call_count(), 1);
+        assert_eq!(ready.reuse_state_changed(), installed);
+        let replacements = overrides.home_drive_replacements();
+        assert_eq!(replacements.len(), 1);
+        assert!(replacements[0].seed_image.is_none());
+        let calls = overrides.exec_calls();
+        let migration: Vec<_> = calls
+            .iter()
+            .filter(|call| call.cmd.ends_with("-home-session"))
+            .collect();
+        assert_eq!(migration.len(), 2);
+        assert!(migration[0].cmd.ends_with("stage-home-session"));
+        assert!(migration[1].cmd.ends_with("install-home-session"));
+        for call in migration {
+            assert_eq!(
+                call.stdin_bytes.as_deref(),
+                Some(run_id.to_string().as_bytes())
+            );
+            assert!(call.sudo);
+        }
+        assert_eq!(
+            calls.iter().any(|call| call.cmd.contains("--freeze")),
+            installed
+        );
+        assert!(!format!("{events:?}").contains("private Session content"));
+        let next = prepare_test_home_image_lease(
+            &paths,
+            &cache,
+            RunId::new_v4(),
+            SandboxId::new_v4(),
+            key,
+        )
+        .await;
+        assert_eq!(next.is_cache_hit(), installed);
+        if installed {
+            assert_eq!(
+                next.previous_storage(),
+                Some(&StorageFingerprints::default())
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -795,7 +891,7 @@ async fn home_promotion_freezes_and_promotes_cache_entry() {
     let sandbox_id = SandboxId::new_v4();
     let lease =
         prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, "sess-promote").await;
-    let sandbox = cache_sandbox("home-promotion");
+    let mut sandbox = cache_sandbox("home-promotion");
     let promotion = test_promotion_context(
         lease,
         run_id,
@@ -804,7 +900,7 @@ async fn home_promotion_freezes_and_promotes_cache_entry() {
         runner_storage::storage_fingerprints::StorageFingerprints::default(),
     );
 
-    let promoted = prepare_and_publish_home_image(&sandbox, promotion).await;
+    let promoted = prepare_and_publish_home_image(&mut sandbox, promotion).await;
 
     assert!(promoted);
     let states = cache.held_home_states().await;
@@ -873,7 +969,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
             let (sandbox_id, lease) = if publish_seed {
                 assert!(
                     prepare_and_publish_home_image(
-                        &cache_sandbox(format!("home-seed-{session_id}")),
+                        &mut cache_sandbox(format!("home-seed-{session_id}")),
                         seed_promotion,
                     )
                     .await
@@ -902,7 +998,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
             };
             assert_eq!(lease.previous_storage(), Some(&previous_storage));
 
-            let sandbox = cache_sandbox(format!("home-promotion-{session_id}"));
+            let mut sandbox = cache_sandbox(format!("home-promotion-{session_id}"));
             let current_manifest = StorageManifest {
                 storages: vec![StorageEntry {
                     template_guidance: None,
@@ -932,7 +1028,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
                 StorageFingerprints::from_manifest(&current_manifest),
             );
 
-            let promoted = prepare_and_publish_home_image(&sandbox, promotion).await;
+            let promoted = prepare_and_publish_home_image(&mut sandbox, promotion).await;
 
             assert!(promoted);
             let exec_calls = sandbox.exec_calls();
@@ -1013,7 +1109,7 @@ async fn home_promotion_skips_cache_when_guest_freeze_fails() {
     let sandbox_id = SandboxId::new_v4();
     let lease =
         prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, "sess-failed").await;
-    let sandbox = cache_sandbox("home-promotion-fail");
+    let mut sandbox = cache_sandbox("home-promotion-fail");
     sandbox.push_exec_result(Ok(ExecResult::new(64, Vec::new(), b"not mounted".to_vec())));
     let promotion = test_promotion_context(
         lease,
@@ -1023,7 +1119,8 @@ async fn home_promotion_skips_cache_when_guest_freeze_fails() {
         runner_storage::storage_fingerprints::StorageFingerprints::default(),
     );
 
-    let prepared = prepare_home_image_from_active_sandbox(&sandbox, Some(promotion), "test").await;
+    let prepared =
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(promotion), "test").await;
 
     assert!(prepared.is_none());
     assert!(
@@ -1074,8 +1171,6 @@ async fn finalizer_parks_home_cache_promotion_without_publishing_cache() {
         network_log_session,
         RunCancellationHandle::new(),
     );
-    context.cli_agent_session_id = None;
-    context.discovered_cli_agent_session_id = Some("sess-guest".into());
     context.home_image = Some(home_image);
     context.home_image_size_bytes = TEST_HOME_IMAGE_SIZE as u64;
 
@@ -1183,13 +1278,12 @@ async fn finalizer_rejects_mismatched_home_promotion_before_parking() {
 }
 
 #[tokio::test]
-async fn finalizer_republishes_failed_sessionless_home_hit_without_inventing_history_proof() {
+async fn finalizer_republishes_failed_home_hit() {
     assert_finalizer_preserves_sessionless_home_hit(SessionlessHomeOutcome::Failure).await;
 }
 
 #[tokio::test]
-async fn finalizer_republishes_hard_cancelled_sessionless_home_hit_without_inventing_history_proof()
-{
+async fn finalizer_republishes_hard_cancelled_home_hit() {
     assert_finalizer_preserves_sessionless_home_hit(SessionlessHomeOutcome::HardCancellation).await;
 }
 
@@ -1247,7 +1341,6 @@ async fn assert_finalizer_preserves_sessionless_home_hit(outcome: SessionlessHom
         })
         .await;
     assert!(home_image.is_cache_hit());
-    assert!(home_image.history_proof_binding().is_none());
     let seed = home_seed_path(&mut home_image).await;
     assert_eq!(tokio::fs::read(&seed).await.unwrap(), home_bytes);
     let active_image = paths.active_home_image(&sandbox_id);
@@ -1277,9 +1370,6 @@ async fn assert_finalizer_preserves_sessionless_home_hit(outcome: SessionlessHom
     );
     context.factory = factory;
     context.reuse_key = Some(reuse_key.into());
-    context.cli_agent_session_id = None;
-    context.discovered_cli_agent_session_id = None;
-    context.restored_session_identity = None;
     context.exit_code = 1;
     context.sandbox_reuse_disposition = match outcome {
         SessionlessHomeOutcome::Failure => {
@@ -1342,13 +1432,10 @@ async fn assert_finalizer_preserves_sessionless_home_hit(outcome: SessionlessHom
             .unwrap(),
         home_bytes
     );
-    // Image reuse and history authority are distinct: no finalized eligible proof means
-    // the restore-plan owner must use the authoritative remote history path.
-    assert!(checkout.history_proof_binding().is_none());
 }
 
 #[tokio::test]
-async fn finalizer_rotating_source_preserves_current_image_without_inheriting_history_authority() {
+async fn finalizer_rotating_source_preserves_current_image() {
     let (_budget, lease) = test_budget_lease();
     let fixture = FinalizeTestFixture::new().await;
     let network_log_session = fixture.network_log_session().await;
@@ -1392,12 +1479,6 @@ async fn finalizer_rotating_source_preserves_current_image_without_inheriting_hi
         .await
         .unwrap();
     tokio::fs::write(&active_image, &next_home).await.unwrap();
-    let next_session_id = "019e9154-c304-70f0-adde-36efb1be1701";
-    let next_identity = test_verified_restored_session_identity(
-        SessionHistoryFramework::Codex,
-        next_session_id,
-        b"codex-b",
-    );
     let sandbox = cache_sandbox(sandbox_id.to_string());
     let mut context = fixture.finalize_context(
         run_id,
@@ -1407,9 +1488,6 @@ async fn finalizer_rotating_source_preserves_current_image_without_inheriting_hi
         RunCancellationHandle::new(),
     );
     context.reuse_key = Some(reuse_key.into());
-    context.cli_agent_session_id = None;
-    context.discovered_cli_agent_session_id = Some(next_session_id.into());
-    context.restored_session_identity = Some(next_identity);
     context.home_image = Some(home_image);
     context.home_image_size_bytes = next_home.len() as u64;
     context.parking_gate.close();
@@ -1442,7 +1520,6 @@ async fn finalizer_rotating_source_preserves_current_image_without_inheriting_hi
     );
     // Final identity alone is not a terminal source/live-byte proof. The fixture returns
     // cleanup-only evidence; it cannot authorize skipping remote restoration.
-    assert!(checkout.history_proof_binding().is_none());
 }
 
 #[tokio::test]
@@ -1487,8 +1564,6 @@ async fn finalizer_promotes_home_cache_from_reuse_key_without_resolved_session()
         network_log_session,
         RunCancellationHandle::new(),
     );
-    context.cli_agent_session_id = None;
-    context.discovered_cli_agent_session_id = None;
     context.exit_code = 1;
     context.sandbox_reuse_disposition =
         SandboxReuseDisposition::Eligible(SandboxReuseTerminal::NonzeroExit);
@@ -1566,8 +1641,6 @@ async fn finalizer_promotes_failed_first_run_home_without_session() {
     );
     context.factory = factory;
     context.reuse_key = Some(reuse_key.into());
-    context.cli_agent_session_id = None;
-    context.discovered_cli_agent_session_id = None;
     context.exit_code = 1;
     context.sandbox_reuse_disposition =
         SandboxReuseDisposition::Eligible(SandboxReuseTerminal::NonzeroExit);
@@ -1589,8 +1662,8 @@ async fn finalizer_promotes_failed_first_run_home_without_session() {
     let inspection = cache.inspect().await.unwrap();
     assert_eq!(inspection.entries.len(), 1);
     assert_eq!(
-        inspection.entries[0].last_terminal_status,
-        Some(HomeCacheTerminalStatus::NonzeroExit)
+        inspection.entries[0].status,
+        runner_lifecycle::home_image_cache::HomeImageCacheInspectionStatus::Reusable
     );
     let mut checkout = cache
         .prepare(HomeImagePrepareRequest {
@@ -1612,10 +1685,6 @@ async fn finalizer_promotes_failed_first_run_home_without_session() {
             .await
             .unwrap(),
         test_home_image(b"image")
-    );
-    assert!(
-        checkout.history_proof_binding().is_none(),
-        "sessionless failure cannot invent history authority"
     );
     let active_runs = test_active_runs();
     let snapshot_states = home_cache_snapshot.current_held_home_states(&active_runs);
@@ -1824,7 +1893,6 @@ async fn finalizer_waits_for_successful_stop_before_home_generation_publication(
             .unwrap(),
         test_home_image(b"image")
     );
-    assert!(checkout.history_proof_binding().is_none());
     drop(ready);
     assert_eq!(budget.allocated().2, 0);
 }
@@ -2016,8 +2084,6 @@ async fn finalizer_notifies_after_replaced_idle_promotion_despite_destroy_panic(
         device_rate_limits: None,
         budget_lease: existing_lease,
         storage_fingerprints: runner_storage::storage_fingerprints::StorageFingerprints::default(),
-        restored_session_identity: None,
-        native_generation_run_id: None,
         guest_timezone_intent: GuestTimezoneIntent::Unknown,
         home_image_size_bytes: TEST_HOME_IMAGE_SIZE as u64,
         home_promotion: Some(old_promotion),
@@ -2213,11 +2279,9 @@ async fn finalizer_preserves_verified_success_metadata_after_late_cooperative_ca
     let cancel = RunCancellationHandle::new();
     cancel.request_cooperative_user_cancellation().await;
     let cleanup_state = RunCleanupState::new();
-    let identity = RestoredSessionIdentity::claude_code_for_test("verified-history");
     let mut context =
         fixture.finalize_context(run_id, sandbox_id, session_id, network_log_session, cancel);
     context.exit_code = 137;
-    context.restored_session_identity = Some(identity.clone());
     context.cleanup_state = cleanup_state.clone();
 
     let _finalization_ready = finalize_sandbox_for_completion(
@@ -2242,12 +2306,11 @@ async fn finalizer_preserves_verified_success_metadata_after_late_cooperative_ca
         .await
         .take(session_id)
         .expect("late-cancelled successful sandbox should be parked");
-    let runner_lifecycle::idle_pool::IdleUnparkResult::Reused { sandbox, .. } =
+    let runner_lifecycle::idle_pool::IdleUnparkResult::Reused { .. } =
         entry.try_unpark_for_run(RunId::new_v4()).await
     else {
         panic!("late-cancelled successful sandbox should unpark");
     };
-    assert_eq!(sandbox.restored_session_identity(), Some(&identity));
 }
 
 #[tokio::test]

@@ -8,7 +8,9 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
@@ -70,7 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-private data class EntryRowFocus(val workspaceId: String, val pageGeneration: Long)
+private data class EntryRowFocus(val rowKey: String, val pageGeneration: Long)
 
 @Composable
 internal fun SessionEntryScreen(
@@ -78,7 +80,8 @@ internal fun SessionEntryScreen(
     retry: () -> Unit,
     chooseWorkspace: (String) -> Unit,
     signOut: () -> Unit,
-    openWorkspaceSetup: () -> Unit,
+    acceptInvitation: (String) -> Unit = {},
+    createWorkspace: () -> Unit = {},
 ) {
     val windowHeight = currentWindowSizeDp().height
     val compact = isShortWindowHeight(windowHeight)
@@ -90,8 +93,11 @@ internal fun SessionEntryScreen(
         return
     }
     val choosing = !state.signingOut && state.stage == SessionStage.ChooseWorkspace
-    val noWorkspace = choosing && state.memberships.isEmpty()
+    val hasWorkspaces = state.memberships.isNotEmpty()
+    val hasInvitations = state.invitations.isNotEmpty()
+    val noWorkspace = choosing && !hasWorkspaces && !hasInvitations
     val accessRemoved = !state.signingOut && state.stage == SessionStage.AccessRemoved
+    val showCreateWorkspace = choosing && state.canCreateWorkspace
     var activatedRow by remember { mutableStateOf<EntryRowFocus?>(null) }
     val rowFocus = remember { FocusRequester() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -126,9 +132,13 @@ internal fun SessionEntryScreen(
             state.stage != SessionStage.UpdateRequired
     val restoredRow = activatedRow?.takeIf { target ->
         choosing &&
-            state.entryFailure == SessionEntryFailure.Selection &&
             target.pageGeneration == state.entryPageGeneration &&
-            state.memberships.any { it.id == target.workspaceId }
+            ((state.entryFailure == SessionEntryFailure.Selection &&
+                state.memberships.any { it.id == target.rowKey }) ||
+                (state.entryFailure == SessionEntryFailure.Join &&
+                    state.invitations.any {
+                        invitationTargetKey(it.id) == target.rowKey
+                    }))
     }
     LaunchedEffect(restoredRow, windowFocused) {
         if (restoredRow != null && windowFocused) {
@@ -162,45 +172,100 @@ internal fun SessionEntryScreen(
                 compact = compact,
                 waiting = state.signingOut || state.working,
             )
-            if (choosing && !noWorkspace) {
-                SettingsGroup {
-                    state.memberships.forEachIndexed { index, workspace ->
-                        key(workspace.id) {
-                            if (index != 0) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                            val top = if (index == 0) 16.dp else 0.dp
-                            val bottom = if (index == state.memberships.lastIndex) 16.dp else 0.dp
-                            SessionWorkspaceRow(
-                                workspace,
-                                RoundedCornerShape(
-                                    topStart = top,
-                                    topEnd = top,
-                                    bottomEnd = bottom,
-                                    bottomStart = bottom,
-                                ),
-                                modifier =
-                                    if (workspace.id == restoredRow?.workspaceId)
-                                        Modifier.focusRequester(rowFocus)
-                                    else Modifier,
-                            ) { focused ->
-                                activatedRow =
-                                    if (focused)
-                                        EntryRowFocus(workspace.id, state.entryPageGeneration)
-                                    else null
-                                chooseWorkspace(workspace.id)
+            if (choosing && hasInvitations) {
+                SettingsSection(stringResource(R.string.auth_invitations_section)) {
+                    SettingsGroup {
+                        state.invitations.forEachIndexed { index, invitation ->
+                            val rowKey = invitationTargetKey(invitation.id)
+                            key(rowKey) {
+                                if (index != 0) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
+                                val top = if (index == 0) 16.dp else 0.dp
+                                val bottom =
+                                    if (index == state.invitations.lastIndex) 16.dp else 0.dp
+                                SessionInvitationRow(
+                                    invitation,
+                                    RoundedCornerShape(
+                                        topStart = top,
+                                        topEnd = top,
+                                        bottomEnd = bottom,
+                                        bottomStart = bottom,
+                                    ),
+                                    modifier =
+                                        if (rowKey == restoredRow?.rowKey)
+                                            Modifier.focusRequester(rowFocus)
+                                        else Modifier,
+                                ) { focused ->
+                                    activatedRow =
+                                        if (focused)
+                                            EntryRowFocus(rowKey, state.entryPageGeneration)
+                                        else null
+                                    acceptInvitation(invitation.id)
+                                }
                             }
                         }
                     }
                 }
             }
-            if (canCheckWorkspace || canSignOut || noWorkspace) {
+            if (choosing && hasWorkspaces) {
+                val workspacesGroup: @Composable () -> Unit = {
+                    SettingsGroup {
+                        state.memberships.forEachIndexed { index, workspace ->
+                            key(workspace.id) {
+                                if (index != 0) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
+                                val top = if (index == 0) 16.dp else 0.dp
+                                val bottom =
+                                    if (index == state.memberships.lastIndex) 16.dp else 0.dp
+                                SessionWorkspaceRow(
+                                    workspace,
+                                    RoundedCornerShape(
+                                        topStart = top,
+                                        topEnd = top,
+                                        bottomEnd = bottom,
+                                        bottomStart = bottom,
+                                    ),
+                                    modifier =
+                                        if (workspace.id == restoredRow?.rowKey)
+                                            Modifier.focusRequester(rowFocus)
+                                        else Modifier,
+                                ) { focused ->
+                                    activatedRow =
+                                        if (focused)
+                                            EntryRowFocus(workspace.id, state.entryPageGeneration)
+                                        else null
+                                    chooseWorkspace(workspace.id)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasInvitations) {
+                    SettingsSection(stringResource(R.string.auth_workspaces_section)) {
+                        workspacesGroup()
+                    }
+                } else {
+                    workspacesGroup()
+                }
+            }
+            if (canCheckWorkspace || canSignOut || showCreateWorkspace) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (noWorkspace) {
-                        SessionPrimaryAction(R.string.auth_workspace_setup, openWorkspaceSetup)
+                    if (noWorkspace && showCreateWorkspace) {
+                        SessionPrimaryAction(
+                            R.string.auth_create_workspace,
+                            createWorkspace,
+                            enabled = !state.checkingWorkspace,
+                        )
                     } else if (canCheckWorkspace) {
                         SessionPrimaryAction(
-                            R.string.auth_check_access,
+                            if (accessRemoved) R.string.auth_check_access
+                            else R.string.auth_check_workspace,
                             retry,
                             enabled = !state.checkingWorkspace,
                         )
@@ -211,10 +276,17 @@ internal fun SessionEntryScreen(
                             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (canCheckWorkspace && noWorkspace) {
+                        if (canCheckWorkspace && noWorkspace && showCreateWorkspace) {
                             SessionTextAction(
                                 R.string.auth_check_workspace,
                                 retry,
+                                enabled = !state.checkingWorkspace,
+                            )
+                        }
+                        if (!noWorkspace && showCreateWorkspace) {
+                            SessionTextAction(
+                                R.string.auth_create_workspace,
+                                createWorkspace,
                                 enabled = !state.checkingWorkspace,
                             )
                         }
@@ -237,7 +309,8 @@ internal fun SessionEntryScreen(
                         when (state.entryFailure) {
                             SessionEntryFailure.Check -> R.string.auth_check_failed
                             SessionEntryFailure.Selection -> R.string.auth_selection_failed
-                            SessionEntryFailure.Browser -> R.string.browser_unavailable
+                            SessionEntryFailure.Join -> R.string.auth_join_workspace_failed
+                            SessionEntryFailure.Create -> R.string.auth_create_workspace_failed
                             SessionEntryFailure.SignOut -> R.string.auth_sign_out_failed
                             null ->
                                 R.string.auth_checking_workspace.takeIf { state.checkingWorkspace }
@@ -252,7 +325,8 @@ internal fun SessionEntryScreen(
                             color =
                                 if (
                                     state.entryFailure == SessionEntryFailure.SignOut ||
-                                        state.entryFailure == SessionEntryFailure.Browser
+                                        state.entryFailure == SessionEntryFailure.Join ||
+                                        state.entryFailure == SessionEntryFailure.Create
                                 )
                                     MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -265,6 +339,51 @@ internal fun SessionEntryScreen(
     }
     if (confirmSignOut && canSignOut) {
         SignOutConfirmation({ confirmSignOut = false }, signOut)
+    }
+}
+
+@Composable
+private fun SessionInvitationRow(
+    invitation: WorkspaceInvitation,
+    shape: Shape,
+    modifier: Modifier,
+    onClick: (focused: Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
+            .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
+            .clickable(
+                interactionSource = null,
+                indication = settingsRowRipple,
+                role = Role.Button,
+            ) {
+                onClick(focused)
+            }
+            .heightIn(min = 56.dp)
+            .padding(ListItemDefaults.ContentPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceLogo(
+            invitation.workspaceId,
+            invitation.workspaceName,
+            invitation.uploadedImageUrl,
+            40.dp,
+        )
+        Text(
+            invitation.workspaceName,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Text(
+            stringResource(R.string.auth_join_workspace),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -316,7 +435,7 @@ private fun SessionWorkspaceRow(
             style = MaterialTheme.typography.bodyLarge,
         )
         Icon(
-            painterResource(R.drawable.ic_chevron_right),
+            painterResource(UiR.drawable.okou_ic_chevron_right),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

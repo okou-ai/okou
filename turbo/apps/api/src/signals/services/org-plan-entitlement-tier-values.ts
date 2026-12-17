@@ -1,6 +1,12 @@
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 
+import { env } from "../../lib/env";
+
 interface OrgTierLimits {
+  readonly computerLimit: number;
+  readonly computerUpgradeTier: "pro" | "team" | null;
+  readonly reverificationAllowed: boolean;
+  readonly computerAccessLimitAllowed: boolean;
   readonly planRank: number;
   readonly hostedSiteCustomDomainsAllowed: boolean;
   readonly baseConcurrencyLimit: number;
@@ -22,6 +28,10 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
 > = {
   "limited-free-1": {
     planRank: 0,
+    computerLimit: 1,
+    computerUpgradeTier: "pro",
+    reverificationAllowed: false,
+    computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: false,
     baseConcurrencyLimit: 2,
     canBuyConcurrency: false,
@@ -35,6 +45,10 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   pro: {
     planRank: 1,
+    computerLimit: 5,
+    computerUpgradeTier: "team",
+    reverificationAllowed: false,
+    computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 3,
     canBuyConcurrency: false,
@@ -48,6 +62,10 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
   },
   team: {
     planRank: 2,
+    computerLimit: 100,
+    computerUpgradeTier: null,
+    reverificationAllowed: true,
+    computerAccessLimitAllowed: true,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 10,
     canBuyConcurrency: true,
@@ -60,3 +78,20 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     audioDailyDurationSeconds: 500 * 60,
   },
 };
+
+// Keep version membership independent of checkout order so retiring a Price
+// from sale never changes the entitlement on renewal.
+export function isProV2Price(priceId: string): boolean {
+  return env("OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2")?.includes(priceId) ?? false;
+}
+
+export function planLimits(
+  tier: OrgTier,
+  priceId?: string | null,
+): OrgTierLimits {
+  const defaults = ORG_PLAN_ENTITLEMENT_TIER_VALUES[tier];
+  if (tier === "pro" && priceId && isProV2Price(priceId)) {
+    return { ...defaults, baseConcurrencyLimit: 2 };
+  }
+  return defaults;
+}

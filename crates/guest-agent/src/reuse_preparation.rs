@@ -20,12 +20,11 @@
 //!    recursively populated only by the helper's workload leaf.
 //! 3. Open the runtime parent and every protected runtime directory, require them to share a mount,
 //!    and record their identities before deletion.
-//! 4. Remove the managed Codex and Antigravity login files without following symlinks.
+//! 4. Remove the managed login files and the consumed Run result without following symlinks.
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
-//!    caches once. Terminal history evidence is captured in memory before runtime deletion and
-//!    persisted after reclamation; the final report includes capacity after those writes.
+//!    caches once. Native session files stay in Home across both preparation modes.
 //!
 //! The next Run can use a different CLI framework and skip the previous framework's startup
 //! reconciliation, so both login files are removed during preparation.
@@ -209,16 +208,12 @@ pub fn prepare_for_cache_from_stdin() -> Result<
     }
     let request: guest_contracts::home_cache_history::TerminalHomeCachePreparationRequest =
         serde_json::from_slice(&bytes).map_err(|_| invalid_path("invalid terminal request"))?;
-    request
-        .validate()
-        .map_err(|_| invalid_path("invalid publication generation"))?;
     prepare(
         &ReusePreparationRequest {
             current_runtime_dir: request.current_runtime_dir,
             retained_runtime_dir: request.retained_runtime_dir,
         },
         RuntimeRetention::TerminalCache,
-        Some(&request.generation),
     )
 }
 
@@ -239,13 +234,12 @@ fn prepare_from_stdin_with_retention(
     let request = serde_json::from_slice(&bytes).map_err(|error| {
         ReusePreparationError::InvalidRequest(io::Error::new(io::ErrorKind::InvalidData, error))
     })?;
-    prepare(&request, retention, None).map(|report| report.cleanup)
+    prepare(&request, retention).map(|report| report.cleanup)
 }
 
 fn prepare(
     request: &ReusePreparationRequest,
     retention: RuntimeRetention,
-    generation: Option<&str>,
 ) -> Result<
     guest_contracts::home_cache_history::TerminalHomeCachePreparationReport,
     ReusePreparationError,
@@ -296,29 +290,17 @@ fn prepare(
         )));
     }
 
-    let captured_history = if retention == RuntimeRetention::TerminalCache {
-        // Containment and existing anchors have been checked before reading
-        // final metadata or changing any surviving proof. An unstarted current
-        // Run can still use finalized history from its required retained anchor.
-        let generation =
-            generation.ok_or_else(|| invalid_path("missing publication generation"))?;
-        let current_runtime = protected
-            .iter()
-            .any(|entry| entry.name == current_name)
-            .then_some(current_path);
-        let proof = crate::home_cache_history::capture(
-            current_runtime,
-            request.retained_runtime_dir.as_deref().map(Path::new),
-            generation,
-        );
+    if retention == RuntimeRetention::TerminalCache {
         protected.clear();
-        Some(proof)
-    } else {
-        None
-    };
-    remove_managed_auth_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
+    }
+    remove_managed_file(
+        &crate::complete::completion_dir(),
+        guest_contracts::deferred_completion::RESULT_FILE,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
         .map_err(ReusePreparationError::Cleanup)?;
-    remove_managed_auth_file(
+    remove_managed_file(
         &antigravity_config_dir(home_path()),
         ANTIGRAVITY_CREDENTIAL_FILE,
     )
@@ -365,23 +347,7 @@ fn prepare(
             )));
         }
     }
-    // Keep reclamation inside this final exec, before park or home freeze. The
-    // proof was captured in memory so even zero free bytes can reach cleanup.
-    let mut home_reclaimed = false;
-    let home = prepare_home_capacity(&mut home_reclaimed)?;
-    let history_proof = match captured_history {
-        Some(proof) if home.home_rejection_reason().is_none() => {
-            proof.persist().map_err(ReusePreparationError::Cleanup)?
-        }
-        Some(proof) => {
-            proof.discard().map_err(ReusePreparationError::Cleanup)?;
-            None
-        }
-        None => None,
-    };
-    // Proof persistence may consume the last part of the reserve. It can use
-    // the same single cleanup attempt, but must never repeat an earlier one.
-    let home = prepare_home_capacity(&mut home_reclaimed)?;
+    let (home, home_cleanup_attempted) = prepare_home_capacity(current_name)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
@@ -389,24 +355,52 @@ fn prepare(
                 before,
                 after,
                 home,
+                home_cleanup_attempted,
                 removed_entries,
             },
-            history_proof,
         },
     )
 }
 
 fn prepare_home_capacity(
-    reclaimed: &mut bool,
-) -> Result<FilesystemCapacity, ReusePreparationError> {
+    run_id: &OsStr,
+) -> Result<(FilesystemCapacity, bool), ReusePreparationError> {
+    use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
+    use guest_contracts::runtime_paths::{
+        PrivateFileReplacementTarget, read_private_bounded, replace_private_atomic_ephemeral,
+    };
+
     let home = home_capacity().map_err(ReusePreparationError::Inspection)?;
-    if home.home_rejection_reason().is_none() || *reclaimed {
-        return Ok(home);
+    if home.home_rejection_reason().is_none() {
+        return Ok((home, false));
     }
-    *reclaimed = true;
-    crate::disk_cleanup::recover(guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home)
+    // Idle and terminal helpers share one Run marker. Guest boot mounts
+    // devtmpfs at /dev. Its root is private to privileged writers and needs
+    // no free blocks or inodes on either rootfs or Home.
+    let marker = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs)
+        .join("dev/.okou-home-cleanup/attempt");
+    if read_private_bounded(&marker, 255)
+        .map_err(ReusePreparationError::Inspection)?
+        .as_deref()
+        == Some(run_id.as_bytes())
+    {
+        return Ok((home, false));
+    }
+    replace_private_atomic_ephemeral(
+        &marker,
+        run_id.as_bytes(),
+        PrivateFileReplacementTarget::PrivateFileOrMissing,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    let report = crate::disk_cleanup::recover(DiskCleanupFilesystem::Home)
         .map_err(ReusePreparationError::Cleanup)?;
-    home_capacity().map_err(ReusePreparationError::Inspection)
+    Ok((
+        FilesystemCapacity {
+            available_bytes: report.available_bytes_after,
+            available_inodes: report.available_inodes_after,
+        },
+        true,
+    ))
 }
 
 fn cache_runtime_parent() -> PathBuf {
@@ -421,7 +415,7 @@ fn cache_runtime_parent() -> PathBuf {
     )
 }
 
-fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()> {
+fn remove_managed_file(parent_path: &Path, filename: &str) -> io::Result<()> {
     let parent = match Dir::open_absolute(parent_path) {
         Ok(directory) => directory,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -429,30 +423,30 @@ fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()
             return Err(io::Error::new(
                 error.kind(),
                 format!(
-                    "cannot open managed auth directory {}: {error}",
+                    "cannot open managed private directory {}: {error}",
                     parent_path.display()
                 ),
             ));
         }
     };
-    let auth_name = OsStr::new(filename);
-    let auth_file = match parent.open_child_file(auth_name) {
+    let name = OsStr::new(filename);
+    let file = match parent.open_child_file(name) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(io::Error::new(
                 error.kind(),
-                format!("cannot open managed auth file {filename}: {error}"),
+                format!("cannot open managed private file {filename}: {error}"),
             ));
         }
     };
-    if !auth_file.metadata()?.is_file() {
+    if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("managed auth entry {filename} is not a regular file"),
+            format!("managed private entry {filename} is not a regular file"),
         ));
     }
-    parent.unlink_child_file(auth_name)
+    parent.unlink_child_file(name)
 }
 
 fn managed_codex_home_path() -> PathBuf {
@@ -857,7 +851,7 @@ fn rootfs_capacity() -> io::Result<FilesystemCapacity> {
     })
 }
 
-fn home_capacity() -> io::Result<FilesystemCapacity> {
+pub(crate) fn home_capacity() -> io::Result<FilesystemCapacity> {
     let home = Dir::open_absolute(&home_path())?;
     let (available_bytes, available_inodes) = home.available_capacity()?;
     Ok(FilesystemCapacity {

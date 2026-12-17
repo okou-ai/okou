@@ -4,7 +4,7 @@ import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
 import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
-import { array, object, string, uuid, type infer as zInfer } from "zod";
+import { array, object, string, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
@@ -12,7 +12,7 @@ import { optionalEnv } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import {
   gmailFetchJson,
-  type GoogleWatchResult,
+  hasEnabledWorkflowAutomationConsumer$,
 } from "./google-watch-http.service";
 import { resolveGmailAccess$ } from "./automation-connector-access.service";
 import { db$, writeDb$ } from "../external/db";
@@ -49,43 +49,9 @@ type EnsureGmailWatchResult =
 type GmailWatchReconcileResult =
   | { readonly kind: "unchanged" }
   | { readonly kind: "renewed" }
-  | { readonly kind: "stopped" }
-  | { readonly kind: "local_removed" }
   | { readonly kind: "failed" };
 
 export type GmailWatchStateRow = typeof gmailWatchStates.$inferSelect;
-
-async function fetchGmailProfile(
-  accessToken: string,
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof gmailProfileResponseSchema>>> {
-  return await gmailFetchJson(
-    gmailProfileResponseSchema,
-    accessToken,
-    `${GMAIL_API_BASE}/profile`,
-    { method: "GET" },
-    signal,
-  );
-}
-
-async function watchGmailMailbox(
-  args: {
-    readonly accessToken: string;
-    readonly topicName: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof gmailWatchResponseSchema>>> {
-  return await gmailFetchJson(
-    gmailWatchResponseSchema,
-    args.accessToken,
-    `${GMAIL_API_BASE}/watch`,
-    {
-      method: "POST",
-      body: JSON.stringify({ topicName: args.topicName }),
-    },
-    signal,
-  );
-}
 
 export function normalizeGmailAddress(emailAddress: string): string {
   return emailAddress.trim().toLowerCase();
@@ -269,8 +235,14 @@ const publishGmailWatch$ = command(
     ) {
       return "published";
     }
-    const watchResult = await watchGmailMailbox(
-      { accessToken: args.accessToken, topicName: args.topicName },
+    const watchResult = await gmailFetchJson(
+      gmailWatchResponseSchema,
+      args.accessToken,
+      `${GMAIL_API_BASE}/watch`,
+      {
+        method: "POST",
+        body: JSON.stringify({ topicName: args.topicName }),
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -330,8 +302,11 @@ export const ensureGmailWatchForUser$ = command(
     }
     let emailAddress = access.access.emailAddress;
     if (!emailAddress) {
-      const profile = await fetchGmailProfile(
+      const profile = await gmailFetchJson(
+        gmailProfileResponseSchema,
         access.access.accessToken,
+        `${GMAIL_API_BASE}/profile`,
+        { method: "GET" },
         signal,
       );
       signal.throwIfAborted();
@@ -378,7 +353,7 @@ export const reconcileGmailPhysicalScope$ = command(
     });
     await set(removeInactiveGmailWatchStates$, args, signal);
     if (active.length === 0) {
-      return states.length === 0 ? { kind: "unchanged" } : { kind: "stopped" };
+      return { kind: "unchanged" };
     }
     const renewBefore = args.renewBefore;
     if (
@@ -390,10 +365,9 @@ export const reconcileGmailPhysicalScope$ = command(
         );
       })
     ) {
-      return active.length === states.length
-        ? { kind: "unchanged" }
-        : { kind: "local_removed" };
+      return { kind: "unchanged" };
     }
+    let source: (typeof active)[number] | null = null;
     let access: GmailAccess | null = null;
     for (const state of active) {
       const result = await set(
@@ -406,18 +380,12 @@ export const reconcileGmailPhysicalScope$ = command(
         signal,
       );
       if (result.kind === "ok") {
+        source = state;
         access = result.access;
         break;
       }
     }
-    if (!access) {
-      return { kind: "failed" };
-    }
-    const connectorId = access.connectorId;
-    const source = active.find((state) => {
-      return state.connectorId === connectorId;
-    });
-    if (!source) {
+    if (!source || !access) {
       return { kind: "failed" };
     }
     const published = await set(
@@ -561,19 +529,6 @@ const gmailLabelsResponseSchema = object({
   labels: array(gmailLabelSchema).optional(),
 });
 
-async function fetchGmailLabels(
-  accessToken: string,
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof gmailLabelsResponseSchema>>> {
-  return await gmailFetchJson(
-    gmailLabelsResponseSchema,
-    accessToken,
-    `${GMAIL_API_BASE}/labels`,
-    { method: "GET" },
-    signal,
-  );
-}
-
 export type GmailLabelResolveResult =
   | {
       readonly kind: "ok";
@@ -590,7 +545,13 @@ export async function resolveGmailLabelByName(
   },
   signal: AbortSignal,
 ): Promise<GmailLabelResolveResult> {
-  const labels = await fetchGmailLabels(args.accessToken, signal);
+  const labels = await gmailFetchJson(
+    gmailLabelsResponseSchema,
+    args.accessToken,
+    `${GMAIL_API_BASE}/labels`,
+    { method: "GET" },
+    signal,
+  );
   signal.throwIfAborted();
   if (labels.kind !== "ok") {
     return {
@@ -645,7 +606,7 @@ export const resolveGmailLabelForUser$ = command(
 
 export const hasEnabledGmailConsumer$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -653,22 +614,17 @@ export const hasEnabledGmailConsumer$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const db = get(db$);
-    const [consumer] = await db
-      .select({ id: workflowAutomations.id })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.orgId, args.orgId),
-          eq(workflowAutomations.ownerUserId, args.userId),
-          eq(workflowAutomations.enabled, true),
-          eq(workflowAutomations.kind, "event"),
-          eq(workflowAutomations.eventConnectorId, args.connectorId),
-          inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return consumer !== undefined;
+    return await set(
+      hasEnabledWorkflowAutomationConsumer$,
+      and(
+        eq(workflowAutomations.orgId, args.orgId),
+        eq(workflowAutomations.ownerUserId, args.userId),
+        eq(workflowAutomations.enabled, true),
+        eq(workflowAutomations.kind, "event"),
+        eq(workflowAutomations.eventConnectorId, args.connectorId),
+        inArray(workflowAutomations.eventType, [...GMAIL_EVENT_TYPES]),
+      ),
+      signal,
+    );
   },
 );

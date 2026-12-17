@@ -1,9 +1,4 @@
-import { waitUntil } from "../context/wait-until";
-import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { env } from "../../lib/env";
 import {
   normalizeRunFailureReason,
@@ -28,10 +23,7 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishChatThreadUsageChangedSafely,
-  publishDesktopShellAuthorizationChangedSafely,
-} from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
@@ -44,10 +36,13 @@ import {
 } from "./agent-run-failure-log.service";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
+import {
+  processOrgUsageEvents$,
+  publishVisibleChatUsage$,
+} from "./credit-usage.service";
+import { settleDataRouterRun$ } from "./data-router-billing.service";
 import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
-import { settleDataRouterRun$ } from "./data-router-billing.service";
-import { processOrgUsageEvents$ } from "./credit-usage.service";
 
 type WebhookCompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
 type TerminalStatus = "completed" | "failed";
@@ -325,12 +320,11 @@ function prepareCompletion(
   return { status: "completed", result };
 }
 
-function noActiveInputFinalization(): ActiveInputFinalization {
-  return {
-    finalized: false,
-    chatEventsAppended: false,
-  };
-}
+const COMPLETION_BAD_REQUEST_MESSAGES: Readonly<
+  Partial<Record<string, string>>
+> = Object.freeze({
+  mount: "Run output does not identify a unique authorized writeback mount",
+});
 
 function completionPublicationRejection(
   decision: string,
@@ -338,20 +332,11 @@ function completionPublicationRejection(
   if (decision === "not-found") {
     return notFound("Agent run not found");
   }
-  if (decision === "mount") {
-    return badRequestMessage(
-      "Run output does not identify a unique authorized writeback mount",
-    );
-  }
-  if (decision === "native") {
-    return badRequestMessage(
-      "Native Run output does not match its captured Framework identity",
-    );
-  }
-  if (decision === "type") {
-    return badRequestMessage(
-      "[PI_H2_TYPE_MISMATCH] Native session type does not match the run launch framework",
-    );
+  const message = Object.hasOwn(COMPLETION_BAD_REQUEST_MESSAGES, decision)
+    ? COMPLETION_BAD_REQUEST_MESSAGES[decision]
+    : undefined;
+  if (message !== undefined) {
+    return badRequestMessage(message);
   }
   throw new Error("Run completion output validation failed");
 }
@@ -375,7 +360,7 @@ function completionPublicationCommit(
           transitionFailureReason: prepared.failureReason,
         }
       : { transitionFailureReason: run.failureReason ?? undefined }),
-    finalization: noActiveInputFinalization(),
+    finalization: { finalized: false, chatEventsAppended: false },
     releasedSlots,
   };
 }
@@ -453,6 +438,54 @@ function settledRunCompletionResponse(run: RunRecord): CompletionResponse {
   };
 }
 
+export const reconcileTerminalRunBilling$ = command(
+  async (
+    { set },
+    args: {
+      readonly runId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly chatThreadId: string | null;
+      readonly settleDataRouter: boolean;
+      readonly dataRouterFailureMessage: string;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (args.settleDataRouter) {
+      await tapError(
+        set(
+          settleDataRouterRun$,
+          {
+            runId: args.runId,
+            orgId: args.orgId,
+            userId: args.userId,
+            threadId: args.chatThreadId,
+          },
+          signal,
+        ),
+        (error) => {
+          L.error(args.dataRouterFailureMessage, {
+            runId: args.runId,
+            error,
+          });
+        },
+      );
+      signal.throwIfAborted();
+    }
+    await set(processOrgUsageEvents$, args.orgId, signal);
+    signal.throwIfAborted();
+    if (args.chatThreadId !== null) {
+      await set(
+        publishVisibleChatUsage$,
+        args.orgId,
+        [{ userId: args.userId, threadId: args.chatThreadId }],
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
+
 const dispatchTerminalCompleteSideEffects$ = command(
   async (
     { set },
@@ -462,19 +495,8 @@ const dispatchTerminalCompleteSideEffects$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     if (input.deliveryNotification?.chatEventsAppended) {
-      waitUntil(
-        set(
-          projectCommittedChatThreadSearch$,
-          {
-            userId: input.deliveryNotification.userId,
-            orgId: input.orgId,
-            threadId: input.deliveryNotification.chatThreadId,
-          },
-          signal,
-        ),
-      );
       await set(
-        publishChatThreadMessageCreated$,
+        publishCommittedChatThreadEvents$,
         {
           userId: input.deliveryNotification.userId,
           orgId: input.orgId,
@@ -505,39 +527,19 @@ const dispatchTerminalCompleteSideEffects$ = command(
     );
     signal.throwIfAborted();
 
-    if (input.firstTerminalTransition) {
-      await tapError(
-        set(
-          settleDataRouterRun$,
-          {
-            runId: input.runId,
-            orgId: input.orgId,
-            userId: input.userId,
-            threadId: input.chatThreadId,
-          },
-          signal,
-        ),
-        (error) => {
-          L.error("Data Router completion billing failed; no retry scheduled", {
-            runId: input.runId,
-            error,
-          });
-        },
-      );
-      signal.throwIfAborted();
-    }
-
-    await set(processOrgUsageEvents$, input.orgId, signal);
-    signal.throwIfAborted();
-
-    if (input.chatThreadId !== null) {
-      await publishChatThreadUsageChangedSafely({
-        userId: input.userId,
+    await set(
+      reconcileTerminalRunBilling$,
+      {
+        runId: input.runId,
         orgId: input.orgId,
-        threadId: input.chatThreadId,
-      });
-      signal.throwIfAborted();
-    }
+        userId: input.userId,
+        chatThreadId: input.chatThreadId,
+        settleDataRouter: input.firstTerminalTransition,
+        dataRouterFailureMessage:
+          "Data Router completion billing failed; no retry scheduled",
+      },
+      signal,
+    );
   },
 );
 
@@ -556,29 +558,16 @@ export const dispatchCompleteSideEffectsCore$ = command(
           ? input.userId
           : undefined;
     if (approvalOwnerId !== undefined) {
-      await set(
-        notifyPhoneUseOwner$,
-        { orgId: input.orgId, userId: approvalOwnerId },
-        signal,
-      );
       await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
       signal.throwIfAborted();
     }
-    if (input.kind === "cancellation-recovery") {
+    if (
+      input.kind === "cancellation-recovery" ||
+      input.kind === "delivery-finalization"
+    ) {
       if (input.chatThreadId !== null && input.chatEventsAppended) {
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: input.userId,
-              orgId: input.orgId,
-              threadId: input.chatThreadId,
-            },
-            signal,
-          ),
-        );
         await set(
-          publishChatThreadMessageCreated$,
+          publishCommittedChatThreadEvents$,
           {
             userId: input.userId,
             orgId: input.orgId,
@@ -588,34 +577,6 @@ export const dispatchCompleteSideEffectsCore$ = command(
         );
         signal.throwIfAborted();
       }
-      return;
-    }
-    if (input.kind === "delivery-finalization") {
-      if (input.chatEventsAppended) {
-        waitUntil(
-          set(
-            projectCommittedChatThreadSearch$,
-            {
-              userId: input.userId,
-              orgId: input.orgId,
-              threadId: input.chatThreadId,
-            },
-            signal,
-          ),
-        );
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: input.userId,
-            orgId: input.orgId,
-            threadId: input.chatThreadId,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-      }
-      // Undelivered input stays queued; the released slot's org pick or the
-      // cron picks it.
       return;
     }
     await set(dispatchTerminalCompleteSideEffects$, input, signal);
@@ -667,7 +628,6 @@ function recordWebhookCompletionSnapshot(
       chatThreadId: run.chatThreadId,
       status: commit.responseStatus,
       failureReason: commit.transitionFailureReason ?? null,
-      sessionId: input.body.completion?.cliAgentSessionId ?? null,
       framework: run.launchSnapshot?.framework ?? null,
       triggerSource: run.triggerSource,
       modelProvider: run.modelProvider,
@@ -692,15 +652,13 @@ function recordCompletionCommitOutcome(
   if (!commit.transitioned) {
     return;
   }
-  const terminalCommittedAt = now();
-  const terminalCommittedAtIso = new Date(terminalCommittedAt).toISOString();
   recordSandboxOperation({
     sandboxType: "runner",
     actionType: "run_terminal_transition_committed",
     durationMs: 0,
     success: true,
     runId: input.body.runId,
-    timestamp: terminalCommittedAtIso,
+    timestamp: new Date(now()).toISOString(),
   });
   logAgentRunCompletionOutcome(input, commit);
 }
@@ -761,82 +719,61 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           at: nowDate(),
           environment: env("ENV"),
         });
-        const result = await (async () => {
-          const rows = await db
-            .with(...plan.ctes)
-            .select(plan.fields)
-            .from(plan.from);
-          const row = rows[0];
-          // A released slot means another completion settled this Run.
-          if (!row) {
-            return { kind: "not-found" } as const;
-          }
-          if (row.decision === "retry") {
-            return {
-              kind: "retry",
-              chatThreadId: row.run.chatThreadId,
-            } as const;
-          }
-          if (row.decision !== "ready") {
-            return {
-              kind: "response",
-              response: completionPublicationRejection(row.decision),
-            } as const;
-          }
-          const releasedSlots =
-            row.releasedRunId === null || row.releasedOrgId === null
-              ? []
-              : [{ runId: row.releasedRunId, orgId: row.releasedOrgId }];
-          // An active Run has no failure reason; cancellation clears it.
-          const committed = completionPublicationCommit(
-            input,
-            { ...row.run, failureReason: null },
-            row.outputResult ?? undefined,
-            releasedSlots,
-          );
-          recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
-          // Credential collection needs a fresh post-publication snapshot.
-          if (committed.transitioned) {
-            for (const statement of disconnectedPersonalAccountCleanupSql([
-              {
-                orgId: row.run.orgId,
-                userId: row.run.userId,
-                modelProviderId: row.cleanupModelProviderId,
-              },
-            ])) {
-              await db.execute(statement);
-            }
-          }
-          return {
-            kind: "committed",
-            commit: {
-              ...committed,
-              memoryWarmSource:
-                row.memoryChanged && row.runnerGroup && row.run.runnerHostname
-                  ? {
-                      runId: row.run.id,
-                      userId: row.run.userId,
-                      orgId: row.run.orgId,
-                      runnerGroup: row.runnerGroup,
-                      runnerHostname: row.run.runnerHostname,
-                    }
-                  : undefined,
-              workflowCompletionEventId: row.workflowCompletionEventId,
-            },
-          } as const;
-        })();
+        const [row] = await db
+          .with(...plan.ctes)
+          .select(plan.fields)
+          .from(plan.from);
         signal.throwIfAborted();
-        if (result.kind === "retry") {
-          expectedChatThreadId = result.chatThreadId;
-          continue;
-        }
-        if (result.kind === "not-found") {
+        // A released slot means another completion settled this Run.
+        if (!row) {
           return settledRunCompletionResponse(initialRun);
         }
-        if (result.kind === "response") {
-          return result.response;
+        if (row.decision === "retry") {
+          expectedChatThreadId = row.run.chatThreadId;
+          continue;
         }
-        commit = result.commit;
+        if (row.decision !== "ready") {
+          return completionPublicationRejection(row.decision);
+        }
+        const releasedSlots =
+          row.releasedRunId === null || row.releasedOrgId === null
+            ? []
+            : [{ runId: row.releasedRunId, orgId: row.releasedOrgId }];
+        // An active Run has no failure reason; cancellation clears it.
+        const committed = completionPublicationCommit(
+          input,
+          { ...row.run, failureReason: null },
+          row.outputResult ?? undefined,
+          releasedSlots,
+        );
+        recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
+        // Credential collection needs a fresh post-publication snapshot.
+        if (committed.transitioned) {
+          for (const statement of disconnectedPersonalAccountCleanupSql([
+            {
+              orgId: row.run.orgId,
+              userId: row.run.userId,
+              modelProviderId: row.cleanupModelProviderId,
+            },
+          ])) {
+            await db.execute(statement);
+          }
+          signal.throwIfAborted();
+        }
+        commit = {
+          ...committed,
+          memoryWarmSource:
+            row.memoryChanged && row.runnerGroup && row.run.runnerHostname
+              ? {
+                  runId: row.run.id,
+                  userId: row.run.userId,
+                  orgId: row.run.orgId,
+                  runnerGroup: row.runnerGroup,
+                  runnerHostname: row.run.runnerHostname,
+                }
+              : undefined,
+          workflowCompletionEventId: row.workflowCompletionEventId,
+        };
         break;
       }
 

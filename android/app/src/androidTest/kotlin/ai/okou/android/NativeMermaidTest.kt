@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.MermaidRenderRequest
 import android.graphics.Bitmap
@@ -53,7 +52,7 @@ class NativeMermaidTest {
         }
 
     private fun request(source: String, dark: Boolean = false): MermaidRenderRequest {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         return MermaidRenderRequest(
             source,
             surface = colors.surface.toArgb(),

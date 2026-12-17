@@ -432,13 +432,19 @@ async def test_deferred_body_admission_releases_on_request_cancellation(
         try:
             request_task = asyncio.create_task(mitm_addon.request(flows[0]))
             await asyncio.wait_for(entered.wait(), timeout=1)
-            await cancel_pending_task(request_task)
+            assert not request_task.done(), "request finished before cancellation"
+            request_task.cancel()
+            done, _ = await asyncio.wait((request_task,), timeout=1)
+            assert request_task in done, "request did not finish after cancellation"
+            with pytest.raises(asyncio.CancelledError):
+                await request_task
+
             replacement = upload_flow()
+            flows.append(replacement)
             assert mitm_addon.requestheaders(replacement) is None
             assert replacement.error is None
             assert "Authorization" not in flows[0].request.headers
             auth_fetch.assert_awaited_once()
-            flows.append(replacement)
         finally:
             release_auth.set()
             await cancel_pending_task(request_task)

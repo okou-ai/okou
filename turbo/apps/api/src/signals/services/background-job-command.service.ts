@@ -3,16 +3,18 @@ import { isDeepStrictEqual } from "node:util";
 import type { BackgroundJobData } from "@okouai/db/jsonb-contracts/background-job";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { command } from "ccstate";
-import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { writeDb$ } from "../external/db";
 import {
-  BACKGROUND_JOB_LEASE_MS,
-  type BackgroundJob,
+  backgroundJobActiveLease,
+  backgroundJobClaimSet,
+  backgroundJobClaimableWhere,
+  backgroundJobDatabaseNow,
+  requireClaimedBackgroundJob,
+  type ClaimBackgroundJobArgs,
   type ClaimedBackgroundJob,
 } from "./background-job.service";
-
-const databaseNow = sql`timezone('UTC', clock_timestamp())`;
 
 interface EnqueueBackgroundJobArgs {
   readonly id: string;
@@ -21,7 +23,6 @@ interface EnqueueBackgroundJobArgs {
   readonly userId: string;
   readonly orgId: string;
   readonly input: BackgroundJobData;
-  readonly checkpoint?: BackgroundJobData;
 }
 
 /**
@@ -33,25 +34,30 @@ export const enqueueBackgroundJob$ = command(
     { set },
     args: EnqueueBackgroundJobArgs,
     signal: AbortSignal,
-  ): Promise<BackgroundJob> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const [inserted] = await db
+    const inserted = await db
       .insert(backgroundJobs)
       .values({
         ...args,
-        availableAt: databaseNow,
-        createdAt: databaseNow,
-        updatedAt: databaseNow,
+        availableAt: backgroundJobDatabaseNow,
+        createdAt: backgroundJobDatabaseNow,
+        updatedAt: backgroundJobDatabaseNow,
       })
-      .onConflictDoNothing({ target: backgroundJobs.id })
-      .returning();
+      .onConflictDoNothing({ target: backgroundJobs.id });
     signal.throwIfAborted();
-    if (inserted) {
-      return inserted;
+    if (inserted.rowCount) {
+      return;
     }
     const [existing] = await db
-      .select()
+      .select({
+        kind: backgroundJobs.kind,
+        handlerVersion: backgroundJobs.handlerVersion,
+        userId: backgroundJobs.userId,
+        orgId: backgroundJobs.orgId,
+        input: backgroundJobs.input,
+      })
       .from(backgroundJobs)
       .where(eq(backgroundJobs.id, args.id))
       .limit(1);
@@ -68,15 +74,8 @@ export const enqueueBackgroundJob$ = command(
         "Background job identity conflicts with its durable input",
       );
     }
-    return existing;
   },
 );
-
-interface ClaimBackgroundJobArgs {
-  readonly jobId?: string;
-  readonly kind: string;
-  readonly handlerVersion: number;
-}
 
 /**
  * Claim exactly one compatible job with one conditional UPDATE.
@@ -94,19 +93,7 @@ export const claimBackgroundJob$ = command(
   ): Promise<ClaimedBackgroundJob | null> => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const claimable = and(
-      eq(backgroundJobs.kind, args.kind),
-      eq(backgroundJobs.handlerVersion, args.handlerVersion),
-      args.jobId === undefined ? undefined : eq(backgroundJobs.id, args.jobId),
-      lte(backgroundJobs.availableAt, databaseNow),
-      or(
-        eq(backgroundJobs.status, "pending"),
-        and(
-          eq(backgroundJobs.status, "running"),
-          lte(backgroundJobs.leaseExpiresAt, databaseNow),
-        ),
-      ),
-    );
+    const claimable = backgroundJobClaimableWhere(args);
     const candidate = db
       .select({ id: backgroundJobs.id })
       .from(backgroundJobs)
@@ -116,35 +103,13 @@ export const claimBackgroundJob$ = command(
     const leaseId = randomUUID();
     const [claimed] = await db
       .update(backgroundJobs)
-      .set({
-        status: "running",
-        leaseId,
-        leaseExpiresAt: sql`${databaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
-        updatedAt: databaseNow,
-      })
+      .set(backgroundJobClaimSet(leaseId))
       .where(and(inArray(backgroundJobs.id, candidate), claimable))
       .returning();
     signal.throwIfAborted();
-    if (!claimed) {
-      return null;
-    }
-    if (!claimed.leaseExpiresAt) {
-      throw new Error("Background job claim did not retain its lease");
-    }
-    return { ...claimed, leaseId, leaseExpiresAt: claimed.leaseExpiresAt };
+    return requireClaimedBackgroundJob(claimed, leaseId);
   },
 );
-
-function activeLease(job: ClaimedBackgroundJob) {
-  return and(
-    eq(backgroundJobs.id, job.id),
-    eq(backgroundJobs.kind, job.kind),
-    eq(backgroundJobs.handlerVersion, job.handlerVersion),
-    eq(backgroundJobs.status, "running"),
-    eq(backgroundJobs.leaseId, job.leaseId),
-    gt(backgroundJobs.leaseExpiresAt, databaseNow),
-  );
-}
 
 type BackgroundJobTransition =
   | { readonly kind: "checkpoint"; readonly checkpoint: BackgroundJobData }
@@ -183,7 +148,7 @@ function transitionValues(
         leaseId: null,
         leaseExpiresAt: null,
         lastError: null,
-        completedAt: databaseNow,
+        completedAt: backgroundJobDatabaseNow,
       };
     }
     case "retry": {
@@ -203,7 +168,7 @@ function transitionValues(
         lastError: transition.error.slice(0, 4096),
         leaseId: null,
         leaseExpiresAt: null,
-        completedAt: databaseNow,
+        completedAt: backgroundJobDatabaseNow,
       };
     }
   }
@@ -226,12 +191,11 @@ export const transitionBackgroundJob$ = command(
     const db = set(writeDb$);
     const values = transitionValues(transition);
     signal.throwIfAborted();
-    const [updated] = await db
+    const updated = await db
       .update(backgroundJobs)
-      .set({ ...values, updatedAt: databaseNow })
-      .where(activeLease(job))
-      .returning({ id: backgroundJobs.id });
+      .set({ ...values, updatedAt: backgroundJobDatabaseNow })
+      .where(backgroundJobActiveLease(job));
     signal.throwIfAborted();
-    return updated !== undefined;
+    return Boolean(updated.rowCount);
   },
 );

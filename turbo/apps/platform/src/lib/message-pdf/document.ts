@@ -45,7 +45,7 @@ const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
 
 export function parseMessagePdfTree(
   source: string,
-  htmlPreview = false,
+  htmlPreview: "chat" | "report" | false = false,
   footnotes = false,
 ): Root {
   return parseMarkdownTree(source, {
@@ -213,7 +213,6 @@ function paragraph(
   nodes: readonly RootContent[],
   context: Context,
   width: number,
-  style: Style = {},
 ): Content[] {
   const output: Content[] = [];
   let runs: ContentText[] = [];
@@ -229,7 +228,6 @@ function paragraph(
       const content: ContentText & { id: string } = {
         id: context.nextTextId(),
         text: runs,
-        ...style,
         margin: [0, 0, 0, 7],
       };
       output.push(content);

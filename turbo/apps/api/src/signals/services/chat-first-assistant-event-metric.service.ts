@@ -7,20 +7,13 @@ export function recordThreadRunActivationMarkers(
   run: { readonly runId: string },
   apiStartedAt: number,
 ): void {
-  recordFirstAssistantEventEligibility({ runId: run.runId, apiStartedAt });
-}
-
-export function recordFirstAssistantEventEligibility(args: {
-  readonly runId: string;
-  readonly apiStartedAt: number;
-}): void {
   recordSandboxOperation({
     sandboxType: "runner",
     actionType: "first_assistant_message_eligible",
     durationMs: 0,
     success: true,
-    runId: args.runId,
-    timestamp: new Date(args.apiStartedAt).toISOString(),
+    runId: run.runId,
+    timestamp: new Date(apiStartedAt).toISOString(),
   });
 }
 

@@ -23,5 +23,3 @@ export const DISCORD_COMMANDS = [
     description: "Disconnect from Okou",
   },
 ] as const;
-
-export type DiscordCommandName = (typeof DISCORD_COMMANDS)[number]["name"];

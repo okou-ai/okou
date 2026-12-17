@@ -56,13 +56,7 @@
     <string name="conversation_link_unavailable">この会話リンクは利用できません</string>
     <string name="chat_model_save_failed">このチャットのモデルの変更を確認できませんでした。</string>
     <string name="conversation_code_generic">コード</string>
-    <string name="conversation_code_copy">コードをコピー</string>
-    <string name="conversation_code_copied">コードをコピーしました</string>
-    <string name="conversation_code_copy_failed">コードをコピーできませんでした</string>
     <string name="conversation_table">表</string>
-    <string name="conversation_table_copy">表をコピー</string>
-    <string name="conversation_table_copied">表をコピーしました</string>
-    <string name="conversation_table_copy_failed">表をコピーできませんでした</string>
     <string name="conversation_mermaid_show_source">ソースを表示</string>
     <string name="conversation_mermaid_hide_source">ソースを非表示</string>
     <string name="conversation_mermaid_unavailable">この図を表示できませんでした</string>
@@ -73,6 +67,7 @@
     </plurals>
     <string name="conversation_code_view">コード全体を表示</string>
     <string name="conversation_code_full">コード全体</string>
+    <string name="conversation_code_loading">コードを読み込み中…</string>
     <string name="conversation_code_expand">コードビューアを拡大</string>
     <string name="conversation_code_collapse">コードビューアを縮小</string>
     <string name="conversation_feedback_suggestion">提案</string>
@@ -92,4 +87,11 @@
     </plurals>
     <string name="conversation_task_completed">完了</string>
     <string name="conversation_task_incomplete">未完了</string>
+    <string name="conversation_selection_quote">引用</string>
+    <string name="conversation_selection_fork">分岐</string>
+    <string name="composer_quote_note_hint">この引用について質問またはコメント</string>
+    <string name="composer_quote_remove">引用を削除</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">%1$d 件の引用</item>
+    </plurals>
 </resources>

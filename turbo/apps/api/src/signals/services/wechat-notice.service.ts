@@ -45,10 +45,10 @@ const sendNotice$ = command(
         SELECT ${id}::uuid,id,generation,'outbound','unknown',${text}
         FROM ${wechatConnections} WHERE ${live}
         ON CONFLICT (id) DO NOTHING RETURNING id`;
-    const rowSchema = object({ id: uuid() });
-    const [claimed] = await (async () => {
-      return parseRawRows(rowSchema, await db.execute(noticeClaimQuery));
-    })();
+    const [claimed] = parseRawRows(
+      object({ id: uuid() }),
+      await db.execute(noticeClaimQuery),
+    );
     signal.throwIfAborted();
     if (!claimed) {
       return;

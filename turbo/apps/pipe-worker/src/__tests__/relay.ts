@@ -106,7 +106,7 @@ function workerSource(advanceTo?: number) {
         path: join(dist, "clock.mjs"),
         contents: `
           import { PipeRendezvous as Relay } from "./index.js";
-          export { default } from "./index.js";
+          export { default, NodeRendezvous } from "./index.js";
           const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
@@ -152,6 +152,7 @@ export function useRelay(
   const logListeners = new Set<(message: string) => void>();
   let runtime: Miniflare | undefined;
   let origin: URL | undefined;
+  let teardown: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const instance = new Miniflare(
@@ -161,10 +162,12 @@ export function useRelay(
         ...workerSource(options.advanceTo),
         compatibilityDate: "2026-09-03",
         telemetry: { enabled: false },
+        cacheAPI: false,
         cf: false,
         bindings:
           workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
         durableObjects: {
+          NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
           PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
         },
         handleStructuredLogs(log) {
@@ -174,20 +177,42 @@ export function useRelay(
         },
       }),
     );
+    let disposal: Promise<void> | undefined;
+    const dispose = () => {
+      if (runtime === instance) {
+        runtime = undefined;
+        origin = undefined;
+        teardown = undefined;
+      }
+      disposal ??= instance.dispose();
+      return disposal;
+    };
+    // Register teardown before awaiting ready so afterAll still disposes
+    // workerd if Vitest aborts beforeAll on HookTimeoutError.
+    runtime = instance;
+    teardown = dispose;
     try {
-      origin = await instance.ready;
-      runtime = instance;
+      const readyOrigin = await instance.ready;
+      if (runtime === instance) {
+        origin = readyOrigin;
+      }
     } catch (error) {
-      await instance.dispose();
-      throw error;
+      if (runtime === instance) {
+        try {
+          await dispose();
+        } catch (disposeError) {
+          throw new AggregateError(
+            [error, disposeError],
+            "Pipe relay startup failed and cleanup threw",
+          );
+        }
+        throw error;
+      }
     }
   });
 
   afterAll(async () => {
-    const current = runtime;
-    runtime = undefined;
-    origin = undefined;
-    if (current) await current.dispose();
+    await teardown?.();
   });
 
   function relayGrant(ttlSeconds = 3600, id = pipeId(), managed = false) {
@@ -292,7 +317,15 @@ export function useRelay(
       }
       return response.headers;
     }
-    return { ticket, request, connect, pair, revoke, upgradeHeaders };
+    return {
+      ticket,
+      request,
+      connect,
+      pair,
+      revoke,
+      upgradeHeaders,
+      runtime: activeRuntime,
+    };
   }
 
   return { grant: relayGrant, session };

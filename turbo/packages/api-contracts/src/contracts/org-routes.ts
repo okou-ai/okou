@@ -1,7 +1,8 @@
-import { literal, number, object } from "zod";
+import { boolean, literal, number, object } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { orgResponseSchema, updateOrgRequestSchema } from "./orgs";
+import { computerAccessDurationSchema } from "../validators/computer-access";
 import { orgMessageResponseSchema } from "./org-members";
 
 const c = initContract();
@@ -21,6 +22,56 @@ export const orgContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Get current org",
+  },
+  reverification: {
+    method: "GET",
+    path: "/api/org/reverification",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ enabled: boolean(), required: boolean() }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary:
+      "Check the active session against the organization security policy",
+  },
+  setComputerAccessLimit: {
+    method: "PUT",
+    path: "/api/org/computer-access-limit",
+    headers: authHeadersSchema,
+    body: object({ limit: computerAccessDurationSchema }).strict(),
+    responses: {
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Set the maximum Team computer grant duration",
+  },
+  verifyConsent: {
+    method: "POST",
+    path: "/api/org/reverification/consent",
+    headers: authHeadersSchema,
+    body: object({}).strict(),
+    responses: {
+      200: object({ ok: literal(true) }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Check identity before showing hosted OAuth consent",
+  },
+  setReverification: {
+    method: "PUT",
+    path: "/api/org/reverification",
+    headers: authHeadersSchema,
+    body: object({ enabled: boolean() }).strict(),
+    responses: {
+      200: object({ enabled: boolean() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Set the Team organization reverification policy",
   },
   createdCount: {
     method: "GET",

@@ -286,9 +286,7 @@ function SubscriptionConnect({
           >
             <ProductMark
               name={provider === "codex" ? "openai" : "anthropic"}
-              alt=""
               size="mark"
-              invertInDarkMode={provider === "codex"}
             />
           </span>
         )}
@@ -315,9 +313,7 @@ function SubscriptionPlanCard({
       mark={
         <ProductMark
           name={provider === "codex" ? "openai" : "anthropic"}
-          alt=""
           size="choice"
-          invertInDarkMode={provider === "codex"}
         />
       }
       title={providerName}
@@ -409,7 +405,7 @@ export function OnboardingExperiencePage() {
             <OnboardingPosterCard
               value="no"
               selected={experienced === false}
-              mark={<OnboardingIllustration name="new" alt="" size="choice" />}
+              mark={<OnboardingIllustration />}
               title={t(($) => {
                 return $.onboarding.sourcesFirst.experience.no;
               })}

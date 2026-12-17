@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import {
   Ellipsis,
   Globe,
   Mail,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
@@ -28,7 +30,6 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
-  chatConnectionsSidebarEnabled$,
   openThreadConnections$,
   openThreadAutomations$,
   openThreadBrowserSession$,
@@ -131,7 +132,7 @@ function MobileBrowserMenuItem({
   );
 }
 
-function ConnectionsMenuItem({
+export function ChatConnectionActions({
   thread,
   mobile = false,
 }: {
@@ -139,42 +140,59 @@ function ConnectionsMenuItem({
   readonly mobile?: boolean;
 }) {
   const { t } = useTranslation();
-  const enabled = useLastResolved(chatConnectionsSidebarEnabled$);
+  const computers = useLastResolved(computersEnabled$);
   const open = useSet(openThreadConnections$);
+  const close = useSet(thread.sidebar.close$);
+  const target = useGet(thread.sidebar.target$);
   const transitioning = useChatHeaderTransitioning(thread);
-  if (!enabled) {
+  if (!computers) {
     return null;
   }
-  const content = (
-    <>
-      <Plug size={16} />
-      {t(($) => {
+  const items = [
+    {
+      type: "connectors",
+      icon: Plug,
+      label: t(($) => {
         return $.chat.connectors.title;
-      })}
-    </>
-  );
-  function select() {
-    open(thread);
-  }
-  return mobile ? (
-    <DropdownMenuItem
-      className="min-h-11"
-      disabled={transitioning}
-      onClick={select}
-    >
-      {content}
-    </DropdownMenuItem>
-  ) : (
-    <DropdownMenuRadioItem
-      value="connections"
-      closeOnClick
-      disabled={transitioning}
-      onClick={select}
-    >
-      {content}
-      <DropdownMenuRadioItemIndicator />
-    </DropdownMenuRadioItem>
-  );
+      }),
+    },
+    {
+      type: "remote-access",
+      icon: Monitor,
+      label: t(($) => {
+        return $.computers.title;
+      }),
+    },
+  ] as const;
+  return items.map(({ type, icon: Icon, label }) => {
+    const pressed = target?.type === type;
+    function select() {
+      if (pressed && !mobile) {
+        close();
+      } else {
+        open(thread, type);
+      }
+    }
+    return mobile ? (
+      <DropdownMenuItem
+        key={type}
+        className="min-h-11"
+        disabled={transitioning}
+        onClick={select}
+      >
+        <Icon size={16} />
+        {label}
+      </DropdownMenuItem>
+    ) : (
+      <ChatHeaderIconButton
+        key={type}
+        thread={thread}
+        icon={<Icon size={18} />}
+        label={label}
+        usage={{ kind: "sidebar", pressed, onClick: select }}
+      />
+    );
+  });
 }
 
 export function MobileChatThreadMoreMenu({
@@ -278,7 +296,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
-        <ConnectionsMenuItem thread={thread} mobile />
+        <ChatConnectionActions thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -319,9 +337,7 @@ export function DesktopChatThreadMoreMenu({
         >
           <DropdownMenuRadioGroup
             value={
-              target?.type === "automations" ||
-              target?.type === "browser" ||
-              target?.type === "connections"
+              target?.type === "automations" || target?.type === "browser"
                 ? target.type
                 : null
             }
@@ -366,7 +382,6 @@ export function DesktopChatThreadMoreMenu({
               })}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
-            <ConnectionsMenuItem thread={thread} />
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>

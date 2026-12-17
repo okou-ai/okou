@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.bounded
@@ -48,7 +49,8 @@ class AndroidUpdateClient(
     private val apkFileName = Regex("[a-f0-9]{64}\\.apk")
     private val sessionId = UUID.randomUUID().toString()
     private val closed = AtomicBoolean(false)
-    private val transfers = SignedTransferClient(dispatcher, 10.minutes)
+    private val transfers =
+        SignedTransferClient(dispatcher, 10.minutes, allowLoopbackCleartext = BuildConfig.DEBUG)
     private val http =
         httpClient()
             .addInterceptor { chain ->
@@ -69,8 +71,8 @@ class AndroidUpdateClient(
     private val api: CanonicalApi
 
     init {
-        validateTransportUrl(origin)
-        validateTransportUrl(artifactOrigin)
+        validateTransportUrl(origin, allowLoopbackCleartext = BuildConfig.DEBUG)
+        validateTransportUrl(artifactOrigin, allowLoopbackCleartext = BuildConfig.DEBUG)
         require(origin.encodedPath == "/" && origin.query == null && origin.fragment == null)
         require(
             artifactOrigin.encodedPath == "/" &&
@@ -102,10 +104,8 @@ class AndroidUpdateClient(
                     )
                 } ?: throw IOException("Empty Android update response")
             validateRelease(info.release)
-            if (
-                info.minimumSupportedVersion != null &&
-                    !isAndroidVersion(info.minimumSupportedVersion)
-            ) {
+            val minimum = info.minimumSupportedVersion
+            if (minimum != null && !isAndroidVersion(minimum)) {
                 throw UpdateException(UpdateProblem.Check)
             }
             info

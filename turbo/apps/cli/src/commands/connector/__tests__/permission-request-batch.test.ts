@@ -135,7 +135,8 @@ describe("okou connector permission-request --batch-file", () => {
     exit.mockClear();
   });
 
-  it("diagnoses cross-connector endpoints and deduplicates grants into one link", async () => {
+  it("diagnoses cross-connector endpoints and deduplicates grants into one link outside Chat", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
     await run([
       slack,
       gmail,
@@ -162,7 +163,10 @@ describe("okou connector permission-request --batch-file", () => {
       { outcome: "allow", basis: "allow-list" },
       { outcome: "deny", basis: "deny-list" },
     ]);
-    await run([slack, gmail]);
+    await run(
+      [slack, gmail],
+      ["--callback-prompt", "Retry the pending operation"],
+    );
     expect(
       JSON.parse(actionUrl().searchParams.get("items") ?? ""),
     ).toStrictEqual([{ connectorSlug: "gmail", permission: gmail.permission }]);
@@ -172,10 +176,16 @@ describe("okou connector permission-request --batch-file", () => {
 
   it("prints no approval or callback instruction when all items are allowed", async () => {
     diagnostics([{ outcome: "allow", basis: "allow-list" }]);
-    await run([slack], ["--callback-prompt", "Continue"]);
+    await run([slack]);
     expect(output()).toContain("All requested permissions are already allowed");
     expect(output()).not.toContain("action=allow");
     expect(output()).not.toContain("end the current turn");
+  });
+
+  it("requires a next step when a Web Chat batch needs approval", async () => {
+    await expect(run([slack, gmail])).rejects.toThrow("exit");
+    expect(errors()).toContain("--callback-prompt");
+    expect(output()).not.toContain("action=allow");
   });
 
   it("rejects a callback to a malformed Chat before printing a batch link", async () => {
@@ -260,7 +270,7 @@ describe("okou connector permission-request --batch-file", () => {
       return permission;
     });
     diagnostics(undefined, permissions);
-    await run(operations);
+    await run(operations, ["--callback-prompt", "Retry the batch"]);
     expect(Buffer.byteLength(actionUrl().href)).toBeLessThanOrEqual(8192);
     log.mockClear();
     diagnostics(undefined, permissions);

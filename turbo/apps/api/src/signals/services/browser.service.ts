@@ -36,6 +36,7 @@ import { allocateBrowserOwnerProfile$ } from "./browser-owner-profile.service";
 import { createBrowserOwnerWindow$ } from "./browser-owner-window.service";
 import {
   browserChatWindow,
+  browserChatWindowColumns,
   type BrowserChatWindow,
 } from "./browser-chat-session";
 import { ensureBrowserCapacity$ } from "./browser-capacity.service";
@@ -93,7 +94,14 @@ type Profile = typeof profiles.$inferSelect;
 type Window = BrowserChatWindow;
 type Metadata = Pick<
   typeof windows.$inferSelect,
-  "chatThreadId" | "orgId" | "userId" | "name" | "createdAt" | "updatedAt"
+  | "chatThreadId"
+  | "orgId"
+  | "userId"
+  | "name"
+  | "createdAt"
+  | "updatedAt"
+  | "screenshotObjectKey"
+  | "screenshotUrl"
 >;
 const unavailable = (): BrowserServiceError => {
   return {
@@ -140,6 +148,45 @@ async function provider<T>(
   }
   return result.value;
 }
+async function runProviderResult<T>(
+  signal: AbortSignal,
+  work: () => Promise<Result<T>>,
+): Promise<Result<T>> {
+  const operation = await settleIncludingAbort(work);
+  signal.throwIfAborted();
+  return operation.ok ? operation.value : errorResult(operation.error);
+}
+const browserMetadataColumns = Object.freeze({
+  chatThreadId: windows.chatThreadId,
+  orgId: windows.orgId,
+  userId: windows.userId,
+  name: windows.name,
+  createdAt: windows.createdAt,
+  updatedAt: windows.updatedAt,
+  screenshotObjectKey: windows.screenshotObjectKey,
+  screenshotUrl: windows.screenshotUrl,
+});
+
+function isLiveBrowserSession(
+  session: BrowserUseSession | null,
+): session is Extract<BrowserUseSession, { status: "active" }> & {
+  readonly cdpUrl: string;
+} {
+  return session?.status === "active" && session.cdpUrl !== null;
+}
+
+async function findActiveBrowserSession(
+  profile: Profile,
+  signal: AbortSignal,
+): Promise<BrowserUseSession | null> {
+  if (profile.status !== "active" || !profile.providerSessionId) {
+    return null;
+  }
+  return await provider(
+    findBrowserUseSession(profile.providerSessionId, signal),
+    signal,
+  );
+}
 function liveBrowserWindow(
   owner: BrowserPublicAuthority,
   profile: Profile,
@@ -152,39 +199,6 @@ function liveBrowserWindow(
     authorityStillCurrent(owner),
   );
 }
-const loadBrowserScreenshotUrl$ = command(
-  async (
-    { get, set },
-    owner: Pick<BrowserPublicAuthority, "orgId" | "userId" | "chatThreadId">,
-    signal: AbortSignal,
-  ) => {
-    const [chat] = await get(db$)
-      .select({
-        screenshotObjectKey: windows.screenshotObjectKey,
-        screenshotUrl: windows.screenshotUrl,
-      })
-      .from(windows)
-      .where(
-        and(
-          eq(windows.chatThreadId, owner.chatThreadId),
-          eq(windows.orgId, owner.orgId),
-          eq(windows.userId, owner.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    return chat?.screenshotObjectKey && chat.screenshotUrl
-      ? await set(
-          resolveBrowserScreenshotUrl$,
-          {
-            ...owner,
-            objectKey: chat.screenshotObjectKey,
-            url: chat.screenshotUrl,
-          },
-          signal,
-        )
-      : null;
-  },
-);
 function presentation(
   meta: Metadata,
   profile: Profile,
@@ -235,6 +249,38 @@ function presentation(
         suspensionReason: "idle",
       };
 }
+
+const presentBrowserWithScreenshot$ = command(
+  async (
+    { set },
+    args: {
+      readonly owner: BrowserPublicAuthority;
+      readonly meta: Metadata;
+      readonly profile: Profile;
+      readonly window: Window | null;
+      readonly session: Pick<BrowserUseSession, "status" | "liveUrl"> | null;
+      readonly includeLiveUrl?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<BrowserSession> => {
+    const screenshotUrl =
+      args.meta.screenshotObjectKey && args.meta.screenshotUrl
+        ? await set(
+            resolveBrowserScreenshotUrl$,
+            {
+              ...args.owner,
+              objectKey: args.meta.screenshotObjectKey,
+              url: args.meta.screenshotUrl,
+            },
+            signal,
+          )
+        : null;
+    return presentation(args.meta, args.profile, args.window, args.session, {
+      screenshotUrl,
+      includeLiveUrl: args.includeLiveUrl,
+    });
+  },
+);
 
 type BrowserInputNode = Computed<
   BrowserInput | null | Promise<BrowserInput | null>
@@ -300,56 +346,6 @@ const settleBrowserInstancePublication$ = command(
   },
 );
 
-const publishBrowserInstance$ = command(
-  async (
-    { set },
-    args: {
-      readonly owner: BrowserPublicAuthority;
-      readonly profile: Profile;
-      readonly initialDisplay?: BrowserDisplaySize;
-    },
-    signal: AbortSignal,
-  ): Promise<Result<Profile>> => {
-    const { owner, profile } = args;
-    if (!profile.browserExtensionId) {
-      throw new Error("A new shared Browser has no extension upload identity");
-    }
-    const creation = await settleIncludingAbort(
-      createBrowserUseSession(
-        {
-          profileId: profile.providerProfileId,
-          extensionId: profile.browserExtensionId,
-          timeoutMinutes: BROWSER_PROVIDER_TIMEOUT_MINUTES,
-          instanceId: profile.instanceId,
-          initialDisplay: args.initialDisplay,
-        },
-        signal,
-      ),
-    );
-    if (signal.aborted) {
-      if (creation.ok) {
-        await set(settleBrowserInstancePublication$, {
-          owner,
-          profile,
-          session: creation.value,
-        });
-      }
-      signal.throwIfAborted();
-    }
-    if (!creation.ok) {
-      signal.throwIfAborted();
-      throw creation.error;
-    }
-    const result = await set(settleBrowserInstancePublication$, {
-      owner,
-      profile,
-      session: creation.value,
-    });
-    signal.throwIfAborted();
-    return result;
-  },
-);
-
 const provisionBrowserInstance$ = command(
   async (
     { get, set },
@@ -395,15 +391,39 @@ const provisionBrowserInstance$ = command(
     if (!currentProfile) {
       return unavailable();
     }
-    const published = await set(
-      publishBrowserInstance$,
-      {
-        owner: args.owner,
-        profile: currentProfile,
-        initialDisplay: args.initialDisplay,
-      },
-      signal,
+    if (!currentProfile.browserExtensionId) {
+      throw new Error("A new shared Browser has no extension upload identity");
+    }
+    const creation = await settleIncludingAbort(
+      createBrowserUseSession(
+        {
+          profileId: currentProfile.providerProfileId,
+          extensionId: currentProfile.browserExtensionId,
+          timeoutMinutes: BROWSER_PROVIDER_TIMEOUT_MINUTES,
+          instanceId: currentProfile.instanceId,
+          initialDisplay: args.initialDisplay,
+        },
+        signal,
+      ),
     );
+    if (signal.aborted) {
+      if (creation.ok) {
+        await set(settleBrowserInstancePublication$, {
+          owner: args.owner,
+          profile: currentProfile,
+          session: creation.value,
+        });
+      }
+      signal.throwIfAborted();
+    }
+    if (!creation.ok) {
+      throw creation.error;
+    }
+    const published = await set(settleBrowserInstancePublication$, {
+      owner: args.owner,
+      profile: currentProfile,
+      session: creation.value,
+    });
     signal.throwIfAborted();
     return published.kind === "error"
       ? published
@@ -418,44 +438,6 @@ interface AdmitBrowserWindow extends BrowserUseNativeConnection {
   readonly initial: boolean;
 }
 
-const admitBrowserWindow$ = command(
-  async (
-    { get, set },
-    args: AdmitBrowserWindow,
-    signal: AbortSignal,
-  ): Promise<Result<Window>> => {
-    const result = await set(
-      createBrowserOwnerWindow$,
-      {
-        owner: args.owner,
-        instanceId: args.profile.instanceId,
-        cdpUrl: args.cdpUrl,
-        extension: args.extension,
-        initial: args.initial,
-        initialDisplay: args.initialDisplay,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.outcome !== "accepted" || !result.window) {
-      return unavailable();
-    }
-    const [window] = await get(db$)
-      .select({
-        chatThreadId: windows.chatThreadId,
-        instanceId: windows.instanceId,
-        state: windows.state,
-        primaryWindowId: windows.primaryWindowId,
-        expiresAt: windows.expiresAt,
-      })
-      .from(windows)
-      .where(liveBrowserWindow(args.owner, args.profile, result.window));
-    signal.throwIfAborted();
-    const binding = window ? browserChatWindow(window) : null;
-    return binding ? { kind: "ok", value: binding } : unavailable();
-  },
-);
-
 const publishBrowserMetadata$ = command(
   async (
     { set },
@@ -464,6 +446,7 @@ const publishBrowserMetadata$ = command(
       readonly input: BrowserInput;
       readonly profile: Profile;
       readonly window: Window;
+      readonly notify: boolean;
     },
     signal: AbortSignal,
   ): Promise<Result<Metadata>> => {
@@ -473,17 +456,13 @@ const publishBrowserMetadata$ = command(
       .update(windows)
       .set({ name: input.name ?? windows.name, updatedAt: nowDate() })
       .where(liveBrowserWindow(owner, profile, window))
-      .returning({
-        chatThreadId: windows.chatThreadId,
-        orgId: windows.orgId,
-        userId: windows.userId,
-        name: windows.name,
-        createdAt: windows.createdAt,
-        updatedAt: windows.updatedAt,
-      });
+      .returning(browserMetadataColumns);
     signal.throwIfAborted();
     if (!meta) {
       return unavailable();
+    }
+    if (!args.notify) {
+      return { kind: "ok", value: meta };
     }
     await publishBrowserSessionChangedSafely(owner.userId, {
       threadId: owner.chatThreadId,
@@ -651,16 +630,8 @@ function browserView(context$: ReturnType<typeof browserContext>) {
       .select({
         profile: getTableColumns(profiles),
         browser: {
-          chatThreadId: windows.chatThreadId,
-          instanceId: windows.instanceId,
-          state: windows.state,
-          primaryWindowId: windows.primaryWindowId,
-          expiresAt: windows.expiresAt,
-          orgId: windows.orgId,
-          userId: windows.userId,
-          name: windows.name,
-          createdAt: windows.createdAt,
-          updatedAt: windows.updatedAt,
+          ...browserChatWindowColumns(windows),
+          ...browserMetadataColumns,
         },
       })
       .from(profiles)
@@ -687,47 +658,58 @@ function browserView(context$: ReturnType<typeof browserContext>) {
   });
 }
 
+const loadContextAndView$ = command(
+  async (
+    { get },
+    context$: ReturnType<typeof browserContext>,
+    view$: ReturnType<typeof browserView>,
+    signal: AbortSignal,
+  ) => {
+    const ctx = await get(context$);
+    signal.throwIfAborted();
+    if (ctx.kind === "error") {
+      return ctx;
+    }
+    const view = await get(view$);
+    signal.throwIfAborted();
+    return { kind: "ok" as const, ctx, view };
+  },
+);
+
 function browserPresent(
   context$: ReturnType<typeof browserContext>,
   view$: ReturnType<typeof browserView>,
 ) {
   return command(
     async (
-      { get, set },
+      { set },
       includeViewer: boolean,
       signal: AbortSignal,
     ): Promise<Result<BrowserViewerAcquisition>> => {
-      const ctx = await get(context$);
-      signal.throwIfAborted();
-      if (ctx.kind === "error") {
-        return ctx;
+      const loaded = await set(loadContextAndView$, context$, view$, signal);
+      if (loaded.kind === "error") {
+        return loaded;
       }
-      const view = await get(view$);
-      signal.throwIfAborted();
+      const { ctx, view } = loaded;
       if (!view?.browser) {
         return missing();
       }
       const browser = view.browser;
-      const operation = await settleIncludingAbort(
-        (async (): Promise<Result<BrowserViewerAcquisition>> => {
-          const session =
-            view.profile.status === "active" && view.profile.providerSessionId
-              ? await provider(
-                  findBrowserUseSession(view.profile.providerSessionId, signal),
-                  signal,
-                )
-              : null;
-          const screenshotUrl = await set(
-            loadBrowserScreenshotUrl$,
-            ctx.owner,
+      return await runProviderResult<BrowserViewerAcquisition>(
+        signal,
+        async () => {
+          const session = await findActiveBrowserSession(view.profile, signal);
+          const currentBrowser = await set(
+            presentBrowserWithScreenshot$,
+            {
+              owner: ctx.owner,
+              meta: browser,
+              profile: view.profile,
+              window: view.window,
+              session,
+              includeLiveUrl: ctx.input.includeLiveUrl,
+            },
             signal,
-          );
-          const currentBrowser = presentation(
-            browser,
-            view.profile,
-            view.window,
-            session,
-            { screenshotUrl, includeLiveUrl: ctx.input.includeLiveUrl },
           );
           if (includeViewer && currentBrowser.status === "active") {
             if (!session?.cdpUrl) {
@@ -759,17 +741,15 @@ function browserPresent(
               ...(includeViewer ? { viewer: null } : {}),
             },
           };
-        })(),
+        },
       );
-      signal.throwIfAborted();
-      return operation.ok ? operation.value : errorResult(operation.error);
     },
   );
 }
 
 const resolveBrowserWindow$ = command(
   async (
-    { set },
+    { get, set },
     args: AdmitBrowserWindow & { readonly window: Window | null },
     signal: AbortSignal,
   ): Promise<Result<Window> | null> => {
@@ -786,12 +766,32 @@ const resolveBrowserWindow$ = command(
         return null;
       }
     } else {
-      const admitted = await set(admitBrowserWindow$, args, signal);
+      const admitted = await set(
+        createBrowserOwnerWindow$,
+        {
+          owner: args.owner,
+          instanceId: args.profile.instanceId,
+          cdpUrl: args.cdpUrl,
+          extension: args.extension,
+          initial: args.initial,
+          initialDisplay: args.initialDisplay,
+        },
+        signal,
+      );
       signal.throwIfAborted();
-      if (admitted.kind === "error") {
-        return admitted;
+      if (admitted.outcome !== "accepted" || !admitted.window) {
+        return unavailable();
       }
-      window = admitted.value;
+      const [row] = await get(db$)
+        .select(browserChatWindowColumns(windows))
+        .from(windows)
+        .where(liveBrowserWindow(args.owner, args.profile, admitted.window));
+      signal.throwIfAborted();
+      const binding = row ? browserChatWindow(row) : null;
+      if (!binding) {
+        return unavailable();
+      }
+      window = binding;
     }
     const renewed = await set(
       controlBrowserOwner$,
@@ -825,22 +825,16 @@ const connectBrowser$ = command(
       readonly input: BrowserInput;
       readonly profile: Profile;
       readonly window: Window | null;
+      readonly previousName?: string;
       readonly initial: boolean;
     },
     signal: AbortSignal,
   ): Promise<Result<RunnerBrowserConnection> | null> => {
     const { owner, input, profile } = args;
-    if (
-      profile.status !== "active" ||
-      !profile.providerSessionId ||
-      profile.timeoutAt <= nowDate()
-    ) {
+    if (profile.timeoutAt <= nowDate()) {
       return null;
     }
-    const session = await provider(
-      findBrowserUseSession(profile.providerSessionId, signal),
-      signal,
-    );
+    const session = await findActiveBrowserSession(profile, signal);
     if (!session || session.status !== "active") {
       return null;
     }
@@ -876,9 +870,15 @@ const connectBrowser$ = command(
       return resolved;
     }
     const window = resolved.value;
+    // Pure active-window reuse only extends the lease (like browserLease); only
+    // new bindings, explicit viewer opens, or name changes need realtime fanout.
+    const notify =
+      args.window === null ||
+      Boolean(input.viewer) ||
+      (input.name !== undefined && input.name !== args.previousName);
     const meta = await set(
       publishBrowserMetadata$,
-      { owner, input, profile, window },
+      { owner, input, profile, window, notify },
       signal,
     );
     signal.throwIfAborted();
@@ -914,13 +914,11 @@ function browserOpen(
       { get, set },
       signal: AbortSignal,
     ): Promise<Result<RunnerBrowserConnection>> => {
-      const ctx = await get(context$);
-      signal.throwIfAborted();
-      if (ctx.kind === "error") {
-        return ctx;
+      const loaded = await set(loadContextAndView$, context$, view$, signal);
+      if (loaded.kind === "error") {
+        return loaded;
       }
-      const current = await get(view$);
-      signal.throwIfAborted();
+      const { ctx, view: current } = loaded;
       if (
         current?.window?.state === "active" &&
         current.window.instanceId === current.profile.instanceId &&
@@ -936,6 +934,7 @@ function browserOpen(
               input: ctx.input,
               profile: current.profile,
               window: current.window,
+              previousName: current.browser?.name,
               initial: false,
             },
             signal,
@@ -961,42 +960,39 @@ function browserOpen(
       signal.throwIfAborted();
       const view = await get(reconciledView$);
       signal.throwIfAborted();
-      const operation = await settleIncludingAbort(
-        (async (): Promise<Result<RunnerBrowserConnection>> => {
-          const provisioned = await set(
-            provisionBrowserInstance$,
-            {
-              owner: ctx.owner,
-              previous: view?.profile ?? null,
-              initialDisplay: ctx.input.initialDisplay,
-            },
-            signal,
-          );
-          signal.throwIfAborted();
-          if (provisioned.kind === "error") {
-            return provisioned;
-          }
-          const { profile, created } = provisioned.value;
-          const connected = await set(
-            connectBrowser$,
-            {
-              owner: ctx.owner,
-              input: ctx.input,
-              profile,
-              initial: created,
-              window:
-                view?.profile.instanceId === profile.instanceId
-                  ? view.window
-                  : null,
-            },
-            signal,
-          );
-          signal.throwIfAborted();
-          return connected ?? unavailable();
-        })(),
-      );
-      signal.throwIfAborted();
-      return operation.ok ? operation.value : errorResult(operation.error);
+      return await runProviderResult(signal, async () => {
+        const provisioned = await set(
+          provisionBrowserInstance$,
+          {
+            owner: ctx.owner,
+            previous: view?.profile ?? null,
+            initialDisplay: ctx.input.initialDisplay,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (provisioned.kind === "error") {
+          return provisioned;
+        }
+        const { profile, created } = provisioned.value;
+        const connected = await set(
+          connectBrowser$,
+          {
+            owner: ctx.owner,
+            input: ctx.input,
+            profile,
+            initial: created,
+            window:
+              view?.profile.instanceId === profile.instanceId
+                ? view.window
+                : null,
+            previousName: view?.browser?.name,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+        return connected ?? unavailable();
+      });
     },
   );
 }
@@ -1006,31 +1002,20 @@ function browserLease(
   view$: ReturnType<typeof browserView>,
 ) {
   return command(
-    async (
-      { get, set },
-      signal: AbortSignal,
-    ): Promise<Result<BrowserSession>> => {
-      const ctx = await get(context$);
-      signal.throwIfAborted();
-      if (ctx.kind === "error") {
-        return ctx;
+    async ({ set }, signal: AbortSignal): Promise<Result<BrowserSession>> => {
+      const loaded = await set(loadContextAndView$, context$, view$, signal);
+      if (loaded.kind === "error") {
+        return loaded;
       }
-      const view = await get(view$);
-      signal.throwIfAborted();
+      const { ctx, view } = loaded;
       if (!view?.window || !view.browser) {
         return missing();
       }
-      const window = view.window;
-      const health = await settleIncludingAbort(async () => {
-        if (!view.profile.providerSessionId) {
-          return null;
-        }
-        const session = await provider(
-          findBrowserUseSession(view.profile.providerSessionId, signal),
-          signal,
-        );
-        return session?.status === "active" &&
-          session.cdpUrl &&
+      const { window, browser } = view;
+      return await runProviderResult(signal, async () => {
+        const session = await findActiveBrowserSession(view.profile, signal);
+        const healthy =
+          isLiveBrowserSession(session) &&
           (await provider(
             browserUseWindowExists(
               browserUseNativeConnection(session),
@@ -1038,49 +1023,40 @@ function browserLease(
               signal,
             ),
             signal,
-          ))
-          ? session
-          : null;
-      });
-      signal.throwIfAborted();
-      if (!health.ok) {
-        return errorResult(health.error);
-      }
-      if (!health.value) {
-        await set(reconcileBrowsers$, ctx.owner, signal);
-        return unavailable();
-      }
-      const result = await set(
-        controlBrowserOwner$,
-        ctx.owner,
-        {
-          kind: "renew",
-          instanceId: view.profile.instanceId,
-          primaryWindowId: view.window.primaryWindowId,
-        },
-        signal,
-      );
-      if (result.outcome !== "accepted" || !result.window) {
-        return unavailable();
-      }
-      const browser = presentation(
-        view.browser,
-        view.profile,
-        {
-          ...view.window,
-          expiresAt: result.window.expiresAt,
-        },
-        health.value,
-        {
-          screenshotUrl: await set(
-            loadBrowserScreenshotUrl$,
-            ctx.owner,
+          ));
+        if (!healthy) {
+          await set(reconcileBrowsers$, ctx.owner, signal);
+          return unavailable();
+        }
+        const result = await set(
+          controlBrowserOwner$,
+          ctx.owner,
+          {
+            kind: "renew",
+            instanceId: view.profile.instanceId,
+            primaryWindowId: window.primaryWindowId,
+          },
+          signal,
+        );
+        if (result.outcome !== "accepted" || !result.window) {
+          return unavailable();
+        }
+        return {
+          kind: "ok",
+          value: await set(
+            presentBrowserWithScreenshot$,
+            {
+              owner: ctx.owner,
+              meta: browser,
+              profile: view.profile,
+              window: { ...window, expiresAt: result.window.expiresAt },
+              session,
+              includeLiveUrl: ctx.input.includeLiveUrl,
+            },
             signal,
           ),
-          includeLiveUrl: ctx.input.includeLiveUrl,
-        },
-      );
-      return { kind: "ok", value: browser };
+        };
+      });
     },
   );
 }
@@ -1097,17 +1073,13 @@ function browserRestart(context$: ReturnType<typeof browserContext>) {
       if (ctx.kind === "error") {
         return ctx;
       }
-      const result = await settleIncludingAbort(
-        provider(
+      return await runProviderResult(signal, async () => {
+        const stopped = await provider(
           set(stopBrowserForRestart$, ctx.owner, instanceId, signal),
           signal,
-        ),
-      );
-      signal.throwIfAborted();
-      if (!result.ok) {
-        return errorResult(result.error);
-      }
-      return result.value ? { kind: "ok", value: { ok: true } } : unavailable();
+        );
+        return stopped ? { kind: "ok", value: { ok: true } } : unavailable();
+      });
     },
   );
 }
@@ -1121,13 +1093,11 @@ function browserResize(
       { get, set },
       signal: AbortSignal,
     ): Promise<Result<BrowserSession>> => {
-      const ctx = await get(context$);
-      signal.throwIfAborted();
-      if (ctx.kind === "error") {
-        return ctx;
+      const loaded = await set(loadContextAndView$, context$, view$, signal);
+      if (loaded.kind === "error") {
+        return loaded;
       }
-      const view = await get(view$);
-      signal.throwIfAborted();
+      const { ctx, view } = loaded;
       if (
         !view?.window ||
         !view.browser ||
@@ -1139,75 +1109,67 @@ function browserResize(
         return unavailable();
       }
       const { window, browser } = view;
-      const providerSessionId = view.profile.providerSessionId;
       const aspectRatio = ctx.input.aspectRatio;
-      const operation = await settleIncludingAbort(
-        (async (): Promise<Result<BrowserSession>> => {
-          const session = await provider(
-            findBrowserUseSession(providerSessionId, signal),
+      return await runProviderResult(signal, async () => {
+        const session = await findActiveBrowserSession(view.profile, signal);
+        if (!isLiveBrowserSession(session)) {
+          return unavailable();
+        }
+        const height = Math.min(
+          BROWSER_MAX_SCREEN_HEIGHT,
+          Math.max(
+            BROWSER_MIN_SCREEN_HEIGHT,
+            Math.round(BROWSER_SCREEN_WIDTH / aspectRatio),
+          ),
+        );
+        await provider(
+          resizeBrowserUseSession(
+            session.cdpUrl,
+            BROWSER_SCREEN_WIDTH,
+            height,
+            window.primaryWindowId,
             signal,
-          );
-          if (!session || session.status !== "active" || !session.cdpUrl) {
-            return unavailable();
-          }
-          const height = Math.min(
-            BROWSER_MAX_SCREEN_HEIGHT,
-            Math.max(
-              BROWSER_MIN_SCREEN_HEIGHT,
-              Math.round(BROWSER_SCREEN_WIDTH / aspectRatio),
+          ),
+          signal,
+        );
+        const [currentWindow] = await get(db$)
+          .select({
+            ...browserChatWindowColumns(windows),
+            screenshotObjectKey: windows.screenshotObjectKey,
+            screenshotUrl: windows.screenshotUrl,
+          })
+          .from(windows)
+          .where(
+            and(
+              browserLifetime(ctx.owner, view.profile, window),
+              eq(windows.state, "active"),
+              gt(windows.expiresAt, nowDate()),
             ),
-          );
-          await provider(
-            resizeBrowserUseSession(
-              session.cdpUrl,
-              BROWSER_SCREEN_WIDTH,
-              height,
-              window.primaryWindowId,
-              signal,
-            ),
-            signal,
-          );
-          const [currentWindow] = await get(db$)
-            .select({
-              chatThreadId: windows.chatThreadId,
-              instanceId: windows.instanceId,
-              state: windows.state,
-              primaryWindowId: windows.primaryWindowId,
-              expiresAt: windows.expiresAt,
-            })
-            .from(windows)
-            .where(
-              and(
-                browserLifetime(ctx.owner, view.profile, window),
-                eq(windows.state, "active"),
-                gt(windows.expiresAt, nowDate()),
-              ),
-            )
-            .limit(1);
-          if (!currentWindow) {
-            return unavailable();
-          }
-          return {
-            kind: "ok",
-            value: presentation(
-              browser,
-              view.profile,
-              browserChatWindow(currentWindow),
-              session,
-              {
-                screenshotUrl: await set(
-                  loadBrowserScreenshotUrl$,
-                  ctx.owner,
-                  signal,
-                ),
-                includeLiveUrl: ctx.input.includeLiveUrl,
+          )
+          .limit(1);
+        if (!currentWindow) {
+          return unavailable();
+        }
+        return {
+          kind: "ok",
+          value: await set(
+            presentBrowserWithScreenshot$,
+            {
+              owner: ctx.owner,
+              meta: {
+                ...browser,
+                screenshotObjectKey: currentWindow.screenshotObjectKey,
+                screenshotUrl: currentWindow.screenshotUrl,
               },
-            ),
-          };
-        })(),
-      );
-      signal.throwIfAborted();
-      return operation.ok ? operation.value : errorResult(operation.error);
+              profile: view.profile,
+              window: browserChatWindow(currentWindow),
+              session,
+              includeLiveUrl: ctx.input.includeLiveUrl,
+            },
+            signal,
+          ),
+        };
+      });
     },
   );
 }
@@ -1283,58 +1245,49 @@ function browserClose(
 ) {
   return command(
     async (
-      { get, set },
+      { set },
       signal: AbortSignal,
     ): Promise<Result<Record<string, never>>> => {
-      const ctx = await get(context$);
-      signal.throwIfAborted();
-      if (ctx.kind === "error") {
-        return ctx;
+      const loaded = await set(loadContextAndView$, context$, view$, signal);
+      if (loaded.kind === "error") {
+        return loaded;
       }
-      const view = await get(view$);
-      signal.throwIfAborted();
+      const { ctx, view } = loaded;
       if (
-        view?.window &&
-        view.browser &&
-        view.profile.status === "active" &&
-        view.profile.providerSessionId
+        !view?.window ||
+        !view.browser ||
+        view.profile.status !== "active" ||
+        !view.profile.providerSessionId
       ) {
-        const { window, browser } = view;
-        const providerSessionId = view.profile.providerSessionId;
-        const operation = await settleIncludingAbort(
-          (async (): Promise<Result<Record<string, never>>> => {
-            const session = await provider(
-              findBrowserUseSession(providerSessionId, signal),
-              signal,
-            );
-            if (session && session.status === "active" && session.cdpUrl) {
-              const captured = await set(
-                saveBrowserSnapshot$,
-                {
-                  owner: ctx.owner,
-                  profile: view.profile,
-                  window,
-                  ...browserUseNativeConnection(session),
-                },
-                signal,
-              );
-              if (captured) {
-                await set(captureAndStoreBrowserScreenshot$, browser, {
-                  providerSessionId,
-                  window: {
-                    instanceId: view.profile.instanceId,
-                    primaryWindowId: window.primaryWindowId,
-                  },
-                });
-              }
-            }
-            return { kind: "ok", value: {} };
-          })(),
-        );
-        signal.throwIfAborted();
-        return operation.ok ? operation.value : errorResult(operation.error);
+        return { kind: "ok", value: {} };
       }
-      return { kind: "ok", value: {} };
+      const { window, browser } = view;
+      const providerSessionId = view.profile.providerSessionId;
+      return await runProviderResult(signal, async () => {
+        const session = await findActiveBrowserSession(view.profile, signal);
+        if (isLiveBrowserSession(session)) {
+          const captured = await set(
+            saveBrowserSnapshot$,
+            {
+              owner: ctx.owner,
+              profile: view.profile,
+              window,
+              ...browserUseNativeConnection(session),
+            },
+            signal,
+          );
+          if (captured) {
+            await set(captureAndStoreBrowserScreenshot$, browser, {
+              providerSessionId,
+              window: {
+                instanceId: view.profile.instanceId,
+                primaryWindowId: window.primaryWindowId,
+              },
+            });
+          }
+        }
+        return { kind: "ok", value: {} };
+      });
     },
   );
 }
@@ -1351,11 +1304,9 @@ export function createBrowserGraph(input$: BrowserInputNode) {
     if (result.kind === "error" || ctx.kind === "error" || !ctx.input.viewer) {
       return result;
     }
-    const viewer = await settleIncludingAbort(
-      set(confirmBrowserViewer$, ctx.owner, result.value, signal),
-    );
-    signal.throwIfAborted();
-    return viewer.ok ? viewer.value : errorResult(viewer.error);
+    return await runProviderResult(signal, async () => {
+      return await set(confirmBrowserViewer$, ctx.owner, result.value, signal);
+    });
   });
   return {
     present$: browserPresent(context$, view$),

@@ -2,7 +2,6 @@ import type { ConnectorCatalogSyncFailureCode } from "@okouai/api-contracts/cont
 
 export interface ConnectorCatalogSkillFailure {
   readonly code: ConnectorCatalogSyncFailureCode;
-  readonly cacheable: boolean;
 }
 
 export class ConnectorCatalogSkillError extends Error {

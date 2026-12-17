@@ -29,7 +29,6 @@ export interface UserErrorResponse {
 }
 
 type BankingConnectionRow = InferSelectModel<typeof bankingConnections>;
-type BankingConnectSessionRow = InferSelectModel<typeof bankingConnectSessions>;
 
 const PROVIDER = "finicity";
 
@@ -63,29 +62,6 @@ export const findBankingConnection$ = command(
   },
 );
 
-const latestSession$ = command(
-  async (
-    { get },
-    owner: BankingOwner,
-    connectionId: string,
-  ): Promise<BankingConnectSessionRow | null> => {
-    const db = get(db$);
-    const [session] = await db
-      .select()
-      .from(bankingConnectSessions)
-      .where(
-        and(
-          eq(bankingConnectSessions.orgId, owner.orgId),
-          eq(bankingConnectSessions.userId, owner.userId),
-          eq(bankingConnectSessions.connectionId, connectionId),
-        ),
-      )
-      .orderBy(desc(bankingConnectSessions.createdAt))
-      .limit(1);
-    return session ?? null;
-  },
-);
-
 export const bankingManagementStatusBody$ = command(
   async (
     { get, set },
@@ -98,7 +74,7 @@ export const bankingManagementStatusBody$ = command(
       return { connection: null, session: null, grant: null };
     }
 
-    const [accountRows, session, grantRows] = await Promise.all([
+    const [accountRows, sessionRows, grantRows] = await Promise.all([
       db
         .select()
         .from(bankingAccounts)
@@ -110,7 +86,18 @@ export const bankingManagementStatusBody$ = command(
             eq(bankingAccounts.enabled, true),
           ),
         ),
-      set(latestSession$, owner, connection.id),
+      db
+        .select()
+        .from(bankingConnectSessions)
+        .where(
+          and(
+            eq(bankingConnectSessions.orgId, owner.orgId),
+            eq(bankingConnectSessions.userId, owner.userId),
+            eq(bankingConnectSessions.connectionId, connection.id),
+          ),
+        )
+        .orderBy(desc(bankingConnectSessions.createdAt))
+        .limit(1),
       db
         .select()
         .from(bankingAgentEnablements)
@@ -123,6 +110,7 @@ export const bankingManagementStatusBody$ = command(
         )
         .limit(1),
     ]);
+    const session = sessionRows[0] ?? null;
 
     const accountIdByProviderId = new Map(
       accountRows.map((account) => {

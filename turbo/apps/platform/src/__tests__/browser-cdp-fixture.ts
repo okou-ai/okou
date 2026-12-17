@@ -43,6 +43,7 @@ export function mockBrowserCdp(
     readonly autoOpen?: boolean;
     readonly onConnecting?: (url: string, socket: { open(): void }) => void;
     readonly streaming?: boolean;
+    readonly maxContents?: { width: number; height: number };
     readonly announceNewTargets?: boolean;
     readonly targets?: readonly BrowserTarget[];
     readonly editors?: ReadonlyMap<string, HTMLTextAreaElement>;
@@ -169,6 +170,7 @@ export function mockBrowserCdp(
     sessionId?: string,
     rasterWidth?: number,
     frameNumber = 1,
+    timestamp = 2,
   ) {
     sessionId ??= [...capturing].reverse().find((id) => {
       return sessionTargets.get(id) === "example-page";
@@ -201,7 +203,7 @@ export function mockBrowserCdp(
         data,
         sessionId: frameNumber,
         metadata: {
-          timestamp: 2,
+          timestamp,
           offsetTop: 0,
           pageScaleFactor: 1,
           deviceWidth: viewport.width,
@@ -519,9 +521,10 @@ export function mockBrowserCdp(
       const size = object({ width: number(), height: number() }).parse(
         request.params,
       );
-      viewport.width = size.width;
-      viewport.height = size.height;
-      bitmap?.resize(size.width, size.height);
+      const limit = options.maxContents ?? size;
+      viewport.width = Math.min(size.width, limit.width);
+      viewport.height = Math.min(size.height, limit.height);
+      bitmap?.resize(viewport.width, viewport.height);
     }
     return { result: {} };
   }
@@ -877,12 +880,17 @@ export function mockBrowserCdp(
     });
     return {
       received: requested.promise,
-      release(data = "AAAA", frameNumber = 1, rasterWidth?: number) {
+      release(
+        data = "AAAA",
+        frameNumber = 1,
+        rasterWidth?: number,
+        timestamp = 2,
+      ) {
         if (!receivedSession) {
           throw new Error("No screencast request received for the held frame");
         }
         heldFrames.delete(key);
-        frame(data, receivedSession, rasterWidth, frameNumber);
+        frame(data, receivedSession, rasterWidth, frameNumber, timestamp);
         return receivedSession;
       },
     };
@@ -983,6 +991,9 @@ export function mockBrowserCdp(
     },
     openConnection() {
       socket.open(cdpUrl);
+    },
+    receiveMessage(message: string) {
+      socket.receive(cdpUrl, message);
     },
     failConnection() {
       socket.fail(cdpUrl);

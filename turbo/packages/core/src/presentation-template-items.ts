@@ -1,4 +1,7 @@
-import { presentationTemplateEmbedUrl } from "./official-template-preview-urls";
+import {
+  PRESENTATION_EMBED_ASSET_BASE,
+  presentationTemplateEmbedUrl,
+} from "./official-template-preview-urls";
 
 export interface PresentationTemplateItem {
   readonly slug: string;
@@ -1204,10 +1207,93 @@ const PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES = {
   vantage: [
     "https://static.vm0.io/vm0/artifact-templates/presentation/6d1aea99-3215-41b6-9994-6a4613d64524/vantage.png",
   ],
+  mediterranean: [
+    "https://static.vm0.io/vm0/artifact-templates/presentation/2e553ec4-5e92-447e-9bf9-bd42c8c04d33/mediterranean.png",
+  ],
 } as const satisfies Readonly<Record<string, readonly [string, ...string[]]>>;
+
+function fixedPresentationItem(
+  slug: Parameters<typeof presentationTemplateEmbedUrl>[0],
+  title: string,
+  token: string,
+  slideCount: number,
+  coverId: string,
+  cardId = coverId,
+): PresentationTemplateItem {
+  const previewImage = `${PRESENTATION_EMBED_ASSET_BASE}/${coverId}/${slug}.png`;
+  return {
+    slug,
+    title,
+    embedUrl: presentationTemplateEmbedUrl(slug),
+    previewImage,
+    previewImages: [previewImage],
+    cardPreviewImagesByTheme: {},
+    cardPreviewImage: `${PRESENTATION_EMBED_ASSET_BASE}/${cardId}/template-card-presentation-${slug}-480x270.jpg`,
+    slideCount,
+    colorSystemId: `color-system:${token}`,
+    templateId: `template:html-ppt-${slug}`,
+  };
+}
 
 export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateItem[] =
   [
+    fixedPresentationItem(
+      "chalkboard",
+      "Chalkboard",
+      "chalkboard",
+      8,
+      "4401c48a-6cc6-5955-a5ef-9e5d6c019741",
+      "3711f5c3-3b73-5017-b01b-acc3acf34366",
+    ),
+    fixedPresentationItem(
+      "cmf-fluted-glass",
+      "Fluted Glass",
+      "cmf-fluted-glass",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-cnc-chamfer",
+      "CNC Chamfer",
+      "cmf-cnc-chamfer",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-celadon-glaze",
+      "Celadon Glaze",
+      "cmf-celadon-glaze",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-liquid-metal",
+      "Liquid Metal",
+      "cmf-liquid-metal",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-anodized-aluminium",
+      "Anodized Aluminium",
+      "cmf-anodized-aluminium",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-smoked-titanium",
+      "Smoked Titanium",
+      "cmf-smoked-titanium",
+      8,
+      "cmf-v1",
+    ),
+    fixedPresentationItem(
+      "cmf-brushed-steel",
+      "Brushed Steel",
+      "cmf-brushed-steel",
+      8,
+      "cmf-v1",
+    ),
     {
       slug: "data-report-presentation",
       title: "Candy charts",
@@ -1226,6 +1312,101 @@ export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateIt
       colorSystemId: "color-system:prism",
       templateId: "template:html-ppt-data-report",
     },
+    {
+      slug: "mediterranean",
+      title: "Mediterranean",
+      embedUrl: presentationTemplateEmbedUrl("mediterranean"),
+      previewImage:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"][0],
+      cardPreviewImagesByTheme: {},
+      cardPreviewImage:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/46f5f6b9-1452-4aee-b52b-93274c12e3a8/template-card-presentation-mediterranean-riviera-iframe-viewport-480x270.jpg",
+      previewImages:
+        PRESENTATION_TEMPLATE_REFERENCE_PREVIEW_IMAGES["mediterranean"],
+      slideCount: 10,
+      colorSystemId: "color-system:riviera",
+      templateId: "template:html-ppt-mediterranean",
+    },
+    fixedPresentationItem(
+      "precision-minimal",
+      "Precision Minimal",
+      "precision-minimal",
+      8,
+      "f1c19c68-a2d3-4a6a-8fea-7abeb4918459",
+      "2c6a30d0-fea3-4d04-a3f2-61adc9de292d",
+    ),
+    fixedPresentationItem(
+      "bold-signal",
+      "Bold Signal",
+      "bold-signal",
+      8,
+      "98beb157-d1e4-4948-aced-516a7d615304",
+      "e65ac56e-e4bf-4022-ac87-a8eddb3b1968",
+    ),
+    fixedPresentationItem(
+      "editorial-luxury",
+      "Editorial Luxury",
+      "editorial-luxury",
+      8,
+      "3f01429b-4858-4ee2-a394-794f28575bc4",
+      "7f6b9e1a-bfe9-485c-9685-838c6dd0225f",
+    ),
+    fixedPresentationItem(
+      "ambient-tide",
+      "Ambient Tide",
+      "tide",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-soundings",
+      "Ambient Soundings",
+      "depth",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-air",
+      "Ambient Air",
+      "mesh",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-voile",
+      "Ambient Voile",
+      "silk",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-canopy",
+      "Ambient Canopy",
+      "leaf",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-borealis",
+      "Ambient Borealis",
+      "aurora",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-prism",
+      "Ambient Prism",
+      "prism",
+      8,
+      "in-motion-v1",
+    ),
+    fixedPresentationItem(
+      "ambient-groove",
+      "Ambient Groove",
+      "vinyl",
+      8,
+      "in-motion-v1",
+    ),
     {
       slug: "editorial-magazine-deck",
       title: "Paper magazine",

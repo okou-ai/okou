@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -36,11 +37,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -381,5 +384,56 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             TextRange(4),
             editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
         )
+    }
+
+    @Test
+    fun chatOptionsHeadingsAndRowsAlignAtSixteenDpInset() {
+        val app = compose.activity.application as DraftModelRootApplication
+        cleanupApplication = app
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-model") and isEnabled(), 8_000)
+
+        val settingsHeading = compose.activity.getString(R.string.chat_options_settings)
+        val heading =
+            compose.onNodeWithText(settingsHeading).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val modelRow =
+            compose
+                .onNodeWithTag("chat-options-model")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val modelLabel =
+            compose
+                .onNodeWithText(
+                    compose.activity.getString(R.string.chat_options_model),
+                    useUnmergedTree = true,
+                )
+                .getUnclippedBoundsInRoot()
+        // ChatOptionsHeading has 16dp start inset, matching ConnectorOptionRow's 16dp start padding
+        // before its 24dp leading icon + 12dp gap (= 52dp text start).
+        assertEquals(16.dp, heading.left - modelRow.left)
+        assertEquals(52.dp, modelLabel.left - modelRow.left)
+        assertTrue((modelRow.bottom - modelRow.top) >= 56.dp)
+    }
+
+    @Test
+    fun chatOptionsHidesConversationSettingsWhenNoSelectableModelIsAvailable() {
+        val app = compose.activity.application as DraftModelRootApplication
+        cleanupApplication = app
+        app.modelFixture.onlyAuto = true
+        app.modelFixture.selectAutoElsewhere()
+        app.contextGate.countDown()
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        compose.onNodeWithText("New chat").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-files") and isEnabled(), 8_000)
+        compose.waitUntilDoesNotExist(hasTestTag("chat-options-model"), 8_000)
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.chat_options_settings))
+            .assertDoesNotExist()
     }
 }

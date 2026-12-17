@@ -216,11 +216,7 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
           {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: execution.cliAgentType ?? "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? randomUUID(),
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           sandboxHeaders,
           [200],

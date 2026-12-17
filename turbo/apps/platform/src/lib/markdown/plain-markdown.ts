@@ -1,7 +1,8 @@
 import type { Root } from "hast";
 
 const INLINE_RICH_SYNTAX = /[\\`*_<>~&|{}]|\[|\]/u;
-const AUTOLINK = /(?:https?:\/\/|www\.)\S|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/iu;
+const URL_AUTOLINK = /(?:(?:https?|ftp):\/\/|www\.)\S/iu;
+const EMAIL_AUTOLINK = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/iu;
 const BLOCK_SYNTAX =
   /^ {0,3}(?:#{1,6}(?:[ \t]+|$)|>|[-+](?:[ \t]+|$)|\d{1,9}[.)](?:[ \t]+|$)|(?:=+|-+)[ \t]*$)/u;
 
@@ -20,7 +21,8 @@ export function createPlainMarkdownTree(
     source.includes("\r") ||
     INLINE_RICH_SYNTAX.test(source) ||
     (options.mathEnabled && source.includes("$$")) ||
-    AUTOLINK.test(source)
+    URL_AUTOLINK.test(source) ||
+    (source.includes("@") && EMAIL_AUTOLINK.test(source))
   ) {
     return null;
   }

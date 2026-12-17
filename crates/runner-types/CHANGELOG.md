@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.26.1](https://github.com/okou-ai/okou/compare/runner-types-v0.26.0...runner-types-v0.26.1) (2026-12-17)
+
+## [0.26.0](https://github.com/okou-ai/okou/compare/runner-types-v0.25.16...runner-types-v0.26.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.25.16](https://github.com/okou-ai/okou/compare/runner-types-v0.25.15...runner-types-v0.25.16) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.25.15](https://github.com/okou-ai/okou/compare/runner-types-v0.25.14...runner-types-v0.25.15) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.25.14](https://github.com/okou-ai/okou/compare/runner-types-v0.25.13...runner-types-v0.25.14) (2026-12-16)
+
+## [0.25.13](https://github.com/okou-ai/okou/compare/runner-types-v0.25.12...runner-types-v0.25.13) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.25.12](https://github.com/okou-ai/okou/compare/runner-types-v0.25.11...runner-types-v0.25.12) (2026-12-16)
+
+## [0.25.11](https://github.com/okou-ai/okou/compare/runner-types-v0.25.10...runner-types-v0.25.11) (2026-12-15)
+
+## [0.25.10](https://github.com/okou-ai/okou/compare/runner-types-v0.25.9...runner-types-v0.25.10) (2026-12-15)
+
+## [0.25.9](https://github.com/okou-ai/okou/compare/runner-types-v0.25.8...runner-types-v0.25.9) (2026-12-15)
+
+## [0.25.8](https://github.com/okou-ai/okou/compare/runner-types-v0.25.7...runner-types-v0.25.8) (2026-12-15)
+
+## [0.25.7](https://github.com/okou-ai/okou/compare/runner-types-v0.25.6...runner-types-v0.25.7) (2026-12-15)
+
+## [0.25.6](https://github.com/okou-ai/okou/compare/runner-types-v0.25.5...runner-types-v0.25.6) (2026-12-14)
+
+## [0.25.5](https://github.com/okou-ai/okou/compare/runner-types-v0.25.4...runner-types-v0.25.5) (2026-12-14)
+
 ## [0.25.4](https://github.com/okou-ai/okou/compare/runner-types-v0.25.3...runner-types-v0.25.4) (2026-12-13)
 
 ## [0.25.3](https://github.com/okou-ai/okou/compare/runner-types-v0.25.2...runner-types-v0.25.3) (2026-12-13)

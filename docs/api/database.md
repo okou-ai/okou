@@ -7,14 +7,14 @@ production retirement completion.
 
 ## Select the Matching Guidance
 
-- For schema changes, follow [migration workflows](../../.claude/skills/database-development/references/migrations.md)
-  and [DB migrations](../../turbo/packages/db/MIGRATIONS.md). Use Drizzle to generate
-  metadata; do not hand-edit journals or snapshots. Maintained numbered
+- For schema changes, follow [DB migrations](../../turbo/packages/db/MIGRATIONS.md).
+  Generate metadata with Drizzle. Never hand-edit journals or snapshots.
+  Use SQL migrations for database-only transforms. Maintained numbered
   external-data operators are self-contained and dry-run by default. Retire
   accepted one-time operators and their dedicated support; recover an exact Git
   revision only after revalidating targets, prerequisites and authorization.
   Preserve shipped SQL, generated metadata and permanent schema invariants.
-- For selections, decoding, or SQL rewrites, read [query contracts](../../.claude/skills/database-development/references/query-contracts.md).
+- For selections, decoding, or SQL rewrites, read [query contracts](query-contracts.md).
   TypeScript generics do not decode PostgreSQL results. Preserve nullability,
   precision, provenance, bindings, returned outcomes, and material query cost.
 - For reactive reads, commands, and graph ownership, read [API ccstate](api-ccstate.md).
@@ -170,7 +170,7 @@ Shared transaction logic becomes pure builders that return values, conditions,
 or SQL fragments, never functions that execute queries. Document the financial
 invariant, billing snapshot, or billing transaction-local setting that requires
 each remaining billing transaction. Follow
-[query contracts](../../.claude/skills/database-development/references/query-contracts.md)
+[query contracts](query-contracts.md)
 for SQL rewrites; do not add locks, retries, or timeouts to compensate for a
 changed transaction boundary.
 
@@ -337,6 +337,19 @@ exemption with its acquisition.
 The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
+
+## Chat Thread Writes
+
+Use `chatThreadMutation()` from `@okouai/db/operations/chat-thread-mutation`
+for every application write to `chat_threads`, including writes inside CTEs.
+List changes must publish events from the affected rows in the same statement.
+Use the runtime variant only for read markers and terminal timestamps. The
+delete variant calls the database function that finishes foreign key actions
+before reserving the event sequence. Keep that call inside the helper.
+
+`api/no-direct-chat-thread-write` checks Drizzle targets, SQL templates and
+standalone SQL in the API and DB packages. Review computed table names and
+cross-module SQL builders explicitly when the target depends on runtime data.
 
 ## Transaction Lint
 

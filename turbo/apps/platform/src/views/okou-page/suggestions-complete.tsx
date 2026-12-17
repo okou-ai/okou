@@ -1,9 +1,13 @@
 import type { CSSProperties } from "react";
-import { useSet } from "ccstate-react";
+import { ChevronDown, Sparkles } from "lucide-react";
+import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@okouai/ui";
 import { forYouCompleteIllustration } from "../../lib/for-you-artwork.ts";
-import { focusSuggestionTitleOnRef$ } from "../../signals/okou-page/agent-suggestion-session.ts";
+import {
+  focusSuggestionTitleOnRef$,
+  forYouReflection$,
+} from "../../signals/okou-page/agent-suggestion-session.ts";
 
 // Brand colours from the Okou palette: Dark Pink #ff96a9, Pink #ffc6e2, Dark
 // Blue #3363d3, Blue #82cffb and Orange #ffa500. Each burst draws its long rays
@@ -217,17 +221,40 @@ function FireworkSparkle({
   );
 }
 
+function ForYouReflection() {
+  const { t } = useTranslation();
+  const note = useLoadable(forYouReflection$);
+  if (note.state !== "hasData" || !note.data) {
+    return null;
+  }
+  return (
+    <details className="group mt-5 w-full max-w-128 pb-safe-offset-8">
+      <summary className="mx-auto flex w-fit list-none items-center gap-2 rounded-full bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <Sparkles aria-hidden className="size-4" />
+        {t(($) => {
+          return $.chat.agentSuggestions.homeCard.reflection;
+        })}
+        <ChevronDown
+          aria-hidden
+          className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <p className="mt-5 rounded-surface bg-card px-5 py-4 text-left text-sm leading-7 whitespace-pre-wrap wrap-anywhere text-foreground sm:px-7 sm:py-6">
+        {note.data.content}
+      </p>
+    </details>
+  );
+}
+
 export function SuggestionsComplete({
-  className,
   celebrate = true,
 }: {
-  readonly className?: string;
   readonly celebrate?: boolean;
 }) {
   const { t } = useTranslation();
   const focusTitle = useSet(focusSuggestionTitleOnRef$);
   return (
-    <div className={cn("flex flex-col items-center text-center", className)}>
+    <div className="absolute inset-x-4 top-58 mx-auto flex max-w-160 flex-col items-center pt-8 text-center sm:top-56 sm:pt-12">
       <div
         className={cn(
           "flex flex-col items-center",
@@ -268,6 +295,7 @@ export function SuggestionsComplete({
             return $.chat.agentSuggestions.homeCard.completeDescription;
           })}
         </p>
+        <ForYouReflection />
       </div>
     </div>
   );

@@ -456,7 +456,7 @@ ${formatRegistryListing(styles, "image styles")}`;
           return;
         }
 
-        await assertPaidToolEnabled("image-generation");
+        await assertPaidToolEnabled();
         if (options.visibility && !options.wait) {
           throw new Error(
             "--visibility requires --wait so sharing is applied after completion",

@@ -160,6 +160,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | The read-only command uses `OnSurface` text on `SurfaceContainerHigh`.                                                                                                                                                                                            |
 | [Video play badge](../features/artifacts-and-sharing.md#video-and-audio-playback)                             | Over video posters and their placeholders in the viewer, on inline video tiles, and on sent video attachment tiles, the circular badge uses `SecondaryContainer` at 92% opacity with an `OnSecondaryContainer` play glyph.                                        |
 | [Reply actions](../features/conversation.md#reply-actions)                                                    | Extra Small `IconButton` controls (`monitoring`, `content_copy`, `share`) and Credit usage `TextButton` in the reply action row use `OnSurfaceVariant` for resting content color instead of `LocalContentColor` / `Primary`.                                                    |
+| [Empty Inbox Project new chat row](../features/inbox.md#chat-and-project-rows)                                | Enabled `ListItem` uses `Primary` for its `edit_square` icon, label, and state layers on the default container surface. Disabled uses `ListItem` disabled content color (38% `OnSurface`). Independent keyboard focus keeps `OnSurface`. |
 | [Model usage chart series](../features/settings.md#model-usage)                                               | Twelve-color categorical chart palette with separate light (`#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`) and dark (`#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8`) tables for stacked bars and model swatches, verified ≥ 3:1 against `SurfaceContainerLow` and `SurfaceContainer` across all eight palettes. |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
@@ -218,8 +219,7 @@ group by `ListItemDefaults.SegmentedGap` (2dp), use
 corners, 4dp `CornerExtraSmall` inner corners, 16dp selected/pressed/focused,
 and 12dp hovered), and use `SurfaceContainerLow` for resting and disabled row
 containers (see [color exceptions](#color-exceptions)). Keep rows hosted inside
-a `SurfaceContainerLow` modal sheet (such as [connectors in
-chat](../features/connectors.md#connectors-in-chat)) as flat transparent
+a `SurfaceContainerLow` modal sheet as flat transparent
 `ListItem` rows.
 
 ### Workspace search directory entries
@@ -389,9 +389,15 @@ for its two-line variant.
 
 ## Menus, panels, and confirmation dialogs
 
-- `DropdownMenu` uses its default `SurfaceContainer`, 4dp corners, 3dp shadow,
-  and 8dp vertical padding. Use an Okou width of 244dp, reduced for narrow
-  windows with at least 12dp from each edge and 4dp from the anchor.
+- `DropdownMenu` / `WorkspaceMenu` uses `DropdownMenuPopup` with its default
+  `SurfaceContainer`, 4dp corners, 3dp shadow, and 8dp vertical padding. Use an
+  Okou width of 244dp, reduced for narrow windows with at least 12dp from each
+  edge and 4dp from the anchor. Scale and fade from the anchor-relative
+  transform origin using Material 3 `MotionScheme.standard()`, retain the last
+  items visually during exit without flashing disabled styling, drop touch,
+  focus, Back, and accessibility semantics immediately on dismissal so origin
+  focus restores without waiting for the exit, settle directly at zero animation
+  scale, and drop the popup immediately when its destination leaves `RESUMED`.
   `DropdownMenuItem` has a 48dp minimum height, `labelLarge`, 12dp
   horizontal padding, a 24dp icon and 12dp icon gap. Disabled text and icons
   use the default 38% `OnSurface`. Scroll a constrained menu internally.
@@ -563,17 +569,22 @@ status and actions together with the fields.
 ## Motion
 
 Use platform navigation, IME and system chooser motion, native component
-entry and exit, and the user's animation scale. Update background results,
+entry and exit, and the user's animation scale. `OkouTheme` configures Material
+components with `MotionScheme.standard()`. Update background results,
 progress values and same-size states in place. For a custom transition use
 the documented behavior at 1×. The design uses 150ms (Short3), 200ms
 (Short4) and 250ms (Medium1) from Material motion, as referenced by each
-custom case. Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
+custom case. The [voice hold reveal](../features/composer.md#voice-transitions)
+uses 400ms (Medium4) with fast-out-slow-in easing `(0.4, 0, 0.2, 1)`.
+Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
 `(0, 0, 0, 1)`, and accelerating exit is `(0.3, 0, 1, 1)`.
 
 Reverse from the current visible value. App-window resizing reflows directly.
 Animate an affected region's size when a user's action changes the layout.
-Use Compose size transitions for supporting-text height and panel substeps,
-anchoring the sheet bottom or centered panel as applicable. At zero animation
+Use Compose size transitions for supporting-text height, snackbars, and panel
+substeps: let the outer modal or host anchor the sheet bottom, centered dialog,
+or snackbar bottom while keeping animated content top-aligned inside its
+changing bounds. At zero animation
 scale, update directly and keep reading anchor, focus, tracking and static
 status. Indeterminate circular progress becomes a static three-quarter arc
 with the same bounds and accessibility status. Its default color is
@@ -582,35 +593,51 @@ of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 
 Primary page push and pop and secondary destinations that drill down or
-return use a 250ms horizontal shared-axis transition.
-On push, move the source 30dp toward start and bring the destination in from
-30dp toward end. Pop reverses those directions. Use standard easing for
-translation, accelerating fade-out for the first 90ms and decelerating
-fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
-return follows the same visual path from the current progress.
+return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
+transitions with a symmetric 250ms (`Medium1`) full-width opaque horizontal
+slide-over and 25% underlay parallax (`OkouMotion.Standard`). On push, slide
+the opaque entering destination across 100% of the viewport width from end to
+start with a subtle 16dp leading-edge shadow (peaking at 14% black and clearing
+cleanly at rest), while parallaxing the departing underlay 25% toward start
+under a subtle darkening scrim (0% to 12% black). Standard pop (including
+toolbar Back, programmatic pop, and edge-free 3-button Back) is the symmetric
+inverse: slide the opaque top page across 100% of the viewport width toward end
+(or from start on a non-prefix pop) with its 16dp leading-edge shadow fading
+cleanly at rest, while parallaxing the underlay across 25% of the viewport
+width (returning from 25% toward start to rest as the 12% darkening scrim
+lifts, or departing 25% toward end under the 12% darkening scrim on a
+non-prefix pop). Mirror start and end in RTL. When a pop interrupts an
+in-flight push, the already-parallaxed underlay returns smoothly from its
+current visible offset to rest without snapping.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
-destination input, accessibility focus and Back. Conversation Find uses the
-same 90ms exit and 160ms entry fades at a fixed horizontal position. Keyboard
-insets can reflow the pane during the fade. Window or pane resizing settles
-directly to the destination.
+destination input, accessibility focus and Back so exiting controls cannot be
+triggered during the transition. Window or pane resizing reflows directly in
+place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
-use standard easing to scale the current page from 100% to 90% and round its
-corners from 0dp to 24dp. Move the page away from the physical swipe edge.
-Limit the offset to half the width freed by scaling, less an 8dp gap, with
-a minimum of zero. When no swipe edge is supplied, move toward the logical
-end. Fade the black scrim over the source from 10% to transparent. Keep the
-page and source inside the same viewport. On cancel, reverse to the original
-position. On completion, keep the destination stationary and fade the
-departing page from its current geometry over 120–250ms, proportional to the
-remaining distance. Workspace Search uses its fade-through and toolbar
-geometry along the gesture, revealing live Home content. In-conversation Find
-results stay at a fixed horizontal position at 100% scale with unclipped corners, fading from
-100% to 55% opacity with standard easing as the gesture progresses. Cancel
-restores 100% opacity. Release fades from the current opacity to transparent
-over 120–250ms, proportional to the remaining distance.
+only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
+`SeekableTransitionState` predictive-back transition over the live `STARTED`
+source: track the opaque current page linearly 1:1 with the gesture progress
+across 100% of the viewport width away from the physical swipe edge (`EDGE_LEFT`
+slides right, `EDGE_RIGHT` slides left) with its 16dp leading-edge shadow
+fading cleanly as it exits, while parallaxing the live underlay linearly across
+25% of the viewport width in the matching swipe direction (`EDGE_LEFT` returns
+from 25% left to rest moving right, `EDGE_RIGHT` returns from 25% right to rest
+moving left) as its 12% darkening scrim lifts.
+Finish the predictive slide-over from the current progress on completion.
+Clip the page and underlay inside the owning viewport, and skip drawing the
+underlay and scrim at zero gesture progress until dragged. Edge-free Back
+(`EDGE_NONE`, such as 3-button Back presses with or without gesture progress)
+never enters predictive seek or mounts the underlay and always runs the
+standard 250ms full-width opaque slide-over pop on release. When a Back
+gesture starts while a previous page transition is still settling, skip the
+preview drag and complete Back directly on release. On cancel, rewind both the
+top page and the parallaxed underlay and restore the underlay scrim cleanly
+back to the original state.
+Workspace Search uses its fade-through and toolbar geometry along the gesture,
+revealing live Home content.
 
 ### In-place motion
 
@@ -629,23 +656,48 @@ use 200ms (Short4) with standard easing. Fade the viewer in over its stationary
 source while scaling from 98% to 100% about the center. On ordinary dismissal,
 reverse the same treatment over the restored source. Preserve the existing
 predictive Back treatment when a gesture owns the transition. Show the
-destination directly if its source pixels are unavailable.
+destination directly if its source is unavailable.
+
+For live same-chat title updates in the
+[conversation app bar](../features/conversation.md#transcript-and-app-bar) and
+mounted [chat list rows](../features/inbox.md#chat-and-project-rows), use a
+200ms (Short4) subtle vertical shared-axis crossfade: fade the outgoing title
+out over 75ms with accelerating easing while drifting upward up to 5dp (capped
+at one-third of line height), and fade the incoming title in over 150ms after a
+40ms delay with decelerating easing while drifting upward into place from the
+same offset. Snap container size immediately, clip to bounds only while
+animating, hide the outgoing title from accessibility, and settle directly on
+chat identity changes, window resize, or zero animation scale.
 
 Apply these transitions to draw layers and settle directly on resize or at zero
 animation scale. Use immediate switching between wide detail peers. Fading a
 new live pane can expose the background during loading, and retaining the old
 pane's pixels can obscure the newly selected destination.
 
+Anchored [workspace menus](#menus-panels-and-confirmation-dialogs) use Material 3
+`DropdownMenuPopup` with `MotionScheme.standard()` scale and fade around the
+anchor-relative transform origin, yielding touch, focus, Back, and accessibility
+immediately on dismissal. Anchored
+[composer suggestion popups](../features/composer.md#candidate-presentation)
+(`/` workflows and `@` mentions) share one non-focusable popup host that
+animates over 150ms (`Short3`) with decelerating entry and accelerating exit:
+fade between 0% and 100%, scale between 96% and 100% about the bottom center,
+and lift 6dp into resting position within the 8dp composer gap. Query updates
+and `/` ↔ `@` switches replace rows in place without overlapping popups;
+dismissal retains the last rows visually without touch or accessibility
+semantics, reverses cleanly if reopened mid-exit, settles directly at zero
+animation scale, and drops immediately when the destination leaves `RESUMED`.
+
 ### Adaptive panel transitions
 
-Within a `SettingsSheet`, a child level and its parent use
-`WorkspacePageMotion.Compact`. Supply the actual hierarchy as
-`navigationDepth`. A depth increase pushes the source 20dp toward start and
-brings the destination in from 20dp toward end. A depth decrease reverses
-those directions. At 1×, run the horizontal shared-axis transition over
-200ms (Short4) with standard translation easing `(0.2, 0, 0, 1)`, 72ms of
-accelerating fade-out, and 128ms of decelerating fade-in. Mirror in RTL and
-reverse an interrupted return from the current progress.
+Within a `SettingsSheet`, a child level and its parent use Compose
+`AnimatedContent` for a compact horizontal shared-axis transition driven by
+`pageDepth`. A depth increase pushes the source 20dp toward start and brings
+the destination in from 20dp toward end. A depth decrease reverses those
+directions. At 1×, run the horizontal shared-axis transition over 200ms (Short4)
+with standard translation easing `(0.2, 0, 0, 1)`, 72ms of accelerating
+fade-out, and 128ms of decelerating fade-in. Mirror in RTL and reverse an
+interrupted return from the current progress.
 
 Only the active level receives touch, keyboard focus, accessibility actions,
 and Snackbar feedback during the transition. Keep the footer with that
@@ -654,27 +706,26 @@ accessibility semantics. In sheets and centered dialogs, align a heading
 without Back to the 16dp panel start inset. Keep a 48dp minimum header row
 height at each depth so a one-line heading and body keep their vertical
 alignment. When Back appears or disappears, move and fade the whole header
-row with the body. When both levels show Back, keep it stationary and
-transition the heading text. Keep the short-window full-screen Back visible
-during the transition. If the header must scroll with the content to keep
-controls reachable, replace the header and body in place.
+row with the body, clipping at the outer sheet or dialog surface rather than
+the 16dp start inset. When both levels show Back, keep it stationary and
+clip the transitioning heading text within its title slot beside Back. Keep
+the short-window full-screen Back visible during the transition. If the
+header must scroll with the content to keep controls reachable, replace the
+header and body in place.
 
-On Android 14 and later, a system Back gesture from a Chat Options or batch
-mail review child moves the body up to 20dp toward the logical end and fades
-it from 100% to 55% opacity using standard easing. Clip the motion and the
-retained parent preview to the body viewport. Fill missing preview pixels
-with the panel surface. Keep the panel frame, title and pinned footer steady
-during the drag. Fade the Back icon in its fixed slot when the parent has no
-Back icon, and keep full-screen Back visible. Cancellation restores the
-current body and icon from the dragged position. On release, reveal the live
-parent and finish the compact pop from the same position and opacity over
-120–200ms, proportional to the remaining distance. A scrolling header and
-zero animation scale settle directly.
+System Back from a child level runs the compact pop transition on completion;
+root-level Back delegates to native `ModalBottomSheet` or `Dialog` dismissal,
+including native sheet predictive-back scaling on Android 14 and later.
 
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a
 single level. For either kind of change, use `animateSize = true` to animate
-necessary height changes, anchored to the sheet bottom or the dialog center.
+necessary height changes: keep the inner header and body top-aligned while
+the outer `ModalBottomSheet` anchors the sheet bottom and `Dialog` centers
+the card. When `animateSize = true` without a pinned footer, let the outer
+animated container clip departing body content vertically instead of clipping
+it to the shorter target height on frame 1; keep body viewport clipping when
+a pinned footer, full-screen layout, or non-animated size snap is active.
 The full-screen panel keeps its window bounds. At zero animation scale,
 settle both content and height immediately.
 
@@ -695,6 +746,11 @@ buttons). Use 16dp on compact inline text actions and for Project group-header
 collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
+Monochrome model provider and image vendor brand marks (`Okou`, `OpenAI`,
+`Anthropic`, `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`, `FLUX`) follow the
+same single-color tinting rule via `LocalContentColor` with decorative
+semantics—20dp inside model picker rows and 16dp beside Model accounts section
+headings.
 
 | Use                                                                            | Symbol                                                                                       |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |

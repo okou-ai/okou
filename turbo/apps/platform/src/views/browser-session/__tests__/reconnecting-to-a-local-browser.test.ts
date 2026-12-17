@@ -173,7 +173,7 @@ test("browser-automatic-recovery-039 Authorization denial during recovery remove
       expect.objectContaining({
         context: expect.objectContaining({
           contexts: expect.objectContaining({
-            browser_recovery: { outcome: "terminal" },
+            browser_recovery: { outcome: "terminal", phase: "acquisition" },
           }),
         }),
       }),

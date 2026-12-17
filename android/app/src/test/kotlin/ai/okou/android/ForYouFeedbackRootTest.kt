@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -51,7 +52,7 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_feedback)).performScrollTo().performClick()
         val reason = compose.onNodeWithText(label(R.string.for_you_feedback_dismiss))
-        val cancel = compose.onNodeWithText(label(R.string.settings_cancel))
+        val cancel = compose.onNodeWithText(label(UiR.string.settings_cancel))
         val progress =
             compose.onNodeWithContentDescription(label(R.string.for_you_action_processing))
         reason.performScrollTo().assertIsDisplayed()
@@ -88,7 +89,7 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_feedback)).performScrollTo().performClick()
         val reason = compose.onNodeWithText(label(R.string.for_you_feedback_dismiss))
-        val cancel = compose.onNodeWithText(label(R.string.settings_cancel))
+        val cancel = compose.onNodeWithText(label(UiR.string.settings_cancel))
         reason.performScrollTo().assertIsDisplayed()
         val cancelBounds =
             if (keepCancelFixed) cancel.assertIsDisplayed().getUnclippedBoundsInRoot() else null

@@ -11,9 +11,18 @@ import type { HostedSiteVisibility } from "@okouai/api-contracts/contracts/hoste
 import {
   checkHostedSiteAccess$,
   readHostedSitePolicy$,
+  resolveSitePolicyRow,
+  sitePolicyColumns,
   prepareHostedSiteVisibility$,
 } from "./hosted-site-access.service";
-import { siteArtifactIdentityPredicate } from "./hosted-site-artifact.service";
+import {
+  hostedSiteDirectArtifact,
+  hostedSiteDirectArtifactJoin,
+  hostedSitePresentationArtifact,
+  hostedSitePresentationArtifactJoin,
+  siteArtifactIdentityPredicate,
+} from "./hosted-site-artifact.service";
+import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
 import { command } from "ccstate";
 import {
   hostedSiteAssetNameError,
@@ -53,6 +62,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import { env } from "../../lib/env";
 import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
 import {
@@ -61,6 +71,7 @@ import {
 } from "../../lib/hosted-publication";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
   zodDriverValueDecoder,
@@ -78,7 +89,7 @@ import {
 import { nowDate } from "../../lib/time";
 import {
   ArtifactDeliveryAliasConflict,
-  registerLegacyHostedSite$,
+  registerArtifactDelivery$,
 } from "./artifact-delivery.service";
 import {
   readHostedPointerPublication$,
@@ -92,7 +103,6 @@ import {
   storedObject,
 } from "./hosted-site-publication-migration.service";
 import { upsertHostedSiteArtifact$ } from "./artifact-catalog.service";
-import { artifacts } from "@okouai/db/schema/artifact";
 import { artifactContentEdits } from "@okouai/db/schema/artifact-share";
 import {
   completeHostedPreview$,
@@ -172,11 +182,13 @@ export const readHostedSiteDeliveryPolicy$ = command(
     const db = get(db$);
     const [owned] = await db
       .select({
+        site: hostedSites,
         prefix: hostedDeployments.r2Prefix,
         activeDeploymentId: hostedSites.activeDeploymentId,
         currentPublicSlug: hostedSites.publicSlug,
         orgId: hostedDeployments.orgId,
         siteOrgId: hostedSites.orgId,
+        ...sitePolicyColumns(),
         identity: sql`jsonb_build_object(
           'deploymentId', ${hostedDeployments.manifest}->'deploymentId',
           'siteId', ${hostedDeployments.manifest}->'siteId',
@@ -197,6 +209,18 @@ export const readHostedSiteDeliveryPolicy$ = command(
       })
       .from(hostedDeployments)
       .innerJoin(hostedSites, eq(hostedSites.id, hostedDeployments.siteId))
+      .leftJoin(
+        presentationArtifacts,
+        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
+      )
+      .leftJoin(
+        hostedSiteDirectArtifact,
+        hostedSiteDirectArtifactJoin({ activeOnly: true }),
+      )
+      .leftJoin(
+        hostedSitePresentationArtifact,
+        hostedSitePresentationArtifactJoin({ activeOnly: true }),
+      )
       .where(
         and(
           eq(hostedDeployments.id, args.deploymentId),
@@ -231,6 +255,16 @@ export const readHostedSiteDeliveryPolicy$ = command(
           owned.activeDeploymentId === args.deploymentId));
     if (!valid) {
       return null;
+    }
+    const resolved = resolveSitePolicyRow(owned);
+    if (resolved.artifactId || owned.site.activeDeploymentId !== null) {
+      return {
+        site: resolved.site,
+        artifactId: resolved.artifactId,
+        visibility: resolved.visibility,
+        revision: resolved.revision,
+        bannerTitle: resolved.bannerTitle,
+      };
     }
     return set(readHostedSitePolicy$, args.siteId, signal);
   },
@@ -410,9 +444,19 @@ const resolveHostedDeploymentForCompletion$ = command(
     signal: AbortSignal,
   ): Promise<CompleteDeploymentLookupResult> => {
     const db = get(db$);
-    const [privateDeployment] = await db
-      .select()
+    const [privateRow] = await db
+      .select({
+        deployment: privateHostedDeployments,
+        siteId: hostedSites.id,
+      })
       .from(privateHostedDeployments)
+      .leftJoin(
+        hostedSites,
+        and(
+          eq(hostedSites.id, privateHostedDeployments.siteId),
+          isNull(hostedSites.deletedAt),
+        ),
+      )
       .where(
         and(
           eq(privateHostedDeployments.id, args.deploymentId),
@@ -422,27 +466,16 @@ const resolveHostedDeploymentForCompletion$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (privateDeployment) {
-      if (privateDeployment.manifest.access !== "owner-private-v1") {
+    if (privateRow) {
+      if (privateRow.deployment.manifest.access !== "owner-private-v1") {
         throw new Error(
           "Private hosted deployment has an invalid access policy",
         );
       }
-      const [site] = await db
-        .select()
-        .from(hostedSites)
-        .where(
-          and(
-            eq(hostedSites.id, privateDeployment.siteId),
-            isNull(hostedSites.deletedAt),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!site) {
+      if (!privateRow.siteId) {
         return { status: "not_found", message: "Hosted deployment not found" };
       }
-      return { status: "ok", deployment: privateDeployment };
+      return { status: "ok", deployment: privateRow.deployment };
     }
     const [ownedDeployment] = await db
       .select({
@@ -553,35 +586,22 @@ function validateFiles(
   return null;
 }
 
-function hostedSiteArtifactArgs(
-  deployment: HostedDeploymentRow,
-  publicSlug: string,
-) {
-  const artifactKind = deployment.manifest.artifactKind ?? "hosted-site";
-  return {
-    runId: deployment.runId,
-    userId: deployment.userId,
-    orgId: deployment.orgId,
-    artifactKind,
-    siteId: deployment.siteId,
-    deploymentId: deployment.id,
-    deploymentVersion: legacyHostedDeploymentVersion(deployment.manifest),
-    immutableContent: deployment.manifest.immutableContent === true,
-    site: deployment.manifest.site ?? deployment.manifest.publicSlug,
-    title: deployment.manifest.title,
-    publicSlug,
-    aliasUrl: deployment.manifest.access
-      ? undefined
-      : hostedLinkOrigin(rowLinkLayout(deployment), publicSlug),
-    access: deployment.manifest.access,
-    url: deployment.artifactUrl ?? deployment.url,
-    fileCount: deployment.fileCount,
-    sizeBytes: deployment.sizeBytes,
-    entrypoint: deployment.entrypoint,
-    spaFallback: deployment.spaFallback,
-    layout: rowLinkLayout(deployment),
-  };
+function deploymentTableFor(deployment: Pick<HostedDeploymentRow, "manifest">) {
+  return deployment.manifest.access
+    ? privateHostedDeployments
+    : hostedDeployments;
 }
+
+function deploymentVersionSql(
+  table: typeof hostedDeployments | typeof privateHostedDeployments,
+) {
+  return sql`(${table.manifest}->>'deploymentVersion')::integer`;
+}
+
+const HOSTED_SITE_NOT_FOUND = {
+  status: "not_found",
+  message: "Hosted site not found",
+} as const;
 
 const createHostedSiteDeployment$ = command(
   async (
@@ -620,10 +640,9 @@ const createHostedSiteDeployment$ = command(
             : privateHostedDeployments;
         const [row] = await readDb
           .select({
-            version:
-              sql`max((${table.manifest}->>'deploymentVersion')::integer)`.mapWith(
-                nullableDriverValueDecoder(pgIntegerDecoder),
-              ),
+            version: sql`max(${deploymentVersionSql(table)})`.mapWith(
+              nullableDriverValueDecoder(pgIntegerDecoder),
+            ),
           })
           .from(table)
           .where(eq(table.siteId, query.siteId));
@@ -726,7 +745,6 @@ const prepareHostedFiles$ = command(
           bucket,
           key,
           file.contentType,
-          true,
           args.editSiteId
             ? {
                 contentLength: file.size,
@@ -874,31 +892,6 @@ export const prepareHostedSiteDeployment$ = command(
   },
 );
 
-const firstMissingHostedDeploymentPath$ = command(
-  async (
-    { get },
-    args: {
-      readonly bucket: string;
-      readonly deployment: HostedDeploymentRow;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    for (const file of Object.values(args.deployment.manifest.files)) {
-      const exists = await get(
-        hostedSitesS3ObjectExists(
-          args.bucket,
-          fileKey(args.deployment.r2Prefix, file.path),
-        ),
-      );
-      signal.throwIfAborted();
-      if (!exists) {
-        return file.path;
-      }
-    }
-    return null;
-  },
-);
-
 function activeSitePointerForDeployment(
   deployment: HostedDeploymentRow,
   manifestKey: string,
@@ -1011,9 +1004,7 @@ const commitHostedSiteDeployment$ = command(
   ): Promise<HostedSitePromotion | undefined> => {
     const db = get(db$);
     const writeDb = set(writeDb$);
-    const deploymentTable = args.deployment.manifest.access
-      ? privateHostedDeployments
-      : hostedDeployments;
+    const deploymentTable = deploymentTableFor(args.deployment);
     const readyIds =
       published && published.deploymentId !== args.deployment.id
         ? [args.deployment.id, published.deploymentId]
@@ -1039,10 +1030,9 @@ const commitHostedSiteDeployment$ = command(
     );
     const activeBinding = db
       .select({
-        version:
-          sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-            nullableDriverValueDecoder(pgIntegerDecoder),
-          ),
+        version: deploymentVersionSql(hostedDeployments).mapWith(
+          nullableDriverValueDecoder(pgIntegerDecoder),
+        ),
       })
       .from(hostedDeployments)
       .where(
@@ -1172,7 +1162,7 @@ const commitHostedContentEdit$ = command(
         )
         .returning({ id: artifacts.id }),
     );
-    const [receipt] = await db
+    const receipt = await db
       .with(bound, ready, catalog)
       .update(artifactContentEdits)
       .set({ committedAt: args.readyAt })
@@ -1182,10 +1172,9 @@ const commitHostedContentEdit$ = command(
           eq(artifactContentEdits.targetId, deployment.id),
           exists(db.select().from(catalog)),
         ),
-      )
-      .returning({ id: artifactContentEdits.id });
+      );
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       throw new ArtifactDeliveryAliasConflict("Content or edit access changed");
     }
   },
@@ -1193,24 +1182,20 @@ const commitHostedContentEdit$ = command(
 
 const readBindingVersion$ = command(
   async ({ get }, site: HostedSiteRow, signal: AbortSignal) => {
-    const db = get(db$);
-    let activeDeploymentVersion: number | null = null;
-    if (site.activeDeploymentId !== null) {
-      const [active] = await db
-        .select({
-          version:
-            sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-              nullableDriverValueDecoder(pgIntegerDecoder),
-            ),
-        })
-        .from(hostedDeployments)
-        .where(activeHostedBindingCondition(site.activeDeploymentId, site.id))
-        .limit(1);
-      signal.throwIfAborted();
-      activeDeploymentVersion = activeHostedBindingVersion(active);
+    if (site.activeDeploymentId === null) {
+      return null;
     }
+    const [active] = await get(db$)
+      .select({
+        version: deploymentVersionSql(hostedDeployments).mapWith(
+          nullableDriverValueDecoder(pgIntegerDecoder),
+        ),
+      })
+      .from(hostedDeployments)
+      .where(activeHostedBindingCondition(site.activeDeploymentId, site.id))
+      .limit(1);
     signal.throwIfAborted();
-    return activeDeploymentVersion;
+    return activeHostedBindingVersion(active);
   },
 );
 
@@ -1262,9 +1247,7 @@ const bindHostedSiteDeployment$ = command(
       .limit(1);
     signal.throwIfAborted();
     const site = ownedHostedBindingSite(ownedSite, args.deployment);
-    const deploymentTable = args.deployment.manifest.access
-      ? privateHostedDeployments
-      : hostedDeployments;
+    const deploymentTable = deploymentTableFor(args.deployment);
     const [current] = await db
       .select({ status: deploymentTable.status })
       .from(deploymentTable)
@@ -1366,83 +1349,6 @@ const bindHostedSiteDeployment$ = command(
   },
 );
 
-const publishHostedSiteManifest$ = command(
-  async (
-    { get, set },
-    deployment: HostedDeploymentRow,
-    bucket: string,
-    signal: AbortSignal,
-  ) => {
-    if (deployment.manifest.access === "owner-private-v1") {
-      await set(collectHostedSiteDependencies$, deployment, bucket, signal);
-      signal.throwIfAborted();
-    }
-    const manifestKey = `${deployment.r2Prefix}/manifest.json`;
-    await get(
-      putHostedSitesS3Object(
-        bucket,
-        manifestKey,
-        JSON.stringify(
-          hostedSiteDeliveryManifest(deployment.manifest),
-          null,
-          2,
-        ),
-        "application/json",
-      ),
-    );
-    signal.throwIfAborted();
-
-    return manifestKey;
-  },
-);
-
-const publishHostedSiteDeploymentPointers$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly bucket: string;
-      readonly deployment: HostedDeploymentRow;
-      readonly orgId: string;
-      readonly pointer: HostedSitePointer;
-      readonly previewUrl?: string;
-      readonly edit?: HostedContentEdit;
-      readonly readyAt: Date;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { deployment, pointer } = args;
-    if (
-      legacyHostedDeploymentVersion(deployment.manifest) !== null &&
-      !deployment.manifest.access
-    ) {
-      const pointerKey = immutableDeploymentPointerKey(
-        rowLinkLayout(deployment),
-        deployment.id,
-      );
-      await get(
-        putHostedSitesS3Object(
-          args.bucket,
-          pointerKey,
-          JSON.stringify(pointer),
-          "application/json",
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      await set(
-        registerLegacyHostedSite$,
-        {
-          alias: `dpl-${deployment.id}`,
-          layout: rowLinkLayout(deployment),
-          pointerKey,
-        },
-        signal,
-      );
-    }
-    return await set(bindHostedSiteDeployment$, args, signal);
-  },
-);
-
 function completedHostedSiteResponse(
   deployment: HostedDeploymentRow,
   promotion: HostedSitePromotion,
@@ -1471,47 +1377,87 @@ function completedHostedSiteResponse(
   };
 }
 
-const recordCompletedHostedSiteArtifact$ = command(
+const publishAndPromoteHostedDeployment$ = command(
   async (
-    { set },
+    { get, set },
     args: {
+      readonly bucket: string;
       readonly deployment: HostedDeploymentRow;
-      readonly publicSlug: string;
-      readonly preview: { readonly url: string } | undefined;
+      readonly orgId: string;
+      readonly edit?: HostedContentEdit;
+      readonly previewUrl?: string;
     },
     signal: AbortSignal,
-  ): Promise<void> => {
-    const artifactArgs = hostedSiteArtifactArgs(
-      args.deployment,
-      args.publicSlug,
-    );
-    await set(
-      upsertHostedSiteArtifact$,
-      {
-        siteId: artifactArgs.siteId,
-        orgId: artifactArgs.orgId,
-        userId: artifactArgs.userId,
-        kind:
-          artifactArgs.artifactKind === "presentation-html"
-            ? "presentation"
-            : "hosted-site",
-        title: artifactArgs.title ?? artifactArgs.site,
-        sourceUrl: artifactArgs.url,
-        aliasUrl: artifactArgs.aliasUrl ?? null,
-        thumbnail: args.preview ? { url: args.preview.url } : null,
-        visibility: args.deployment.manifest.visibility,
-        runId: artifactArgs.runId,
-        createdAt: args.deployment.createdAt,
-      },
-      signal,
+  ): Promise<HostedSitePromotion> => {
+    const { bucket, deployment } = args;
+    if (deployment.manifest.access === "owner-private-v1") {
+      await set(collectHostedSiteDependencies$, deployment, bucket, signal);
+      signal.throwIfAborted();
+    }
+    const manifestKey = `${deployment.r2Prefix}/manifest.json`;
+    await get(
+      putHostedSitesS3Object(
+        bucket,
+        manifestKey,
+        JSON.stringify(
+          hostedSiteDeliveryManifest(deployment.manifest),
+          null,
+          2,
+        ),
+        "application/json",
+      ),
     );
     signal.throwIfAborted();
+
+    const readyAt = nowDate();
+    const pointer = activeSitePointerForDeployment(
+      deployment,
+      manifestKey,
+      readyAt,
+    );
+    if (
+      legacyHostedDeploymentVersion(deployment.manifest) !== null &&
+      !deployment.manifest.access
+    ) {
+      const layout = rowLinkLayout(deployment);
+      const pointerKey = immutableDeploymentPointerKey(layout, deployment.id);
+      await get(
+        putHostedSitesS3Object(
+          bucket,
+          pointerKey,
+          JSON.stringify(pointer),
+          "application/json",
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+      await set(
+        registerArtifactDelivery$,
+        {
+          alias: `dpl-${deployment.id}`,
+          targetKind: "html",
+          record: {
+            version: 1,
+            kind: "legacy-site",
+            audience: "public",
+            publicBrand: linkLayoutSegment(layout),
+            pointerKey,
+          },
+        },
+        signal,
+      );
+    }
+    return await set(
+      bindHostedSiteDeployment$,
+      { ...args, pointer, readyAt },
+      signal,
+    );
   },
 );
 
 export const completeHostedSiteDeployment$ = command(
   async (
-    { set },
+    { get, set },
     args: CompleteDeploymentArgs,
     signal: AbortSignal,
   ): Promise<CompleteDeploymentResult> => {
@@ -1538,21 +1484,21 @@ export const completeHostedSiteDeployment$ = command(
       };
     }
 
-    const missingPath = await set(
-      firstMissingHostedDeploymentPath$,
-      {
-        bucket: hostedR2.config.bucket,
-        deployment,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    if (missingPath) {
-      return {
-        status: "bad_request",
-        message: `Hosted deployment file was not uploaded: ${missingPath}`,
-      };
+    const bucket = hostedR2.config.bucket;
+    for (const file of Object.values(deployment.manifest.files)) {
+      const exists = await get(
+        hostedSitesS3ObjectExists(
+          bucket,
+          fileKey(deployment.r2Prefix, file.path),
+        ),
+      );
+      signal.throwIfAborted();
+      if (!exists) {
+        return {
+          status: "bad_request",
+          message: `Hosted deployment file was not uploaded: ${file.path}`,
+        };
+      }
     }
 
     const preview = deployment.manifest.preview
@@ -1572,32 +1518,15 @@ export const completeHostedSiteDeployment$ = command(
       return preview;
     }
 
-    const manifestKey = await set(
-      publishHostedSiteManifest$,
-      deployment,
-      hostedR2.config.bucket,
-      signal,
-    );
-    signal.throwIfAborted();
-
-    const readyAt = nowDate();
-    const pointer = activeSitePointerForDeployment(
-      deployment,
-      manifestKey,
-      readyAt,
-    );
-
     const promoted = await settle(
       set(
-        publishHostedSiteDeploymentPointers$,
+        publishAndPromoteHostedDeployment$,
         {
-          bucket: hostedR2.config.bucket,
+          bucket,
           deployment,
           orgId: args.orgId,
-          pointer,
           edit: args.edit,
           previewUrl: preview?.url,
-          readyAt,
         },
         signal,
       ),
@@ -1607,9 +1536,7 @@ export const completeHostedSiteDeployment$ = command(
       if (!(promoted.error instanceof ArtifactDeliveryAliasConflict)) {
         throw promoted.error;
       }
-      const deploymentTable = deployment.manifest.access
-        ? privateHostedDeployments
-        : hostedDeployments;
+      const deploymentTable = deploymentTableFor(deployment);
       await writeDb
         .update(deploymentTable)
         .set({
@@ -1630,11 +1557,30 @@ export const completeHostedSiteDeployment$ = command(
     signal.throwIfAborted();
 
     if (!args.edit) {
+      const { manifest } = deployment;
       await set(
-        recordCompletedHostedSiteArtifact$,
-        { deployment, publicSlug: promotion.publicSlug, preview },
+        upsertHostedSiteArtifact$,
+        {
+          siteId: deployment.siteId,
+          orgId: deployment.orgId,
+          userId: deployment.userId,
+          kind:
+            manifest.artifactKind === "presentation-html"
+              ? "presentation"
+              : "hosted-site",
+          title: manifest.title ?? manifest.site ?? manifest.publicSlug,
+          sourceUrl: deployment.artifactUrl ?? deployment.url,
+          aliasUrl: manifest.access
+            ? null
+            : hostedLinkOrigin(rowLinkLayout(deployment), promotion.publicSlug),
+          thumbnail: preview ? { url: preview.url } : null,
+          visibility: manifest.visibility,
+          runId: deployment.runId,
+          createdAt: deployment.createdAt,
+        },
         signal,
       );
+      signal.throwIfAborted();
     }
     return completedHostedSiteResponse(deployment, promotion, preview);
   },
@@ -1698,10 +1644,38 @@ const loadAliasedHostedSiteFilesTarget$ = command(
     args: GetHostedSiteFilesArgs,
     signal: AbortSignal,
   ): Promise<HostedSiteFilesTargetResult> => {
-    const db = get(db$);
-    const [site] = await db
-      .select()
+    const anyPublicDeployment = alias(
+      hostedDeployments,
+      "any_public_deployment",
+    );
+    const [row] = await get(db$)
+      .select({
+        site: hostedSites,
+        deployment: hostedDeployments,
+        hasPublicDeployment:
+          args.version === undefined
+            ? exists(
+                new QueryBuilder()
+                  .select({ one: sql`1` })
+                  .from(anyPublicDeployment)
+                  .where(eq(anyPublicDeployment.siteId, hostedSites.id)),
+              )
+            : sql`false`.mapWith(pgBooleanDecoder),
+      })
       .from(hostedSites)
+      .leftJoin(
+        hostedDeployments,
+        and(
+          eq(hostedDeployments.siteId, hostedSites.id),
+          args.version === undefined
+            ? eq(hostedDeployments.id, hostedSites.activeDeploymentId)
+            : eq(deploymentVersionSql(hostedDeployments), args.version),
+          or(
+            eq(hostedDeployments.status, "ready"),
+            args.orgId ? eq(hostedDeployments.orgId, args.orgId) : undefined,
+          ),
+        ),
+      )
       .where(
         and(
           eq(hostedSites.publicSlug, args.publicSlug),
@@ -1710,67 +1684,25 @@ const loadAliasedHostedSiteFilesTarget$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!site) {
-      return { status: "not_found", message: "Hosted site not found" };
+    if (
+      !row ||
+      (args.hostname && hostedDownloadLayout(args) !== rowLinkLayout(row.site))
+    ) {
+      return HOSTED_SITE_NOT_FOUND;
     }
-    if (args.hostname && hostedDownloadLayout(args) !== rowLinkLayout(site)) {
-      return { status: "not_found", message: "Hosted site not found" };
-    }
-    let deployment: HostedDeploymentRow | undefined;
-    if (args.version === undefined) {
-      if (!site.activeDeploymentId) {
-        const [publicDeployment] = await db
-          .select({ id: hostedDeployments.id })
-          .from(hostedDeployments)
-          .where(eq(hostedDeployments.siteId, site.id))
-          .limit(1);
-        signal.throwIfAborted();
-        if (
-          site.orgId !== args.orgId ||
-          (!publicDeployment && site.userId !== args.userId)
-        ) {
-          return { status: "not_found", message: "Hosted site not found" };
-        }
-        return {
-          status: "conflict",
-          message: "Hosted site has no active deployment",
-        };
+    if (args.version === undefined && !row.site.activeDeploymentId) {
+      if (
+        row.site.orgId !== args.orgId ||
+        (!row.hasPublicDeployment && row.site.userId !== args.userId)
+      ) {
+        return HOSTED_SITE_NOT_FOUND;
       }
-      [deployment] = await db
-        .select()
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(hostedDeployments.id, site.activeDeploymentId),
-            eq(hostedDeployments.siteId, site.id),
-            or(
-              eq(hostedDeployments.status, "ready"),
-              args.orgId ? eq(hostedDeployments.orgId, args.orgId) : undefined,
-            ),
-          ),
-        )
-        .limit(1);
-    } else {
-      [deployment] = await db
-        .select()
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(
-              sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`,
-              args.version,
-            ),
-            eq(hostedDeployments.siteId, site.id),
-            or(
-              eq(hostedDeployments.status, "ready"),
-              args.orgId ? eq(hostedDeployments.orgId, args.orgId) : undefined,
-            ),
-          ),
-        )
-        .limit(1);
+      return {
+        status: "conflict",
+        message: "Hosted site has no active deployment",
+      };
     }
-    signal.throwIfAborted();
-    if (!deployment) {
+    if (!row.deployment) {
       return {
         status: "not_found",
         message:
@@ -1779,13 +1711,13 @@ const loadAliasedHostedSiteFilesTarget$ = command(
             : `Hosted deployment version not found: ${args.version}`,
       };
     }
-    return { status: "ok", site, deployment };
+    return { status: "ok", site: row.site, deployment: row.deployment };
   },
 );
 
 const loadPrivateHostedSiteFilesTarget$ = command(
   async (
-    { get },
+    { get, set },
     args: GetHostedSiteFilesArgs,
     deploymentId: string | undefined,
     signal: AbortSignal,
@@ -1800,6 +1732,7 @@ const loadPrivateHostedSiteFilesTarget$ = command(
     ) {
       return null;
     }
+    const versionSql = deploymentVersionSql(privateHostedDeployments);
     const [target] = await db
       .select({ site: hostedSites, deployment: privateHostedDeployments })
       .from(privateHostedDeployments)
@@ -1815,50 +1748,17 @@ const loadPrivateHostedSiteFilesTarget$ = command(
           deploymentId
             ? eq(privateHostedDeployments.id, deploymentId)
             : eq(hostedSites.publicSlug, args.publicSlug),
-          args.version === undefined
-            ? undefined
-            : eq(
-                sql`(${privateHostedDeployments.manifest}->>'deploymentVersion')::integer`,
-                args.version,
-              ),
+          args.version === undefined ? undefined : eq(versionSql, args.version),
         ),
       )
-      .orderBy(
-        desc(
-          sql`(${privateHostedDeployments.manifest}->>'deploymentVersion')::integer`,
-        ),
-      )
+      .orderBy(desc(versionSql))
       .limit(1);
     signal.throwIfAborted();
     if (target && target.deployment.manifest.access !== "owner-private-v1") {
       throw new Error("Private hosted deployment has an invalid access policy");
     }
     if (target && !deploymentId && args.version === undefined) {
-      let activeVersion: number | null = null;
-      if (target.site.activeDeploymentId !== null) {
-        const [active] = await db
-          .select({
-            version:
-              sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-                nullableDriverValueDecoder(pgIntegerDecoder),
-              ),
-          })
-          .from(hostedDeployments)
-          .where(
-            and(
-              eq(hostedDeployments.id, target.site.activeDeploymentId),
-              eq(hostedDeployments.siteId, target.site.id),
-            ),
-          )
-          .limit(1);
-        signal.throwIfAborted();
-        if (!active) {
-          throw new Error(
-            "Hosted site has an invalid public deployment binding",
-          );
-        }
-        activeVersion = active.version;
-      }
+      const activeVersion = await set(readBindingVersion$, target.site, signal);
       if (
         legacyPrivateHostedDeploymentVersion(target.deployment.manifest) <=
         (activeVersion ?? 0)
@@ -2030,20 +1930,26 @@ export const getHostedSiteDeployments$ = command(
       return { status: "not_found", message: "Hosted site not found" };
     }
 
-    const privateVersions = await db
-      .select()
-      .from(privateHostedDeployments)
-      .where(
-        and(
-          eq(privateHostedDeployments.siteId, site.id),
-          eq(privateHostedDeployments.orgId, args.orgId),
-          eq(privateHostedDeployments.userId, args.userId),
-        ),
-      )
-      .orderBy(desc(privateHostedDeployments.createdAt));
-    signal.throwIfAborted();
-    const deployments = await db
-      .select()
+    const selectDeployment = <
+      T extends typeof hostedDeployments | typeof privateHostedDeployments,
+    >(
+      table: T,
+      isPublic: boolean,
+    ) => {
+      return {
+        id: table.id,
+        manifest: table.manifest,
+        artifactUrl: table.artifactUrl,
+        status: table.status,
+        createdAt: table.createdAt,
+        readyAt: table.readyAt,
+        isPublic: (isPublic ? sql`true` : sql`false`)
+          .mapWith(pgBooleanDecoder)
+          .as("is_public"),
+      };
+    };
+    const allDeployments = await db
+      .select(selectDeployment(hostedDeployments, true))
       .from(hostedDeployments)
       .where(
         and(
@@ -2051,22 +1957,30 @@ export const getHostedSiteDeployments$ = command(
           eq(hostedDeployments.orgId, args.orgId),
         ),
       )
-      .orderBy(desc(hostedDeployments.createdAt));
+      .unionAll(
+        db
+          .select(selectDeployment(privateHostedDeployments, false))
+          .from(privateHostedDeployments)
+          .where(
+            and(
+              eq(privateHostedDeployments.siteId, site.id),
+              eq(privateHostedDeployments.orgId, args.orgId),
+              eq(privateHostedDeployments.userId, args.userId),
+            ),
+          ),
+      )
+      .orderBy(sql`"created_at" DESC`);
     signal.throwIfAborted();
-    if (
-      !site.activeDeploymentId &&
-      deployments.length === 0 &&
-      site.userId !== args.userId
-    ) {
-      return { status: "not_found", message: "Hosted site not found" };
-    }
 
-    const activeDeployment = deployments.find((deployment) => {
-      return deployment.id === site.activeDeploymentId;
+    const activeDeployment = allDeployments.find((deployment) => {
+      return deployment.isPublic && deployment.id === site.activeDeploymentId;
     });
     if (site.activeDeploymentId !== null && !activeDeployment) {
       throw new Error("Hosted site has an invalid public deployment binding");
     }
+    const hasPublicDeployment = allDeployments.some((deployment) => {
+      return deployment.isPublic;
+    });
     return {
       status: "ok",
       body: {
@@ -2074,30 +1988,26 @@ export const getHostedSiteDeployments$ = command(
         site: hostedSiteRequestedSlug(site),
         publicSlug: site.publicSlug,
         aliasUrl:
-          site.activeDeploymentId || deployments.length > 0
+          site.activeDeploymentId || hasPublicDeployment
             ? hostedLinkOrigin(rowLinkLayout(site), site.publicSlug)
             : null,
         activeDeploymentId: site.activeDeploymentId,
         activeDeploymentVersion: activeDeployment
           ? legacyHostedDeploymentVersion(activeDeployment.manifest)
           : null,
-        deployments: [...privateVersions, ...deployments]
-          .sort((a, b) => {
-            return b.createdAt.getTime() - a.createdAt.getTime();
-          })
-          .map((deployment) => {
-            return {
-              deploymentId: deployment.id,
-              deploymentVersion: legacyHostedDeploymentVersion(
-                deployment.manifest,
-              ),
-              artifactUrl: deployment.artifactUrl,
-              status: deployment.status,
-              isActive: deployment.id === site.activeDeploymentId,
-              createdAt: deployment.createdAt.toISOString(),
-              readyAt: deployment.readyAt?.toISOString() ?? null,
-            };
-          }),
+        deployments: allDeployments.map((deployment) => {
+          return {
+            deploymentId: deployment.id,
+            deploymentVersion: legacyHostedDeploymentVersion(
+              deployment.manifest,
+            ),
+            artifactUrl: deployment.artifactUrl,
+            status: deployment.status,
+            isActive: deployment.id === site.activeDeploymentId,
+            createdAt: deployment.createdAt.toISOString(),
+            readyAt: deployment.readyAt?.toISOString() ?? null,
+          };
+        }),
       },
     };
   },
@@ -2196,31 +2106,31 @@ const takeHostedSiteOffline$ = command(
       .from(hostedSites)
       .where(ownership);
     const deleted = { status: "deleted" as const, updatedAt: nowDate() };
-    const publicVersions = writeDb.$with("deleted_public_hosted_versions").as(
-      writeDb
-        .update(hostedDeployments)
-        .set(deleted)
-        .where(
-          and(
-            eq(hostedDeployments.siteId, siteId),
-            inArray(hostedDeployments.status, ["uploading", "ready"]),
-            exists(owned),
-          ),
-        )
-        .returning({ id: hostedDeployments.id }),
+    const deleteVersionsCte = (
+      name: string,
+      table: typeof hostedDeployments | typeof privateHostedDeployments,
+    ) => {
+      return writeDb.$with(name).as(
+        writeDb
+          .update(table)
+          .set(deleted)
+          .where(
+            and(
+              eq(table.siteId, siteId),
+              inArray(table.status, ["uploading", "ready"]),
+              exists(owned),
+            ),
+          )
+          .returning({ id: table.id }),
+      );
+    };
+    const publicVersions = deleteVersionsCte(
+      "deleted_public_hosted_versions",
+      hostedDeployments,
     );
-    const privateVersions = writeDb.$with("deleted_private_hosted_versions").as(
-      writeDb
-        .update(privateHostedDeployments)
-        .set(deleted)
-        .where(
-          and(
-            eq(privateHostedDeployments.siteId, siteId),
-            inArray(privateHostedDeployments.status, ["uploading", "ready"]),
-            exists(owned),
-          ),
-        )
-        .returning({ id: privateHostedDeployments.id }),
+    const privateVersions = deleteVersionsCte(
+      "deleted_private_hosted_versions",
+      privateHostedDeployments,
     );
     const customDomains = writeDb.$with("revoked_hosted_domains").as(
       writeDb

@@ -7,6 +7,7 @@ use sandbox::{
     DeviceRateLimits, Sandbox, SandboxBackingProcess, SandboxFactory,
     SandboxFinalExecParkHandoffPoint, SandboxId,
 };
+use tokio::sync::oneshot;
 
 use crate::guest_timezone::GuestTimezoneIntent;
 use crate::home_image_cache::{
@@ -18,7 +19,6 @@ use crate::home_promotion::{
     prepare_home_image_from_parked_sandbox,
 };
 use crate::resource_budget::BudgetLease;
-use crate::restored_session_identity::RestoredSessionIdentity;
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_types::ids::RunId;
 use uuid::Uuid;
@@ -79,17 +79,12 @@ pub(super) struct IdleSandboxMetadata {
     /// Version fingerprints of storages downloaded in the previous turn.
     /// Used to skip re-downloading unchanged entries on reuse.
     pub(super) storage_fingerprints: StorageFingerprints,
-    /// Verified hash-backed resume state restored into this sandbox before it
-    /// was parked. Missing means reuse must fall back to materialize+restore.
-    pub(super) restored_session_identity: Option<RestoredSessionIdentity>,
-    /// Native handoff eligibility retained after successful execution. This is
-    /// never used for scheduling affinity or original resource ownership.
-    pub(super) native_generation_run_id: Option<RunId>,
     pub(super) guest_timezone_intent: GuestTimezoneIntent,
-    /// Local terminal timestamp for this parked sandbox.
+    /// Local completion time of the producing Run.
     ///
-    /// `None` is reserved for synthetic test entries and means the sandbox is not
-    /// advertised as reusable.
+    /// This stays `None` for blanks. For a new exact candidate, it is `None`
+    /// until finalization records the time. Heartbeat reuse entries require
+    /// both a source Run and a completion time.
     pub(super) last_completed_at: Option<String>,
 }
 
@@ -154,15 +149,25 @@ impl IdleSandboxResources {
 }
 
 pub(super) enum HomePromotionPolicy {
-    Promote,
+    Promote(Option<DrainAdmission>),
     AbandonUnpublished(&'static str),
 }
 
-/// Active-owned sandbox after `Sandbox::park()` succeeds, before idle-pool
-/// ownership is accepted.
+pub(super) struct DrainAdmission {
+    previous: Option<oneshot::Receiver<()>>,
+    admitted: oneshot::Sender<()>,
+}
+
+/// A parked sandbox owned by the caller before idle pool admission.
 ///
-/// This state proves only same-reuse-key idle park. It does not imply clean
-/// cross-run reuse, snapshot readiness, or any broader sandbox correctness.
+/// An exact candidate carries a reuse key and the ID of the producing Run.
+/// A [blank](Self::blank) is identified by sandbox ID alone and has neither
+/// a reuse key nor a producing Run. The pool lists blanks in local status
+/// and omits them from the heartbeat's list of reusable sandboxes. Use
+/// [`reserve_blank`](super::IdlePool::reserve_blank) with a matching profile
+/// and device rate limits to reserve one.
+///
+/// Parking alone does not guarantee clean cross-run reuse or snapshot readiness.
 #[must_use = "parked idle candidates must be accepted by the idle pool or explicitly destroyed"]
 pub struct ParkedIdleCandidate {
     pub(super) resources: IdleSandboxResources,
@@ -215,6 +220,9 @@ impl ParkedIdleCandidate {
         self
     }
 
+    /// Wrap a tenant-free sandbox that the caller has already prepared and
+    /// parked. The caller must check that `Sandbox::park_for_blank_pool`
+    /// returned `SandboxParkOutcome::Reusable`.
     pub fn blank(
         sandbox: Box<dyn Sandbox>,
         factory: Arc<Box<dyn SandboxFactory>>,
@@ -240,8 +248,6 @@ impl ParkedIdleCandidate {
                 device_rate_limits,
                 source_ip,
                 storage_fingerprints: StorageFingerprints::default(),
-                restored_session_identity: None,
-                native_generation_run_id: None,
                 guest_timezone_intent: GuestTimezoneIntent::Unknown,
                 last_completed_at: None,
             },
@@ -284,7 +290,7 @@ impl ParkedIdleCandidate {
             ..
         } = self;
         (
-            resources.into_destroy_payload(HomePromotionPolicy::Promote),
+            resources.into_destroy_payload(HomePromotionPolicy::Promote(None)),
             budget_lease,
         )
     }
@@ -297,7 +303,7 @@ impl ParkedIdleCandidate {
         } = self;
 
         RejectedParkedIdleCandidate {
-            payload: resources.into_destroy_payload(HomePromotionPolicy::Promote),
+            payload: resources.into_destroy_payload(HomePromotionPolicy::Promote(None)),
             budget_lease,
         }
     }
@@ -445,10 +451,18 @@ impl FinalizingHandoffCandidate {
     }
 }
 
-/// A pool-owned sandbox waiting for reuse.
+/// Sandbox resources and their budget lease kept together after parking.
 ///
-/// Only `IdlePool` can create this from a [`ParkedIdleCandidate`]. This keeps
-/// rejected active-job parks out of the idle-owned lifecycle state.
+/// [`IdlePoolIncoming::park`](super::IdlePoolIncoming::park) creates the entry
+/// before admission. The caller owns it until
+/// [`IdlePoolInsertion::start`](super::IdlePoolInsertion::start) succeeds and
+/// transfers it to the [`IdlePool`](super::IdlePool). On refusal, the caller
+/// retains the sandbox and lease and remains responsible for cleanup.
+///
+/// Reserving an entry moves it from the pool into a parked [`ReservedIdleSandbox`].
+/// A parked [`FinalizingHandoffCandidate`] can create an entry directly for a
+/// reservation or a destroy job without pool insertion. Running handoffs
+/// carry no `IdleEntry` and cannot enter parked inventory.
 pub struct IdleEntry {
     pub(super) resources: IdleSandboxResources,
     pub(super) metadata: IdleSandboxMetadata,
@@ -480,10 +494,13 @@ pub enum RestoreReservedIdleResult {
 /// Result of an explicit sandbox destroy attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestroyOutcome {
-    /// `SandboxFactory::destroy` returned normally and no panic was observed.
-    /// A non-panic `stop()` error is logged, then destroy still proves teardown.
+    /// `SandboxFactory::destroy` returned normally and cleanup caught no panic.
+    /// Ordinary idle cleanup can complete even after logging a `kill()` error.
+    /// [Exit-confirming cleanup](IdleDestroyJob::run_retaining_lease_with_confirmed_exit)
+    /// additionally requires proof that the backing process exited.
     Completed,
-    /// Cleanup fell back to panic/drop behavior, so process teardown is not proven.
+    /// Cleanup caught a panic (for example, in `kill()` or factory destruction)
+    /// or could not confirm a required backing process exit.
     Uncertain,
 }
 
@@ -521,7 +538,6 @@ pub struct ReusableIdleSandboxParts {
     pub source_ip: String,
     pub storage_fingerprints: StorageFingerprints,
     pub rootfs_hash: String,
-    pub restored_session_identity: Option<RestoredSessionIdentity>,
     pub home_promotion: Option<HomeImagePromotionContext>,
     pub guest_state_prepared: bool,
 }
@@ -546,10 +562,6 @@ impl ReusableIdleSandbox {
         self.metadata.sandbox_id
     }
 
-    pub fn restored_session_identity(&self) -> Option<&RestoredSessionIdentity> {
-        self.metadata.restored_session_identity.as_ref()
-    }
-
     pub fn kind(&self) -> IdleSandboxKind {
         self.metadata.identity.kind()
     }
@@ -570,8 +582,6 @@ impl ReusableIdleSandbox {
             device_rate_limits: _,
             source_ip,
             storage_fingerprints,
-            restored_session_identity,
-            native_generation_run_id: _,
             guest_timezone_intent: _,
             last_completed_at: _,
         } = metadata;
@@ -582,7 +592,6 @@ impl ReusableIdleSandbox {
             rootfs_hash,
             source_ip,
             storage_fingerprints,
-            restored_session_identity,
             home_promotion,
             guest_state_prepared,
         }
@@ -663,8 +672,19 @@ impl IdleDestroyPayload {
         // too late to bound resumed guests and their memory recovery work.
         let mut reclamation_permit = None;
         let prepared_promotion = match (self.home_promotion_policy, home_promotion) {
-            (HomePromotionPolicy::Promote, Some(promotion)) => {
-                match promotion.acquire_idle_home_reclamation_permit().await {
+            (HomePromotionPolicy::Promote(turn), Some(promotion)) => {
+                // Independent tasks can start in any order. Pass the turn on
+                // after admission, before any guest work, even on failure.
+                let permit = if let Some(turn) = turn {
+                    let result = promotion
+                        .acquire_idle_home_reclamation_permit_after(turn.previous)
+                        .await;
+                    let _ = turn.admitted.send(());
+                    result
+                } else {
+                    promotion.acquire_idle_home_reclamation_permit().await
+                };
+                match permit {
                     Ok(permit) => {
                         reclamation_permit = Some(permit);
                         prepare_home_image_from_parked_sandbox(
@@ -681,7 +701,7 @@ impl IdleDestroyPayload {
                     }
                 }
             }
-            (HomePromotionPolicy::Promote, None) => None,
+            (HomePromotionPolicy::Promote(_), None) => None,
             (HomePromotionPolicy::AbandonUnpublished(reason), promotion) => {
                 abandon_unpublished_home_promotion(promotion, reason).await;
                 None
@@ -787,8 +807,8 @@ impl PreparedIdleDestroy {
     }
 }
 
-/// Idle-owned destroy state. The budget lease is released when this job is
-/// consumed after physical cleanup.
+/// Idle cleanup and its budget lease. [`Self::run_with_context`] releases the
+/// lease after cleanup. Both retaining methods return it to the caller.
 #[must_use = "dropping IdleDestroyJob releases budget without destroying the sandbox"]
 pub struct IdleDestroyJob {
     pub(super) payload: IdleDestroyPayload,
@@ -809,6 +829,8 @@ impl IdleDestroyJob {
         result.home_cache_promoted
     }
 
+    /// Return the lease with either cleanup outcome. A normal factory return
+    /// alone does not confirm that the backing process exited.
     pub async fn run_retaining_lease(self, context: &'static str) -> RetainedIdleDestroyResult {
         let Self {
             payload,
@@ -824,8 +846,13 @@ impl IdleDestroyJob {
         }
     }
 
-    /// Retain capacity until this exact backing's exit is positively observed.
-    /// A normal factory return alone does not prove physical retirement.
+    /// Run [`Self::run_retaining_lease`] and return [`DestroyOutcome::Completed`]
+    /// only if the provider also confirms exit of the original backing process
+    /// through a successful child wait.
+    ///
+    /// A missing wait handle, failed wait, lost wait producer, timeout or panic
+    /// leaves exit unconfirmed and yields [`DestroyOutcome::Uncertain`].
+    /// The caller owns the returned lease in either case.
     pub async fn run_retaining_lease_with_confirmed_exit(
         self,
         context: &'static str,
@@ -996,7 +1023,21 @@ impl IdleEntry {
     }
 
     pub fn into_destroy_job(self) -> IdleDestroyJob {
-        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote)
+        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote(None))
+    }
+
+    pub(super) fn into_drain_job(
+        self,
+        previous: &mut Option<oneshot::Receiver<()>>,
+    ) -> IdleDestroyJob {
+        let turn = self.resources.home_promotion.as_ref().map(|_| {
+            let (admitted, receiver) = oneshot::channel();
+            DrainAdmission {
+                previous: previous.replace(receiver),
+                admitted,
+            }
+        });
+        self.into_destroy_job_with_home_promotion(HomePromotionPolicy::Promote(turn))
     }
 
     pub fn into_destroy_job_without_home_promotion_for_mismatch(self) -> IdleDestroyJob {
@@ -1120,10 +1161,6 @@ impl ReservedIdleSandbox {
 
     pub fn guest_timezone_intent(&self) -> &GuestTimezoneIntent {
         &self.metadata().guest_timezone_intent
-    }
-
-    pub fn native_generation_run_id(&self) -> Option<RunId> {
-        self.metadata().native_generation_run_id
     }
 
     pub fn source_run_id(&self) -> Option<RunId> {

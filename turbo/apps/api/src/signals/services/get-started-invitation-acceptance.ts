@@ -1,4 +1,3 @@
-import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { usagePackInvitationPurchases } from "@okouai/db/schema/usage-pack-subscription";
 import { and, eq, or } from "drizzle-orm";
@@ -91,7 +90,7 @@ export function acceptedInvitationClaimValues(
     beneficiaryUserId: purchase.inviterUserId,
     questKey: "invite" as const,
     sourceKey: `purchase:${purchase.id}`,
-    rewardAmount: GET_STARTED_REWARDS.invite.amount,
+    rewardAmount: 0, // Unpriced activity. Paid receipts carry the actual credits.
     rewardTarget: "user" as const,
     invitationId: purchase.invitationId ?? args.invitationId,
     nextAttemptAt: at,

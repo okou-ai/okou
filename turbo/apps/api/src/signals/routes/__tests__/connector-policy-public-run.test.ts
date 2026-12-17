@@ -88,11 +88,7 @@ async function launch(
       {
         runId: run.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: input.cliAgentType,
-          cliAgentSessionId: input.piSessionId ?? run.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${input.sandboxToken}` },
       [200],

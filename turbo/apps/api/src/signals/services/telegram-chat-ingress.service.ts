@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { and, eq, sql } from "drizzle-orm";
@@ -6,12 +7,10 @@ import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { object, string, uuid } from "zod";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
-  integrationChatThreadInsertFromRouteSql,
+  createEnsureIntegrationChatThreadRoute,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 import {
@@ -36,19 +35,67 @@ interface TelegramChatThreadBinding {
 
 type TelegramChatThreadCreateArgs = IntegrationChatThreadCreation;
 
-function ownerWhere(ownerLink: TelegramOwnerLink) {
-  return eq(telegramChatThreadRoutes.telegramOfficialUserLinkId, ownerLink.id);
-}
+const ROUTE_COLUMNS = {
+  id: telegramChatThreadRoutes.id,
+  chatId: telegramChatThreadRoutes.chatId,
+  chatThreadId: telegramChatThreadRoutes.chatThreadId,
+} as const;
 
 function routeWhere(key: TelegramChatThreadRouteKey) {
   return and(
-    ownerWhere(key.ownerLink),
+    eq(telegramChatThreadRoutes.telegramOfficialUserLinkId, key.ownerLink.id),
     key.rootMessageId === INTEGRATION_DM_SESSION_KEY
       ? undefined
       : eq(telegramChatThreadRoutes.chatId, key.chatId),
     eq(telegramChatThreadRoutes.rootMessageId, key.rootMessageId),
   );
 }
+
+interface TelegramRouteRow {
+  readonly id: string;
+  readonly chatId: string;
+  readonly chatThreadId: string;
+}
+
+const syncTelegramRouteDmDestination$ = command(
+  async ({ set }, route: TelegramRouteRow, key: TelegramChatThreadRouteKey) => {
+    if (
+      key.rootMessageId !== INTEGRATION_DM_SESSION_KEY ||
+      route.chatId === key.chatId
+    ) {
+      return route;
+    }
+    const [updated] = await set(writeDb$)
+      .update(telegramChatThreadRoutes)
+      .set({ chatId: key.chatId })
+      .where(and(eq(telegramChatThreadRoutes.id, route.id), routeWhere(key)))
+      .returning({ chatId: telegramChatThreadRoutes.chatId });
+    if (!updated) {
+      throw new Error("Failed to update Telegram DM route destination");
+    }
+    return { ...route, ...updated };
+  },
+);
+
+const findTelegramRouteWithDmSync$ = command(
+  async (
+    { set },
+    key: TelegramChatThreadRouteKey,
+  ): Promise<TelegramRouteRow | undefined> => {
+    const [existing] = await set(writeDb$)
+      .select(ROUTE_COLUMNS)
+      .from(telegramChatThreadRoutes)
+      .innerJoin(
+        chatThreads,
+        eq(chatThreads.id, telegramChatThreadRoutes.chatThreadId),
+      )
+      .where(routeWhere(key))
+      .limit(1);
+    return existing
+      ? await set(syncTelegramRouteDmDestination$, existing, key)
+      : undefined;
+  },
+);
 
 export const persistTelegramReplyChainRoute$ = command(
   async (
@@ -87,7 +134,7 @@ export const persistTelegramReplyChainRoute$ = command(
     if (args.runStatus !== "completed") {
       return;
     }
-    const [updated] = await db
+    const updated = await db
       .update(telegramChatThreadRoutes)
       .set({ rootMessageId: args.botReplyMessageId })
       .where(
@@ -99,48 +146,15 @@ export const persistTelegramReplyChainRoute$ = command(
           }),
           eq(telegramChatThreadRoutes.chatThreadId, args.chatThreadId),
         ),
-      )
-      .returning({ id: telegramChatThreadRoutes.id });
-    if (updated) {
+      );
+    if (updated.rowCount) {
       return;
     }
-    const key = {
+    const existing = await set(findTelegramRouteWithDmSync$, {
       ownerLink: args.ownerLink,
       chatId: args.chatId,
       rootMessageId: args.botReplyMessageId,
-    };
-    let [existing] = await db
-      .select({
-        id: telegramChatThreadRoutes.id,
-        chatId: telegramChatThreadRoutes.chatId,
-        chatThreadId: telegramChatThreadRoutes.chatThreadId,
-      })
-      .from(telegramChatThreadRoutes)
-      .innerJoin(
-        chatThreads,
-        eq(chatThreads.id, telegramChatThreadRoutes.chatThreadId),
-      )
-      .where(routeWhere(key))
-      .limit(1);
-    // No row lock: the DM destination move is one conditional update pinned
-    // to the route id.
-    if (
-      existing &&
-      key.rootMessageId === INTEGRATION_DM_SESSION_KEY &&
-      existing.chatId !== key.chatId
-    ) {
-      const [updatedDestination] = await db
-        .update(telegramChatThreadRoutes)
-        .set({ chatId: key.chatId })
-        .where(
-          and(eq(telegramChatThreadRoutes.id, existing.id), routeWhere(key)),
-        )
-        .returning({ chatId: telegramChatThreadRoutes.chatId });
-      if (!updatedDestination) {
-        throw new Error("Failed to update Telegram DM route destination");
-      }
-      existing = { ...existing, ...updatedDestination };
-    }
+    });
     if (existing?.chatThreadId !== args.chatThreadId) {
       throw new Error("Failed to advance Telegram reply-chain route");
     }
@@ -155,8 +169,7 @@ export const bindTelegramReplyMessageRoute$ = command(
       readonly currentTime: Date;
     },
   ): Promise<void> => {
-    const db = set(writeDb$);
-    const [inserted] = await db
+    const inserted = await set(writeDb$)
       .insert(telegramChatThreadRoutes)
       .values({
         telegramOfficialUserLinkId: args.ownerLink.id,
@@ -165,43 +178,11 @@ export const bindTelegramReplyMessageRoute$ = command(
         chatThreadId: args.chatThreadId,
         createdAt: args.currentTime,
       })
-      .onConflictDoNothing()
-      .returning({ id: telegramChatThreadRoutes.id });
-    if (inserted) {
+      .onConflictDoNothing();
+    if (inserted.rowCount) {
       return;
     }
-    let [existing] = await db
-      .select({
-        id: telegramChatThreadRoutes.id,
-        chatId: telegramChatThreadRoutes.chatId,
-        chatThreadId: telegramChatThreadRoutes.chatThreadId,
-      })
-      .from(telegramChatThreadRoutes)
-      .innerJoin(
-        chatThreads,
-        eq(chatThreads.id, telegramChatThreadRoutes.chatThreadId),
-      )
-      .where(routeWhere(args))
-      .limit(1);
-    // No row lock: the DM destination move is one conditional update pinned
-    // to the route id.
-    if (
-      existing &&
-      args.rootMessageId === INTEGRATION_DM_SESSION_KEY &&
-      existing.chatId !== args.chatId
-    ) {
-      const [updated] = await db
-        .update(telegramChatThreadRoutes)
-        .set({ chatId: args.chatId })
-        .where(
-          and(eq(telegramChatThreadRoutes.id, existing.id), routeWhere(args)),
-        )
-        .returning({ chatId: telegramChatThreadRoutes.chatId });
-      if (!updated) {
-        throw new Error("Failed to update Telegram DM route destination");
-      }
-      existing = { ...existing, ...updated };
-    }
+    const existing = await set(findTelegramRouteWithDmSync$, args);
     if (existing?.chatThreadId !== args.chatThreadId) {
       throw new Error(
         "Telegram reply-chain route conflicts with another thread",
@@ -210,33 +191,12 @@ export const bindTelegramReplyMessageRoute$ = command(
   },
 );
 
-const ROUTE_COLUMNS = {
-  id: telegramChatThreadRoutes.id,
-  chatId: telegramChatThreadRoutes.chatId,
-  chatThreadId: telegramChatThreadRoutes.chatThreadId,
-} as const;
+type TelegramRouteArgs = TelegramChatThreadRouteKey &
+  TelegramChatThreadCreateArgs;
 
-/**
- * The unique route and its new thread/event commit in this command alone.
- * One `INSERT … ON CONFLICT DO NOTHING` decides a concurrent create; the loser
- * reads the committed winner once. The thread row is inserted by the same
- * statement only when the route insert wins.
- */
-export const ensureTelegramChatThreadRoute$ = command(
-  async (
-    { get, set },
-    args: TelegramChatThreadRouteKey & TelegramChatThreadCreateArgs,
-    signal: AbortSignal,
-  ): Promise<TelegramChatThreadBinding> => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    const candidateId = randomUUID();
-    const db = set(writeDb$);
-    const readDb = get(db$);
-    let [route] = await readDb
+const readTelegramRoute$ = command(
+  async ({ get }, args: TelegramRouteArgs, signal: AbortSignal) => {
+    const [route] = await get(db$)
       .select(ROUTE_COLUMNS)
       .from(telegramChatThreadRoutes)
       .innerJoin(
@@ -246,84 +206,40 @@ export const ensureTelegramChatThreadRoute$ = command(
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (!route) {
-      const thread = integrationChatThreadValues(args, candidateId, defaults);
-      const insert = db
-        .insert(telegramChatThreadRoutes)
-        .values({
-          telegramOfficialUserLinkId: args.ownerLink.id,
-          chatId: args.chatId,
-          rootMessageId: args.rootMessageId,
-          chatThreadId: thread.id,
-          createdAt: args.currentTime,
-        })
-        .onConflictDoNothing()
-        .returning(ROUTE_COLUMNS);
-      const insertedRoute = db.$with("inserted_telegram_route").as(insert);
-      // RETURNING gates publication; the statement snapshot cannot see the
-      // new thread through its base table. A conflict loser writes nothing.
-      const statement = integrationThreadCreatedEventSql(args.orgId, thread, {
-        cte: sql`inserted_telegram_route AS (${insert.getSQL()}),
-          inserted_telegram_thread AS (
-            ${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)}
-            RETURNING ${chatThreads.id}
-          )`,
-        gate: sql`EXISTS (SELECT 1 FROM inserted_telegram_thread)`,
-
-        result: sql`SELECT id, chat_id AS "chatId", chat_thread_id AS "chatThreadId"
-          FROM inserted_telegram_route`,
-      });
-      const [inserted] = parseRawRows(
-        object({ id: uuid(), chatId: string(), chatThreadId: uuid() }),
-        await db.execute(statement),
-      );
-      signal.throwIfAborted();
-      if (inserted) {
-        return inserted;
-      }
-      // ON CONFLICT waited for the winner's commit; read it once in a fresh
-      // statement, never through the creation statement's old snapshot.
-      [route] = await readDb
-        .select(ROUTE_COLUMNS)
-        .from(telegramChatThreadRoutes)
-        .innerJoin(
-          chatThreads,
-          eq(chatThreads.id, telegramChatThreadRoutes.chatThreadId),
-        )
-        .where(routeWhere(args))
-        .limit(1);
-      if (!route) {
-        throw new Error(
-          "Failed to resolve Telegram chat thread route after conflict",
-        );
-      }
-      signal.throwIfAborted();
-    }
-    // Existing and freshly read winner routes share the original conditional
-    // destination adoption, pinned to the route id and exact DM predicate.
-    if (
-      args.rootMessageId === INTEGRATION_DM_SESSION_KEY &&
-      route.chatId !== args.chatId
-    ) {
-      const [updated] = await db
-        .update(telegramChatThreadRoutes)
-        .set({ chatId: args.chatId })
-        .where(and(eq(telegramChatThreadRoutes.id, route.id), routeWhere(args)))
-        .returning({ chatId: telegramChatThreadRoutes.chatId });
-      if (signal.aborted) {
-        if (updated) {
-          signal.throwIfAborted();
-        }
-      }
-      if (!updated) {
-        throw new Error("Failed to update Telegram DM route destination");
-      }
-      route = { ...route, ...updated };
-    }
-    signal.throwIfAborted();
     return route;
   },
 );
+
+const insertTelegramRouteSql$ = command(
+  ({ set }, args: TelegramRouteArgs, chatThreadId: string) => {
+    return set(writeDb$)
+      .insert(telegramChatThreadRoutes)
+      .values({
+        telegramOfficialUserLinkId: args.ownerLink.id,
+        chatId: args.chatId,
+        rootMessageId: args.rootMessageId,
+        chatThreadId,
+        createdAt: args.currentTime,
+      })
+      .onConflictDoNothing()
+      .returning(ROUTE_COLUMNS)
+      .getSQL();
+  },
+);
+
+export const ensureTelegramChatThreadRoute$ =
+  createEnsureIntegrationChatThreadRoute<TelegramRouteArgs, TelegramRouteRow>({
+    routeCteName: "inserted_telegram_route",
+    threadCteName: "inserted_telegram_thread",
+    resultSql: sql`SELECT id, chat_id AS "chatId", chat_thread_id AS "chatThreadId"
+      FROM inserted_telegram_route`,
+    schema: object({ id: uuid(), chatId: string(), chatThreadId: uuid() }),
+    conflictErrorMessage:
+      "Failed to resolve Telegram chat thread route after conflict",
+    readRoute$: readTelegramRoute$,
+    routeInsertSql$: insertTelegramRouteSql$,
+    syncRoute$: syncTelegramRouteDmDestination$,
+  });
 
 export const createTelegramChatThread$ = command(
   async (
@@ -338,19 +254,13 @@ export const createTelegramChatThread$ = command(
     );
     const thread = integrationChatThreadValues(args, randomUUID(), defaults);
     const db = set(writeDb$);
-    const insert = db
-      .insert(chatThreads)
-      .values(thread)
-      .returning({ id: chatThreads.id });
-    // Use RETURNING: another CTE cannot read this inserted base row in the
-    // statement snapshot. Creation, sequence reservation and publication commit
-    // together.
-    await db.execute(
-      integrationThreadCreatedEventSql(args.orgId, thread, {
-        cte: sql`inserted_thread AS (${insert.getSQL()})`,
-        gate: sql`EXISTS (SELECT 1 FROM inserted_thread)`,
-      }),
-    );
+    const mutation = chatThreadMutation({
+      kind: "insert",
+      name: "inserted_thread",
+      values: thread,
+      events: [{ kind: "created" }],
+    });
+    await db.execute(sql`WITH ${mutation.sql} SELECT id FROM thread_published`);
     signal.throwIfAborted();
     return { chatThreadId: thread.id };
   },

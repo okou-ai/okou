@@ -5,6 +5,7 @@ use bytes::Bytes;
 use guest_contracts::storage_files::{self, StorageFile};
 use runner_host::paths::HomePaths;
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -13,7 +14,7 @@ mod disk;
 
 // Bump when deterministic admission limits, archive shapes or validation change.
 // Ordinary Runner releases and transient worker/memory pressure do not change it.
-const ADMISSION_POLICY_VERSION: u32 = 2;
+const ADMISSION_POLICY_VERSION: u32 = 3;
 
 const CAPACITY: usize = 64 * 1024 * 1024;
 const MAX_COMPRESSED_BYTES: usize = 4 * 1024 * 1024;
@@ -30,6 +31,10 @@ const READ_AHEAD_BYTES: usize = 16 * 1024 * 1024;
 const READ_AHEAD_FILES: usize = 128 * 32;
 // A bounded lookup window avoids repeatedly pausing archive delivery for misses.
 pub(super) const LOOKUP_BATCH_SIZE: usize = 128;
+// Parallelize large batches across bounded scoped workers to overlap I/O and
+// JSON/metadata parsing while leaving tiny lookups on the calling blocking thread.
+const LOOKUP_PARALLEL_MIN_KEYS: usize = 8;
+const MAX_LOOKUP_WORKERS: usize = 4;
 // Retain the former 16-key worst-case string budget while batching typical keys.
 const LOOKUP_KEY_BYTES: usize = 16 * 2 * 4096;
 pub(super) const REJECTION_BATCH_SIZE: usize = 16;
@@ -167,6 +172,15 @@ impl DecodedCache {
         &self,
         keys: &[Option<(&str, &str)>],
     ) -> io::Result<Vec<Option<Arc<CachedFiles>>>> {
+        self.get_ready_batch_with_workers(keys, MAX_LOOKUP_WORKERS)
+            .await
+    }
+
+    async fn get_ready_batch_with_workers(
+        &self,
+        keys: &[Option<(&str, &str)>],
+        max_workers: usize,
+    ) -> io::Result<Vec<Option<Arc<CachedFiles>>>> {
         if keys.len() > LOOKUP_BATCH_SIZE {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -190,61 +204,18 @@ impl DecodedCache {
                     .map(|(name, version)| (name.to_owned(), version.to_owned()))
             })
             .collect::<Vec<_>>();
-        if keys.iter().all(Option::is_none) {
+        let selected_count = keys.iter().filter(|key| key.is_some()).count();
+        if selected_count == 0 {
             return Ok(vec![None; count]);
         }
         let result = self
             .work(move |inner, memory| {
-                let mut first_memory = Some(memory);
-                let mut result = Vec::with_capacity(keys.len());
-                let mut ready_bytes = 0;
-                let mut ready_files = 0;
-                let mut reader = disk::BatchReader::new(&inner.home, &inner.cancel);
-                for key in keys {
-                    let Some((name, version)) = key else {
-                        result.push(None);
-                        continue;
-                    };
-                    // Keep the existing payload stop. Check remaining file capacity
-                    // only after metadata validation, even when its budget is full.
-                    if ready_bytes >= storage_files::MAX_PAYLOAD_BYTES {
-                        result.push(None);
-                        continue;
-                    }
-                    let memory = first_memory.take().or_else(|| {
-                        Arc::clone(&inner.memory)
-                            .try_acquire_many_owned(FILL_RESERVATION)
-                            .ok()
-                    });
-                    let Some(memory) = memory else {
-                        result.push(None);
-                        continue;
-                    };
-                    let files = reader.read(
-                        &name,
-                        &version,
-                        READ_AHEAD_BYTES - ready_bytes,
-                        READ_AHEAD_FILES - ready_files,
-                    )?;
-                    if let Some(files) = &files {
-                        ready_bytes += files.iter().map(|file| file.content.len()).sum::<usize>();
-                        ready_files += files.len();
-                    }
-                    result.push(files.map(|files| {
-                        // Only a scheduling hint, not authority to delete. An
-                        // absent archive must not repeatedly consume the bounded
-                        // background queue. Errors are handled by retirement,
-                        // not allowed to break a valid extracted-file delivery.
-                        let archive = inner
-                            .home
-                            .storage_cache_dir(&name, &version)
-                            .join("archive.tar.gz");
-                        let candidate = !matches!(std::fs::symlink_metadata(archive),
-                            Err(error) if error.kind() == io::ErrorKind::NotFound);
-                        cached_files(files, memory, candidate)
-                    }));
+                let worker_count = max_workers.min(selected_count);
+                if worker_count <= 1 || selected_count < LOOKUP_PARALLEL_MIN_KEYS {
+                    read_batch_serial(&inner, &keys, memory)
+                } else {
+                    read_batch_parallel(&inner, &keys, memory, worker_count)
                 }
-                Ok(result)
             })
             .await?;
         Ok(result.unwrap_or_else(|| vec![None; count]))
@@ -395,32 +366,299 @@ impl DecodedCache {
     }
 }
 
-fn cached_files(
+fn read_batch_serial(
+    inner: &Inner,
+    keys: &[Option<(String, String)>],
+    memory: OwnedSemaphorePermit,
+) -> io::Result<Vec<Option<Arc<CachedFiles>>>> {
+    let mut first_memory = Some(memory);
+    let mut result = Vec::with_capacity(keys.len());
+    let mut ready_bytes = 0;
+    let mut ready_files = 0;
+    let mut reader = disk::BatchReader::new(&inner.home, &inner.cancel);
+    for key in keys {
+        let Some((name, version)) = key.as_ref() else {
+            result.push(None);
+            continue;
+        };
+        // Keep the existing payload stop. Check remaining file capacity
+        // only after metadata validation, even when its budget is full.
+        if ready_bytes >= storage_files::MAX_PAYLOAD_BYTES {
+            result.push(None);
+            continue;
+        }
+        let memory = first_memory.take().or_else(|| {
+            Arc::clone(&inner.memory)
+                .try_acquire_many_owned(FILL_RESERVATION)
+                .ok()
+        });
+        let Some(memory) = memory else {
+            result.push(None);
+            continue;
+        };
+        let entry = reader.read(
+            name,
+            version,
+            READ_AHEAD_BYTES - ready_bytes,
+            READ_AHEAD_FILES - ready_files,
+        )?;
+        if let Some(entry) = entry {
+            ready_bytes += entry
+                .files
+                .iter()
+                .map(|file| file.content.len())
+                .sum::<usize>();
+            ready_files += entry.files.len();
+            result.push(Some(cached_files(
+                entry.files,
+                memory,
+                entry.archive_retirement_candidate,
+            )));
+        } else {
+            result.push(None);
+        }
+    }
+    Ok(result)
+}
+
+fn read_batch_parallel(
+    inner: &Inner,
+    keys: &[Option<(String, String)>],
+    memory: OwnedSemaphorePermit,
+    worker_count: usize,
+) -> io::Result<Vec<Option<Arc<CachedFiles>>>> {
+    // Declare the permit pool before `slots` so speculative buffers in `slots`
+    // always drop before unused permits return to `inner.memory` on any exit path.
+    let mut pool = Some(memory);
+    let next_index = AtomicUsize::new(0);
+    let speculative = disk::SpeculativeBudget::new(READ_AHEAD_BYTES, READ_AHEAD_FILES);
+    let mut slots: Vec<Mutex<Option<io::Result<disk::SpeculativeLookup>>>> =
+        (0..keys.len()).map(|_| Mutex::new(None)).collect();
+
+    let run_worker =
+        |next_index: &AtomicUsize,
+         speculative: &disk::SpeculativeBudget,
+         slots: &[Mutex<Option<io::Result<disk::SpeculativeLookup>>>]| {
+            let mut reader = disk::BatchReader::new(&inner.home, &inner.cancel);
+            loop {
+                if inner.cancel.is_cancelled() {
+                    break;
+                }
+                let idx = next_index.fetch_add(1, Ordering::Relaxed);
+                let Some(key) = keys.get(idx) else {
+                    break;
+                };
+                let Some((name, version)) = key.as_ref() else {
+                    continue;
+                };
+                let outcome = reader.read_speculative(name, version, speculative);
+                if let Some(slot) = slots.get(idx) {
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
+                }
+            }
+        };
+
+    std::thread::scope(|scope| {
+        let slots_ref = slots.as_slice();
+        for _ in 1..worker_count {
+            let spawn_result = std::thread::Builder::new().spawn_scoped(scope, || {
+                run_worker(&next_index, &speculative, slots_ref);
+            });
+            if spawn_result.is_err() {
+                // Under OS thread limits, finish remaining keys on active threads.
+                break;
+            }
+        }
+        run_worker(&next_index, &speculative, slots_ref);
+    });
+
+    // Deterministic ordered commit preserves exact sequential payload, file,
+    // memory-permit, and earliest-error semantics while keeping `pool` covering
+    // uncommitted speculative buffers in `slots` until they are committed or dropped.
+    let mut result = Vec::with_capacity(keys.len());
+    let mut ready_bytes = 0;
+    let mut ready_files = 0;
+    let mut fallback_reader: Option<disk::BatchReader<'_>> = None;
+    let mut remaining_slots = slots.as_mut_slice();
+
+    for key in keys {
+        let Some((slot, tail_slots)) = remaining_slots.split_first_mut() else {
+            break;
+        };
+        remaining_slots = tail_slots;
+        let Some((name, version)) = key.as_ref() else {
+            result.push(None);
+            continue;
+        };
+        if ready_bytes >= storage_files::MAX_PAYLOAD_BYTES {
+            *slot.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
+            result.push(None);
+            continue;
+        }
+        let have = pool.as_ref().map_or(0, |permit| {
+            u32::try_from(permit.num_permits()).unwrap_or(u32::MAX)
+        });
+        let need = FILL_RESERVATION.saturating_sub(have);
+        if need > 0 {
+            let Ok(extra) = Arc::clone(&inner.memory).try_acquire_many_owned(need) else {
+                *slot.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
+                result.push(None);
+                continue;
+            };
+            match pool.as_mut() {
+                Some(current) => current.merge(extra),
+                None => pool = Some(extra),
+            }
+        }
+        let Some(outcome) = slot.get_mut().unwrap_or_else(|e| e.into_inner()).take() else {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "decoded cache stopped",
+            ));
+        };
+        match outcome? {
+            disk::SpeculativeLookup::Miss => result.push(None),
+            disk::SpeculativeLookup::Ready(entry) => {
+                let entry_bytes: usize = entry.files.iter().map(|file| file.content.len()).sum();
+                if entry_bytes <= READ_AHEAD_BYTES - ready_bytes
+                    && entry.files.len() <= READ_AHEAD_FILES - ready_files
+                    && let Some(memory) = pool.take()
+                {
+                    ready_bytes += entry_bytes;
+                    ready_files += entry.files.len();
+                    let (cached, excess) = commit_cached_files(
+                        entry.files,
+                        memory,
+                        entry.archive_retirement_candidate,
+                    );
+                    pool = excess;
+                    result.push(Some(cached));
+                } else {
+                    result.push(None);
+                }
+            }
+            disk::SpeculativeLookup::DeferredForOrder { total, file_count } => {
+                if total > READ_AHEAD_BYTES - ready_bytes
+                    || file_count > READ_AHEAD_FILES - ready_files
+                {
+                    result.push(None);
+                } else {
+                    // Release tail speculative buffers that can no longer fit once
+                    // this earlier entry is read so uncommitted RAM stays bounded.
+                    trim_speculative_tail(
+                        remaining_slots,
+                        ready_bytes + total,
+                        ready_files + file_count,
+                    );
+                    let reader = fallback_reader
+                        .get_or_insert_with(|| disk::BatchReader::new(&inner.home, &inner.cancel));
+                    let entry = reader.read(
+                        name,
+                        version,
+                        READ_AHEAD_BYTES - ready_bytes,
+                        READ_AHEAD_FILES - ready_files,
+                    )?;
+                    if let Some(entry) = entry
+                        && let Some(memory) = pool.take()
+                    {
+                        ready_bytes += entry
+                            .files
+                            .iter()
+                            .map(|file| file.content.len())
+                            .sum::<usize>();
+                        ready_files += entry.files.len();
+                        let (cached, excess) = commit_cached_files(
+                            entry.files,
+                            memory,
+                            entry.archive_retirement_candidate,
+                        );
+                        pool = excess;
+                        result.push(Some(cached));
+                    } else {
+                        result.push(None);
+                    }
+                }
+            }
+            disk::SpeculativeLookup::BodyError {
+                total,
+                file_count,
+                error,
+            } => {
+                if total > READ_AHEAD_BYTES - ready_bytes
+                    || file_count > READ_AHEAD_FILES - ready_files
+                {
+                    result.push(None);
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn trim_speculative_tail(
+    remaining_slots: &mut [Mutex<Option<io::Result<disk::SpeculativeLookup>>>],
+    mut projected_bytes: usize,
+    mut projected_files: usize,
+) {
+    for slot in remaining_slots {
+        let slot_ref = slot.get_mut().unwrap_or_else(|e| e.into_inner());
+        let Some(Ok(disk::SpeculativeLookup::Ready(entry))) = slot_ref.as_ref() else {
+            continue;
+        };
+        let entry_bytes: usize = entry.files.iter().map(|file| file.content.len()).sum();
+        let entry_files = entry.files.len();
+        if projected_bytes < storage_files::MAX_PAYLOAD_BYTES
+            && entry_bytes <= READ_AHEAD_BYTES.saturating_sub(projected_bytes)
+            && entry_files <= READ_AHEAD_FILES.saturating_sub(projected_files)
+        {
+            projected_bytes += entry_bytes;
+            projected_files += entry_files;
+        } else {
+            *slot_ref = Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+                total: entry_bytes,
+                file_count: entry_files,
+            }));
+        }
+    }
+}
+
+fn commit_cached_files(
     files: Vec<StorageFile>,
     mut memory: OwnedSemaphorePermit,
     archive_retirement_candidate: bool,
-) -> Arc<CachedFiles> {
+) -> (Arc<CachedFiles>, Option<OwnedSemaphorePermit>) {
     let charged = files.capacity() * std::mem::size_of::<StorageFile>()
         + files
             .iter()
             .map(|file| file.path.capacity() + file.content.capacity())
             .sum::<usize>()
         + 256;
-    if let Some(excess) = memory.split(memory.num_permits().saturating_sub(charged)) {
-        drop(excess);
-    }
-    Arc::new(CachedFiles {
-        files,
-        archive_retirement_candidate,
-        _memory: memory,
-    })
+    let excess = memory.split(memory.num_permits().saturating_sub(charged));
+    (
+        Arc::new(CachedFiles {
+            files,
+            archive_retirement_candidate,
+            _memory: memory,
+        }),
+        excess,
+    )
+}
+
+fn cached_files(
+    files: Vec<StorageFile>,
+    memory: OwnedSemaphorePermit,
+    archive_retirement_candidate: bool,
+) -> Arc<CachedFiles> {
+    commit_cached_files(files, memory, archive_retirement_candidate).0
 }
 
 fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<StorageFile>>> {
     if bytes.is_empty() {
         return Ok(None);
     }
-    let decoder = flate2::read::GzDecoder::new(bytes);
+    let decoder = flate2::read::MultiGzDecoder::new(bytes);
     // Retain the producer's stream envelope independently of reader capability.
     let mut archive = tar::Archive::new(decoder.take((2 * MAX_ADMITTED_STORAGE_BYTES + 1) as u64));
     let mut files = Vec::new();
@@ -497,7 +735,7 @@ fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<Sto
     if long_name.is_some() {
         return Ok(None);
     }
-    // Tar ends before gzip necessarily validates its CRC and size trailer.
+    // Tar can end before gzip validates the final member's CRC and size.
     // Finish the same bounded reader before any decoded files can be cached.
     let mut reader = archive.into_inner();
     let mut buffer = [0; 8192];

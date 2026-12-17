@@ -1,3 +1,10 @@
+import {
+  phaseWithDiscounts,
+  recurringPriceDuration,
+  stripeSubscriptionCancelAt,
+  subscriptionPhaseDiscounts,
+  subscriptionPhaseItems,
+} from "./stripe-billing-helpers";
 import { command } from "ccstate";
 import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { orgConcurrencySubscriptions } from "@okouai/db/schema/org-concurrency-subscription";
@@ -8,6 +15,7 @@ import {
   usagePackSubscriptions,
 } from "@okouai/db/schema/usage-pack-subscription";
 import {
+  nullableDriverValueDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
@@ -19,11 +27,6 @@ import { settle } from "../utils";
 import { nowDate } from "../../lib/time";
 import {
   getStripeClient,
-  type StripePrice,
-  type StripePriceRecurring,
-  type StripeSchedulePhaseDiscountParam,
-  type StripeSchedulePhaseItemParam,
-  type StripeSchedulePhaseParam,
   type StripeSubscription,
   type StripeSubscriptionItem,
   type StripeSubscriptionSchedule,
@@ -138,61 +141,6 @@ function subscriptionPhaseRange(
   return { startDate, endDate };
 }
 
-function phaseDuration(price: StripePrice): StripePriceRecurring {
-  const recurring = price.recurring;
-  if (!recurring) {
-    throw new Error("Subscription price is not recurring");
-  }
-
-  return {
-    interval: recurring.interval,
-    interval_count: recurring.interval_count,
-  };
-}
-
-function schedulePhaseItem(
-  priceId: string,
-  quantity: number | undefined,
-): StripeSchedulePhaseItemParam {
-  return {
-    price: priceId,
-    quantity: quantity ?? 1,
-  };
-}
-
-function stripeObjectId(
-  value: string | { readonly id: string } | null,
-): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-  return value?.id ?? null;
-}
-
-function subscriptionSchedulePhaseDiscounts(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseDiscountParam[] {
-  const discounts = subscription.discounts ?? [];
-  return discounts.flatMap((discount) => {
-    const discountId = stripeObjectId(discount);
-    return discountId ? [{ discount: discountId }] : [];
-  });
-}
-
-function phaseWithDiscounts(
-  phase: StripeSchedulePhaseParam,
-  discounts: StripeSchedulePhaseDiscountParam[],
-): StripeSchedulePhaseParam {
-  if (discounts.length === 0) {
-    return phase;
-  }
-
-  return {
-    ...phase,
-    discounts,
-  };
-}
-
 function subscriptionCurrentItem(
   subscription: StripeSubscription,
 ): StripeSubscriptionItem {
@@ -201,14 +149,6 @@ function subscriptionCurrentItem(
     throw new Error("Subscription has no known plan item");
   }
   return currentItem;
-}
-
-function subscriptionPhaseItems(
-  subscription: StripeSubscription,
-): StripeSchedulePhaseItemParam[] {
-  return subscription.items.data.map((item) => {
-    return schedulePhaseItem(item.price.id, item.quantity);
-  });
 }
 
 function subscriptionItemPhaseRange(subscriptionItem: StripeSubscriptionItem): {
@@ -223,12 +163,6 @@ function subscriptionItemPhaseRange(subscriptionItem: StripeSubscriptionItem): {
   }
 
   return { startDate, endDate };
-}
-
-function subscriptionCancelAt(subscription: StripeSubscription): Date | null {
-  return typeof subscription.cancel_at === "number"
-    ? new Date(subscription.cancel_at * 1000)
-    : null;
 }
 
 function dateUnixSeconds(date: Date): number {
@@ -287,7 +221,7 @@ async function scheduleCancellationOnExistingSchedule(
   concurrency: ConcurrencyChangeState | null,
 ): Promise<Date> {
   if (shouldReplacePendingDowngradeSchedule(context, scheduleId)) {
-    const discounts = subscriptionSchedulePhaseDiscounts(subscription);
+    const discounts = subscriptionPhaseDiscounts(subscription);
     const currentPhaseRange = subscriptionItemPhaseRange(
       subscriptionCurrentItem(subscription),
     );
@@ -341,7 +275,7 @@ async function scheduleCancellationWithoutSchedule(
   effectiveDate: Date,
   currentPhaseEnd: number,
 ): Promise<Date> {
-  const cancelAt = subscriptionCancelAt(subscription);
+  const cancelAt = stripeSubscriptionCancelAt(subscription);
   if (cancelAt) {
     return cancelAt;
   }
@@ -412,7 +346,7 @@ async function scheduleDowngradeToPro(
   const currentItem = subscriptionCurrentItem(subscription);
   const proPriceId = isUsagePackPlanPriceId(currentItem.price.id)
     ? activeUsagePackPlanPriceId("pro")
-    : activeLegacyPlanPriceId("pro");
+    : activeLegacyPlanPriceId();
   if (!proPriceId) {
     throw new Error("Pro plan price ID not configured");
   }
@@ -437,7 +371,7 @@ async function scheduleDowngradeToPro(
     : subscriptionItemPhaseRange(currentItem);
   const currentPriceId = currentItem.price.id;
   const quantity = currentItem.quantity;
-  const discounts = subscriptionSchedulePhaseDiscounts(subscription);
+  const discounts = subscriptionPhaseDiscounts(subscription);
   const concurrency = context.concurrency;
   const existingAddOnSchedule =
     existingScheduleId &&
@@ -476,16 +410,25 @@ async function scheduleDowngradeToPro(
         phaseWithDiscounts(
           {
             start_date: endDate,
-            duration: phaseDuration(currentItem.price),
+            duration: recurringPriceDuration(
+              currentItem.price.recurring,
+              "Subscription price is not recurring",
+            ),
             items: subscription.items.data.flatMap((item) => {
               if (isConcurrencyPriceId(item.price.id)) {
                 return [];
               }
               return [
-                schedulePhaseItem(
-                  item.price.id === currentPriceId ? proPriceId : item.price.id,
-                  item.price.id === currentPriceId ? quantity : item.quantity,
-                ),
+                {
+                  price:
+                    item.price.id === currentPriceId
+                      ? proPriceId
+                      : item.price.id,
+                  quantity:
+                    (item.price.id === currentPriceId
+                      ? quantity
+                      : item.quantity) ?? 1,
+                },
               ];
             }),
             proration_behavior: "none",
@@ -523,91 +466,105 @@ const downgradeSnapshot$ = command(
     signal: AbortSignal,
   ): Promise<DowngradeSnapshot | null> => {
     const db = set(writeDb$);
-    const [org] = await db
+    const removal = args.usagePackRemoval;
+    const [row] = await db
       .select({
-        tier: orgMetadata.tier,
-        stripeCustomerId: orgMetadata.stripeCustomerId,
-        stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-        currentPeriodEnd: orgMetadata.currentPeriodEnd,
-        pendingSubscriptionScheduleId:
-          orgMetadata.pendingSubscriptionScheduleId,
-        pendingSubscriptionTargetTier:
-          orgMetadata.pendingSubscriptionTargetTier,
+        org: {
+          tier: orgMetadata.tier,
+          stripeCustomerId: orgMetadata.stripeCustomerId,
+          stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
+          currentPeriodEnd: orgMetadata.currentPeriodEnd,
+          pendingSubscriptionScheduleId:
+            orgMetadata.pendingSubscriptionScheduleId,
+          pendingSubscriptionTargetTier:
+            orgMetadata.pendingSubscriptionTargetTier,
+        },
+        concurrency: {
+          cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
+          currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
+          scheduledSlots: orgConcurrencySubscriptions.scheduledSlots,
+          scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
+        },
+        usagePack: {
+          id: usagePackAllocationChanges.id,
+          subscriptionSnapshot: sql`${usagePackSubscriptions}::text`.mapWith(
+            nullableDriverValueDecoder(pgTextDecoder),
+          ),
+          subscriptionRowVersion:
+            sql`${usagePackSubscriptions}.xmin::text`.mapWith(
+              nullableDriverValueDecoder(pgTextDecoder),
+            ),
+          changeSnapshot: sql`${usagePackAllocationChanges}::text`.mapWith(
+            nullableDriverValueDecoder(pgTextDecoder),
+          ),
+          changeRowVersion:
+            sql`${usagePackAllocationChanges}.xmin::text`.mapWith(
+              nullableDriverValueDecoder(pgTextDecoder),
+            ),
+        },
       })
       .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, args.orgId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!org?.stripeSubscriptionId) {
-      return null;
-    }
-    const [concurrency] = await db
-      .select({
-        cancelAtPeriodEnd: orgConcurrencySubscriptions.cancelAtPeriodEnd,
-        currentPeriodEnd: orgConcurrencySubscriptions.currentPeriodEnd,
-        scheduledSlots: orgConcurrencySubscriptions.scheduledSlots,
-        scheduledChangeAt: orgConcurrencySubscriptions.scheduledChangeAt,
-      })
-      .from(orgConcurrencySubscriptions)
-      .where(
+      .leftJoin(
+        orgConcurrencySubscriptions,
         and(
-          eq(orgConcurrencySubscriptions.orgId, args.orgId),
+          eq(orgConcurrencySubscriptions.orgId, orgMetadata.orgId),
           eq(
             orgConcurrencySubscriptions.stripeSubscriptionId,
-            org.stripeSubscriptionId,
+            orgMetadata.stripeSubscriptionId,
           ),
         ),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    const removal = args.usagePackRemoval;
-    const [usagePack] = removal
-      ? await db
-          .select({
-            subscriptionSnapshot: sql`${usagePackSubscriptions}::text`.mapWith(
-              pgTextDecoder,
-            ),
-            subscriptionRowVersion:
-              sql`${usagePackSubscriptions}.xmin::text`.mapWith(pgTextDecoder),
-            changeSnapshot: sql`${usagePackAllocationChanges}::text`.mapWith(
-              pgTextDecoder,
-            ),
-            changeRowVersion:
-              sql`${usagePackAllocationChanges}.xmin::text`.mapWith(
-                pgTextDecoder,
+      .leftJoin(
+        usagePackSubscriptions,
+        removal
+          ? and(
+              eq(usagePackSubscriptions.id, removal.usagePackSubscriptionId),
+              eq(usagePackSubscriptions.orgId, orgMetadata.orgId),
+              eq(
+                usagePackSubscriptions.stripeSubscriptionId,
+                orgMetadata.stripeSubscriptionId,
               ),
-          })
-          .from(usagePackSubscriptions)
-          .innerJoin(
-            usagePackAllocationChanges,
-            and(
+            )
+          : sql`false`,
+      )
+      .leftJoin(
+        usagePackAllocationChanges,
+        removal
+          ? and(
               eq(
                 usagePackAllocationChanges.usagePackSubscriptionId,
                 usagePackSubscriptions.id,
               ),
               eq(usagePackAllocationChanges.id, removal.allocationChangeId),
-              eq(usagePackAllocationChanges.orgId, args.orgId),
+              eq(usagePackAllocationChanges.orgId, orgMetadata.orgId),
               eq(usagePackAllocationChanges.kind, "removal"),
               eq(usagePackAllocationChanges.status, "applying"),
-            ),
-          )
-          .where(
-            and(
-              eq(usagePackSubscriptions.id, removal.usagePackSubscriptionId),
-              eq(usagePackSubscriptions.orgId, args.orgId),
-              eq(
-                usagePackSubscriptions.stripeSubscriptionId,
-                org.stripeSubscriptionId,
-              ),
-            ),
-          )
-          .limit(1)
-      : [];
+            )
+          : sql`false`,
+      )
+      .where(eq(orgMetadata.orgId, args.orgId))
+      .limit(1);
     signal.throwIfAborted();
+    if (!row?.org.stripeSubscriptionId) {
+      return null;
+    }
+    const { usagePack } = row;
     return {
-      org: { ...org, stripeSubscriptionId: org.stripeSubscriptionId },
-      concurrency: concurrency ?? null,
-      usagePack: usagePack ?? null,
+      org: { ...row.org, stripeSubscriptionId: row.org.stripeSubscriptionId },
+      concurrency: row.concurrency,
+      usagePack:
+        usagePack?.id &&
+        usagePack.subscriptionSnapshot !== null &&
+        usagePack.subscriptionRowVersion !== null &&
+        usagePack.changeSnapshot !== null &&
+        usagePack.changeRowVersion !== null
+          ? {
+              subscriptionSnapshot: usagePack.subscriptionSnapshot,
+              subscriptionRowVersion: usagePack.subscriptionRowVersion,
+              changeSnapshot: usagePack.changeSnapshot,
+              changeRowVersion: usagePack.changeRowVersion,
+            }
+          : null,
     };
   },
 );

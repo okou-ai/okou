@@ -1,9 +1,10 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  ClipboardList,
+  Monitor,
   LayoutGrid,
   Package,
   Route,
@@ -11,15 +12,16 @@ import {
   Plug,
   Search,
 } from "lucide-react";
+import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   showChatListToggle$,
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
-import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { ROUTES, type RouteKey } from "../../signals/route-paths.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
@@ -49,9 +51,9 @@ import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.t
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
-const slackIcon = settingsIconAssetUrl("slack");
+const slackIcon = settingsIcon("slack");
 
-type ManageNavId = "artifacts" | "audit" | "connectors" | "workflows";
+type ManageNavId = "artifacts" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -68,6 +70,7 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
       "workflows",
       "workflowDetail",
       "workflowDetailAutomations",
+      "workflowDetailVisualization",
       "workflowDetailInstructions",
       "workflowDetailInfo",
     ],
@@ -81,10 +84,10 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     icon: Plug as NavIcon,
   },
   {
-    id: "audit",
-    activeKeys: ["audit"],
-    pathname: "/audit",
-    icon: ClipboardList as NavIcon,
+    id: "computers",
+    activeKeys: ["computers"],
+    pathname: ROUTES.computers,
+    icon: Monitor as NavIcon,
   },
   {
     id: "artifacts",
@@ -99,7 +102,7 @@ interface FooterNavItem {
   readonly activeKeys: readonly RouteKey[];
   readonly pathname: string;
   readonly icon: NavIcon;
-  readonly iconImg: string | undefined;
+  readonly iconMark: PublicConnectorCatalogIcon | undefined;
 }
 
 const FOOTER_NAV: readonly FooterNavItem[] = [
@@ -108,7 +111,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
     activeKeys: ["works"],
     pathname: "/works",
     icon: LayoutGrid as NavIcon,
-    iconImg: slackIcon,
+    iconMark: slackIcon,
   },
 ];
 
@@ -117,7 +120,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const { t } = useTranslation();
-  const auditEnabled = useLastResolved(auditEventsEnabled$) === true;
+  const computers = useLastResolved(computersEnabled$);
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
@@ -126,9 +129,9 @@ function useManageNavItems() {
           return $.appShell.sidebar.navigation.artifacts;
         });
       }
-      case "audit": {
+      case "computers": {
         return t(($) => {
-          return $.appShell.sidebar.navigation.audit;
+          return $.computers.title;
         });
       }
       case "connectors": {
@@ -144,7 +147,7 @@ function useManageNavItems() {
     }
   };
   return MANAGE_NAV.filter((item) => {
-    return item.id !== "audit" || auditEnabled;
+    return item.id !== "computers" || computers === true;
   }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
@@ -193,7 +196,7 @@ function LabeledRailLink({
   navPath,
   label,
   icon: Icon,
-  iconImg,
+  iconMark,
   isActive,
   onNavigate,
 }: {
@@ -201,28 +204,21 @@ function LabeledRailLink({
   navPath: string;
   label: string;
   icon: NavIcon;
-  iconImg?: string | undefined;
+  iconMark?: PublicConnectorCatalogIcon | undefined;
   isActive: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
-  const caption = (() => {
-    switch (id) {
-      case "workflows": {
-        return t(($) => {
+  const caption =
+    id === "workflows"
+      ? t(($) => {
           return $.appShell.sidebar.rail.workflows;
-        });
-      }
-      case "works": {
-        return t(($) => {
-          return $.appShell.sidebar.rail.works;
-        });
-      }
-      default: {
-        return label;
-      }
-    }
-  })();
+        })
+      : id === "works"
+        ? t(($) => {
+            return $.appShell.sidebar.rail.works;
+          })
+        : label;
   return (
     <Link
       pathname={navPath as Parameters<typeof Link>[0]["pathname"]}
@@ -243,16 +239,8 @@ function LabeledRailLink({
             : "text-sidebar-foreground hover:bg-state-hover group-hover:bg-state-hover"
         }`}
       >
-        {iconImg ? (
-          <span className="inline-flex h-4 w-4 items-center justify-center overflow-hidden">
-            <img
-              src={iconImg}
-              alt=""
-              className="h-4 w-4 scale-[2.2]"
-              width={16}
-              height={16}
-            />
-          </span>
+        {iconMark ? (
+          <ConnectorIcon icon={iconMark} size={16} />
         ) : (
           <Icon size={19} className="shrink-0 opacity-70" />
         )}
@@ -356,7 +344,7 @@ function LabeledFooterRailLinks() {
         navPath={item.pathname}
         label={item.label}
         icon={item.icon}
-        iconImg={item.iconImg}
+        iconMark={item.iconMark}
         isActive={activeId !== null && item.activeKeys.includes(activeId)}
       />
     );
@@ -443,7 +431,6 @@ export function ThreeColumnSearchDialogContainer() {
 
   return (
     <ThreeColumnSearchDialog
-      open
       onOpenChange={onOpenChange}
       onSelectChatThread={(threadId) => {
         navigate("/chats/:threadId", {

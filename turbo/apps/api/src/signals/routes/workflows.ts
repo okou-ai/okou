@@ -1,5 +1,6 @@
 import { reconcileAccountBoundAutomationWatches$ } from "../services/automation-event-watch-lifecycle.service";
 import { visibleWorkflowCondition } from "../services/workflow-visibility";
+import { ownedSummaries$ } from "./workflow-owned-summaries";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -54,9 +55,16 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
+import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
+import {
+  prepareRecapWrite$,
+  recapWriteCtes,
+  recapNotSent,
+  type RecapDestination,
+} from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishChatThreadWorkflowsChangedSafely } from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
@@ -197,7 +205,10 @@ async function publishCreatedWorkflow(
   signal: AbortSignal,
 ): Promise<void> {
   if (chatThreadId) {
-    await publishChatThreadWorkflowsChangedSafely(userId, chatThreadId);
+    await publishUserSignal(
+      [userId],
+      `chatThreadWorkflowsChanged:${chatThreadId}`,
+    );
     signal.throwIfAborted();
   }
 }
@@ -242,6 +253,7 @@ export interface WorkflowCreationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly body: WorkflowCreateRequest;
+  readonly recapTarget?: RecapDestination;
   readonly visibility: "public" | "private";
   /** Set only by the skill import, for the tool the skill came from. */
   readonly importSource?: WorkflowImportSource | null;
@@ -259,6 +271,7 @@ function workflowCreationRowValues(
     name: body.name,
     visibility,
     instruction: body.instruction ?? null,
+    recap: body.recap ?? null,
     ownerUserId: member.userId,
     displayName: body.displayName ?? null,
     description: body.description ?? null,
@@ -270,21 +283,6 @@ function workflowCreationRowValues(
     updatedAt: currentTime,
   };
 }
-
-const validateWorkflowCreation$ = command(
-  async ({ set }, args: WorkflowCreationInput, signal: AbortSignal) => {
-    return await set(
-      requireWorkflowSlugAvailable$,
-      {
-        orgId: args.orgId,
-        ownerUserId: args.member.userId,
-        name: args.body.name,
-        visibility: args.visibility,
-      },
-      signal,
-    );
-  },
-);
 
 interface PreparedWorkflowCreation
   extends WorkflowCreationInput, PreparedWorkflowAttachments {
@@ -388,6 +386,9 @@ function workflowCreationSource(
       instruction: sql`${sql.param(v.instruction, workflows.instruction)}`
         .mapWith(nullableDriverValueDecoder(workflows.instruction))
         .as("instruction"),
+      recap: sql`${sql.param(v.recap, workflows.recap)}`
+        .mapWith(nullableDriverValueDecoder(workflows.recap))
+        .as("recap"),
       attachments: sql`${sql.param(args.attachments, workflows.attachments)}`
         .mapWith(nullableDriverValueDecoder(workflows.attachments))
         .as("attachments"),
@@ -447,7 +448,10 @@ const commitPreparedWorkflow$ = command(
         .insert(workflows)
         .select(
           workflowCreationSource(args, currentTime, sql`${candidate}`).where(
-            notExists(db.select({ id: slug.id }).from(slug)),
+            and(
+              notExists(db.select({ id: slug.id }).from(slug)),
+              recapNotSent(args.recapTarget ?? null),
+            ),
           ),
         )
         .returning({ id: workflows.id }),
@@ -497,7 +501,20 @@ const commitPreparedWorkflow$ = command(
       );
     signal.throwIfAborted();
     const [result] = await db
-      .with(slug, thread, candidate, created, restored, linked)
+      .with(
+        slug,
+        thread,
+        candidate,
+        created,
+        restored,
+        linked,
+        ...recapWriteCtes(
+          db,
+          args.recapTarget ?? null,
+          sql`${created}`,
+          workflowCreationRowValues(args, currentTime),
+        ),
+      )
       .select({
         slugExists: exists(db.select({ id: slug.id }).from(slug)).mapWith(
           pgBooleanDecoder,
@@ -548,7 +565,7 @@ const prepareAndCreateWorkflow$ = command(
       }
       throw publicationPreparation.error;
     }
-    const contentBundle = publicationPreparation.value;
+    const { contentBundle } = publicationPreparation.value;
     const pendingPublication = set(
       commitPreparedWorkflow$,
       { ...args, workflowId, ...prepared, contentBundle },
@@ -619,7 +636,16 @@ export const createWorkflowRecord$ = command(
         ),
       };
     }
-    const error = await set(validateWorkflowCreation$, args, signal);
+    const error = await set(
+      requireWorkflowSlugAvailable$,
+      {
+        orgId: args.orgId,
+        ownerUserId: args.member.userId,
+        name: args.body.name,
+        visibility: args.visibility,
+      },
+      signal,
+    );
     if (error) {
       return { kind: "error", response: error };
     }
@@ -647,12 +673,18 @@ const createWorkflowInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
+    const { recap, recapTarget } = await set(
+      prepareRecapWrite$,
+      bodyResult.data,
+      signal,
+    );
     const inserted = await set(
       createWorkflowRecord$,
       {
         orgId: auth.orgId,
         member,
-        body: bodyResult.data,
+        body: { ...bodyResult.data, recap: recap ?? undefined },
+        recapTarget,
         visibility: bodyResult.data.visibility ?? "private",
       },
       signal,
@@ -677,6 +709,9 @@ const createWorkflowInner$ = command(
       workflow: visible.workflow,
       member,
     });
+    if (recapTarget) {
+      await set(publishChatThreadMessageCreated$, recapTarget, signal);
+    }
     await publishCreatedWorkflow(auth.userId, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
@@ -959,44 +994,6 @@ async function prepareCopiedWebhooks(
   return prepared;
 }
 
-const prepareCopiedWorkflowContent$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly source: WorkflowCopySource;
-    },
-    signal: AbortSignal,
-  ) => {
-    const prepared = await set(
-      prepareWorkflowAttachments$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        workflowId: args.workflowId,
-        files: args.source.files,
-      },
-      signal,
-    );
-    const contentBundle = await set(
-      publishWorkflowContentBundle$,
-      {
-        orgId: args.orgId,
-        workflowId: args.workflowId,
-        name: args.source.sourceWorkflow.name,
-        description: args.source.sourceWorkflow.description,
-        instruction: args.source.sourceWorkflow.instruction,
-        attachments: prepared.attachments,
-        files: args.source.files,
-      },
-      signal,
-    );
-    return { ...prepared, contentBundle };
-  },
-);
-
 function copiedWorkflowResponse(
   visible: VisibleWorkflow | null,
   member: WorkflowMember,
@@ -1048,73 +1045,85 @@ const publishCopiedWorkflow$ = command(
         )
       : null;
     signal.throwIfAborted();
-    return await (async () => {
-      const content = await set(
-        prepareCopiedWorkflowContent$,
+    const prepared = await set(
+      prepareWorkflowAttachments$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        workflowId: targetWorkflowId,
+        files: source.files,
+      },
+      signal,
+    );
+    const { contentBundle } = await set(
+      publishWorkflowContentBundle$,
+      {
+        orgId: args.orgId,
+        workflowId: targetWorkflowId,
+        name: source.sourceWorkflow.name,
+        description: source.sourceWorkflow.description,
+        instruction: source.sourceWorkflow.instruction,
+        attachments: prepared.attachments,
+        files: source.files,
+      },
+      signal,
+    );
+    const content = { ...prepared, contentBundle };
+    const publication = await settle(
+      set(
+        commitWorkflowCopy$,
         {
           orgId: args.orgId,
-          workflowId: targetWorkflowId,
           userId: args.userId,
+          targetWorkflowId,
+          threadPreparation,
+          currentTime: args.currentTime,
+          inheritedAutonomyBudget: args.inheritedAutonomyBudget,
           source,
+          preparedWebhooks,
+          ...content,
         },
         signal,
-      );
-      const publication = await settle(
-        set(
-          commitWorkflowCopy$,
-          {
-            orgId: args.orgId,
-            userId: args.userId,
-            targetWorkflowId,
-            threadPreparation,
-            currentTime: args.currentTime,
-            inheritedAutonomyBudget: args.inheritedAutonomyBudget,
-            source,
-            preparedWebhooks,
-            ...content,
-          },
-          signal,
-        ),
+      ),
+      signal,
+    );
+    if (!publication.ok) {
+      if (!isOrdinaryWorkflowNameConflict(publication.error, "private")) {
+        throw publication.error;
+      }
+      // A rolled-back candidate remains durably queued for exact cleanup.
+      return workflowSlugConflict("private", source.sourceWorkflow.name);
+    }
+    const copied = publication.value;
+    if (copied.kind === "conflict") {
+      return conflict(copied.message);
+    }
+    for (const connectorSlug of copied.accountConnectorSlugs) {
+      await set(
+        reconcileAccountBoundAutomationWatches$,
+        { orgId: args.orgId, userId: args.userId, connectorSlug },
         signal,
       );
-      if (!publication.ok) {
-        if (!isOrdinaryWorkflowNameConflict(publication.error, "private")) {
-          throw publication.error;
-        }
-        // A rolled-back candidate remains durably queued for exact cleanup.
-        return workflowSlugConflict("private", source.sourceWorkflow.name);
-      }
-      const copied = publication.value;
-      if (copied.kind === "conflict") {
-        return conflict(copied.message);
-      }
-      for (const connectorSlug of copied.accountConnectorSlugs) {
-        await set(
-          reconcileAccountBoundAutomationWatches$,
-          { orgId: args.orgId, userId: args.userId, connectorSlug },
-          signal,
-        );
-      }
-      const [visible] = await get(db$)
-        .select({
-          workflow: workflows,
-        })
-        .from(workflows)
-        .where(
-          and(
-            eq(workflows.orgId, args.orgId),
-            eq(workflows.id, targetWorkflowId),
-            visibleWorkflowCondition(args.member.userId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      return copiedWorkflowResponse(
-        visible ?? null,
-        args.member,
-        targetWorkflowId,
-      );
-    })();
+    }
+    const [visible] = await get(db$)
+      .select({
+        workflow: workflows,
+      })
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.orgId, args.orgId),
+          eq(workflows.id, targetWorkflowId),
+          visibleWorkflowCondition(args.member.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return copiedWorkflowResponse(
+      visible ?? null,
+      args.member,
+      targetWorkflowId,
+    );
   },
 );
 const copyWorkflowInner$ = command(
@@ -1285,53 +1294,46 @@ const runWorkflowInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const currentTime = nowDate();
   const apiStartTime = currentTime.getTime();
   const timing = new ApiDispatchTimingCollector();
-  const mappedChatThreadId = await (async () => {
-    const startedAt = performance.now();
-    return await (async () => {
-      return await set(
-        loadWorkflowUserAutomationThreadId$,
-        {
-          orgId: auth.orgId,
-          userId: auth.userId,
-          workflowId: workflow.id,
-        },
-        signal,
-      );
-    })().finally(() => {
+  const loadThreadMappingStartedAt = performance.now();
+  const mappedChatThreadId = await set(
+    loadWorkflowUserAutomationThreadId$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      workflowId: workflow.id,
+    },
+    signal,
+  ).finally(() => {
+    timing.recordDuration(
+      "api_dispatch_pre_create_agent_workflow_slash_load_thread_mapping",
+      "nested",
+      performance.now() - loadThreadMappingStartedAt,
+      now(),
+    );
+  });
+  signal.throwIfAborted();
+  let chatThreadId = mappedChatThreadId;
+  if (chatThreadId === null) {
+    const ensureThreadStartedAt = performance.now();
+    chatThreadId = await set(
+      ensureWorkflowUserAutomationThread$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        workflowId: workflow.id,
+        workflowTitle: workflow.displayName ?? workflow.name,
+        currentTime,
+      },
+      signal,
+    ).finally(() => {
       timing.recordDuration(
-        "api_dispatch_pre_create_agent_workflow_slash_load_thread_mapping",
+        "api_dispatch_pre_create_agent_workflow_slash_ensure_thread",
         "nested",
-        performance.now() - startedAt,
+        performance.now() - ensureThreadStartedAt,
         now(),
       );
     });
-  })();
-  signal.throwIfAborted();
-  const chatThreadId =
-    mappedChatThreadId ??
-    (await (async () => {
-      const startedAt = performance.now();
-      return await (async () => {
-        return await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: auth.orgId,
-            userId: auth.userId,
-            workflowId: workflow.id,
-            workflowTitle: workflow.displayName ?? workflow.name,
-            currentTime,
-          },
-          signal,
-        );
-      })().finally(() => {
-        timing.recordDuration(
-          "api_dispatch_pre_create_agent_workflow_slash_ensure_thread",
-          "nested",
-          performance.now() - startedAt,
-          now(),
-        );
-      });
-    })());
+  }
   signal.throwIfAborted();
 
   // Invoking a workflow is exactly typing its slash command in chat.
@@ -1482,8 +1484,7 @@ const changeWorkflowSharing$ = command(
             eq(workflows.organizationRole, workflow.organizationRole),
             isNull(workflows.officialDefinitionName),
           ),
-        )
-        .returning({ id: workflows.id }),
+        ),
       signal,
     );
     if (!visibilityChanged.ok) {
@@ -1496,7 +1497,7 @@ const changeWorkflowSharing$ = command(
     }
     signal.throwIfAborted();
 
-    if (visibilityChanged.value.length !== 1) {
+    if (visibilityChanged.value.rowCount !== 1) {
       return conflict(
         `Workflow changed during ${change.action}; retry the request`,
       );
@@ -1607,6 +1608,13 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
+  {
+    route: workflowsCollectionContract.ownedSummaries,
+    handler: authRoute(
+      { ...workflowReadAuth, accept: ["session"] },
+      ownedSummaries$,
+    ),
+  },
   {
     route: workflowsCollectionContract.composer,
     handler: authRoute(workflowReadAuth, listComposerWorkflowsInner$),

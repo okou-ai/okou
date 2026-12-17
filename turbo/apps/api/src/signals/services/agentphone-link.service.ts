@@ -1,4 +1,5 @@
 import { agentphoneConnectionCodes } from "@okouai/db/schema/agentphone-connection-code";
+import { whatsappConnectionCodes } from "@okouai/db/schema/whatsapp";
 import { randomUUID } from "node:crypto";
 import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
@@ -29,8 +30,8 @@ import {
   type AgentPhoneChannel,
   type AgentPhoneUserLink,
 } from "./agentphone-shared.service";
-import { slackRewardWalletEntitlement } from "./slack-installation-reward";
-import { marketingRewardLinkEventInsert } from "./marketing-reward-event-publication";
+import { initialWalletEntitlementInsertSql } from "./slack-installation-reward";
+import { getStartedTaskLinkEventInsert } from "./get-started-event-publication";
 
 type LinkResult =
   | { readonly kind: "invalid" }
@@ -41,7 +42,7 @@ type LinkResult =
   | {
       readonly kind: "linked";
       readonly userLink: AgentPhoneUserLink;
-      readonly marketingRewardEventId?: string;
+      readonly getStartedTaskEventId?: string;
     };
 type LinkSource =
   | { readonly kind: "direct"; readonly orgId: string; readonly userId: string }
@@ -89,13 +90,13 @@ export const switchAgentPhoneIdentity$ = command(
         ${previous.userId}, ${previous.orgId} FROM ${previous}
       RETURNING *
     `);
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const sourceEvent =
       args.channel === undefined || args.channel === "imessage"
         ? db.$with("replacement_phone_source_event", {}).as(
-            marketingRewardLinkEventInsert(
+            getStartedTaskLinkEventInsert(
               {
-                id: marketingRewardEventId,
+                id: getStartedTaskEventId,
                 environment: env("ENV"),
                 type: "imessage.identity-linked",
                 occurredAt: nowDate().toISOString(),
@@ -131,7 +132,7 @@ export const switchAgentPhoneIdentity$ = command(
       return {
         kind: "linked",
         userLink,
-        ...(sourceEvent ? { marketingRewardEventId } : {}),
+        ...(sourceEvent ? { getStartedTaskEventId } : {}),
       };
     }
 
@@ -154,7 +155,7 @@ export const switchAgentPhoneIdentity$ = command(
   },
 );
 
-function existingLinkResult(
+export function existingPhoneLinkResult(
   rows: readonly AgentPhoneUserLink[],
   identity: { readonly orgId: string; readonly userId: string },
   phoneHandle: string,
@@ -171,6 +172,71 @@ function existingLinkResult(
     return row.orgId === identity.orgId && row.userId === identity.userId;
   });
   return member ? { kind: "conflict", reason: "org-linked" } : null;
+}
+
+type ConnectionCodeTable =
+  typeof agentphoneConnectionCodes | typeof whatsappConnectionCodes;
+
+export const findUniqueActiveConnectionCode$ = command(
+  async (
+    { set },
+    args: {
+      readonly table: ConnectionCodeTable;
+      readonly codeHash: string;
+      readonly at: Date;
+    },
+    signal: AbortSignal,
+  ) => {
+    const candidates = await set(writeDb$)
+      .select({
+        id: args.table.id,
+        orgId: args.table.orgId,
+        userId: args.table.userId,
+      })
+      .from(args.table)
+      .where(
+        and(
+          eq(args.table.codeHash, args.codeHash),
+          isNull(args.table.consumedAt),
+          gt(args.table.expiresAt, args.at),
+        ),
+      )
+      .limit(2);
+    signal.throwIfAborted();
+    return candidates.length === 1 ? (candidates[0] ?? null) : null;
+  },
+);
+
+export function consumeActiveConnectionCodeSql(args: {
+  readonly table: ConnectionCodeTable;
+  readonly candidate: {
+    readonly id: string;
+    readonly orgId: string;
+    readonly userId: string;
+  };
+  readonly codeHash: string;
+  readonly phoneHandle: string;
+  readonly at: Date;
+}): SQL {
+  const { table, candidate, codeHash, phoneHandle, at } = args;
+  return sql`UPDATE ${table}
+    SET consumed_at = ${sql.param(at, table.consumedAt)},
+      consumed_phone_handle = ${sql.param(phoneHandle, table.consumedPhoneHandle)},
+      updated_at = ${sql.param(at, table.updatedAt)}
+    WHERE ${and(
+      eq(table.id, candidate.id),
+      eq(table.orgId, candidate.orgId),
+      eq(table.userId, candidate.userId),
+      eq(table.codeHash, codeHash),
+      isNull(table.consumedAt),
+      gt(table.expiresAt, at),
+      sql`(SELECT count(*) FROM (SELECT 1 FROM ${table} AS active_code
+        WHERE active_code.code_hash = ${codeHash}
+          AND active_code.consumed_at IS NULL
+          AND active_code.expires_at > ${sql.param(at, table.expiresAt)}
+        LIMIT 2) AS matching) = 1`,
+    )}
+    RETURNING org_id, user_id`;
 }
 
 interface LinkIdentity {
@@ -190,7 +256,7 @@ function phoneLinkResult(
   if (!first) {
     return { kind: "invalid" };
   }
-  const existing = existingLinkResult(
+  const existing = existingPhoneLinkResult(
     rows.flatMap((row) => {
       return row.existing ? [row.existing] : [];
     }),
@@ -203,38 +269,6 @@ function phoneLinkResult(
   return first.inserted
     ? { kind: "linked", userLink: first.inserted }
     : { kind: "conflict", reason: "conflict" };
-}
-
-function newLinkWalletEntitlementSql(identity: LinkIdentity) {
-  const values = slackRewardWalletEntitlement(identity.orgId);
-  const columns = Object.entries(getTableColumns(orgPlanEntitlements));
-  const fields = Object.entries(values).map(([name, value]) => {
-    const column = columns.find(([property]) => {
-      return property === name;
-    })?.[1];
-    if (!column) {
-      throw new Error(`Unknown AgentPhone wallet entitlement field: ${name}`);
-    }
-    return {
-      column: sql.identifier(column.name),
-      value: sql.param(value, column),
-    };
-  });
-  // Drizzle's SELECT insert requires every column. Keep the original partial
-  // list so omitted entitlement fields retain their real database defaults.
-  return sql`INSERT INTO ${orgPlanEntitlements} (${sql.join(
-    fields.map((field) => {
-      return field.column;
-    }),
-    sql`, `,
-  )})
-    SELECT ${sql.join(
-      fields.map((field) => {
-        return field.value;
-      }),
-      sql`, `,
-    )} FROM phone_link_wallet WHERE true
-    ON CONFLICT (org_id) DO NOTHING RETURNING org_id`;
 }
 
 function phoneLinkPublicationPlan(
@@ -264,7 +298,9 @@ function phoneLinkPublicationPlan(
       ON CONFLICT DO NOTHING RETURNING org_id`);
   const entitlement = builder
     .$with("phone_link_entitlement", { orgId: orgPlanEntitlements.orgId })
-    .as(newLinkWalletEntitlementSql(identity));
+    .as(
+      initialWalletEntitlementInsertSql(identity.orgId, sql`phone_link_wallet`),
+    );
   const columns = getTableColumns(agentphoneUserLinks);
   const existing = builder.$with("phone_link_existing", columns).as(sql`
     SELECT matching.* FROM (${existingRead}) AS matching
@@ -277,11 +313,11 @@ function phoneLinkPublicationPlan(
     WHERE ${notExists(builder.select({ id: existing.id }).from(existing))}
     ON CONFLICT DO NOTHING RETURNING *
   `);
-  const marketingRewardEventId = randomUUID();
+  const getStartedTaskEventId = randomUUID();
   const sourceEvent = builder.$with("phone_link_source_event", {}).as(
-    marketingRewardLinkEventInsert(
+    getStartedTaskLinkEventInsert(
       {
-        id: marketingRewardEventId,
+        id: getStartedTaskEventId,
         environment: env("ENV"),
         type: "imessage.identity-linked",
         occurredAt: at.toISOString(),
@@ -292,7 +328,7 @@ function phoneLinkPublicationPlan(
     ),
   );
   return {
-    marketingRewardEventId,
+    getStartedTaskEventId,
     ctes: [
       ...(consumed ? [consumed] : []),
       admitted,
@@ -330,54 +366,26 @@ export const linkAgentPhoneIdentity$ = command(
     if (args.source.kind === "direct") {
       identity = args.source;
     } else {
-      const candidates = await db
-        .select({
-          id: agentphoneConnectionCodes.id,
-          orgId: agentphoneConnectionCodes.orgId,
-          userId: agentphoneConnectionCodes.userId,
-        })
-        .from(agentphoneConnectionCodes)
-        .where(
-          and(
-            eq(agentphoneConnectionCodes.codeHash, args.source.codeHash),
-            isNull(agentphoneConnectionCodes.consumedAt),
-            gt(agentphoneConnectionCodes.expiresAt, at),
-          ),
-        )
-        .limit(2);
-      signal.throwIfAborted();
-      const candidate = candidates[0];
-      if (candidates.length !== 1 || !candidate) {
+      const candidate = await set(
+        findUniqueActiveConnectionCode$,
+        {
+          table: agentphoneConnectionCodes,
+          codeHash: args.source.codeHash,
+          at,
+        },
+        signal,
+      );
+      if (!candidate) {
         return { kind: "invalid" };
       }
       identity = candidate;
-      consumption = db
-        .update(agentphoneConnectionCodes)
-        .set({
-          consumedAt: at,
-          consumedPhoneHandle: phoneHandle,
-          updatedAt: at,
-        })
-        .where(
-          and(
-            eq(agentphoneConnectionCodes.id, candidate.id),
-            eq(agentphoneConnectionCodes.orgId, identity.orgId),
-            eq(agentphoneConnectionCodes.userId, identity.userId),
-            eq(agentphoneConnectionCodes.codeHash, args.source.codeHash),
-            isNull(agentphoneConnectionCodes.consumedAt),
-            gt(agentphoneConnectionCodes.expiresAt, at),
-            sql`(SELECT count(*) FROM (SELECT 1 FROM ${agentphoneConnectionCodes} AS active_code
-          WHERE active_code.code_hash = ${args.source.codeHash}
-            AND active_code.consumed_at IS NULL
-            AND active_code.expires_at > ${sql.param(at, agentphoneConnectionCodes.expiresAt)}
-          LIMIT 2) AS matching) = 1`,
-          ),
-        )
-        .returning({
-          orgId: agentphoneConnectionCodes.orgId,
-          userId: agentphoneConnectionCodes.userId,
-        })
-        .getSQL();
+      consumption = consumeActiveConnectionCodeSql({
+        table: agentphoneConnectionCodes,
+        candidate,
+        codeHash: args.source.codeHash,
+        phoneHandle,
+        at,
+      });
     }
     const existingRead = db
       .select()
@@ -429,7 +437,7 @@ export const linkAgentPhoneIdentity$ = command(
       rows.some((row) => {
         return row.inserted !== null;
       })
-      ? { ...result, marketingRewardEventId: plan.marketingRewardEventId }
+      ? { ...result, getStartedTaskEventId: plan.getStartedTaskEventId }
       : result;
   },
 );

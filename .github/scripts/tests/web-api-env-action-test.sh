@@ -101,13 +101,11 @@ assert_debug_absent() {
   assert_env_key_absent "$env_file" OKOU_DEBUG
 }
 
-assert_google_llm_config() {
+assert_google_fcm_config() {
   local env_file="$1"
-  local account="$2"
-  local fcm_account="$3"
+  local fcm_account="$2"
   assert_env_value "$env_file" GCP_LLM_PROJECT_ID "vm0-ai-488909"
   assert_env_value "$env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel"
-  assert_env_value "$env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL "$account"
   assert_env_value "$env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL "$fcm_account"
 }
 
@@ -254,7 +252,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   MICROSOFT_TEAMS_BOT_APP_ID: "github-teams-bot-app-id",
   MICROSOFT_TEAMS_APP_TENANT_ID: "github-teams-app-tenant-id",
   OKOU_PRICE_PRO: "price_test_pro",
-  ATOM_GRANT_PRICE: "price_test_atom_grant",
   GMAIL_PUBSUB_TOPIC_NAME: "projects/github/topics/gmail",
   GMAIL_PUBSUB_PUSH_AUDIENCE: "https://api.github.test/api/webhooks/gmail",
   GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: "gmail-push@github.test",
@@ -273,7 +270,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   MARKETING_PREFILL_READER_REF: "pr-123",
   GCP_LLM_PROJECT_ID: "vm0-ai-488909",
   GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: "projects/662642595011/locations/global/workloadIdentityPools/vercel-vm0-api/providers/vercel",
-  GCP_LLM_SERVICE_ACCOUNT_EMAIL: "llm-dev@vm0-ai-488909.iam.gserviceaccount.com",
   GCP_FCM_SERVICE_ACCOUNT_EMAIL: "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
 }')"
 BASE_REPO_SECRETS_JSON="$(jq -cn '{
@@ -293,6 +289,9 @@ BASE_REPO_SECRETS_JSON="$(jq -cn '{
   FINICITY_APP_KEY: "github-finicity-app-key",
   FINICITY_APP_SECRET: "github-finicity-app-secret",
   OKOU_MACHINE_SECRET_KEY: "github-atom-machine-secret",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW: "relay-token-preview-fixture",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING: "relay-token-staging-fixture",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_PRODUCTION: "relay-token-production-fixture",
   MICROSOFT_TEAMS_BOT_APP_PASSWORD: "github-teams-bot-app-password",
   VERCEL_AUTOMATION_BYPASS_SECRET: "github-vercel-bypass-secret",
   STRIPE_WEBHOOK_SECRET: "github-stripe-billing-webhook-secret",
@@ -477,11 +476,11 @@ integration_repo_secrets="$(
   jq -c 'with_entries(
     .key |= (if startswith("GITHUB_APP_") then "OKOU_" + . else . end)
     | .value = "github-conflicting-integration"
-  ) + {MARKETING_REWARDS_SETTLEMENT_SECRET: "github-legacy-settlement-secret"}' <<< "$integration_doppler_json"
+  )' <<< "$integration_doppler_json"
 )"
 integration_repo_vars="$(
   jq -c --arg issuer "$integration_mcp_issuer" '
-    del(.MARKETING_REWARDS_SETTLEMENT_SECRET) + {
+    {
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: "+1,+49",
       MCP_OAUTH_ISSUER: $issuer,
       MCP_RESOURCE_URL: "https://wrong-resource.example.test/mcp"
@@ -514,7 +513,6 @@ for integration_app in api web; do
       assert_env_value "$integration_env_file" "$integration_key" "$integration_value"
     done <<< "$integration_rows"
     assert_github_app_source_keys_absent "$integration_env_file"
-    assert_env_value "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET "github-legacy-settlement-secret"
     assert_env_value "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES "+1,+49"
     assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
     assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
@@ -532,7 +530,6 @@ for integration_app in api web; do
     assert_env_absent_value "$integration_env_file" "doppler-axiom-usage-query-token"
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
-    assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET
     assert_env_key_absent "$integration_env_file" WHATSAPP_ALLOWED_COUNTRY_PREFIXES
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
@@ -581,7 +578,6 @@ assert_debug_canonical "$success_env_file"
 assert_github_app_empty_outputs "$success_env_file"
 assert_github_app_source_keys_absent "$success_env_file"
 
-assert_env_value "$success_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET ""
 assert_env_value "$success_env_file" R2_STATIC_BUCKET_NAME "static-releases"
 assert_env_value "$success_env_file" R2_STATIC_ACCESS_KEY_ID "static-release-key"
 assert_env_value "$success_env_file" R2_STATIC_SECRET_ACCESS_KEY "static-release-secret"
@@ -625,12 +621,11 @@ assert_env_value "$success_env_file" OKOU_PREVIEW_JOB_REF "pr-123"
 assert_api_backend_url_canonical "$success_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" MCP_RESOURCE_URL "https://pr-123-api-backend.okou.test/mcp"
 assert_env_value "$success_env_file" MCP_OAUTH_ISSUER ""
-assert_google_llm_config "$success_env_file" "llm-dev@vm0-ai-488909.iam.gserviceaccount.com" "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
+assert_google_fcm_config "$success_env_file" "fcm-dev@vm0-ai-488909.iam.gserviceaccount.com"
 assert_env_value "$success_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$success_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
 assert_env_value "$success_env_file" OKOU_PRICE_PRO "price_test_pro"
-assert_env_value "$success_env_file" ATOM_GRANT_PRICE "price_test_atom_grant"
 assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_PRO ""
 assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_TEAM ""
 assert_env_value "$success_env_file" OKOU_PRICE_CREDIT_SINGLE ""
@@ -667,7 +662,6 @@ assert_api_backend_url_canonical "$preview_web_env_file" "https://pr-123-api-bac
 assert_env_key_absent "$preview_web_env_file" OKOU_MACHINE_SECRET_KEY
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$preview_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-assert_env_key_absent "$preview_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
 assert_env_key_absent "$preview_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_key_absent "$preview_web_env_file" POSTHOG_KEY
 assert_env_key_absent "$preview_web_env_file" POSTHOG_HOST
@@ -685,7 +679,6 @@ assert_env_key_absent "$production_web_env_file" MCP_RESOURCE_URL
 assert_env_key_absent "$production_web_env_file" MCP_OAUTH_ISSUER
 assert_env_key_absent "$production_web_env_file" GCP_LLM_PROJECT_ID
 assert_env_key_absent "$production_web_env_file" GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-assert_env_key_absent "$production_web_env_file" GCP_LLM_SERVICE_ACCOUNT_EMAIL
 assert_env_key_absent "$production_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_value "$production_web_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_web_env_file" POSTHOG_HOST "https://posthog.github.test"
@@ -700,8 +693,8 @@ production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_vars='{
-  "GCP_LLM_SERVICE_ACCOUNT_EMAIL": "llm-prod@vm0-ai-488909.iam.gserviceaccount.com",
   "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
+  "OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2": "price_fixture_pro_v2",
   "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
   "OKOU_PRICE_PLAN_GRANT_TEAM": "price_fixture_grant_team",
   "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
@@ -709,11 +702,19 @@ production_api_vars='{
 }'
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
+assert_env_value "$production_api_env_file" OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2 "price_fixture_pro_v2"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
+assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
+assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"
+assert_env_key_absent "$production_api_env_file" OKOU_TUNNEL_V3_ENABLED
+assert_env_value "$success_env_file" OKOU_RELAY_ENV "preview"
+assert_env_value "$success_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-preview-fixture"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
+  assert_env_key_absent "$web_file" OKOU_RELAY_ENV
+  assert_env_key_absent "$web_file" OKOU_RELAY_TOKEN_PRIVATE_KEY
   for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
     assert_env_key_absent "$web_file" "$key"
   done
@@ -799,7 +800,7 @@ assert_env_value "$production_api_env_file" AWS_SECRET_ACCESS_KEY "github-produc
 assert_env_absent_value "$production_api_env_file" "github-preview-kms"
 assert_env_value "$production_api_env_file" OKOU_HOST_SCHEME "https"
 assert_debug_absent "$production_api_env_file"
-assert_google_llm_config "$production_api_env_file" "llm-prod@vm0-ai-488909.iam.gserviceaccount.com" "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"
+assert_google_fcm_config "$production_api_env_file" "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_BUCKET_NAME "marketing-handoff-prod"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_ACCESS_KEY_ID "handoff-prod-key"
 assert_env_value "$production_api_env_file" R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY "handoff-prod-secret"
@@ -860,6 +861,8 @@ clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_
   fail "staging must render a configured Clerk webhook signing secret"
 assert_no_fixture_secret_values "$clerk_staging_output"
 assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_ENV "staging"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-staging-fixture"
 
 # Both default API renders have no Doppler Discord config.
 for discord_env_file in "$success_env_file" "$production_api_env_file"; do

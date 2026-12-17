@@ -323,20 +323,6 @@ type PreparedWorkflowWebhookDispatch =
   | { readonly kind: "not_found" }
   | { readonly kind: "unauthorized" };
 
-function webhookSignatureValid(args: {
-  readonly rawBody: string;
-  readonly secret: string;
-  readonly signature: string;
-  readonly timestamp: string;
-}): boolean {
-  return verifyCallbackRequest(
-    args.rawBody,
-    args.secret,
-    args.signature,
-    args.timestamp,
-  ).valid;
-}
-
 async function prepareWorkflowWebhookDispatch(
   args: {
     readonly row: WorkflowWebhookAutomationDispatchRow | null;
@@ -366,12 +352,12 @@ async function prepareWorkflowWebhookDispatch(
   const signatureValid = await args.sourceTiming.measure(
     "api_dispatch_pre_create_agent_automation_event_match_automations",
     () => {
-      return webhookSignatureValid({
-        rawBody: args.rawBody,
+      return verifyCallbackRequest(
+        args.rawBody,
         secret,
-        signature: args.signature,
-        timestamp: args.timestamp,
-      });
+        args.signature,
+        args.timestamp,
+      );
     },
   );
   if (!signatureValid) {

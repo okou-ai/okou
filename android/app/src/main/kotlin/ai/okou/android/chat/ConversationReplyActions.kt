@@ -4,6 +4,8 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
@@ -254,7 +256,10 @@ internal fun ConversationReplyActions(
                 val currentDebugRunId by rememberUpdatedState(debugRun)
                 val currentBrowserUnavailable by
                     rememberUpdatedState(LocalConversationBrowserUnavailable.current)
-                ReplyIconButton(R.drawable.ic_monitoring, R.string.conversation_view_run_logs) {
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_monitoring,
+                    R.string.conversation_view_run_logs,
+                ) {
                     if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
                         currentBrowserUnavailable?.invoke()
                     }
@@ -264,10 +269,13 @@ internal fun ConversationReplyActions(
                 val scope = rememberCoroutineScope()
                 val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
-                val imageLabel = stringResource(R.string.artifact_image)
+                val imageLabel = stringResource(ArtifactsR.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
-                ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_content_copy,
+                    R.string.conversation_copy_reply,
+                ) {
                     copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat)
                         clipboard
@@ -282,7 +290,7 @@ internal fun ConversationReplyActions(
             }
             if (shareId != null) {
                 ReplyIconButton(
-                    R.drawable.ic_share,
+                    UiR.drawable.okou_ic_share,
                     R.string.conversation_share_reply,
                     Modifier.focusRequester(shareFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Share

@@ -8,8 +8,6 @@ on:
     paths:
       - "docker/toolchain/**"
       - ".devcontainer/devcontainer.json"
-      - ".devcontainer/devcontainer-lock.json"
-      - ".devcontainer/link-agent-skills.sh"
       - ".devcontainer/setup.sh"
       - ".devcontainer/test.sh"
       - ".github/workflows/docker-toolchain.yml"

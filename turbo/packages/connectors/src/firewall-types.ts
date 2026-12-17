@@ -26,8 +26,6 @@ export {
   firewallBaseHostPolicySchema,
   firewallConfigSchema,
   firewallPermissionSchema,
-  firewallPoliciesSchema,
-  firewallPolicySchema,
   firewallPolicyValueSchema,
   firewallSchema,
   firewallsSchema,
@@ -579,14 +577,6 @@ const MAX_PATH_PERCENT_DECODE_PASSES = 5;
  */
 export function hasBaseUrlVars(base: string): boolean {
   return BASE_URL_VARS_PATTERN.test(base);
-}
-
-export function extractBaseUrlVarNames(base: string): string[] {
-  const names = new Set<string>();
-  for (const match of base.matchAll(BASE_URL_VARS_PATTERN_G)) {
-    names.add(match[1]!);
-  }
-  return [...names];
 }
 
 function baseUrlVariableError(

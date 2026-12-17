@@ -1,5 +1,4 @@
 import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
-import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import {
   runResultSchema,
   runStatusSchema,
@@ -7,7 +6,6 @@ import {
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { and, count, countDistinct, eq, sql, type SQL } from "drizzle-orm";
@@ -23,11 +21,8 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import {
-  copyWorkflowTaskFact,
-  workflowRewardCompletedEventInsert,
-} from "./workflow-reward-source-publication";
-import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
+import { workflowTaskCompletedEventInsert } from "./workflow-task-events";
+import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
 interface CompletionPublicationInput {
@@ -36,7 +31,7 @@ interface CompletionPublicationInput {
   readonly orgId: string;
   readonly expectedChatThreadId: string | null;
   readonly at: Date;
-  readonly environment: MarketingRewardSourceEvent["environment"];
+  readonly environment: GetStartedTaskSourceEvent["environment"];
 }
 
 /** The active row is the only completion authority. Its Run has no committed
@@ -78,8 +73,6 @@ function arrayElements(value: SQL) {
 
 function validResult(value: SQL) {
   return sql`jsonb_typeof(${value}) = 'object'
-    AND (NOT (${value} ? 'framework') OR ${value}->>'framework' IN ('pi','claude-code','codex','antigravity') AND jsonb_typeof(${value}->'framework') = 'string')
-    AND (NOT (${value} ? 'frameworkSessionId') OR jsonb_typeof(${value}->'frameworkSessionId') = 'string')
     AND (NOT (${value} ? 'storageOutputs') OR jsonb_typeof(${value}->'storageOutputs') = 'array'
       AND NOT EXISTS (SELECT 1 FROM ${arrayElements(sql`${value}->'storageOutputs'`)} AS item
         WHERE jsonb_typeof(item) IS DISTINCT FROM 'object'
@@ -110,72 +103,20 @@ function outputFacts(input: CompletionPublicationInput) {
     FROM completion_locked_run AS r`;
 }
 
-function outputIdentity(input: CompletionPublicationInput) {
-  const output = input.body.completion;
-  return {
-    hasOutput: output !== undefined,
-    type: output?.cliAgentType ?? null,
-    sessionId: output?.cliAgentSessionId ?? null,
-    disposition: output?.cliAgentSessionHistoryDisposition ?? null,
-    nativeSessionValid: output
-      ? nativeContinuationSchema.shape.sessionId.safeParse(
-          output.cliAgentSessionId,
-        ).success
-      : false,
-  };
-}
-
 function outputDecision(input: CompletionPublicationInput) {
-  const identity = outputIdentity(input);
-  const matchesPiSession = sql`(${identity.sessionId}::text =
-    CASE WHEN r.trigger_source = 'proactive'
-      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END)`;
   return sql`SELECT r.*,
-    (jsonb_build_object('storageOutputs',r.output_storage)
-      || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
-        THEN jsonb_build_object('framework',${identity.type}::text,'frameworkSessionId',${identity.sessionId}::text)
-        ELSE '{}'::jsonb END) AS output_result,
+    jsonb_build_object('storageOutputs',r.output_storage) AS output_result,
     CASE
       WHEN r.chat_thread_id IS DISTINCT FROM ${input.expectedChatThreadId}::uuid THEN 'retry'
       WHEN r.status NOT IN ('queued','pending','running','completed','failed','timeout','cancelled') THEN 'invalid-status'
-      WHEN r.status = 'timeout' OR ${!identity.hasOutput} THEN 'ready'
+      WHEN r.status = 'timeout' OR ${input.body.completion === undefined} THEN 'ready'
       WHEN r.org_id <> ${input.orgId} THEN 'not-found'
       WHEN r.unauthorized_mount THEN 'mount'
       WHEN r.storage_mounts IS NULL THEN 'missing-mounts'
       WHEN jsonb_typeof(r.storage_mounts) IS DISTINCT FROM 'array' THEN 'invalid-data'
-      WHEN r.launch_snapshot->'schemaVersion' = '5'::jsonb AND
-        (${identity.disposition}::text IS DISTINCT FROM 'native_only' OR NOT ${identity.nativeSessionValid}
-          OR r.launch_snapshot->>'framework' IS DISTINCT FROM ${identity.type}::text
-          OR r.launch_snapshot->>'framework' = 'pi' AND ${matchesPiSession} IS NOT TRUE) THEN 'native'
-      WHEN COALESCE(r.launch_snapshot->>'framework' = 'pi',false) <> ${identity.type === "pi"} THEN 'type'
       WHEN r.missing_version THEN 'invalid-version'
       ELSE 'ready' END AS decision
     FROM completion_output_facts AS r`;
-}
-
-/** Bind the reported native session to the active Run's current Thread. */
-function nativeThreadPublication(input: CompletionPublicationInput) {
-  const output = input.body.completion;
-  // A row condition keeps the parameter's length coercion out of plan-time
-  // constant folding, so rejected decisions never evaluate it.
-  const ready = sql`d.decision = 'ready'`;
-  return new PgDialect().buildUpdateQuery({
-    table: chatThreads,
-    set: {
-      framework: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentType ?? null, chatThreads.framework)} ELSE ${chatThreads.framework} END`,
-      frameworkSessionId: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)} ELSE ${chatThreads.frameworkSessionId} END`,
-      frameworkSessionRunId: sql`d.id`,
-    },
-    from: sql`completion_decision AS d`,
-    joins: [],
-    where: and(
-      eq(chatThreads.id, sql`d.chat_thread_id`),
-      eq(chatThreads.userId, sql`d.user_id`),
-      eq(chatThreads.orgId, sql`d.org_id`),
-      sql`d.decision = 'ready' AND d.status <> 'timeout' AND ${output !== undefined}`,
-    ),
-    returning: returned({ id: chatThreads.id }),
-  });
 }
 
 function publishDiagnostics(
@@ -212,7 +153,6 @@ function terminalCleanup() {
     slots: dialect.buildDeleteQuery({
       table: activeAgentRuns,
       where: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_decision WHERE decision = 'ready')
-      AND (SELECT ${count()} FROM completion_native_thread) >= 0
       AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
       AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
       returning: returned({
@@ -227,7 +167,7 @@ function workflowCompletionSource(
   input: CompletionPublicationInput,
   terminalStatus: "completed" | "failed",
 ) {
-  return workflowRewardCompletedEventInsert(
+  return workflowTaskCompletedEventInsert(
     {
       orgId: input.orgId,
       userId: input.userId,
@@ -268,20 +208,13 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
   const cleanup = terminalCleanup();
   return {
-    terminalStatus,
     ctes: [
       locked,
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),
       qb.$with("completion_decision", {}).as(outputDecision(input)),
       qb
-        .$with("completion_native_thread", {})
-        .as(nativeThreadPublication(input)),
-      qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
-      qb
-        .$with("completion_task_fact", {})
-        .as(copyWorkflowTaskFact("completion_workflow_source")),
       qb
         .$with("completion_terminal_runs", {})
         .as(
@@ -339,8 +272,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
             "ready",
             "not-found",
             "mount",
-            "native",
-            "type",
             "missing-mounts",
             "invalid-version",
             "invalid-data",

@@ -1,3 +1,8 @@
+import {
+  threadModelReplacementWritePlan,
+  resolveEnqueuedChatInputModel$,
+  type ThreadModelReplacement,
+} from "./chat-input-model.service";
 import { writeDb$ } from "../external/db";
 import { chatEmailContext } from "@okouai/db/schema/email-integration";
 import { chatAgentphoneContext } from "@okouai/db/schema/chat-agentphone-context";
@@ -9,34 +14,40 @@ import { chatTelegramContext } from "@okouai/db/schema/chat-telegram-context";
 import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
-import { command } from "ccstate";
-import { randomUUID } from "node:crypto";
+import { command, type Command } from "ccstate";
+
 import {
   eq,
   and,
-  exists,
   getTableColumns,
+  lt,
+  lte,
+  or,
   sql,
-  type InferInsertModel,
   type SQL,
 } from "drizzle-orm";
-import { QueryBuilder, type PgTable } from "drizzle-orm/pg-core";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
+import { waitUntil } from "../context/wait-until";
+import { publishThreadListChanged } from "../external/realtime";
+import { settle } from "../utils";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
+import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
+import {
+  enqueuedChatQueueWaitReason$,
+  notifyRunningChatRunOfPendingInput$,
+  pickEnqueuedChatThread$,
+} from "./chat-thread-queue-drain.service";
+import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { prepareChatEvent } from "./chat-event.service";
-import type { ThreadModelReplacement } from "./chat-input-model.service";
 import {
   canonicalChatEventAppendCtes,
   chatEventAppendResultSchema,
 } from "./chat-event-append.service";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { queuedChatThreadEnqueuePlan } from "./queued-chat-thread.service";
-import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
 
 type IntegrationIngressReceipt =
   | {
@@ -52,18 +63,21 @@ type IntegrationContext = Exclude<
   { readonly type: "agent_run" | "automation" }
 >;
 
+const INTEGRATION_CONTEXT_TABLES = Object.freeze({
+  email: chatEmailContext,
+  slack: chatSlackContext,
+  feishu: chatFeishuContext,
+  teams: chatTeamsContext,
+  telegram: chatTelegramContext,
+  agentphone: chatAgentphoneContext,
+});
+
 /** The provider context row the integration input references. */
 function integrationContextSql(
   context: IntegrationContext,
   chatThreadId: string,
   createdAt: Date,
 ): SQL {
-  if (context.type === "email") {
-    return gatedIntegrationContextSql(chatEmailContext, {
-      ...context,
-      createdAt,
-    });
-  }
   if (context.type === "wechat") {
     throw new Error("WeChat inputs use their atomic statement writer");
   }
@@ -78,28 +92,8 @@ function integrationContextSql(
       },
       sql`(id)`,
     );
-  } else if (context.type === "slack") {
-    return gatedIntegrationContextSql(chatSlackContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "feishu") {
-    return gatedIntegrationContextSql(chatFeishuContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "teams") {
-    return gatedIntegrationContextSql(chatTeamsContext, {
-      ...context,
-      createdAt,
-    });
-  } else if (context.type === "telegram") {
-    return gatedIntegrationContextSql(chatTelegramContext, {
-      ...context,
-      createdAt,
-    });
   }
-  return gatedIntegrationContextSql(chatAgentphoneContext, {
+  return gatedIntegrationContextSql(INTEGRATION_CONTEXT_TABLES[context.type], {
     ...context,
     createdAt,
   });
@@ -128,33 +122,11 @@ function discordIntegrationClaimPlan(
   };
 }
 
-function integrationModelChangePlan(
-  replacement: ThreadModelReplacement,
-  currentTime: Date,
-) {
-  return {
-    values: {
-      selectedModel: replacement.selectedModel,
-      ...(replacement.codexServiceTier !== replacement.replacedCodexServiceTier
-        ? { codexServiceTier: replacement.codexServiceTier }
-        : {}),
-      updatedAt: currentTime,
-    },
-    condition: and(
-      eq(chatThreads.id, replacement.chatThreadId),
-      eq(chatThreads.userId, replacement.userId),
-      eq(chatThreads.selectedModel, replacement.replacedModel),
-      exists(new QueryBuilder().select().from(sql`inserted`)),
-      sql`(SELECT count(*) FROM settled_feishu) >= 0`,
-    ),
-  };
-}
-
 /** Keep partial INSERT targets and each schema encoder; omitted values retain
  * their database defaults. Drizzle's INSERT SELECT requires every column. */
-function gatedIntegrationContextSql<T extends PgTable>(
-  table: T,
-  values: InferInsertModel<T>,
+function gatedIntegrationContextSql(
+  table: PgTable,
+  values: Readonly<Record<string, unknown>>,
   conflictTarget: SQL = sql.empty(),
 ): SQL {
   const columns = getTableColumns(table);
@@ -176,44 +148,19 @@ function gatedIntegrationContextSql<T extends PgTable>(
 }
 
 /** One reservation owns both model and optional tier events, in that order. */
-function integrationModelReplacementSql(
+export function integrationModelReplacementSql(
   replacement: ThreadModelReplacement | null,
   updatedAt: Date,
-  changed: SQL,
+  extraCondition?: SQL,
 ): SQL {
   if (!replacement) {
     return sql`model_events AS (SELECT id FROM inserted WHERE false)`;
   }
-  const tierChanged =
-    replacement.codexServiceTier !== replacement.replacedCodexServiceTier;
-  const count = tierChanged ? 2 : 1;
-  const modelId = randomUUID();
-  const tierId = randomUUID();
-  const tier = chatThreadServiceTierFromCodex(replacement.codexServiceTier);
-  return sql`model_changed AS (${changed}),
-    model_reserved AS (
-      INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      SELECT ${replacement.userId}, ${replacement.orgId}, ${count} FROM model_changed
-      ON CONFLICT (user_id, org_id) DO UPDATE
-        SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + ${count}
-      RETURNING last_seq_id
-    ), model_events AS (
-      INSERT INTO ${chatThreadEvents}
-        (id, user_id, org_id, seq_id, chat_thread_id, kind,
-         selected_model, service_tier, created_at)
-      SELECT CASE WHEN event.ordinal = 0 THEN ${modelId}::uuid ELSE ${tierId}::uuid END,
-        ${replacement.userId}, ${replacement.orgId},
-        model_reserved.last_seq_id - ${count} + 1 + event.ordinal,
-        ${replacement.chatThreadId}::uuid,
-        CASE WHEN event.ordinal = 0 THEN 'model_selection_updated'::chat_thread_event_kind
-          ELSE 'service_tier_updated'::chat_thread_event_kind END,
-        CASE WHEN event.ordinal = 0 THEN ${replacement.selectedModel} ELSE NULL END,
-        CASE WHEN event.ordinal = 1 THEN ${tier} ELSE NULL END,
-        ${sql.param(updatedAt, chatThreadEvents.createdAt)}
-      FROM model_reserved CROSS JOIN (VALUES (0), (1)) AS event(ordinal)
-      WHERE event.ordinal < ${count}
-      ON CONFLICT (id) DO NOTHING RETURNING id
-    )`;
+  return threadModelReplacementWritePlan(
+    replacement,
+    updatedAt,
+    extraCondition,
+  );
 }
 
 /**
@@ -277,18 +224,6 @@ export const enqueueIntegrationChatInput$ = command(
       chatThreadId,
       createdAt,
     );
-    const replacement = args.threadModelReplacement;
-    const modelPlan = replacement
-      ? integrationModelChangePlan(replacement, currentTime)
-      : null;
-    const modelChanged = modelPlan
-      ? db
-          .update(chatThreads)
-          .set(modelPlan.values)
-          .where(modelPlan.condition)
-          .returning({ id: chatThreads.id })
-          .getSQL()
-      : sql`SELECT id FROM inserted WHERE false`;
     const receipt =
       args.ingress?.kind === "feishu"
         ? db
@@ -328,7 +263,11 @@ export const enqueueIntegrationChatInput$ = command(
         AND (SELECT count(*) FROM integration_context) >= 0`,
       )},
       settled_feishu AS (${receipt}),
-      ${integrationModelReplacementSql(replacement, currentTime, modelChanged)},
+      ${integrationModelReplacementSql(
+        args.threadModelReplacement,
+        currentTime,
+        sql`(SELECT count(*) FROM settled_feishu) >= 0`,
+      )},
       queued AS (
         INSERT INTO ${queuedChatThreads} (chat_thread_id, org_id, queued_at)
         SELECT ${chatThreadId}::uuid, ${args.orgId},
@@ -346,3 +285,227 @@ export const enqueueIntegrationChatInput$ = command(
     return event?.id ?? null;
   },
 );
+
+export const CANONICAL_INGRESS_STALE_AFTER_MS = 5 * 60 * 1000;
+export const CANONICAL_INGRESS_MAX_ATTEMPTS = 5;
+export const CANONICAL_INGRESS_SWEEP_LIMIT = 20;
+
+const RETRYABLE_INGRESS_SYSTEM_ERROR_CODES = Object.freeze([
+  "40001",
+  "40P01",
+  "53300",
+  "57P01",
+  "57P03",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+export function isRetryableIngressSystemErrorCode(code: string): boolean {
+  return (
+    code.startsWith("08") || RETRYABLE_INGRESS_SYSTEM_ERROR_CODES.includes(code)
+  );
+}
+
+export function claimableRetryableIngressCondition(
+  columns: {
+    readonly status: AnyPgColumn;
+    readonly processingAttemptCount: AnyPgColumn;
+    readonly retryAt: AnyPgColumn;
+    readonly staleTimestamp: AnyPgColumn;
+  },
+  currentTime: Date,
+) {
+  const staleBefore = new Date(
+    currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS,
+  );
+  return or(
+    and(
+      eq(columns.status, "pending"),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+    and(
+      eq(columns.status, "retryable"),
+      lte(columns.retryAt, currentTime),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+    and(
+      eq(columns.status, "processing"),
+      lt(columns.staleTimestamp, staleBefore),
+      lt(columns.processingAttemptCount, CANONICAL_INGRESS_MAX_ATTEMPTS),
+    ),
+  );
+}
+
+export async function drainCanonicalIngressRows(
+  rows: readonly { readonly id: string }[],
+  processOne: (ingressId: string) => Promise<void>,
+  signal: AbortSignal,
+): Promise<void> {
+  for (const row of rows) {
+    await settle(processOne(row.id), signal);
+    signal.throwIfAborted();
+  }
+}
+
+export const resolveAndEnqueueIntegrationChatInput$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly input: Extract<
+        Parameters<typeof prepareChatEvent>[0],
+        { readonly eventType: "input.prompt" }
+      >;
+      readonly ingress?: IntegrationIngressReceipt;
+    },
+    signal: AbortSignal,
+  ): Promise<string | null> => {
+    const enqueuedModel = await set(
+      resolveEnqueuedChatInputModel$,
+      {
+        threadId: args.input.chatThreadId,
+        orgId: args.orgId,
+        userId: args.userId,
+      },
+      signal,
+    );
+    return await set(
+      enqueueIntegrationChatInput$,
+      {
+        orgId: args.orgId,
+        input: {
+          ...args.input,
+          modelSelection: enqueuedModel.modelSelection,
+        },
+        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        ingress: args.ingress,
+      },
+      signal,
+    );
+  },
+);
+
+export interface ChannelChatThreadCommit {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly chatThreadId: string;
+  readonly createdAt: Date;
+  readonly eventId: string;
+  readonly authorizedScope?: {
+    readonly userId: string;
+    readonly orgId: string;
+  };
+}
+
+export const publishCommittedChannelChatThread$ = command(
+  async (
+    { set },
+    args: ChannelChatThreadCommit,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(
+      touchNativeChatThread$,
+      {
+        chatThreadId: args.chatThreadId,
+        createdAt: args.createdAt,
+        eventId: args.eventId,
+        ...(args.authorizedScope
+          ? { authorizedScope: args.authorizedScope }
+          : {}),
+      },
+      signal,
+    );
+    const owner = { userId: args.userId, orgId: args.orgId };
+    await publishThreadListChanged(owner);
+    signal.throwIfAborted();
+    await set(
+      publishCommittedChatThreadEvents$,
+      { ...owner, threadId: args.chatThreadId },
+      signal,
+    );
+    signal.throwIfAborted();
+  },
+);
+
+export function createEnqueuedChannelChatScheduler<TWaitPayload>(
+  onWaitNotice$: Command<
+    Promise<void>,
+    [payload: TWaitPayload, notice: string | null, signal: AbortSignal]
+  >,
+): Command<
+  void,
+  [
+    args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+    signal: AbortSignal,
+  ]
+> {
+  const runFollowUp$ = command(
+    async (
+      { set },
+      args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+      signal: AbortSignal,
+    ): Promise<void> => {
+      const picked = await settle(
+        set(
+          pickEnqueuedChatThread$,
+          { orgId: args.orgId, chatThreadId: args.chatThreadId },
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+      await set(publishCommittedChannelChatThread$, args, signal);
+      const noticed = await settle(
+        (async () => {
+          const pick = await set(
+            enqueuedChatQueueWaitReason$,
+            {
+              orgId: args.orgId,
+              chatThreadId: args.chatThreadId,
+              eventId: args.eventId,
+            },
+            signal,
+          );
+          const notice = await set(
+            chatQueueWaitNotice$,
+            pick.reason,
+            pick.orgId,
+            args.userId,
+            signal,
+          );
+          await set(onWaitNotice$, args.waitPayload, notice, signal);
+        })(),
+      );
+      signal.throwIfAborted();
+      if (!picked.ok && !noticed.ok) {
+        throw new AggregateError(
+          [picked.error, noticed.error],
+          "Enqueued chat thread pick and wait notice failed",
+        );
+      }
+      if (!picked.ok) {
+        throw picked.error;
+      }
+      if (!noticed.ok) {
+        throw noticed.error;
+      }
+    },
+  );
+
+  return command(
+    (
+      { set },
+      args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
+      signal: AbortSignal,
+    ): void => {
+      waitUntil(set(runFollowUp$, args, signal));
+      waitUntil(
+        set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
+      );
+    },
+  );
+}

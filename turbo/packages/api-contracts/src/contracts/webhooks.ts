@@ -2,6 +2,8 @@ import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   array,
   boolean,
+  json,
+  strictObject,
   literal,
   number,
   object,
@@ -317,12 +319,20 @@ export const webhookBuiltInGenerationFalContract = c.router({
 const storageOutputsSchema = array(runStorageOutputSchema);
 
 export const runCompletionMetadataSchema = object({
-  cliAgentType: string().min(1, "cliAgentType is required"),
-  cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
-  cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
   // Versions of the run's authorized writeback mounts after publication.
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();
+
+// Guests before #57068 also send their native CLI identity. The API ignores it.
+// Remove this variant after those Guests and their callbacks drain and leave
+// the supported rollback set.
+const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
+  .extend({
+    cliAgentType: string().min(1, "cliAgentType is required"),
+    cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
+    cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
+  })
+  .strict();
 
 const webhookCompleteBodySchema = object({
   diagnostics: runDiagnosticsSchema.optional(),
@@ -335,7 +345,10 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: runCompletionMetadataSchema.optional(),
+  completion: union([
+    runCompletionMetadataSchema,
+    identityRunCompletionMetadataSchema,
+  ]).optional(),
 });
 
 /**
@@ -380,7 +393,21 @@ const firewallAwsSigv4AuthSchema = object({
   sessionToken: string().min(1).optional(),
 }).strict();
 
+// Ordinary credential requests identify the endpoint only. A saved provider
+// answer must be bound to the exact continuation buffered by the host.
+const firewallMcpRequestSchema = strictObject({
+  endpoint: string().min(1),
+  confirmation: strictObject({
+    name: string().min(1).max(128),
+    arguments: record(string(), json()),
+    confirmationId: uuid(),
+    inputResponses: record(string(), json()),
+    requestState: string().optional(),
+  }).optional(),
+});
+export type FirewallMcpRequest = zInfer<typeof firewallMcpRequestSchema>;
 const firewallAuthResponseSchema = object({
+  mcpAdmitted: literal(true).optional(),
   networkAdmission: customConnectorNetworkAdmissionSchema.optional(),
   headers: record(string(), string()),
   base: string().optional(),
@@ -438,6 +465,7 @@ export const webhookFirewallAuthContract = c.router({
       // Stable matched-firewall identity plus exact routing inputs.
       // Inline and model-provider firewalls do not identify a connector.
       matchedFirewall: matchedFirewallAuthContextSchema.optional(),
+      mcpRequest: firewallMcpRequestSchema.optional(),
       // Set by mitm from billableFirewalls. Server uses this only to bound
       // auth cache lifetime by the current credit authorization lease.
       firewallBillable: boolean().optional(),
@@ -1131,6 +1159,54 @@ export const webhookMemoryArchiveContract = c.router({
     summary: "Read the current Memory archive published by a completed Run",
   },
 });
+
+const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
+
+const webhookSubscriptionUsageBodySchema = object({
+  accountId: uuid(),
+  endpoint: zEnum([
+    "codex_usage",
+    "antigravity_load_code_assist",
+    "antigravity_quota_summary",
+  ]),
+  observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  httpStatus: number().int().min(100).max(599),
+  responseBody: string()
+    .min(1)
+    .max(WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES)
+    .optional(),
+}).strict();
+
+const webhookSubscriptionUsageResponseSchema = object({
+  status: zEnum(["published", "auth_rejected", "ignored"]),
+}).strict();
+
+export type WebhookSubscriptionUsageRequest = zInfer<
+  typeof webhookSubscriptionUsageBodySchema
+>;
+export type WebhookSubscriptionUsageResponse = zInfer<
+  typeof webhookSubscriptionUsageResponseSchema
+>;
+
+export const webhookSubscriptionUsageContract = c.router({
+  publish: {
+    method: "POST",
+    path: "/api/webhooks/subscription-usage",
+    headers: authHeadersSchema,
+    body: webhookSubscriptionUsageBodySchema,
+    responses: {
+      200: webhookSubscriptionUsageResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Publish a host-MITM-observed subscription-usage HTTP response from a sandbox",
+  },
+});
+
+export type WebhookSubscriptionUsageContract =
+  typeof webhookSubscriptionUsageContract;
 
 export const runWebhookContract = c.router({
   events: webhookEventsContract.send,

@@ -26,6 +26,8 @@ import {
 import { createAgentPhoneConnectionCode$ } from "../services/agentphone-connection-code.service";
 import {
   agentPhoneReplyChunks,
+  isAgentPhoneDefinitiveRejection,
+  isAgentPhoneProviderNetworkError,
   normalizeAgentPhoneHandle,
   storeOutboundAgentPhoneMessage$,
 } from "../services/agentphone-shared.service";
@@ -49,7 +51,6 @@ import type {
 import {
   isWhatsappSupportedHandle,
   whatsappConfigured,
-  whatsappEnabled$,
   whatsappPhoneNumber,
 } from "../services/whatsapp-config";
 import { logger } from "../../lib/log";
@@ -75,11 +76,9 @@ function notConfigured() {
     },
   };
 }
+
 const loadLink$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await set(whatsappEnabled$, auth.orgId, auth.userId, signal))) {
-    return { enabled: false as const, link: null };
-  }
   const [link] = await set(writeDb$)
     .select()
     .from(whatsappUserLinks)
@@ -91,8 +90,30 @@ const loadLink$ = command(async ({ get, set }, signal: AbortSignal) => {
     )
     .limit(1);
   signal.throwIfAborted();
-  return { enabled: true as const, link: link ?? null };
+  return link ?? null;
 });
+
+const requireConfiguredWhatsappSender$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    const link = await set(loadLink$, signal);
+    if (!link || !isWhatsappSupportedHandle(link.phoneHandle)) {
+      return {
+        ok: false as const,
+        response: notFound("No supported WhatsApp account is connected"),
+      };
+    }
+    const agentphoneAgentId = optionalEnv("AGENTPHONE_AGENT_ID");
+    const fromNumber = whatsappPhoneNumber();
+    if (
+      !agentphoneAgentId ||
+      !fromNumber ||
+      !(await whatsappConfigured(signal))
+    ) {
+      return { ok: false as const, response: notConfigured() };
+    }
+    return { ok: true as const, link, agentphoneAgentId, fromNumber };
+  },
+);
 
 function verifiedWhatsappHandle(
   proof: AgentPhoneConnectRequest,
@@ -114,10 +135,7 @@ function verifiedWhatsappHandle(
 
 const getConnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled, link: current } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const current = await set(loadLink$, signal);
   const phoneHandle = verifiedWhatsappHandle(
     get(queryOf(contract.getConnectStatus)),
   );
@@ -144,10 +162,6 @@ const getConnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const connectWhatsapp$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
   const result = await get(bodyResultOf(contract.connectWhatsapp));
   signal.throwIfAborted();
   if (!result.ok) {
@@ -211,10 +225,7 @@ const connectWhatsapp$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const getLinkStatus$ = command(async ({ set }, signal: AbortSignal) => {
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const link = await set(loadLink$, signal);
   const config = {
     agentPhoneNumber: whatsappPhoneNumber(),
     configured: await whatsappConfigured(signal),
@@ -229,10 +240,7 @@ const getLinkStatus$ = command(async ({ set }, signal: AbortSignal) => {
 
 const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
+  const link = await set(loadLink$, signal);
   if (!(await whatsappConfigured(signal))) {
     return notConfigured();
   }
@@ -257,10 +265,6 @@ const createLinkCode$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const { enabled } = await set(loadLink$, signal);
-  if (!enabled) {
-    return notFound("WhatsApp integration is not enabled");
-  }
   const db = set(writeDb$);
   await db
     .delete(whatsappConnectionCodes)
@@ -319,21 +323,12 @@ const sendMessageParts$ = command(
         if (limited) {
           return limited;
         }
-        const providerError = isAgentPhoneApiError(sent.error)
-          ? sent.error
-          : null;
-        if (
-          !providerError &&
-          !(sent.error instanceof TypeError) &&
-          !(sent.error instanceof SyntaxError)
-        ) {
+        if (!isAgentPhoneProviderNetworkError(sent.error)) {
           throw sent.error;
         }
-        const rejected =
-          providerError !== null &&
-          providerError.status < 500 &&
-          providerError.status !== 408 &&
-          providerError.code !== "DELIVERY_UNCONFIRMED";
+        const rejected = isAgentPhoneDefinitiveRejection(sent.error);
+        const rejectedStatus =
+          rejected && isAgentPhoneApiError(sent.error) ? sent.error.status : 0;
         return {
           status: rejected ? (400 as const) : (502 as const),
           body: {
@@ -341,7 +336,7 @@ const sendMessageParts$ = command(
             delivery: rejected ? ("failed" as const) : ("unknown" as const),
             error: {
               code: "WHATSAPP_SEND_FAILED",
-              message: `${rejected ? `WhatsApp rejected the message (HTTP ${providerError.status}).` : "The latest WhatsApp send has an unknown delivery outcome. Do not retry it automatically."} ${messages.length} part(s) accepted${
+              message: `${rejected ? `WhatsApp rejected the message (HTTP ${rejectedStatus}).` : "The latest WhatsApp send has an unknown delivery outcome. Do not retry it automatically."} ${messages.length} part(s) accepted${
                 messages.length
                   ? ` (${messages
                       .map((message) => {
@@ -392,19 +387,11 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!result.ok) {
     return result.response;
   }
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled || !link || !isWhatsappSupportedHandle(link.phoneHandle)) {
-    return notFound("No supported WhatsApp account is connected");
+  const sender = await set(requireConfiguredWhatsappSender$, signal);
+  if (!sender.ok) {
+    return sender.response;
   }
-  const agentphoneAgentId = optionalEnv("AGENTPHONE_AGENT_ID");
-  const fromNumber = whatsappPhoneNumber();
-  if (
-    !agentphoneAgentId ||
-    !fromNumber ||
-    !(await whatsappConfigured(signal))
-  ) {
-    return notConfigured();
-  }
+  const { link, agentphoneAgentId, fromNumber } = sender;
   const auth = get(organizationAuthContext$);
   const completedTask =
     result.data.taskCompleted && "runId" in auth
@@ -439,15 +426,10 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 function whatsappFileSendFailure(error: unknown, file: WhatsappFile) {
-  const providerError = isAgentPhoneApiError(error) ? error : null;
-  if (
-    !providerError &&
-    !(error instanceof TypeError) &&
-    !(error instanceof SyntaxError)
-  ) {
+  if (!isAgentPhoneProviderNetworkError(error)) {
     throw error;
   }
-  const rejected = providerError !== null && providerError.status < 500;
+  const rejected = isAgentPhoneApiError(error) && error.status < 500;
   return {
     status: rejected ? (400 as const) : (502 as const),
     body: {
@@ -456,7 +438,7 @@ function whatsappFileSendFailure(error: unknown, file: WhatsappFile) {
       error: {
         code: "WHATSAPP_SEND_FAILED",
         message: rejected
-          ? `WhatsApp rejected the file (HTTP ${providerError.status}). Check the file type and the 24-hour service window before another send. The uploaded artifact remains available.`
+          ? `WhatsApp rejected the file (HTTP ${error.status}). Check the file type and the 24-hour service window before another send. The uploaded artifact remains available.`
           : "The WhatsApp file send has an unknown delivery outcome. Do not retry it automatically. The uploaded artifact remains available.",
       },
     },
@@ -470,19 +452,11 @@ const sendUploadedFile$ = command(async ({ get, set }, signal: AbortSignal) => {
     return result.response;
   }
   const auth = get(organizationAuthContext$);
-  const { enabled, link } = await set(loadLink$, signal);
-  if (!enabled || !link || !isWhatsappSupportedHandle(link.phoneHandle)) {
-    return notFound("No supported WhatsApp account is connected");
+  const sender = await set(requireConfiguredWhatsappSender$, signal);
+  if (!sender.ok) {
+    return sender.response;
   }
-  const agentphoneAgentId = optionalEnv("AGENTPHONE_AGENT_ID");
-  const fromNumber = whatsappPhoneNumber();
-  if (
-    !agentphoneAgentId ||
-    !fromNumber ||
-    !(await whatsappConfigured(signal))
-  ) {
-    return notConfigured();
-  }
+  const { link, agentphoneAgentId, fromNumber } = sender;
   const object = await set(
     materializeUploadedArtifact$,
     {

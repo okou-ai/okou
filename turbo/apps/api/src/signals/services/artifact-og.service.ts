@@ -29,11 +29,8 @@ import {
 } from "./artifact-reference.service";
 import { resolvePublicArtifactSource$ } from "./artifact-shares.service";
 import { sharedThreadArtifactSnapshot$ } from "./shared-thread-artifact-reference.service";
-import {
-  privateArtifactRecord$,
-  privateArtifactsBucket,
-} from "./private-artifact-storage.service";
-import { hostedPreviewArtifactIds } from "./hosted-preview.service";
+import { privateArtifactsBucket } from "./private-artifact-storage.service";
+import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 import { readHostedSiteDeliveryPolicy$ } from "./host.service";
 import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
 
@@ -57,6 +54,16 @@ function hostedBucket(): string {
   return bucket;
 }
 
+function hostedHtmlSource(
+  manifest: HostedSiteManifest,
+  prefix: string,
+): ImageSource | undefined {
+  const index = manifest.files["/index.html"];
+  return index && index.size <= 4 * 1024 * 1024
+    ? { bucket: hostedBucket(), key: `${prefix}/index.html` }
+    : undefined;
+}
+
 function imageSource(
   key: string,
   contentType: string,
@@ -74,23 +81,18 @@ const hostedCover$ = command(
     orgId: string,
     signal: AbortSignal,
   ): Promise<ImageSource | undefined> => {
-    if (!manifest.preview) {
-      return undefined;
-    }
-    for (const id of hostedPreviewArtifactIds(
-      manifest.deploymentId,
-      manifest.preview,
-    )) {
-      const file = await set(privateArtifactRecord$, id, signal);
-      if (!file || !file.isReady) {
-        continue;
-      }
-      if (file.userId !== ownerId || file.orgId !== orgId) {
-        throw new Error("Hosted cover owner mismatch");
-      }
-      return { bucket: file.bucket, key: file.key };
-    }
-    return undefined;
+    const cover = await set(
+      resolveHostedPreviewCover$,
+      {
+        deploymentId: manifest.deploymentId,
+        preview: manifest.preview,
+        userId: ownerId,
+        orgId,
+        mismatchMessage: "Hosted cover owner mismatch",
+      },
+      signal,
+    );
+    return cover ? { bucket: cover.bucket, key: cover.key } : undefined;
   },
 );
 
@@ -137,11 +139,7 @@ const hostedOgSource$ = command(
       version: `${d.id}:${d.manifest.preview?.sha256 ?? "none"}`,
       title: d.manifest.site ?? d.manifest.publicSlug,
       url: d.url,
-      html:
-        d.manifest.files["/index.html"] &&
-        d.manifest.files["/index.html"].size <= 4 * 1024 * 1024
-          ? { bucket: hostedBucket(), key: `${d.r2Prefix}/index.html` }
-          : undefined,
+      html: hostedHtmlSource(d.manifest, d.r2Prefix),
       image: await set(hostedCover$, d.manifest, d.userId, d.orgId, signal),
     };
   },
@@ -195,13 +193,11 @@ const snapshotOgSource$ = command(
         target.kind === "file" ? target.filename : target.manifest.publicSlug,
       url,
       html:
-        target.kind === "html" &&
-        target.manifest.files["/index.html"] &&
-        target.manifest.files["/index.html"].size <= 4 * 1024 * 1024
-          ? {
-              bucket: hostedBucket(),
-              key: `shared-artifacts/${record.publicBrand}/${target.snapshotId}/${target.id}/index.html`,
-            }
+        target.kind === "html"
+          ? hostedHtmlSource(
+              target.manifest,
+              `shared-artifacts/${record.publicBrand}/${target.snapshotId}/${target.id}`,
+            )
           : undefined,
       image:
         previewTarget?.kind === "file"
@@ -260,13 +256,11 @@ const referenceOgSource$ = command(
         shared.kind === "file" ? shared.filename : shared.manifest.publicSlug,
       url,
       html:
-        shared.kind === "html" &&
-        shared.manifest.files["/index.html"] &&
-        shared.manifest.files["/index.html"].size <= 4 * 1024 * 1024
-          ? {
-              bucket: hostedBucket(),
-              key: `shared-artifacts/${policy.publicBrand}/${shared.snapshotId}/${shared.id}/index.html`,
-            }
+        shared.kind === "html"
+          ? hostedHtmlSource(
+              shared.manifest,
+              `shared-artifacts/${policy.publicBrand}/${shared.snapshotId}/${shared.id}`,
+            )
           : undefined,
       image:
         shared.kind === "file"

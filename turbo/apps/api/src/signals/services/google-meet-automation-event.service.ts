@@ -1,13 +1,8 @@
-import { automationWorkflowJoinCondition } from "./workflow-visibility";
 import { googleMeetTranscriptGeneratedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
 import {
   googleWorkspaceEventSubscriptionStates,
   googleWorkspaceProcessedEvents,
 } from "@okouai/db/schema/google-workspace-event";
-import {
-  workflows,
-  workflowUserAutomationThreads,
-} from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
@@ -16,6 +11,9 @@ import { Buffer } from "node:buffer";
 import { object, string, record as zRecord, type infer as zInfer } from "zod";
 
 import {
+  loadDistinctWatchOwners$,
+  loadGoogleEventAutomationRows$,
+  resolveEventAutomationThreads$,
   verifyGooglePubSubPush,
   type GooglePubSubResult,
 } from "./google-pubsub.service";
@@ -23,12 +21,10 @@ import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse, settle } from "../utils";
 import { AutomationEventSourceTiming } from "./automation-event-source-timing.service";
-import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { GoogleMeetAutomationSourceChangedError } from "./workflow-google-meet-queue.service";
-import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
 import {
   GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
   GOOGLE_MEET_TRANSCRIPT_FILE_GENERATED_EVENT_TYPE,
@@ -99,7 +95,6 @@ interface GoogleMeetTranscriptEventContext {
 interface GoogleMeetEventAutomationRow {
   readonly automation: AutomationRow;
   readonly workflowName: string;
-  readonly workflowTitle: string;
   readonly chatThreadId: string;
 }
 
@@ -126,36 +121,27 @@ function cloudEventFromPubSubPush(
 
   const attributes = rawPush.message.attributes ?? {};
   const decodedData = decodeBase64Json(rawPush.message.data);
-  const attributeType = attributes["ce-type"];
-  if (attributeType) {
-    const parsed = workspaceCloudEventSchema.safeParse({
-      id: attributes["ce-id"],
-      source: attributes["ce-source"],
-      subject: attributes["ce-subject"],
-      type: attributeType,
-      time: attributes["ce-time"],
-      specversion: attributes["ce-specversion"],
-      datacontenttype: attributes["content-type"],
-      data: decodedData,
-    });
-    if (!parsed.success) {
-      return {
-        kind: "bad_request",
-        message: "Invalid Google Workspace Events CloudEvent attributes",
-      };
-    }
-    return {
-      messageId,
-      subscription: rawPush.subscription ?? null,
-      cloudEvent: parsed.data,
-    };
-  }
-
-  const parsed = workspaceCloudEventSchema.safeParse(decodedData);
+  const hasCloudEventAttributes = Boolean(attributes["ce-type"]);
+  const parsed = workspaceCloudEventSchema.safeParse(
+    hasCloudEventAttributes
+      ? {
+          id: attributes["ce-id"],
+          source: attributes["ce-source"],
+          subject: attributes["ce-subject"],
+          type: attributes["ce-type"],
+          time: attributes["ce-time"],
+          specversion: attributes["ce-specversion"],
+          datacontenttype: attributes["content-type"],
+          data: decodedData,
+        }
+      : decodedData,
+  );
   if (!parsed.success) {
     return {
       kind: "bad_request",
-      message: "Invalid Google Workspace Events CloudEvent payload",
+      message: hasCloudEventAttributes
+        ? "Invalid Google Workspace Events CloudEvent attributes"
+        : "Invalid Google Workspace Events CloudEvent payload",
     };
   }
   return {
@@ -170,14 +156,7 @@ function decodeWorkspacePubSubPush(
 ):
   | DecodedWorkspacePubSubPush
   | { readonly kind: "bad_request"; readonly message: string } {
-  const rawPush = safeJsonParse(rawBody);
-  if (rawPush === undefined) {
-    return {
-      kind: "bad_request",
-      message: "Invalid Google Workspace Events Pub/Sub push payload",
-    };
-  }
-  const push = pubSubPushSchema.safeParse(rawPush);
+  const push = pubSubPushSchema.safeParse(safeJsonParse(rawBody));
   if (!push.success) {
     return {
       kind: "bad_request",
@@ -187,59 +166,19 @@ function decodeWorkspacePubSubPush(
   return cloudEventFromPubSubPush(push.data);
 }
 
-function subscriptionNameFromSource(source: string): string | null {
-  const match = source.match(
-    /^\/\/workspaceevents\.googleapis\.com\/(subscriptions\/[^/]+)$/,
-  );
-  return match?.[1] ?? null;
-}
-
-function dataRecord(input: unknown): Record<string, unknown> {
-  return input && typeof input === "object" && !Array.isArray(input)
-    ? (input as Record<string, unknown>)
-    : {};
-}
-
-function nestedName(
-  record: Record<string, unknown>,
-  key: string,
-): string | null {
-  const value = record[key];
-  return value &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    typeof (value as Record<string, unknown>).name === "string"
-    ? ((value as Record<string, unknown>).name as string)
-    : null;
-}
-
-function transcriptNameFromCloudEventData(data: unknown): string | null {
-  const root = dataRecord(data);
-  const transcript = nestedName(root, "transcript");
-  if (transcript) {
-    return transcript;
-  }
-  const conferenceRecord = dataRecord(root.conferenceRecord);
-  return nestedName(conferenceRecord, "transcript");
-}
-
 function subscriptionNameFromCloudEvent(
   cloudEvent: zInfer<typeof workspaceCloudEventSchema>,
 ): string | null {
-  const sourceSubscription = subscriptionNameFromSource(cloudEvent.source);
-  if (sourceSubscription) {
-    return sourceSubscription;
-  }
-  const data = dataRecord(cloudEvent.data);
-  const subscription = nestedName(data, "subscription");
-  return subscription;
+  const match = cloudEvent.source.match(
+    /^\/\/workspaceevents\.googleapis\.com\/(subscriptions\/[^/]+)$/,
+  );
+  return match?.[1] ?? cloudEvent.data?.subscription?.name ?? null;
 }
 
 function conferenceRecordNameFromTranscriptName(
   transcriptName: string,
 ): string | null {
-  const marker = "/transcripts/";
-  const index = transcriptName.indexOf(marker);
+  const index = transcriptName.indexOf("/transcripts/");
   return index > 0 ? transcriptName.slice(0, index) : null;
 }
 
@@ -260,7 +199,10 @@ function googleMeetTranscriptEventContext(
       message: "Google Workspace Events CloudEvent missing subscription source",
     };
   }
-  const transcriptName = transcriptNameFromCloudEventData(cloudEvent.data);
+  const transcriptName =
+    cloudEvent.data?.transcript?.name ??
+    cloudEvent.data?.conferenceRecord?.transcript?.name ??
+    null;
   if (!transcriptName) {
     return {
       kind: "bad_request",
@@ -283,30 +225,6 @@ function googleMeetTranscriptEventContext(
   };
 }
 
-const loadWorkspaceSubscriptionStateByName$ = command(
-  async (
-    { get },
-    args: {
-      readonly subscriptionName: string;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleWorkspaceSubscriptionStateRow | null> => {
-    const db = get(db$);
-    const [state] = await db
-      .select()
-      .from(googleWorkspaceEventSubscriptionStates)
-      .where(
-        eq(
-          googleWorkspaceEventSubscriptionStates.subscriptionName,
-          args.subscriptionName,
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return state ?? null;
-  },
-);
-
 const handleWorkspaceLifecycleEvent$ = command(
   async (
     { set },
@@ -323,37 +241,27 @@ const handleWorkspaceLifecycleEvent$ = command(
       return;
     }
     const currentTime = nowDate();
-    const data = dataRecord(args.decoded.cloudEvent.data);
-    const subscription = dataRecord(data.subscription);
-    const expireTime =
-      typeof subscription.expire_time === "string"
-        ? new Date(subscription.expire_time)
-        : null;
-    const update: {
-      state?: string;
-      expireTime?: Date;
-      needsRepair: boolean;
-      updatedAt: Date;
-    } = {
+    const rawExpireTime =
+      args.decoded.cloudEvent.data?.subscription?.expire_time;
+    const expireTime = rawExpireTime ? new Date(rawExpireTime) : null;
+    const lifecycleState =
+      args.decoded.cloudEvent.type ===
+      "google.workspace.events.subscription.v1.suspended"
+        ? "SUSPENDED"
+        : args.decoded.cloudEvent.type ===
+            "google.workspace.events.subscription.v1.expired"
+          ? "DELETED"
+          : undefined;
+    const update = {
       needsRepair:
         args.decoded.cloudEvent.type !==
         "google.workspace.events.subscription.v1.expirationReminder",
       updatedAt: currentTime,
+      ...(lifecycleState === undefined ? {} : { state: lifecycleState }),
+      ...(expireTime && !Number.isNaN(expireTime.getTime())
+        ? { expireTime }
+        : {}),
     };
-    if (
-      args.decoded.cloudEvent.type ===
-      "google.workspace.events.subscription.v1.suspended"
-    ) {
-      update.state = "SUSPENDED";
-    } else if (
-      args.decoded.cloudEvent.type ===
-      "google.workspace.events.subscription.v1.expired"
-    ) {
-      update.state = "DELETED";
-    }
-    if (expireTime && !Number.isNaN(expireTime.getTime())) {
-      update.expireTime = expireTime;
-    }
 
     await db
       .update(googleWorkspaceEventSubscriptionStates)
@@ -370,38 +278,17 @@ const handleWorkspaceLifecycleEvent$ = command(
 
 const loadGoogleMeetEventAutomations$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly state: GoogleWorkspaceSubscriptionStateRow;
     },
     signal: AbortSignal,
   ): Promise<GoogleMeetEventAutomationRow[]> => {
-    const db = get(db$);
-    const automationRows = await db
-      .select({
-        automation: workflowAutomationColumns(),
-        workflowName: workflows.name,
-        workflowDisplayName: workflows.displayName,
-        chatThreadId: workflowUserAutomationThreads.chatThreadId,
-      })
-      .from(workflowAutomations)
-      .innerJoin(workflows, automationWorkflowJoinCondition())
-      .leftJoin(
-        workflowUserAutomationThreads,
-        and(
-          eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
-          eq(
-            workflowUserAutomationThreads.userId,
-            workflowAutomations.ownerUserId,
-          ),
-          eq(
-            workflowUserAutomationThreads.workflowId,
-            workflowAutomations.workflowId,
-          ),
-        ),
-      )
-      .where(
-        and(
+    const automationRows = await set(
+      loadGoogleEventAutomationRows$,
+      {
+        useReadDb: true,
+        where: and(
           eq(workflowAutomations.orgId, args.state.orgId),
           eq(workflowAutomations.ownerUserId, args.state.userId),
           eq(workflowAutomations.enabled, true),
@@ -412,40 +299,33 @@ const loadGoogleMeetEventAutomations$ = command(
           ),
           eq(workflowAutomations.eventConnectorId, args.state.connectorId),
         ),
-      );
-    signal.throwIfAborted();
+      },
+      signal,
+    );
 
-    const currentTime = nowDate();
-    const automations: GoogleMeetEventAutomationRow[] = [];
-    for (const row of automationRows) {
+    const matchingRows = automationRows.filter((row) => {
       const config = googleMeetTranscriptGeneratedEventConfigSchema.safeParse(
         row.automation.eventConfig,
       );
-      if (!config.success || config.data.scope.type !== "organizer_user") {
-        continue;
-      }
-      const chatThreadId =
-        row.chatThreadId ??
-        (await set(
-          ensureWorkflowUserAutomationThread$,
-          {
-            orgId: row.automation.orgId,
-            userId: row.automation.ownerUserId,
-            workflowId: row.automation.workflowId,
-            workflowTitle: row.workflowDisplayName ?? row.workflowName,
-            currentTime,
-          },
-          signal,
-        ));
-      signal.throwIfAborted();
-      automations.push({
-        automation: row.automation,
-        workflowName: row.workflowName,
-        workflowTitle: row.workflowDisplayName ?? row.workflowName,
-        chatThreadId,
-      });
-    }
-    return automations;
+      return config.success && config.data.scope.type === "organizer_user";
+    });
+    const chatThreadIds = await set(
+      resolveEventAutomationThreads$,
+      { rows: matchingRows, checkCanFire: false },
+      signal,
+    );
+    return matchingRows.flatMap((row, index) => {
+      const chatThreadId = chatThreadIds[index];
+      return chatThreadId === null || chatThreadId === undefined
+        ? []
+        : [
+            {
+              automation: row.automation,
+              workflowName: row.workflowName,
+              chatThreadId,
+            },
+          ];
+    });
   },
 );
 
@@ -480,12 +360,6 @@ const insertWorkspaceProcessedEvent$ = command(
   },
 );
 
-function buildGoogleMeetWorkflowAutomationBrief(
-  event: GoogleMeetTranscriptEventContext,
-): string {
-  return `Google Meet transcript ready: ${event.transcriptName}`;
-}
-
 function googleMeetTriggerContext(args: {
   readonly workflowName: string;
   readonly automationId: string;
@@ -517,16 +391,6 @@ interface GoogleMeetEventDispatchInput {
   readonly sourceReadStartedAt: number;
   readonly sourceReadFinishedAt: number;
 }
-
-const deleteWorkspaceProcessedEvent$ = command(
-  async ({ set }, processedId: string, signal: AbortSignal): Promise<void> => {
-    const db = set(writeDb$);
-    await db
-      .delete(googleWorkspaceProcessedEvents)
-      .where(eq(googleWorkspaceProcessedEvents.id, processedId));
-    signal.throwIfAborted();
-  },
-);
 
 const dispatchGoogleMeetTranscriptEventForAutomation$ = command(
   async (
@@ -564,7 +428,7 @@ const dispatchGoogleMeetTranscriptEventForAutomation$ = command(
       automationId: args.automation.automation.id,
       event: args.event,
     });
-    const triggerBrief = buildGoogleMeetWorkflowAutomationBrief(args.event);
+    const triggerBrief = `Google Meet transcript ready: ${args.event.transcriptName}`;
     runTiming.recordElapsed(
       "api_dispatch_pre_create_agent_automation_event_build_run_input",
       inputStartedAt,
@@ -600,7 +464,10 @@ const dispatchGoogleMeetTranscriptEventForAutomation$ = command(
     signal.throwIfAborted();
     if (!started.ok) {
       if (started.error instanceof GoogleMeetAutomationSourceChangedError) {
-        await set(deleteWorkspaceProcessedEvent$, processedId, signal);
+        await set(writeDb$)
+          .delete(googleWorkspaceProcessedEvents)
+          .where(eq(googleWorkspaceProcessedEvents.id, processedId));
+        signal.throwIfAborted();
         return "superseded";
       }
       throw started.error;
@@ -609,57 +476,9 @@ const dispatchGoogleMeetTranscriptEventForAutomation$ = command(
   },
 );
 
-type GoogleMeetTranscriptDispatchResult = {
-  readonly kind: "ok";
-  readonly dispatched: number;
-  readonly duplicates: number;
-};
-
-const dispatchGoogleMeetTranscriptEventForState$ = command(
-  async (
-    { set },
-    args: GoogleMeetEventDispatchInput & {
-      readonly automations: readonly GoogleMeetEventAutomationRow[];
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleMeetTranscriptDispatchResult> => {
-    let dispatched = 0;
-    let duplicates = 0;
-    for (const automation of args.automations) {
-      const result = await set(
-        dispatchGoogleMeetTranscriptEventForAutomation$,
-        { ...args, automation },
-        signal,
-      );
-      dispatched += result === "dispatched" ? 1 : 0;
-      duplicates += result === "duplicate" ? 1 : 0;
-    }
-    return { kind: "ok", dispatched, duplicates };
-  },
-);
-
-async function authenticateAndDecodeGoogleWorkspacePush(
-  args: {
-    readonly authorization: string | null;
-    readonly rawBody: string;
-  },
-  signal: AbortSignal,
-): Promise<DecodedWorkspacePubSubPush | GooglePubSubResult> {
-  const auth = await verifyGooglePubSubPush(
-    "workspace",
-    args.authorization,
-    signal,
-  );
-  signal.throwIfAborted();
-  if (auth.kind !== "ok") {
-    return auth;
-  }
-  return decodeWorkspacePubSubPush(args.rawBody);
-}
-
 const loadCurrentGoogleMeetSubscriptionState$ = command(
   async (
-    { set },
+    { get, set },
     subscriptionName: string,
     signal: AbortSignal,
   ): Promise<{
@@ -668,11 +487,17 @@ const loadCurrentGoogleMeetSubscriptionState$ = command(
     readonly sourceReadFinishedAt: number;
   } | null> => {
     const sourceReadStartedAt = now();
-    const state = await set(
-      loadWorkspaceSubscriptionStateByName$,
-      { subscriptionName },
-      signal,
-    );
+    const [state] = await get(db$)
+      .select()
+      .from(googleWorkspaceEventSubscriptionStates)
+      .where(
+        eq(
+          googleWorkspaceEventSubscriptionStates.subscriptionName,
+          subscriptionName,
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
     const sourceReadFinishedAt = now();
     if (!state || state.provider !== "google-meet") {
       return null;
@@ -696,10 +521,16 @@ export const dispatchGoogleWorkspaceEventsPubSubPush$ = command(
     },
     signal: AbortSignal,
   ): Promise<GooglePubSubResult> => {
-    const decoded = await authenticateAndDecodeGoogleWorkspacePush(
-      args,
+    const auth = await verifyGooglePubSubPush(
+      "workspace",
+      args.authorization,
       signal,
     );
+    signal.throwIfAborted();
+    if (auth.kind !== "ok") {
+      return auth;
+    }
+    const decoded = decodeWorkspacePubSubPush(args.rawBody);
     if ("kind" in decoded) {
       return decoded;
     }
@@ -734,49 +565,75 @@ export const dispatchGoogleWorkspaceEventsPubSubPush$ = command(
       { state: source.state },
       signal,
     );
-    const result = await set(
-      dispatchGoogleMeetTranscriptEventForState$,
-      {
-        ...source,
-        automations,
-        decoded,
-        event: event.context,
-        apiStartTime: args.apiStartTime,
-      },
-      signal,
-    );
-    return {
-      kind: "ok",
-      watchStates: 1,
-      dispatched: result.dispatched,
-      duplicates: result.duplicates,
-    };
+    let dispatched = 0;
+    let duplicates = 0;
+    for (const automation of automations) {
+      const result = await set(
+        dispatchGoogleMeetTranscriptEventForAutomation$,
+        {
+          ...source,
+          automation,
+          decoded,
+          event: event.context,
+          apiStartTime: args.apiStartTime,
+        },
+        signal,
+      );
+      dispatched += result === "dispatched" ? 1 : 0;
+      duplicates += result === "duplicate" ? 1 : 0;
+    }
+    return { kind: "ok", watchStates: 1, dispatched, duplicates };
   },
 );
 
-interface GoogleMeetSubscriptionOwnerScope {
-  readonly orgId: string;
-  readonly userId: string;
-}
+export const renewGoogleWorkspaceEventSubscriptions$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const topicResult = googleWorkspaceEventsTopicName();
+    if (topicResult.kind !== "ok") {
+      return { renewed: 0, repaired: 0, failed: 0 };
+    }
 
-interface GoogleMeetSubscriptionRenewalSummary {
-  readonly renewed: number;
-  readonly repaired: number;
-  readonly failed: number;
-}
+    const db = get(db$);
+    const scopes = await set(
+      loadDistinctWatchOwners$,
+      {
+        useReadDb: true,
+        automationWhere: and(
+          eq(workflowAutomations.enabled, true),
+          eq(workflowAutomations.kind, "event"),
+          eq(
+            workflowAutomations.eventType,
+            GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
+          ),
+        ),
+        loadStateOwners: async () => {
+          return await db
+            .selectDistinct({
+              orgId: googleWorkspaceEventSubscriptionStates.orgId,
+              userId: googleWorkspaceEventSubscriptionStates.userId,
+            })
+            .from(googleWorkspaceEventSubscriptionStates)
+            .where(
+              and(
+                eq(
+                  googleWorkspaceEventSubscriptionStates.provider,
+                  "google-meet",
+                ),
+                eq(
+                  googleWorkspaceEventSubscriptionStates.pubsubTopic,
+                  topicResult.topicName,
+                ),
+              ),
+            );
+        },
+      },
+      signal,
+    );
 
-const renewGoogleMeetSubscriptionScopes$ = command(
-  async (
-    { set },
-    args: {
-      readonly scopes: Iterable<GoogleMeetSubscriptionOwnerScope>;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleMeetSubscriptionRenewalSummary> => {
     let renewed = 0;
     let repaired = 0;
     let failed = 0;
-    for (const scope of args.scopes) {
+    for (const scope of scopes) {
       const results = await set(
         reconcileGoogleMeetSubscriptionInventory$,
         { orgId: scope.orgId, userId: scope.userId },
@@ -793,61 +650,5 @@ const renewGoogleMeetSubscriptionScopes$ = command(
       }
     }
     return { renewed, repaired, failed };
-  },
-);
-
-export const renewGoogleWorkspaceEventSubscriptions$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const topicResult = googleWorkspaceEventsTopicName();
-    if (topicResult.kind !== "ok") {
-      return { renewed: 0, repaired: 0, failed: 0 };
-    }
-
-    const db = get(db$);
-    const states = await db
-      .select({
-        orgId: googleWorkspaceEventSubscriptionStates.orgId,
-        userId: googleWorkspaceEventSubscriptionStates.userId,
-      })
-      .from(googleWorkspaceEventSubscriptionStates)
-      .where(
-        and(
-          eq(googleWorkspaceEventSubscriptionStates.provider, "google-meet"),
-          eq(
-            googleWorkspaceEventSubscriptionStates.pubsubTopic,
-            topicResult.topicName,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-
-    const automationRows = await db
-      .select({
-        orgId: workflowAutomations.orgId,
-        userId: workflowAutomations.ownerUserId,
-      })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.enabled, true),
-          eq(workflowAutomations.kind, "event"),
-          eq(
-            workflowAutomations.eventType,
-            GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-
-    const scopes = new Map<string, GoogleMeetSubscriptionOwnerScope>();
-    for (const scope of [...states, ...automationRows]) {
-      scopes.set(`${scope.orgId}\n${scope.userId}`, scope);
-    }
-
-    return await set(
-      renewGoogleMeetSubscriptionScopes$,
-      { scopes: scopes.values() },
-      signal,
-    );
   },
 );

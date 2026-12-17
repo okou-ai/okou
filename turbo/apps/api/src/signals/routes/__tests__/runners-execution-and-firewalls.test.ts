@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
@@ -16,7 +17,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
+import { API_TEST_CONNECTOR_ENTRIES } from "../../../test-fixtures/connector-catalog";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { runnersRoutes } from "../runners";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -38,7 +39,7 @@ function officialRunnerAuthHeaders() {
 
 function expectedRunnerFirewallCatalog() {
   return createRunnerRuntimeFirewallCatalog([
-    ...API_TEST_CONNECTOR_CATALOG.connectors.flatMap((connector) => {
+    ...API_TEST_CONNECTOR_ENTRIES.flatMap((connector) => {
       const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),
@@ -143,38 +144,6 @@ describe("Runner execution and builtin firewalls", () => {
   }
 
   describe("Runner builtin firewall catalog", () => {
-    it("runners-builtin-firewalls-003 publishes connector and model-provider builtin firewalls", async () => {
-      const headers = officialRunnerAuthHeaders();
-      const expectedCatalog = expectedRunnerFirewallCatalog();
-
-      const resolved = await accept(
-        builtinFirewallsApi.get({ headers }),
-        [200],
-      );
-
-      expect(resolved.body.catalogDigest).toBe(expectedCatalog.catalogDigest);
-      expect(resolved.body.catalogVersion).toBe(expectedCatalog.catalogVersion);
-      expect(Object.keys(resolved.body.firewalls)).toStrictEqual(
-        expect.arrayContaining([
-          "github",
-          "model-provider:claude-code-oauth-token",
-        ]),
-      );
-      expect(resolved.body.firewalls.github?.name).toBe("github");
-      expect(
-        resolved.body.firewalls["model-provider:claude-code-oauth-token"]
-          ?.apis[0],
-      ).toStrictEqual({
-        base: "https://api.anthropic.com/v1/messages",
-        auth: {
-          headers: {
-            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-          },
-        },
-        permissions: [],
-      });
-    });
-
     it("runners-builtin-firewalls-004 publishes the Codex OAuth backend API firewall to Runner", async () => {
       const resolved = await accept(
         builtinFirewallsApi.get({
@@ -201,6 +170,8 @@ describe("Runner execution and builtin firewalls", () => {
                 "GET /codex/responses",
                 "POST /codex/responses",
                 "GET /codex/models",
+                "POST /codex/images/generations",
+                "POST /codex/images/edits",
                 "GET /wham/accounts/check",
                 "GET /wham/usage",
               ],
@@ -238,16 +209,26 @@ describe("Runner execution and builtin firewalls", () => {
         expectedCatalog.names,
       );
       expect(parsed.firewalls.github?.name).toBe("github");
+
       expect(
-        parsed.firewalls["model-provider:claude-code-oauth-token"]?.apis[0],
+        parsed.firewalls["model-provider:claude-code-oauth-token"],
       ).toStrictEqual({
-        base: "https://api.anthropic.com/v1/messages",
-        auth: {
-          headers: {
-            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+        name: "model-provider:claude-code-oauth-token",
+        apis: [
+          {
+            base: "https://api.anthropic.com/v1/messages",
+            auth: {
+              headers: {
+                Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+              },
+            },
+            permissions: [],
           },
+        ],
+        placeholders: {
+          CLAUDE_CODE_OAUTH_TOKEN:
+            MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
         },
-        permissions: [],
       });
 
       const etag = resolved.headers.get("etag");
@@ -333,10 +314,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Second Run initializes a new native session before failing",
         });
-        expect(second.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(second.execution.continueSession).toBeTruthy();
 
         const secondHeaders = {
           authorization: `Bearer ${second.execution.sandboxToken}`,
@@ -382,10 +360,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Resume native context after failed second Run",
         });
-        expect(third.execution.nativeContinuation).toMatchObject({
-          sessionId: nextSessionId,
-          generationRunId: second.runId,
-        });
+        expect(third.execution.continueSession).toBeTruthy();
       },
     );
 
@@ -465,10 +440,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Continue Thread after pre-dispatch cancel",
         });
-        expect(next.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(next.execution.continueSession).toBeTruthy();
       },
     );
 
@@ -533,10 +505,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Continue Thread after recalling waiting input",
         });
-        expect(next.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(next.execution.continueSession).toBeTruthy();
       },
     );
   });

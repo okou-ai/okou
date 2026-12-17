@@ -52,18 +52,25 @@ function conflictClause(conflict: ChatEventAppendConflict): SQL {
   return sql.empty();
 }
 
+/** A single event whose destination is selected by the owning statement. */
+interface SelectedThreadEvent {
+  readonly event: Omit<PreparedChatEventRow, "chatThreadId">;
+  readonly thread: SQL;
+}
+
 /**
  * One SQL statement owns allocation and insertion, including cross-thread batches.
  * Sorted reservations establish a common lock order. Intentional conflicts consume
  * positions; a SQL error rolls allocation back together with the insert.
  * An optional input predicate runs before counts or reservations are produced.
  */
-export function canonicalChatEventInputCtes(
-  values: readonly PreparedChatEventRow[],
+export function canonicalChatEventInputQueries(
+  values: readonly PreparedChatEventRow[] | SelectedThreadEvent,
   inputEligibility?: SQL,
-): SQL {
-  const input = JSON.stringify(
-    values.map((value, ordinal) => {
+) {
+  const rows = "event" in values ? [values.event] : values;
+  const serialized = JSON.stringify(
+    rows.map((value, ordinal) => {
       return {
         ...value,
         ordinal,
@@ -71,29 +78,44 @@ export function canonicalChatEventInputCtes(
       };
     }),
   );
-  return sql`
-    input AS MATERIALIZED (
-      SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+  // Resolve the single event's destination before reserving a sequence.
+  // An empty thread selection produces no input.
+  const input =
+    "event" in values
+      ? sql`(SELECT jsonb_set(${serialized}::jsonb, '{0,chatThreadId}', to_jsonb(thread.id))
+        FROM (${values.thread}) AS thread(id))`
+      : serialized;
+  return {
+    input: sql`SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
         "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
         "runEventSequenceNumber" integer, "runEventId" text,
         "createdAt" timestamp, ordinal integer
       )${inputEligibility ? sql` WHERE ${inputEligibility}` : sql.empty()}
-    ), counts AS MATERIALIZED (
-      SELECT "chatThreadId" AS chat_thread_id, count(*) AS event_count
+    `,
+    counts: sql`SELECT "chatThreadId" AS chat_thread_id, count(*) AS event_count
       FROM input GROUP BY "chatThreadId"
-    ), reserved AS (
-      INSERT INTO chat_event_sequences (chat_thread_id, last_seq_id)
+    `,
+    reserved: sql`INSERT INTO chat_event_sequences (chat_thread_id, last_seq_id)
       SELECT counts.chat_thread_id, counts.event_count
       FROM counts
       ORDER BY counts.chat_thread_id
       ON CONFLICT (chat_thread_id) DO UPDATE
         SET last_seq_id = chat_event_sequences.last_seq_id + EXCLUDED.last_seq_id
-      RETURNING chat_thread_id, last_seq_id
-    )
-  `;
+      RETURNING chat_thread_id, last_seq_id`,
+  };
+}
+
+export function canonicalChatEventInputCtes(
+  values: readonly PreparedChatEventRow[],
+  inputEligibility?: SQL,
+): SQL {
+  const queries = canonicalChatEventInputQueries(values, inputEligibility);
+  return sql`input AS MATERIALIZED (${queries.input}),
+    counts AS MATERIALIZED (${queries.counts}),
+    reserved AS (${queries.reserved})`;
 }
 
 /** Pure INSERT for rows prepared and reserved by canonicalChatEventInputCtes. */
@@ -113,7 +135,7 @@ export function canonicalChatEventInsertSql(
   const threadIdentity = source?.threadIdentity ?? sql`input."chatThreadId"`;
   return sql`
       INSERT INTO chat_events (
-        id, chat_thread_id, user_id, org_id, autonomy_budget,
+        id, chat_thread_id, user_id, org_id, autonomy_budget, source_node_access,
         run_id, revokes_event_id, event_type, payload, model_selection,
         failure_reason, required_official_workflow_ids, context_type, context_id,
         run_event_sequence_number, run_event_id, seq_id, created_at
@@ -121,7 +143,7 @@ export function canonicalChatEventInsertSql(
       SELECT input.id, ${threadIdentity},
         COALESCE(input."userId", thread_owner.user_id),
         COALESCE(input."orgId", thread_owner.org_id),
-        input."autonomyBudget",
+        input."autonomyBudget", input."sourceNodeAccess",
         input."runId", input."revokesEventId",
         input."eventType", input.payload, input."modelSelection", input."failureReason",
         input."requiredOfficialWorkflowIds", input."contextType", input."contextId",
@@ -170,34 +192,36 @@ export function canonicalChatEventAppendCtes(
   `;
 }
 
+/** Record cross-thread message/creation relations for inserted canonical events. */
+export function chatEventRelationInsertCte(
+  source: ChatEventRelationSource,
+  returning?: SQL,
+): SQL {
+  return sql`normal_send_relations AS (
+      INSERT INTO ${chatRelations} (
+        org_id, user_id, type, source_chat_thread_id, target_chat_thread_id,
+        source_run_id, message_event_id, created_at
+      )
+      SELECT ${source.orgId}, ${source.userId}, action.type,
+        ${source.threadId}, input."chatThreadId", ${source.runId},
+        CASE WHEN action.type = 'message' THEN inserted.id ELSE NULL END,
+        inserted.created_at
+      FROM input JOIN inserted ON inserted.id = input.id
+      CROSS JOIN (VALUES ('message'), ('created')) AS action(type)
+      WHERE input."chatThreadId" <> ${source.threadId}::uuid
+        AND (action.type = 'message' OR ${source.createsThread})
+      ${returning ? sql`RETURNING ${returning}` : sql.empty()}
+    )`;
+}
+
 /** Standalone append; compound writers reuse the same allocation and insertion. */
 export function appendCanonicalChatEventsSql(
   values: readonly PreparedChatEventRow[],
   conflict: ChatEventAppendConflict,
   inputEligibility?: SQL,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  // A replay or losing replacement returns no inserted input, so it owns no
-  // relation. The relation is visible as soon as another run can consume it.
-  const relations = relationSource
-    ? sql`, recorded_relations AS (
-      INSERT INTO ${chatRelations} (
-        org_id, user_id, type, source_chat_thread_id, target_chat_thread_id,
-        source_run_id, message_event_id, created_at
-      )
-      SELECT ${relationSource.orgId}, ${relationSource.userId}, action.type,
-        ${relationSource.threadId}, input."chatThreadId", ${relationSource.runId},
-        CASE WHEN action.type = 'message' THEN inserted.id ELSE NULL END,
-        inserted.created_at
-      FROM input JOIN inserted ON inserted.id = input.id
-      CROSS JOIN (VALUES ('message'), ('created')) AS action(type)
-      WHERE input."chatThreadId" <> ${relationSource.threadId}::uuid
-        AND (action.type = 'message' OR ${relationSource.createsThread})
-    )`
-    : sql.empty();
   return sql`
     WITH ${canonicalChatEventAppendCtes(values, conflict, inputEligibility)}
-    ${relations}
     SELECT inserted.id, inserted.created_at::text AS "createdAt",
       inserted.seq_id AS "seqId", inserted.run_event_sequence_number AS "sequenceNumber"
     FROM inserted

@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import ai.okou.android.chat.RealtimeTokenBridge
+import ai.okou.android.requireRequest
 import io.ably.pubsub.types.AblyException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,14 @@ class RealtimeApiTest {
             for (jwt in listOf("first-jwt", "renewed-jwt")) server.enqueue(
                 MockResponse().setBody("""{"token":"$jwt"}"""),
             )
-            ApiClient(server.url("/"), { "workspace-token" }, version = "0.1.0").use { api ->
+            val api =
+                ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+            api.use {
                 val errors = mutableListOf<Exception>()
                 RealtimeTokenBridge(coroutineContext, api::realtimeToken, errors::add).use { bridge
                     ->
@@ -33,7 +41,7 @@ class RealtimeApiTest {
                     assertEquals("first-jwt", first)
                     assertEquals("renewed-jwt", second)
                     repeat(2) {
-                        val request = server.takeRequest()
+                        val request = server.requireRequest()
                         assertEquals("GET", request.method)
                         assertEquals("/api/realtime/token", request.path)
                         assertEquals(0L, request.bodySize)
@@ -96,6 +104,7 @@ class RealtimeApiTest {
                     { "token" },
                     version = "0.1.0",
                     onUpdateRequired = { requirement = it },
+                    allowLoopbackCleartext = true,
                 )
                 .use { api ->
                     try {

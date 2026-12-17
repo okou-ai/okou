@@ -22,6 +22,7 @@ import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeAccount
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceInvitation
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerService
@@ -56,6 +57,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import okio.Path.Companion.toOkioPath
 
+internal const val TEST_APP_VERSION = "1.2.3"
+
+private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
@@ -77,9 +82,15 @@ open class TestOkouApplication : OkouApplication() {
     private var ownedImageLoader: coil3.ImageLoader? = null
     private var testPushScope: kotlinx.coroutines.CoroutineScope? = null
     private val testMediaDirectory by lazy { cacheDir.resolve("test-media-${UUID.randomUUID()}") }
+    private val testPdfDirectory by lazy { cacheDir.resolve("test-pdfs-${UUID.randomUUID()}") }
+    private val testZipDirectory by lazy { cacheDir.resolve("test-zips-${UUID.randomUUID()}") }
     var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
 
     override fun mediaCacheDirectory(): File = testMediaDirectory
+
+    override fun pdfCacheDirectory(): File = testPdfDirectory
+
+    override fun zipCacheDirectory(): File = testZipDirectory
 
     override fun createMediaPlayer(context: android.content.Context, video: Boolean): Player =
         mediaPlayerFactory?.invoke(context, video) ?: super.createMediaPlayer(context, video)
@@ -89,6 +100,15 @@ open class TestOkouApplication : OkouApplication() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        if (!isIsolatedProcess()) attachTestFileProviders()
+    }
+
+    private fun attachTestFileProviders() {
+        // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
+        for (suffix in FILE_PROVIDER_SUFFIXES) {
+            val authority = "$packageName.$suffix"
+            checkNotNull(contentResolver.acquireContentProviderClient(authority)).close()
+        }
     }
 
     override fun newImageLoader(context: android.content.Context): coil3.ImageLoader =
@@ -102,6 +122,8 @@ open class TestOkouApplication : OkouApplication() {
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
+        shutdownPdfDiskCacheIfInitialized()
+        shutdownZipDiskCacheIfInitialized()
         ownedImageLoader?.shutdown()
         ownedImageLoader?.diskCache?.shutdown()
         SingletonImageLoader.reset()
@@ -183,7 +205,7 @@ open class TestOkouApplication : OkouApplication() {
                         ?: AndroidUpdates(
                             null,
                             AndroidUpdatesRelease(
-                                BuildConfig.VERSION_NAME,
+                                installedVersion.name,
                                 24,
                                 1,
                                 "0".repeat(64),
@@ -211,7 +233,7 @@ open class TestOkouApplication : OkouApplication() {
 
                 override suspend fun save(record: UpdateRecord) = Unit
             },
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             android.os.Build.VERSION.SDK_INT,
         )
     }
@@ -263,7 +285,9 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService as? WorkspaceSession
-        val canonical = lazy { CanonicalWorkspaceSession(identity, tokens, { this }) }
+        val canonical = lazy {
+            CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
+        }
         return object :
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
@@ -396,7 +420,42 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
         state.value.membershipAccess?.firstOrNull { it.workspaceId == expected.workspaceId }
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
+    var canCreateWorkspaceValue = false
+    var canCreateWorkspaceAction: (NativeSession) -> Boolean = { canCreateWorkspaceValue }
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
+    var pendingInvitationsList = emptyList<WorkspaceInvitation>()
+    var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
+        pendingInvitationsList
+    }
+    private var createdWorkspaceSequence = 0
+    var acceptInvitationAction: suspend (NativeSession, String) -> String = { _, invitationId ->
+        val invitation =
+            pendingInvitationsList.firstOrNull { it.id == invitationId }
+                ?: error("Unknown invitation $invitationId")
+        pendingInvitationsList = pendingInvitationsList.filterNot { it.id == invitationId }
+        if (available.none { it.id == invitation.workspaceId }) {
+            available =
+                available +
+                    WorkspaceMembership(
+                        invitation.workspaceId,
+                        invitation.workspaceName,
+                        invitation.role,
+                        invitation.uploadedImageUrl,
+                    )
+        }
+        invitation.workspaceId
+    }
+    var createWorkspaceAction: suspend (NativeSession, String, Boolean) -> WorkspaceMembership =
+        { _, name, _ ->
+            val created =
+                WorkspaceMembership(
+                    id = "org-created-${++createdWorkspaceSequence}",
+                    name = name,
+                    role = "org:admin",
+                )
+            available = available + created
+            created
+        }
     var tokenAction: suspend (NativeSession) -> String? = { "test-token" }
     var renewTokenAction: suspend (NativeSession) -> String? = { tokenAction(it) }
     var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
@@ -426,7 +485,22 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun cachedWorkspaceMembership(expected: NativeSession) = cachedMembership(expected)
 
+    override fun canCreateWorkspace(expected: NativeSession): Boolean =
+        canCreateWorkspaceAction(expected)
+
     override suspend fun memberships(expected: NativeSession) = membershipsAction()
+
+    override suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> =
+        pendingInvitationsAction(expected)
+
+    override suspend fun acceptInvitation(expected: NativeSession, invitationId: String): String =
+        acceptInvitationAction(expected, invitationId)
+
+    override suspend fun createWorkspace(
+        expected: NativeSession,
+        name: String,
+        deterministicSlug: Boolean,
+    ): WorkspaceMembership = createWorkspaceAction(expected, name, deterministicSlug)
 
     override suspend fun token(expected: NativeSession) = tokenAction(expected)
 

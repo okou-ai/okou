@@ -60,6 +60,7 @@ private struct BrowserUserActionCardValue: View {
 }
 
 private struct BrowserUserActionCardContent: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: BrowserUserActionStore
   let lookup: ChatBrowserUserActionLookup?
   let loading: Bool
@@ -408,11 +409,13 @@ private struct BrowserUserActionCardContent: View {
       !hasUnsupportedFileField
     {
       HStack(spacing: OkouSpace.sm) {
-        Button("Cancel") { Task { await store.cancelRequest() } }
+        Button("Cancel") { requireAIDataSharing { Task { await store.cancelRequest() } } }
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
           .disabled(presentation.isWorking)
         Button {
-          Task { await store.submit(values: buildSubmissions(for: action)) }
+          requireAIDataSharing {
+            Task { await store.submit(values: buildSubmissions(for: action)) }
+          }
         } label: {
           ChatSettingsActionLabel(title: "Fill & return", isBusy: presentation.isWorking)
         }

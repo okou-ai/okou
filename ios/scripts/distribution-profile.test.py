@@ -42,6 +42,7 @@ class DistributionProfileTests(unittest.TestCase):
             profile["Entitlements"]["com.apple.developer.associated-domains"] = [
                 "applinks:app.okou.ai",
                 "webcredentials:app.okou.ai",
+                "webcredentials:okou.ai",
             ]
         return profile
 
@@ -93,7 +94,11 @@ class DistributionProfileTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     entitlements["com.apple.developer.associated-domains"],
-                    ["applinks:app.okou.ai", "webcredentials:app.okou.ai"],
+                    [
+                        "applinks:app.okou.ai",
+                        "webcredentials:app.okou.ai",
+                        "webcredentials:okou.ai",
+                    ],
                 )
 
     def test_rejects_an_app_profile_without_the_requested_associated_domains(self):
@@ -116,7 +121,11 @@ class DistributionProfileTests(unittest.TestCase):
             plistlib.loads(output.read_bytes())[
                 "com.apple.developer.associated-domains"
             ],
-            ["applinks:staging-app.omby.ai", "webcredentials:staging-app.omby.ai"],
+            [
+                "applinks:staging-app.omby.ai",
+                "webcredentials:staging-app.omby.ai",
+                "webcredentials:okou.ai",
+            ],
         )
 
     def test_rejects_a_missing_or_malformed_archived_callback_host(self):

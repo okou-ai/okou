@@ -1,12 +1,11 @@
 /**
  * Client for the Okou node tunnel (docs/node-tunnel-protocol.md). Works in
- * browsers and Node over Yamux and WebSocket.
+ * browsers and Node over Yamux on WebRTC or Pipe.
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
-import { raceTunnels } from "./direct";
-import { openWebRtcLink, nativePeer, type PeerFactory } from "./webrtc";
-import { LoopbackLink, RelayLink, type RelayLinkOptions } from "./links";
+import { openWebRtcLink, type AnswerNode, type WebRtcStage } from "./webrtc";
+import { RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
   type NodeTunnelClientInfo,
@@ -20,26 +19,8 @@ export interface NodeTunnelPipeGrant {
   readonly port: number;
   readonly exp: number;
   readonly clientSig: string;
-  readonly webRtcToken?: string;
-}
-
-const DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS = 150;
-
-/** Opens a session over `ws://127.0.0.1:<port>/v2/tunnel` and checks the node ID. */
-export async function openLoopbackTunnel(options: {
-  readonly port: number;
-  readonly ticket: string;
-  readonly expectedNodeId: string;
-  readonly client: NodeTunnelClientInfo;
-  readonly signal: AbortSignal;
-  readonly connectTimeoutMs?: number;
-}): Promise<NodeTunnelSession> {
-  const link = await LoopbackLink.open(
-    options.port,
-    options.signal,
-    options.connectTimeoutMs ?? DEFAULT_LOOPBACK_CONNECT_TIMEOUT_MS,
-  );
-  return startTunnelSession(link, options);
+  readonly rtcSocket?: string;
+  readonly directOnly?: true;
 }
 
 function isAllowedRelayUrl(url: URL): boolean {
@@ -69,6 +50,8 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
   return url.toString();
 }
 
+export type TunnelStage = "grant" | WebRtcStage | "relay";
+
 interface RelayTunnelOptions {
   readonly grant: NodeTunnelPipeGrant;
   readonly ticket: string;
@@ -76,43 +59,58 @@ interface RelayTunnelOptions {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
-  readonly createPeer?: PeerFactory;
+  readonly answerNode?: AnswerNode;
+  readonly onStage?: (stage: TunnelStage) => void;
 }
 
 export type RelayDial = (
   options: RelayTunnelOptions,
 ) => Promise<NodeTunnelSession>;
 
-/** Race the relay and direct clients only when the grant permits a direct link. */
-export async function openRelayTunnel(
-  options: RelayTunnelOptions & { readonly dial?: RelayDial },
-): Promise<NodeTunnelSession> {
-  const relay = async (signal: AbortSignal) => {
-    if (options.dial) return options.dial({ ...options, signal });
-    const link = await RelayLink.open(
-      buildRelayClientUrl(options.grant),
-      signal,
-      options.relay,
-    );
-    return startTunnelSession(link, { ...options, signal });
-  };
-  const { pipeId, webRtcToken } = options.grant;
-  const createPeer = options.createPeer ?? nativePeer();
-  if (!webRtcToken || !createPeer) return relay(options.signal);
-  return raceTunnels(
-    relay,
-    async (parent) => {
-      const signal = AbortSignal.any([parent, AbortSignal.timeout(15_000)]);
-      const link = await openWebRtcLink(
-        createPeer,
-        pipeId,
-        webRtcToken,
-        signal,
-      );
-      return startTunnelSession(link, { ...options, signal });
-    },
+// Delegated tickets require a live session on their specific revocable Pipe.
+// Older hosts terminate that Pipe (and its child) without a relay hello.
+const DELEGATED_PORT = 16;
+const DIRECT_SETUP_MS = 3000;
+
+type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
+
+async function tryDirect(options: RelayTunnelOptions) {
+  options.onStage?.("grant");
+  const { rtcSocket, port } = options.grant;
+  const { answerNode } = options;
+  if (!rtcSocket || !answerNode || port === DELEGATED_PORT) return;
+  const transport = { socket: rtcSocket, answerNode };
+
+  const signal = AbortSignal.any([
     options.signal,
+    AbortSignal.timeout(DIRECT_SETUP_MS),
+  ]);
+  try {
+    const link = await openWebRtcLink(transport, signal, options.onStage);
+    return await startTunnelSession(link, { ...options, signal });
+  } catch {
+    // Only setup may fall back. Both carriers verify the same signed ticket.
+    options.signal.throwIfAborted();
+    return undefined;
+  }
+}
+
+async function openPipe(options: TunnelOptions) {
+  options.onStage?.("relay");
+  if (options.dial) return options.dial(options);
+  const link = await RelayLink.open(
+    buildRelayClientUrl(options.grant),
+    options.signal,
+    options.relay,
   );
+  return startTunnelSession(link, options);
+}
+
+/** A session owns all operations until close. Never retry a stream on another link. */
+export async function openRelayTunnel(
+  options: TunnelOptions,
+): Promise<NodeTunnelSession> {
+  return (await tryDirect(options)) ?? openPipe(options);
 }
 
 /** No window of `openWokenRelayTunnel` saw the node pair and answer. */
@@ -173,7 +171,8 @@ export async function openWokenRelayTunnel(options: {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
-  readonly createPeer?: PeerFactory;
+  readonly answerNode?: AnswerNode;
+  readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;
   /** Measures a window; real timers unless the caller keeps its own clock. */
@@ -183,8 +182,21 @@ export async function openWokenRelayTunnel(options: {
   const total = options.windowsMs.length;
   for (const [index, windowMs] of options.windowsMs.entries()) {
     if (index > 0) options.onRewake?.(index + 1, total);
-    const grant = await options.requestPipe(options.signal);
+    let grant = await options.requestPipe(options.signal);
     options.signal.throwIfAborted();
+    // A fresh wake grants a new Pipe, but is still the same connection attempt.
+    // Spend the direct budget once and preserve every relay pairing window.
+    if (index === 0) {
+      const direct = await tryDirect({ ...options, grant });
+      if (direct) return direct;
+      if (grant.directOnly) {
+        // No host socket was opened for this offer. Recheck access once
+        // before the first relay dial, without replaying application bytes.
+        grant = await options.requestPipe(options.signal);
+        options.signal.throwIfAborted();
+      }
+    }
+    if (grant.directOnly) throw new Error("Expected a relay wake");
     const elapsed = new AbortController();
     const settled = new AbortController();
     const signal = AbortSignal.any([options.signal, elapsed.signal]);
@@ -204,7 +216,7 @@ export async function openWokenRelayTunnel(options: {
       },
     );
     try {
-      return await openRelayTunnel({
+      return await openPipe({
         ...options,
         grant,
         signal,

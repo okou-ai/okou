@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command } from "ccstate";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
@@ -196,6 +197,7 @@ export function customConnectorAutomaticOAuthBindingReadPlan(
         customConnectorAccountOauthBindings.customConnectorId,
       ),
       eq(orgCustomConnectors.orgId, connectors.orgId),
+      customConnectorVisibleTo(connectors.userId),
     ),
     registrationJoin: and(
       eq(

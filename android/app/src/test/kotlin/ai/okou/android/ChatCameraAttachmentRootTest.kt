@@ -77,7 +77,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,72 +110,44 @@ class ChatCameraAttachmentRootTest {
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
 
-    @Before
-    fun initializeAttachmentProvider() {
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        // Resolve the manifest provider for this test's application and cache directory.
-        checkNotNull(
-                context.contentResolver.acquireContentProviderClient(
-                    "${context.packageName}.chat-attachments",
-                ),
-            )
-            .close()
-    }
-
     @After
     fun closeFixture() {
         val failures = mutableListOf<Throwable>()
-        when (val current = ApplicationProvider.getApplicationContext<TestOkouApplication>()) {
-            is ComposerRootApplication -> {
-                current.contextGate.countDown()
-                current.sendGate.countDown()
-                for (cleanup in
-                    listOf<() -> Unit>(
-                        { runBlocking { checkNotNull(current.journalStore).close() } },
-                        { current.fixture.close() },
-                        { current.cacheSnapshot.restore() },
-                        { cameraCapturesRoot(current.cacheDir).deleteRecursively() },
-                    )) {
-                    try {
-                        cleanup()
-                    } catch (error: Throwable) {
-                        failures += error
-                    }
+        val current = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val extra: List<() -> Unit> =
+            when (current) {
+                is ComposerRootApplication -> {
+                    current.contextGate.countDown()
+                    current.sendGate.countDown()
+                    listOf({ current.fixture.close() }, { current.cacheSnapshot.restore() })
                 }
-            }
-            is ReplyForkTestApplication -> {
-                current.readDrafts.countDown()
-                for (cleanup in
-                    listOf<() -> Unit>(
-                        { runBlocking { checkNotNull(current.journalStore).close() } },
-                        { current.fixture.close() },
-                        { cameraCapturesRoot(current.cacheDir).deleteRecursively() },
-                    )) {
-                    try {
-                        cleanup()
-                    } catch (error: Throwable) {
-                        failures += error
-                    }
+                is ReplyForkTestApplication -> {
+                    current.readDrafts.countDown()
+                    listOf { current.fixture.close() }
                 }
-            }
-            is ForYouRootApplication -> {
-                current.releaseSummary.countDown()
-                for (cleanup in
-                    listOf<() -> Unit>(
-                        { runBlocking { checkNotNull(current.journalStore).close() } },
-                        { current.feed.close() },
-                        { cameraCapturesRoot(current.cacheDir).deleteRecursively() },
-                    )) {
-                    try {
-                        cleanup()
-                    } catch (error: Throwable) {
-                        failures += error
-                    }
+                is ForYouRootApplication -> {
+                    current.releaseSummary.countDown()
+                    listOf { current.feed.close() }
                 }
+                else -> emptyList()
             }
-        }
+        val cleanups: List<() -> Unit> =
+            if (extra.isEmpty()) emptyList()
+            else
+                buildList {
+                    add { runBlocking { checkNotNull(current.journalStore).close() } }
+                    addAll(extra)
+                    add { cameraCapturesRoot(current.cacheDir).deleteRecursively() }
+                }
+        for (cleanup in cleanups) runCatching(cleanup).onFailure(failures::add)
         MultipleFailureException.assertEmpty(failures)
     }
+
+    private fun tag(name: String) = compose.onNodeWithTag(name)
+
+    private fun text(value: String) = compose.onNodeWithText(value)
+
+    private fun desc(value: String) = compose.onNodeWithContentDescription(value)
 
     private fun waitUntilIdle(timeoutMillis: Long = 10_000, condition: () -> Boolean) {
         compose.waitUntil(timeoutMillis) {
@@ -185,10 +156,220 @@ class ChatCameraAttachmentRootTest {
         }
     }
 
+    private fun waitForNode(matcher: SemanticsMatcher) = waitUntilIdle {
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun waitForTag(name: String) = waitUntilIdle {
+        compose.onAllNodesWithTag(name).fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun setCameraHardware(available: Boolean) {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         shadowOf(context.packageManager)
             .setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, available)
+    }
+
+    private fun prepareComposerApp(cameraAvailable: Boolean = true) {
+        setCameraHardware(cameraAvailable)
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+    }
+
+    private fun withNewChatScenario(
+        cameraAvailable: Boolean = true,
+        block: (ActivityScenario<MainActivity>) -> Unit,
+    ) {
+        prepareComposerApp(cameraAvailable)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openNewChat()
+            block(scenario)
+        }
+    }
+
+    private fun withForYouScenario(
+        beforeLaunch: (ForYouRootApplication) -> Unit = {},
+        block: (ForYouRootApplication, ActivityScenario<MainActivity>) -> Unit,
+    ) {
+        setCameraHardware(true)
+        val forYouApp = ApplicationProvider.getApplicationContext<ForYouRootApplication>()
+        forYouApp.releaseSummary.countDown()
+        beforeLaunch(forYouApp)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForTag("for_you_entry")
+            tag("for_you_entry").performClick()
+            val writeLabel = forYouApp.getString(R.string.for_you_write)
+            waitForNode(hasText(writeLabel))
+            text(writeLabel).performScrollTo().performClick()
+            waitForTag("chat-options-button")
+            block(forYouApp, scenario)
+        }
+    }
+
+    private fun assertCameraUnavailableNotice(
+        targetApp: TestOkouApplication = app,
+        afterDisplayed: (String) -> Unit = {},
+    ) {
+        val shadowApp = shadowOf(targetApp)
+        shadowApp.checkActivities(true)
+        try {
+            val unavailable = targetApp.getString(R.string.chat_attachment_camera_unavailable)
+            tag("chat-options-camera").performClick()
+            waitUntilIdle {
+                compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty() &&
+                    captureDirCount(targetApp) == 0
+            }
+            text(unavailable).assertIsDisplayed()
+            afterDisplayed(unavailable)
+        } finally {
+            shadowApp.checkActivities(false)
+        }
+    }
+
+    private fun dismissConnectorSheet() {
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        waitUntilIdle {
+            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun sessionModel(activity: MainActivity): SessionModel =
+        ViewModelProvider(activity)[SessionModel::class.java]
+
+    private fun readyComposer(activity: MainActivity) =
+        sessionModel(activity).uiState.value.ready?.composer
+
+    private fun MainActivity.assertNoNewChatAttachments(requireReady: Boolean = true) {
+        val composer = if (requireReady) checkNotNull(readyComposer(this)) else readyComposer(this)
+        assertTrue(composer?.uiState?.value?.attachments(ComposerTarget()).isNullOrEmpty())
+    }
+
+    private fun ComponentActivity.nextStarted(expectedAction: String? = null) =
+        checkNotNull(shadowOf(this).nextStartedActivityForResult).also {
+            if (expectedAction != null) assertEquals(expectedAction, it.intent.action)
+        }
+
+    private fun ComponentActivity.dispatchResult(
+        requestCode: Int,
+        resultCode: Int,
+        requireHandled: Boolean = true,
+    ) {
+        val handled = activityResultRegistry.dispatchResult(requestCode, resultCode, null)
+        if (requireHandled) assertTrue(handled)
+    }
+
+    private fun ActivityScenario<MainActivity>.completeNextCamera(
+        resultCode: Int,
+        expectedAction: String? = null,
+    ) = onActivity { activity ->
+        val started = activity.nextStarted(expectedAction)
+        activity.dispatchResult(started.requestCode, resultCode)
+    }
+
+    private fun ActivityScenario<MainActivity>.captureNextPhoto(
+        expectedAction: String? = null,
+        onUri: (Uri) -> Unit = {},
+    ): Int {
+        var requestCode = 0
+        onActivity { activity ->
+            val started = activity.nextStarted(expectedAction)
+            requestCode = started.requestCode
+            val uri = outputUriOf(started.intent)
+            onUri(uri)
+            writeSampleJpeg(uri)
+        }
+        return requestCode
+    }
+
+    private fun newComposerModel(
+        owner: ViewModelStore,
+        identity: WorkspaceIdentity,
+        authorized: Boolean,
+    ): ChatComposerModel =
+        ViewModelProvider(
+            owner,
+            viewModelFactory {
+                initializer {
+                    ChatComposerModel(
+                        app.composerService,
+                        checkNotNull(app.journalStore),
+                        identity,
+                        { authorized },
+                        {},
+                        {},
+                    )
+                }
+            },
+        )[ChatComposerModel::class.java]
+
+    private fun withIsolatedComposers(
+        vararg authorized: Boolean,
+        block:
+            (
+                WorkspaceIdentity,
+                List<ChatComposerModel>,
+                ActivityScenario<ComponentActivity>,
+            ) -> Unit,
+    ) {
+        prepareComposerApp()
+        val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+        val owners = List(authorized.size) { ViewModelStore() }
+        try {
+            val composers =
+                owners.zip(authorized.toList()) { o, auth -> newComposerModel(o, identity, auth) }
+            ActivityScenario.launch(ComponentActivity::class.java).use {
+                block(identity, composers, it)
+            }
+        } finally {
+            owners.asReversed().forEach { it.clear() }
+        }
+    }
+
+    private fun writeSampleJpeg(uri: Uri) {
+        checkNotNull(app.contentResolver.openOutputStream(uri)).use { it.write(sampleJpeg) }
+    }
+
+    private fun capturePhotoBeforeProcessDeath(
+        uploadedNames: MutableList<String>,
+        configureAuth: (TestAuthentication) -> Unit = {},
+    ): Pair<Bundle, Int> {
+        enableAttachmentFixture(uploadedNames)
+        configureAuth(app.authentication as TestAuthentication)
+        prepareComposerApp()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val savedState = Bundle()
+        try {
+            openNewChat()
+            launchCameraFromOptions()
+            val started = controller.get().nextStarted()
+            writeSampleJpeg(outputUriOf(started.intent))
+            controller.pause().saveInstanceState(savedState).stop().destroy()
+            return savedState to started.requestCode
+        } catch (error: Throwable) {
+            controller.destroy()
+            throw error
+        }
+    }
+
+    private fun withRecreatedActivity(
+        savedState: Bundle,
+        onBeforeDestroy: () -> Unit = {},
+        block: (MainActivity) -> Unit,
+    ) {
+        val controller =
+            Robolectric.buildActivity(MainActivity::class.java)
+                .create(savedState)
+                .start()
+                .resume()
+                .visible()
+        try {
+            block(controller.get())
+        } finally {
+            onBeforeDestroy()
+            controller.pause().stop().destroy()
+        }
     }
 
     private fun enableAttachmentFixture(
@@ -225,17 +406,43 @@ class ChatCameraAttachmentRootTest {
             }
         app.composerService =
             object : ChatComposerService by delegate {
-                override val attachmentService: ChatAttachmentService = uploads
+                override val attachmentService = uploads
             }
     }
 
     private fun openNewChat() {
-        waitUntilIdle {
-            compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("New chat").performClick()
-        waitUntilIdle {
-            compose.onAllNodesWithTag("chat-options-button").fetchSemanticsNodes().isNotEmpty()
+        waitForNode(hasText("New chat"))
+        text("New chat").performClick()
+        waitForTag("chat-options-button")
+    }
+
+    private fun launchCameraFromOptions() {
+        tag("chat-options-button").performClick()
+        tag("chat-options-camera").performClick()
+    }
+
+    private fun verifyUnattachedCameraOutcome(
+        draft: String,
+        resultCode: Int,
+        expectedAction: String? = null,
+        selection: TextRange? = null,
+    ) {
+        withNewChatScenario { scenario ->
+            val input = tag("message_input")
+            input.performClick().assertIsFocused().performTextInput(draft)
+            if (selection != null) input.performTextInputSelection(selection)
+            launchCameraFromOptions()
+            assertEquals(1, captureDirCount())
+            scenario.completeNextCamera(resultCode, expectedAction)
+            waitUntilIdle { captureDirCount() == 0 }
+            input.assertTextContains(draft).assertIsFocused()
+            if (selection != null) {
+                assertEquals(
+                    selection,
+                    input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+                )
+            }
+            scenario.onActivity { it.assertNoNewChatAttachments() }
         }
     }
 
@@ -247,96 +454,54 @@ class ChatCameraAttachmentRootTest {
         cameraCapturesRoot(context.cacheDir).listFiles()?.size ?: 0
 
     @Test
-    fun chatOptionsHidesTakePhotoWhenCameraFeatureIsAbsent() {
-        setCameraHardware(false)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-photos").assertIsDisplayed()
-            compose.onNodeWithTag("chat-options-files").assertIsDisplayed()
-            compose.onNodeWithTag("chat-options-camera").assertDoesNotExist()
+    fun chatOptionsHidesTakePhotoWhenCameraFeatureIsAbsent() =
+        withNewChatScenario(cameraAvailable = false) {
+            tag("chat-options-button").performClick()
+            tag("chat-options-photos").assertIsDisplayed()
+            tag("chat-options-files").assertIsDisplayed()
+            tag("chat-options-camera").assertDoesNotExist()
         }
-    }
 
     @Test
     fun chatOptionsPlacesTakePhotoBetweenPhotosAndFilesAndDeclaresNoCameraPermission() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
         val permissions =
             app.packageManager
                 .getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
                 .requestedPermissions
                 .orEmpty()
         assertFalse(Manifest.permission.CAMERA in permissions)
-
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            val photos = compose.onNodeWithTag("chat-options-photos").assertIsDisplayed()
-            val camera = compose.onNodeWithTag("chat-options-camera").assertIsDisplayed()
-            val files = compose.onNodeWithTag("chat-options-files").assertIsDisplayed()
-            compose
-                .onNodeWithText(app.getString(R.string.chat_attachment_take_photo))
-                .assertIsDisplayed()
-
-            val photosBounds = photos.getUnclippedBoundsInRoot()
-            val cameraBounds = camera.getUnclippedBoundsInRoot()
-            val filesBounds = files.getUnclippedBoundsInRoot()
+        withNewChatScenario {
+            tag("chat-options-button").performClick()
+            val photos = tag("chat-options-photos").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val camera = tag("chat-options-camera").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val files = tag("chat-options-files").assertIsDisplayed().getUnclippedBoundsInRoot()
+            text(app.getString(R.string.chat_attachment_take_photo)).assertIsDisplayed()
             assertTrue(
-                "Expected Take photo below Photos ($photosBounds vs $cameraBounds)",
-                photosBounds.top < cameraBounds.top,
+                "Expected Take photo below Photos ($photos vs $camera)",
+                photos.top < camera.top,
             )
             assertTrue(
-                "Expected Take photo above Files ($cameraBounds vs $filesBounds)",
-                cameraBounds.top < filesBounds.top,
+                "Expected Take photo above Files ($camera vs $files)",
+                camera.top < files.top,
             )
         }
     }
 
     @Test
     fun takingPhotoWritesViaFileProviderAttachesUploadsAndDeletesTempFile() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
         val uploadedTypes = CopyOnWriteArrayList<String>()
         enableAttachmentFixture(uploadedNames, uploadedTypes)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            openNewChat()
-            val input = compose.onNodeWithTag("message_input")
+        withNewChatScenario { scenario ->
+            val input = tag("message_input")
             input.performClick().assertIsFocused().performTextInput("Check this photo")
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-
-            lateinit var launchIntent: Intent
-            var requestCode = 0
-            scenario.onActivity { activity ->
-                val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                launchIntent = started.intent
-                requestCode = started.requestCode
-            }
-            assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, launchIntent.action)
-            val outputUri = outputUriOf(launchIntent)
-            assertEquals("${app.packageName}.chat-attachments", outputUri.authority)
-            assertEquals(1, captureDirCount())
-
-            checkNotNull(app.contentResolver.openOutputStream(outputUri)).use { stream ->
-                stream.write(sampleJpeg)
-            }
-            scenario.onActivity { activity ->
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        requestCode,
-                        Activity.RESULT_OK,
-                        null,
-                    ),
-                )
-            }
-
+            launchCameraFromOptions()
+            val requestCode =
+                scenario.captureNextPhoto(MediaStore.ACTION_IMAGE_CAPTURE) { uri ->
+                    assertEquals("${app.packageName}.chat-attachments", uri.authority)
+                    assertEquals(1, captureDirCount())
+                }
+            scenario.onActivity { it.dispatchResult(requestCode, Activity.RESULT_OK) }
             waitUntilIdle { uploadedNames.size == 1 && captureDirCount() == 0 }
             val filename = uploadedNames.single()
             assertTrue(
@@ -344,125 +509,29 @@ class ChatCameraAttachmentRootTest {
                 Regex("""^Photo \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.jpg$""").matches(filename),
             )
             assertEquals(listOf("image/jpeg"), uploadedTypes)
-            compose.onNodeWithContentDescription(filename).assertIsDisplayed()
+            desc(filename).assertIsDisplayed()
             input.assertTextContains("Check this photo").assertIsFocused()
             assertEquals(0, captureDirCount())
         }
     }
 
     @Test
-    fun cancellingCameraDeletesTempFilePreservesDraftSelectionAndRestoresEditorFocus() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            openNewChat()
-            val input = compose.onNodeWithTag("message_input")
-            input.performClick().assertIsFocused().performTextInput("Draft before camera")
-            input.performTextInputSelection(TextRange(5))
-
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            assertEquals(1, captureDirCount())
-
-            scenario.onActivity { activity ->
-                val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, started.intent.action)
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        started.requestCode,
-                        Activity.RESULT_CANCELED,
-                        null,
-                    ),
-                )
-            }
-
-            waitUntilIdle { captureDirCount() == 0 }
-            input.assertTextContains("Draft before camera").assertIsFocused()
-            assertEquals(
-                TextRange(5),
-                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-            scenario.onActivity { activity ->
-                val composer =
-                    checkNotNull(
-                        ViewModelProvider(activity)[SessionModel::class.java]
-                            .uiState
-                            .value
-                            .ready
-                            ?.composer,
-                    )
-                assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
-            }
-        }
-    }
+    fun cancellingCameraDeletesTempFilePreservesDraftSelectionAndRestoresEditorFocus() =
+        verifyUnattachedCameraOutcome(
+            draft = "Draft before camera",
+            resultCode = Activity.RESULT_CANCELED,
+            expectedAction = MediaStore.ACTION_IMAGE_CAPTURE,
+            selection = TextRange(5),
+        )
 
     @Test
-    fun emptyCameraCaptureDeletesTempFileAndLeavesDraftUnchanged() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            openNewChat()
-            val input = compose.onNodeWithTag("message_input")
-            input.performClick().assertIsFocused().performTextInput("Draft stays clean")
-
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            assertEquals(1, captureDirCount())
-
-            scenario.onActivity { activity ->
-                val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        started.requestCode,
-                        Activity.RESULT_OK,
-                        null,
-                    ),
-                )
-            }
-
-            waitUntilIdle { captureDirCount() == 0 }
-            input.assertTextContains("Draft stays clean").assertIsFocused()
-            scenario.onActivity { activity ->
-                val composer =
-                    checkNotNull(
-                        ViewModelProvider(activity)[SessionModel::class.java]
-                            .uiState
-                            .value
-                            .ready
-                            ?.composer,
-                    )
-                assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
-            }
-        }
-    }
+    fun emptyCameraCaptureDeletesTempFileAndLeavesDraftUnchanged() =
+        verifyUnattachedCameraOutcome(draft = "Draft stays clean", resultCode = Activity.RESULT_OK)
 
     @Test
-    fun missingCameraActivityDeletesTempFileAndShowsUnavailableSnackbar() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            val shadowApp = shadowOf(app)
-            shadowApp.checkActivities(true)
-            try {
-                compose.onNodeWithTag("chat-options-camera").performClick()
-                val unavailable = app.getString(R.string.chat_attachment_camera_unavailable)
-                waitUntilIdle {
-                    compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty() &&
-                        captureDirCount() == 0
-                }
-                compose.onNodeWithText(unavailable).assertIsDisplayed()
-            } finally {
-                shadowApp.checkActivities(false)
-            }
-        }
+    fun missingCameraActivityDeletesTempFileAndShowsUnavailableSnackbar() = withNewChatScenario {
+        tag("chat-options-button").performClick()
+        assertCameraUnavailableNotice()
     }
 
     @Test
@@ -471,62 +540,32 @@ class ChatCameraAttachmentRootTest {
         setCameraHardware(true)
         val forkApp = ApplicationProvider.getApplicationContext<ReplyForkTestApplication>()
         forkApp.readDrafts.countDown()
-
         ActivityScenario.launch(MainActivity::class.java).use {
-            waitUntilIdle {
-                compose.onAllNodes(hasText("Personal chat")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("Personal chat").performClick()
+            waitForNode(hasText("Personal chat"))
+            text("Personal chat").performClick()
             val forkButton = hasContentDescription("Fork from here")
-            waitUntilIdle { compose.onAllNodes(forkButton).fetchSemanticsNodes().isNotEmpty() }
-
+            waitForNode(forkButton)
             // Existing chat exposes Take photo.
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
-            compose
-                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-                .performSemanticsAction(SemanticsActions.Dismiss)
-            waitUntilIdle {
-                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-            }
-
+            tag("chat-options-button").performClick()
+            tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
+            dismissConnectorSheet()
             // Reply Fork exposes Take photo and renders unavailable Snackbar inside its sheet.
             compose.onNode(forkButton).performClick()
-            val dialog = hasAnyAncestor(isDialog())
-            waitUntilIdle {
-                compose
-                    .onAllNodes(hasTestTag("chat-options-button") and dialog)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose.onNode(hasTestTag("chat-options-button") and dialog).performClick()
-            compose.onNodeWithTag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
-            val shadowApp = shadowOf(forkApp)
-            shadowApp.checkActivities(true)
-            try {
-                compose.onNodeWithTag("chat-options-camera").performClick()
-                val unavailable = forkApp.getString(R.string.chat_attachment_camera_unavailable)
-                waitUntilIdle {
-                    compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty() &&
-                        captureDirCount(forkApp) == 0
-                }
-                compose.onNodeWithText(unavailable).assertIsDisplayed()
+            val dialogOptions = hasTestTag("chat-options-button") and hasAnyAncestor(isDialog())
+            waitForNode(dialogOptions)
+            compose.onNode(dialogOptions).performClick()
+            tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
+            assertCameraUnavailableNotice(forkApp) { unavailable ->
                 // Reopening Chat Options while the notice is visible hands off the single Snackbar.
-                compose.onNode(hasTestTag("chat-options-button") and dialog).performClick()
-                compose.onNodeWithTag("chat-options-camera").assertIsDisplayed()
-                assertEquals(
-                    1,
-                    compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().size,
-                )
-            } finally {
-                shadowApp.checkActivities(false)
+                compose.onNode(dialogOptions).performClick()
+                tag("chat-options-camera").assertIsDisplayed()
+                assertEquals(1, compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().size)
             }
         }
     }
 
     @Test
     fun provisionalNewChatShowsCameraUnavailableSnackbarBeforeListSync() {
-        setCameraHardware(true)
         val listRequested = CountDownLatch(1)
         val releaseList = CountDownLatch(1)
         app.fixture.beforeListReturn = { containsCreatedChat ->
@@ -535,27 +574,16 @@ class ChatCameraAttachmentRootTest {
                 releaseList.await()
             }
         }
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                openNewChat()
-                val input = compose.onNodeWithTag("message_input")
-                input.performClick().performTextInput("First message")
-                compose.onNodeWithContentDescription("Send").performClick()
+            withNewChatScenario { scenario ->
+                tag("message_input").performClick().performTextInput("First message")
+                desc("Send").performClick()
                 waitUntilIdle {
                     var created = false
                     scenario.onActivity { activity ->
-                        val composer =
-                            ViewModelProvider(activity)[SessionModel::class.java]
-                                .uiState
-                                .value
-                                .ready
-                                ?.composer
                         created =
                             listRequested.count == 0L &&
-                                composer
+                                readyComposer(activity)
                                     ?.uiState
                                     ?.value
                                     ?.entry(ComposerTarget())
@@ -563,23 +591,8 @@ class ChatCameraAttachmentRootTest {
                     }
                     created
                 }
-
-                compose.onNodeWithTag("chat-options-button").performClick()
-                val shadowApp = shadowOf(app)
-                shadowApp.checkActivities(true)
-                try {
-                    compose.onNodeWithTag("chat-options-camera").performClick()
-                    val unavailable = app.getString(R.string.chat_attachment_camera_unavailable)
-                    waitUntilIdle {
-                        compose
-                            .onAllNodes(hasText(unavailable))
-                            .fetchSemanticsNodes()
-                            .isNotEmpty() && captureDirCount() == 0
-                    }
-                    compose.onNodeWithText(unavailable).assertIsDisplayed()
-                } finally {
-                    shadowApp.checkActivities(false)
-                }
+                tag("chat-options-button").performClick()
+                assertCameraUnavailableNotice()
             }
         } finally {
             releaseList.countDown()
@@ -588,98 +601,35 @@ class ChatCameraAttachmentRootTest {
 
     @Test
     @Config(application = ForYouRootApplication::class)
-    fun forYouDirectionComposerExposesTakePhoto() {
-        setCameraHardware(true)
-        val forYouApp = ApplicationProvider.getApplicationContext<ForYouRootApplication>()
-        forYouApp.releaseSummary.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            waitUntilIdle {
-                compose.onAllNodesWithTag("for_you_entry").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("for_you_entry").performClick()
-            val writeLabel = forYouApp.getString(R.string.for_you_write)
-            waitUntilIdle {
-                compose.onAllNodes(hasText(writeLabel)).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText(writeLabel).performScrollTo().performClick()
-            waitUntilIdle {
-                compose.onAllNodesWithTag("chat-options-button").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            scenario.onActivity { activity ->
-                val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, started.intent.action)
-                assertTrue(
-                    activity.activityResultRegistry.dispatchResult(
-                        started.requestCode,
-                        Activity.RESULT_CANCELED,
-                        null,
-                    ),
-                )
-            }
-            waitUntilIdle { captureDirCount(forYouApp) == 0 }
-        }
+    fun forYouDirectionComposerExposesTakePhoto() = withForYouScenario { forYouApp, scenario ->
+        tag("chat-options-button").performClick()
+        tag("chat-options-camera").assertIsDisplayed().assertIsEnabled().performClick()
+        scenario.completeNextCamera(Activity.RESULT_CANCELED, MediaStore.ACTION_IMAGE_CAPTURE)
+        waitUntilIdle { captureDirCount(forYouApp) == 0 }
     }
 
     @Test
     fun capturedPhotoSurvivesProcessDeathDuringColdStartAndUploadsAfterVerification() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
-        enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
-        auth.state.value =
-            testAuthenticationState()
-                .copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        val firstController = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val savedState = Bundle()
-        var requestCode = 0
-        lateinit var outputUri: Uri
-        try {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            val started = checkNotNull(shadowOf(firstController.get()).nextStartedActivityForResult)
-            requestCode = started.requestCode
-            outputUri = outputUriOf(started.intent)
-            checkNotNull(app.contentResolver.openOutputStream(outputUri)).use { stream ->
-                stream.write(sampleJpeg)
+        val (savedState, requestCode) =
+            capturePhotoBeforeProcessDeath(uploadedNames) {
+                it.state.value =
+                    testAuthenticationState()
+                        .copy(
+                            membershipAccess =
+                                listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                        )
             }
-            firstController.pause().saveInstanceState(savedState).stop().destroy()
-        } catch (error: Throwable) {
-            firstController.destroy()
-            throw error
-        }
-
         // Hold workspace verification in the recreated process so OpeningWorkspace stays Cached /
         // CheckingAccess while the camera result is delivered.
         val refreshGate = CompletableDeferred<Unit>()
         auth.refreshAction = { refreshGate.await() }
-        val recreatedController =
-            Robolectric.buildActivity(MainActivity::class.java)
-                .create(savedState)
-                .start()
-                .resume()
-                .visible()
-        try {
-            val recreatedActivity = recreatedController.get()
-            assertTrue(
-                recreatedActivity.activityResultRegistry.dispatchResult(
-                    requestCode,
-                    Activity.RESULT_OK,
-                    null,
-                ),
-            )
+        withRecreatedActivity(savedState, onBeforeDestroy = { refreshGate.complete(Unit) }) {
+            activity ->
+            activity.dispatchResult(requestCode, Activity.RESULT_OK)
             waitUntilIdle {
-                val state =
-                    ViewModelProvider(recreatedActivity)[SessionModel::class.java].uiState.value
+                val state = sessionModel(activity).uiState.value
                 val composer =
                     (state.opening as? OpeningWorkspace.Cached)?.draftComposer
                         ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
@@ -687,95 +637,45 @@ class ChatCameraAttachmentRootTest {
                     true && captureDirCount() == 0
             }
             assertTrue(uploadedNames.isEmpty())
-
             refreshGate.complete(Unit)
             waitUntilIdle { uploadedNames.size == 1 }
             val filename = uploadedNames.single()
             assertNotNull(filename)
-            compose.onNodeWithContentDescription(filename).assertIsDisplayed()
-        } finally {
-            refreshGate.complete(Unit)
-            recreatedController.pause().stop().destroy()
+            desc(filename).assertIsDisplayed()
         }
     }
 
     @Test
     fun capturedPhotoSurvivesWorkspaceReauthorizationAfterProcessDeath() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
-        enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
-        auth.state.value =
-            testAuthenticationState()
-                .copy(
-                    membershipAccess =
-                        listOf(MembershipAccess("org-a", "org:member", listOf("old"))),
-                )
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        val firstController = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val savedState = Bundle()
-        var requestCode = 0
-        try {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            val started = checkNotNull(shadowOf(firstController.get()).nextStartedActivityForResult)
-            requestCode = started.requestCode
-            checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent))).use {
-                it.write(sampleJpeg)
+        val (savedState, requestCode) =
+            capturePhotoBeforeProcessDeath(uploadedNames) {
+                it.state.value =
+                    testAuthenticationState()
+                        .copy(
+                            membershipAccess =
+                                listOf(MembershipAccess("org-a", "org:member", listOf("old"))),
+                        )
             }
-            firstController.pause().saveInstanceState(savedState).stop().destroy()
-        } catch (error: Throwable) {
-            firstController.destroy()
-            throw error
-        }
-
         // Return updated membership access during refresh so SessionModel retires the cached
-        // composer with reauthorizing = true and replaces it for the same workspace.
+        // composer and replaces it for the same workspace.
         val refreshGate = CompletableDeferred<Unit>()
         auth.refreshedMembership = { MembershipAccess("org-a", "org:admin", emptyList()) }
         auth.refreshAction = { refreshGate.await() }
-        val recreatedController =
-            Robolectric.buildActivity(MainActivity::class.java)
-                .create(savedState)
-                .start()
-                .resume()
-                .visible()
-        try {
-            val recreatedActivity = recreatedController.get()
+        withRecreatedActivity(savedState, onBeforeDestroy = { refreshGate.complete(Unit) }) {
+            activity ->
             waitUntilIdle {
-                val opening =
-                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .opening
-                opening is OpeningWorkspace.Cached
+                sessionModel(activity).uiState.value.opening is OpeningWorkspace.Cached
             }
             refreshGate.complete(Unit)
-            assertTrue(
-                recreatedActivity.activityResultRegistry.dispatchResult(
-                    requestCode,
-                    Activity.RESULT_OK,
-                    null,
-                ),
-            )
+            activity.dispatchResult(requestCode, Activity.RESULT_OK)
             waitUntilIdle {
-                val ready =
-                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready
-                ready != null && uploadedNames.size == 1 && captureDirCount() == 0
+                sessionModel(activity).uiState.value.ready != null &&
+                    uploadedNames.size == 1 &&
+                    captureDirCount() == 0
             }
-            val ready =
-                checkNotNull(
-                    ViewModelProvider(recreatedActivity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready,
-                )
+            val ready = checkNotNull(sessionModel(activity).uiState.value.ready)
             assertEquals(
                 scopeHash(listOf("org:admin", "org:admin", "known")),
                 ready.identity.authorizationScope,
@@ -786,180 +686,76 @@ class ChatCameraAttachmentRootTest {
                 ready.composer.uiState.value.attachments(ComposerTarget()).single().filename,
             )
             openNewChat()
-            compose.onNodeWithContentDescription(filename).assertIsDisplayed()
+            desc(filename).assertIsDisplayed()
             assertEquals(0, captureDirCount())
-        } finally {
-            refreshGate.complete(Unit)
-            recreatedController.pause().stop().destroy()
         }
     }
 
     @Test
     fun staleComposerDefersPendingCapturedPhotoUntilReplacementAcceptsIt() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
         enableAttachmentFixture(uploadedNames)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
-        val store = checkNotNull(app.journalStore)
-        val retiredOwner = ViewModelStore()
-        val activeOwner = ViewModelStore()
-        try {
-            val retiredComposer =
-                ViewModelProvider(
-                    retiredOwner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(
-                                app.composerService,
-                                store,
-                                identity,
-                                { false },
-                                {},
-                                {},
-                            )
-                        }
-                    },
-                )[ChatComposerModel::class.java]
-            val activeComposer =
-                ViewModelProvider(
-                    activeOwner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(
-                                app.composerService,
-                                store,
-                                identity,
-                                { true },
-                                {},
-                                {},
-                            )
-                        }
-                    },
-                )[ChatComposerModel::class.java]
+        withIsolatedComposers(false, true) { identity, composers, scenario ->
+            val (retiredComposer, activeComposer) = composers
             val composerState = mutableStateOf(retiredComposer)
             lateinit var capture: ChatCameraCapture
-
-            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    activity.setContent {
-                        capture =
-                            rememberChatCameraCapture(
-                                activeWorkspaceKey = identity.workspaceStorageKey(),
-                                composer = composerState.value,
-                                clearPending = false,
-                            )
-                    }
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    capture =
+                        rememberChatCameraCapture(
+                            identity.workspaceStorageKey(),
+                            composerState.value,
+                            clearPending = false,
+                        )
                 }
-                compose.waitForIdle()
-
-                var requestCode = 0
-                scenario.onActivity { activity ->
-                    capture.launch(identity.workspaceStorageKey(), "new:", "new:") {}
-                    val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                    requestCode = started.requestCode
-                    checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent)))
-                        .use { it.write(sampleJpeg) }
-                    assertTrue(
-                        activity.activityResultRegistry.dispatchResult(
-                            requestCode,
-                            Activity.RESULT_OK,
-                            null,
-                        ),
-                    )
-                }
-                compose.waitForIdle()
-                shadowOf(Looper.getMainLooper()).idle()
-
-                // Retired composer must reject without discarding pending state or temp capture.
-                assertTrue(capture.active)
-                assertEquals(1, captureDirCount())
-                assertTrue(uploadedNames.isEmpty())
-                assertTrue(retiredComposer.uiState.value.attachments(ComposerTarget()).isEmpty())
-
-                compose.runOnUiThread { composerState.value = activeComposer }
-                compose.waitForIdle()
-                waitUntilIdle {
-                    uploadedNames.size == 1 && captureDirCount() == 0 && !capture.active
-                }
-                val attachment = activeComposer.uiState.value.attachments(ComposerTarget()).single()
-                assertEquals(uploadedNames.single(), attachment.filename)
-                assertNotNull(attachment.reference)
             }
-        } finally {
-            activeOwner.clear()
-            retiredOwner.clear()
+            compose.waitForIdle()
+            scenario.onActivity { activity ->
+                capture.launch(identity.workspaceStorageKey(), "new:", "new:") {}
+                val started = activity.nextStarted()
+                writeSampleJpeg(outputUriOf(started.intent))
+                activity.dispatchResult(started.requestCode, Activity.RESULT_OK)
+            }
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            // Retired composer must reject without discarding pending state or temp capture.
+            assertTrue(capture.active)
+            assertEquals(1, captureDirCount())
+            assertTrue(uploadedNames.isEmpty())
+            assertTrue(retiredComposer.uiState.value.attachments(ComposerTarget()).isEmpty())
+            compose.runOnUiThread { composerState.value = activeComposer }
+            compose.waitForIdle()
+            waitUntilIdle { uploadedNames.size == 1 && captureDirCount() == 0 && !capture.active }
+            val attachment = activeComposer.uiState.value.attachments(ComposerTarget()).single()
+            assertEquals(uploadedNames.single(), attachment.filename)
+            assertNotNull(attachment.reference)
         }
     }
 
     @Test
     fun workspaceChangeAfterProcessDeathDiscardsPendingCaptureWithoutAttaching() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
-        enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
-        auth.available =
-            listOf(
-                WorkspaceMembership("org-a", "Workspace A", "org:member"),
-                WorkspaceMembership("org-b", "Workspace B", "org:member"),
-            )
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        val firstController = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val savedState = Bundle()
-        var requestCode = 0
-        try {
-            openNewChat()
-            compose.onNodeWithTag("chat-options-button").performClick()
-            compose.onNodeWithTag("chat-options-camera").performClick()
-            val started = checkNotNull(shadowOf(firstController.get()).nextStartedActivityForResult)
-            requestCode = started.requestCode
-            checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent))).use {
-                it.write(sampleJpeg)
+        val (savedState, requestCode) =
+            capturePhotoBeforeProcessDeath(uploadedNames) {
+                it.available =
+                    listOf(
+                        WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                        WorkspaceMembership("org-b", "Workspace B", "org:member"),
+                    )
             }
-            firstController.pause().saveInstanceState(savedState).stop().destroy()
-        } catch (error: Throwable) {
-            firstController.destroy()
-            throw error
-        }
-
         // Simulate active workspace changing to org-b before the recreated Activity resumes.
-        auth.state.value =
-            testAuthenticationState()
-                .copy(
-                    session =
-                        checkNotNull(testAuthenticationState().session).copy(workspaceId = "org-b"),
-                )
-        val recreatedController =
-            Robolectric.buildActivity(MainActivity::class.java)
-                .create(savedState)
-                .start()
-                .resume()
-                .visible()
-        try {
-            val recreatedActivity = recreatedController.get()
-            recreatedActivity.activityResultRegistry.dispatchResult(
-                requestCode,
-                Activity.RESULT_OK,
-                null,
-            )
+        auth.state.value = testAuthenticationState(workspace = "org-b")
+        withRecreatedActivity(savedState) { activity ->
+            activity.dispatchResult(requestCode, Activity.RESULT_OK, requireHandled = false)
             waitUntilIdle { captureDirCount() == 0 }
-            val ready =
-                ViewModelProvider(recreatedActivity)[SessionModel::class.java].uiState.value.ready
-            assertTrue(
-                ready?.composer?.uiState?.value?.attachments(ComposerTarget()).isNullOrEmpty(),
-            )
+            activity.assertNoNewChatAttachments(requireReady = false)
             assertTrue(uploadedNames.isEmpty())
-        } finally {
-            recreatedController.pause().stop().destroy()
         }
     }
 
     @Test
     fun inFlightSignOutDiscardsPendingCaptureWithoutAttaching() {
-        setCameraHardware(true)
         val uploadedNames = CopyOnWriteArrayList<String>()
         enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
@@ -968,50 +764,21 @@ class ChatCameraAttachmentRootTest {
             signOutGate.await()
             error("Sign-out aborted")
         }
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        withNewChatScenario { scenario ->
             try {
-                openNewChat()
-                compose.onNodeWithTag("chat-options-button").performClick()
-                compose.onNodeWithTag("chat-options-camera").performClick()
-
-                var requestCode = 0
-                scenario.onActivity { activity ->
-                    val started = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                    requestCode = started.requestCode
-                    checkNotNull(app.contentResolver.openOutputStream(outputUriOf(started.intent)))
-                        .use { it.write(sampleJpeg) }
-                }
+                launchCameraFromOptions()
+                val requestCode = scenario.captureNextPhoto()
                 assertEquals(1, captureDirCount())
-
                 scenario.onActivity { activity ->
-                    val session = ViewModelProvider(activity)[SessionModel::class.java]
+                    val session = sessionModel(activity)
                     session.signOut(session.uiState.value.generation)
                 }
                 waitUntilIdle { captureDirCount() == 0 }
-
-                scenario.onActivity { activity ->
-                    activity.activityResultRegistry.dispatchResult(
-                        requestCode,
-                        Activity.RESULT_OK,
-                        null,
-                    )
+                scenario.onActivity {
+                    it.dispatchResult(requestCode, Activity.RESULT_OK, requireHandled = false)
                 }
                 waitUntilIdle { captureDirCount() == 0 }
-                scenario.onActivity { activity ->
-                    val ready =
-                        ViewModelProvider(activity)[SessionModel::class.java].uiState.value.ready
-                    assertTrue(
-                        ready
-                            ?.composer
-                            ?.uiState
-                            ?.value
-                            ?.attachments(ComposerTarget())
-                            .isNullOrEmpty(),
-                    )
-                }
+                scenario.onActivity { it.assertNoNewChatAttachments(requireReady = false) }
                 assertTrue(uploadedNames.isEmpty())
             } finally {
                 signOutGate.complete(Unit)
@@ -1022,23 +789,16 @@ class ChatCameraAttachmentRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h560dp-notnight")
     fun compactLargeTextChatOptionsKeepsTakePhotoReadableAndAccessible() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
         val originalScale = RuntimeEnvironment.getFontScale()
         RuntimeEnvironment.setFontScale(2f)
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
-                openNewChat()
-                compose.onNodeWithTag("chat-options-button").performClick()
-                compose
-                    .onNodeWithTag("chat-options-camera")
+            withNewChatScenario {
+                tag("chat-options-button").performClick()
+                tag("chat-options-camera")
                     .assertIsDisplayed()
                     .assertIsEnabled()
                     .assertHeightIsAtLeast(48.dp)
-                compose
-                    .onNodeWithText(app.getString(R.string.chat_attachment_take_photo))
-                    .assertIsDisplayed()
+                text(app.getString(R.string.chat_attachment_take_photo)).assertIsDisplayed()
             }
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
@@ -1046,145 +806,75 @@ class ChatCameraAttachmentRootTest {
     }
 
     @Test
-    fun sameFramePickerAndCameraLaunchesPreventConcurrentActivityStarts() {
-        setCameraHardware(true)
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
-        val store = checkNotNull(app.journalStore)
-        val owner = ViewModelStore()
-        try {
-            val composer =
-                ViewModelProvider(
-                    owner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(
-                                app.composerService,
-                                store,
-                                identity,
-                                { true },
-                                {},
-                                {},
-                            )
-                        }
-                    },
-                )[ChatComposerModel::class.java]
+    fun sameFramePickerAndCameraLaunchesPreventConcurrentActivityStarts() =
+        withIsolatedComposers(true) { identity, composers, scenario ->
+            val composer = composers.single()
             lateinit var picker: ChatAttachmentPicker
-
-            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    activity.setContent {
-                        val camera =
-                            rememberChatCameraCapture(
-                                activeWorkspaceKey = identity.workspaceStorageKey(),
-                                composer = composer,
-                                clearPending = false,
-                            )
-                        picker = rememberChatAttachmentPicker(composer, camera)
-                    }
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val camera =
+                        rememberChatCameraCapture(
+                            identity.workspaceStorageKey(),
+                            composer,
+                            clearPending = false,
+                        )
+                    picker = rememberChatAttachmentPicker(composer, camera)
                 }
-                compose.waitForIdle()
-
-                var firstRequestCode = 0
-                scenario.onActivity { activity ->
-                    // Same-frame pick followed by takePhoto and a second pick must launch once.
-                    picker.pick(false, "new:", "new:", null)
-                    picker.takePhoto("new:", "new:") {}
-                    picker.pick(true, "new:", "new:", null)
-                    val first = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                    firstRequestCode = first.requestCode
-                    assertEquals(Intent.ACTION_OPEN_DOCUMENT, first.intent.action)
-                    assertNull(shadowOf(activity).nextStartedActivityForResult)
-                    assertEquals(0, captureDirCount())
-                    assertTrue(
-                        activity.activityResultRegistry.dispatchResult(
-                            firstRequestCode,
-                            Activity.RESULT_CANCELED,
-                            null,
-                        ),
-                    )
-                }
-                compose.waitForIdle()
-
-                scenario.onActivity { activity ->
-                    // Same-frame takePhoto followed by pick and a second takePhoto must launch
-                    // only the camera intent.
-                    picker.takePhoto("new:", "new:") {}
-                    picker.pick(false, "new:", "new:", null)
-                    picker.takePhoto("new:", "new:") {}
-                    val cameraStart = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-                    assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, cameraStart.intent.action)
-                    assertNull(shadowOf(activity).nextStartedActivityForResult)
-                    assertEquals(1, captureDirCount())
-                    assertTrue(
-                        activity.activityResultRegistry.dispatchResult(
-                            cameraStart.requestCode,
-                            Activity.RESULT_CANCELED,
-                            null,
-                        ),
-                    )
-                }
-                waitUntilIdle { captureDirCount() == 0 }
             }
-        } finally {
-            owner.clear()
+            compose.waitForIdle()
+            fun assertSingleStart(
+                expectedAction: String,
+                expectedCaptures: Int,
+                launch: () -> Unit,
+            ) {
+                scenario.onActivity { activity ->
+                    launch()
+                    val started = activity.nextStarted(expectedAction)
+                    assertNull(shadowOf(activity).nextStartedActivityForResult)
+                    assertEquals(expectedCaptures, captureDirCount())
+                    activity.dispatchResult(started.requestCode, Activity.RESULT_CANCELED)
+                }
+            }
+            // Same-frame pick followed by takePhoto and a second pick must launch once.
+            assertSingleStart(Intent.ACTION_OPEN_DOCUMENT, expectedCaptures = 0) {
+                picker.pick(false, "new:", "new:", null)
+                picker.takePhoto("new:", "new:") {}
+                picker.pick(true, "new:", "new:", null)
+            }
+            compose.waitForIdle()
+            // Same-frame takePhoto followed by pick and a second takePhoto must launch only
+            // the camera intent.
+            assertSingleStart(MediaStore.ACTION_IMAGE_CAPTURE, expectedCaptures = 1) {
+                picker.takePhoto("new:", "new:") {}
+                picker.pick(false, "new:", "new:", null)
+                picker.takePhoto("new:", "new:") {}
+            }
+            waitUntilIdle { captureDirCount() == 0 }
         }
-    }
 
     @Test
     @Config(application = ForYouRootApplication::class)
     fun lockedComposerDisablesChatOptionsAndBlocksCameraLaunch() {
-        setCameraHardware(true)
-        val forYouApp = ApplicationProvider.getApplicationContext<ForYouRootApplication>()
-        forYouApp.releaseSummary.countDown()
         val submitted = CountDownLatch(1)
         val release = CountDownLatch(1)
-        forYouApp.feed.composer.beforeSendReturn = {
-            submitted.countDown()
-            release.await()
-        }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        withForYouScenario(
+            beforeLaunch = { forYouApp ->
+                forYouApp.feed.composer.beforeSendReturn = {
+                    submitted.countDown()
+                    release.await()
+                }
+            },
+        ) { forYouApp, scenario ->
             try {
-                waitUntilIdle {
-                    compose.onAllNodesWithTag("for_you_entry").fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithTag("for_you_entry").performClick()
-                val writeLabel = forYouApp.getString(R.string.for_you_write)
-                waitUntilIdle {
-                    compose.onAllNodes(hasText(writeLabel)).fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithText(writeLabel).performScrollTo().performClick()
-                waitUntilIdle {
-                    compose
-                        .onAllNodesWithTag("chat-options-button")
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-                compose.onNodeWithTag("chat-options-button").assertIsEnabled().performClick()
-                compose.onNodeWithTag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
-                compose
-                    .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-                    .performSemanticsAction(SemanticsActions.Dismiss)
-                waitUntilIdle {
-                    compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-                }
-                compose
-                    .onNodeWithTag("message_input")
-                    .performClick()
-                    .performTextInput("Lock composer while sending")
-                compose
-                    .onNodeWithContentDescription(forYouApp.getString(R.string.composer_send))
-                    .performClick()
+                tag("chat-options-button").assertIsEnabled().performClick()
+                tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
+                dismissConnectorSheet()
+                tag("message_input").performClick().performTextInput("Lock composer while sending")
+                desc(forYouApp.getString(R.string.composer_send)).performClick()
                 waitUntilIdle { submitted.count == 0L }
-                compose
-                    .onNodeWithTag("chat-options-button")
-                    .assertIsDisplayed()
-                    .assertIsNotEnabled()
-                compose.onNodeWithTag("chat-options-camera").assertDoesNotExist()
-                scenario.onActivity { activity ->
-                    assertNull(shadowOf(activity).nextStartedActivityForResult)
-                }
+                tag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
+                tag("chat-options-camera").assertDoesNotExist()
+                scenario.onActivity { assertNull(shadowOf(it).nextStartedActivityForResult) }
             } finally {
                 release.countDown()
             }

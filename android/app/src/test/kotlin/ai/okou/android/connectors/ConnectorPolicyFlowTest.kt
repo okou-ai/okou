@@ -186,7 +186,7 @@ class ConnectorPolicyFlowTest {
                 firstGate.countDown()
             }
             compose.waitUntil(10_000) {
-                compose.runOnIdle { model.chatOptions.state.value.pendingPolicies.isEmpty() }
+                compose.runOnIdle { model.memberPolicies.state.value.pendingPolicies.isEmpty() }
             }
             assertEquals(
                 listOf(
@@ -264,7 +264,7 @@ class ConnectorPolicyFlowTest {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {

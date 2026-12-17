@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SessionOutputDelta
+import ai.okou.android.artifacts.ArtifactCatalogChanges
 import kotlinx.coroutines.flow.StateFlow
 
 data class RunOutputTarget(val threadId: String, val runId: String, val generation: Long)
@@ -28,14 +29,14 @@ data class RealtimeSnapshot(
 
 /** Pending invalidation demand, not an event log or a replacement for canonical HTTP data. */
 data class ChatChanges(
-    val resync: Boolean = false,
-    val list: Boolean = false,
+    override val resync: Boolean = false,
+    override val list: Boolean = false,
     val indicators: Boolean = false,
     val readCursor: Boolean = false,
-    val messageThreads: Set<String> = emptySet(),
+    override val messageThreads: Set<String> = emptySet(),
     val detailThreads: Set<String> = emptySet(),
     val usageThreads: Set<String> = emptySet(),
-    val artifactThreads: Set<String> = emptySet(),
+    override val artifactThreads: Set<String> = emptySet(),
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
     val wallet: Boolean = false,
@@ -49,7 +50,7 @@ data class ChatChanges(
     val connectorSlugs: Set<String> = emptySet(),
     val connectorPermissions: Boolean = false,
     val billing: Boolean = false,
-) {
+) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
             resync || other.resync,

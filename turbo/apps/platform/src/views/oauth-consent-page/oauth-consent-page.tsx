@@ -25,7 +25,11 @@ function OAuthConsentLoadingFallback() {
   );
 }
 
-export function OAuthConsentPage() {
+export function OAuthConsentPage({
+  loadingRef,
+}: {
+  readonly loadingRef: ((node: HTMLDivElement | null) => void) | null;
+}) {
   const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
   const theme = useGet(theme$);
   const authBrand = resolveAuthBrandContext();
@@ -38,13 +42,19 @@ export function OAuthConsentPage() {
           data-testid="app-oauth-consent"
           ref={contentReady}
         >
-          <OAuthConsent
-            appearance={getClerkOAuthConsentAppearance(
-              authBrand.homeUrl,
-              theme,
-            )}
-            fallback={<OAuthConsentLoadingFallback />}
-          />
+          {loadingRef ? (
+            <div ref={loadingRef}>
+              <OAuthConsentLoadingFallback />
+            </div>
+          ) : (
+            <OAuthConsent
+              appearance={getClerkOAuthConsentAppearance(
+                authBrand.homeUrl,
+                theme,
+              )}
+              fallback={<OAuthConsentLoadingFallback />}
+            />
+          )}
         </div>
       </Show>
     </AuthShell>

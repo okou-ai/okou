@@ -9,6 +9,7 @@ import { number, object, string } from "zod";
 
 import { accountResponse } from "./model-provider-account.service";
 import type {
+  SubscriptionModelUsageWindowMetadata,
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
@@ -22,6 +23,9 @@ type AccountRow = typeof modelProviderAccounts.$inferSelect;
 type UsageWindow = NonNullable<
   NonNullable<ModelProviderResponse["subscriptionUsage"]>["fiveHour"]
 >;
+type ModelUsageWindow = NonNullable<
+  NonNullable<ModelProviderResponse["subscriptionUsage"]>["modelWindows"]
+>[number];
 
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
@@ -29,7 +33,7 @@ const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
-  antigravityQuotaRetryAfterMs: number().optional(),
+  usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
   planType: string().nullable().optional(),
@@ -68,10 +72,10 @@ function windowExpired(
   return Boolean(window?.resetAt && Date.parse(window.resetAt) <= nowMs);
 }
 
-function liveWindow(
-  window: UsageWindow | null | undefined,
+function liveWindow<T extends UsageWindow>(
+  window: T | null | undefined,
   nowMs: number,
-): UsageWindow | null {
+): T | null {
   if (!window || windowExpired(window, nowMs)) {
     return null;
   }
@@ -96,6 +100,27 @@ function serializeWindow(
   };
 }
 
+function serializeModelWindows(
+  windows: readonly SubscriptionModelUsageWindowMetadata[] | undefined,
+  nowMs: number,
+): ModelUsageWindow[] {
+  if (!windows?.length) {
+    return [];
+  }
+  const serialized: ModelUsageWindow[] = [];
+  for (const window of windows) {
+    const base = serializeWindow(window, nowMs);
+    if (base) {
+      serialized.push({
+        key: window.key,
+        label: window.label,
+        ...base,
+      });
+    }
+  }
+  return serialized;
+}
+
 export function storedSubscription(account: AccountRow) {
   const snapshot = account.subscriptionUsageCache
     ? storedSubscriptionUsageCacheSchema.safeParse(
@@ -111,17 +136,31 @@ export function storedSubscription(account: AccountRow) {
 
 export type StoredSubscription = ReturnType<typeof storedSubscription>;
 
-function freshQuota(stored: StoredSubscription, nowMs: number): boolean {
+function freshQuota(
+  stored: Pick<StoredSubscription, "snapshot" | "cachedAtMs">,
+  nowMs: number,
+): boolean {
   const { snapshot, cachedAtMs } = stored;
   if (!fresh(cachedAtMs, nowMs)) {
     return false;
   }
   const fiveHour = snapshot?.subscriptionUsage?.fiveHour;
   const weekly = snapshot?.subscriptionUsage?.weekly;
-  if (!hasPercentage(fiveHour) && !hasPercentage(weekly)) {
+  const modelWindows = snapshot?.subscriptionUsage?.modelWindows ?? [];
+  if (
+    !hasPercentage(fiveHour) &&
+    !hasPercentage(weekly) &&
+    !modelWindows.some(hasPercentage)
+  ) {
     return false;
   }
-  return !windowExpired(fiveHour, nowMs) && !windowExpired(weekly, nowMs);
+  return (
+    !windowExpired(fiveHour, nowMs) &&
+    !windowExpired(weekly, nowMs) &&
+    !modelWindows.some((window) => {
+      return windowExpired(window, nowMs);
+    })
+  );
 }
 
 export function subscriptionUsageDue(
@@ -136,10 +175,7 @@ export function subscriptionUsageDue(
   if (forceRefresh) {
     return true;
   }
-  if (
-    account.type === "antigravity" &&
-    (stored.snapshot?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
-  ) {
+  if ((stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
     return false;
   }
   return !freshQuota(stored, nowMs);
@@ -234,10 +270,10 @@ function subscriptionCreditsField(
   return providerType === "codex-oauth-token" ? (credits ?? null) : undefined;
 }
 
-function carryExhaustedWindow(
-  prior: UsageWindow | null | undefined,
+function carryExhaustedWindow<T extends UsageWindow>(
+  prior: T | null | undefined,
   nowMs: number,
-): UsageWindow | null {
+): T | null {
   if (
     prior &&
     prior.remainingPercent === 0 &&
@@ -260,10 +296,48 @@ function resolveWindow(
   return carryExhaustedWindow(prior, nowMs) ?? observed;
 }
 
+function resolveModelWindows(
+  observed: readonly ModelUsageWindow[],
+  prior: readonly ModelUsageWindow[] | undefined,
+  nowMs: number,
+): ModelUsageWindow[] {
+  const priorByKey = new Map(
+    (prior ?? []).map((window) => {
+      return [window.key, window] as const;
+    }),
+  );
+  const resolved: ModelUsageWindow[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const window of observed) {
+    seenKeys.add(window.key);
+    if (hasPercentage(window)) {
+      resolved.push(window);
+      continue;
+    }
+    resolved.push(
+      carryExhaustedWindow(priorByKey.get(window.key), nowMs) ?? window,
+    );
+  }
+
+  for (const priorWindow of prior ?? []) {
+    if (seenKeys.has(priorWindow.key)) {
+      continue;
+    }
+    const carried = carryExhaustedWindow(priorWindow, nowMs);
+    if (carried) {
+      resolved.push(carried);
+    }
+  }
+
+  return resolved;
+}
+
 export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
+  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -298,11 +372,35 @@ function isPresent<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
 
+function liveFutureExpiry(
+  expiry: string | null | undefined,
+  nowMs: number,
+): string | null {
+  if (!expiry) {
+    return null;
+  }
+  const parsedMs = Date.parse(expiry);
+  return Number.isFinite(parsedMs) && parsedMs > nowMs ? expiry : null;
+}
+
+// `expiry === null` clears expiry (read observed no live expiry);
+// `expiry === undefined` means this read did not fetch expiry details, so a
+// live future prior expiry is preserved while reset credits remain available.
 function codexResetCreditExpiry(
   resetCredits: number | null,
   expiry: string | null | undefined,
+  priorExpiry?: string | null,
+  nowMs = 0,
 ): string | null {
-  return resetCredits === 0 ? null : (expiry ?? null);
+  if (resetCredits === 0) {
+    return null;
+  }
+  if (expiry !== undefined) {
+    return expiry;
+  }
+  return resetCredits !== null && resetCredits > 0
+    ? liveFutureExpiry(priorExpiry, nowMs)
+    : null;
 }
 
 function preservedCodexCredits(
@@ -322,7 +420,18 @@ function preservedCodexCredits(
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
-  const { account, observed, prior } = ctx;
+  const { account, observed, prior, planType, nowMs } = ctx;
+  if (account.type === "antigravity") {
+    return {
+      subscriptionCredits: undefined,
+      subscriptionResetCredits: null,
+      subscriptionResetCreditsNextExpiresAt: null,
+      metadataObservedAtMs:
+        planType !== undefined
+          ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+          : prior?.metadataObservedAtMs,
+    };
+  }
   if (account.type !== "codex-oauth-token") {
     return {
       subscriptionCredits: undefined,
@@ -343,6 +452,8 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
       subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
         resetCredits,
         snapshot.subscriptionResetCreditsNextExpiresAt,
+        prior?.subscriptionResetCreditsNextExpiresAt,
+        nowMs,
       ),
       metadataObservedAtMs: startedAtMs,
     };
@@ -373,8 +484,10 @@ interface CacheUpdateContext {
   readonly observed: ObservedSubscription;
   readonly obsFiveHour: UsageWindow | null;
   readonly obsWeekly: UsageWindow | null;
+  readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
+  readonly usageRetryAfterMs: number | undefined;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -389,14 +502,32 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     prior?.subscriptionUsage?.weekly,
     nowMs,
   );
+  const modelWindows = resolveModelWindows(
+    ctx.obsModelWindows,
+    prior?.subscriptionUsage?.modelWindows,
+    nowMs,
+  );
   const reset =
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
   const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const antigravityMetadataObservedAtMs =
+    account.type === "antigravity"
+      ? planType !== undefined
+        ? Math.max(prior?.metadataObservedAtMs ?? 0, observed.startedAtMs)
+        : prior?.metadataObservedAtMs
+      : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
-    subscriptionUsage: { fiveHour, weekly },
+    ...(antigravityMetadataObservedAtMs !== undefined
+      ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
+      : {}),
+    subscriptionUsage: {
+      fiveHour,
+      weekly,
+      ...(modelWindows.length > 0 ? { modelWindows } : {}),
+    },
     subscriptionCredits: subscriptionCreditsField(
       account.type,
       observed.snapshot.subscriptionCredits,
@@ -405,6 +536,8 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
       resetCredits,
       observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+      prior?.subscriptionResetCreditsNextExpiresAt,
+      nowMs,
     ),
     lastAttemptId: ctx.readId,
   };
@@ -435,8 +568,12 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
     ...metadataOnlyCredits(ctx),
-    // A 200 response clears any prior Antigravity 403 cooldown.
-    antigravityQuotaRetryAfterMs: undefined,
+    // A 200 response clears any prior usage retry-after cooldown unless this
+    // partial metadata observation recorded a new backoff or did not verify
+    // quota availability.
+    usageRetryAfterMs:
+      ctx.usageRetryAfterMs ??
+      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
     lastAttemptId: ctx.readId,
   };
   return {
@@ -452,7 +589,7 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly retryAfterMs?: number;
+  readonly usageRetryAfterMs?: number;
 }) {
   const { account, observed, nowMs } = args;
   const { snapshot: prior } = storedSubscription(account);
@@ -464,8 +601,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        antigravityQuotaRetryAfterMs:
-          args.retryAfterMs ?? prior?.antigravityQuotaRetryAfterMs,
+        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };
@@ -479,6 +615,10 @@ export function subscriptionCacheUpdate(args: {
     observed.usage?.weekly,
     observed.startedAtMs,
   );
+  const obsModelWindows = serializeModelWindows(
+    observed.usage?.modelWindows,
+    observed.startedAtMs,
+  );
   const planType = boundedText(
     observed.snapshot.planType,
     PLAN_TYPE_MAX_LENGTH,
@@ -490,10 +630,16 @@ export function subscriptionCacheUpdate(args: {
     observed,
     obsFiveHour,
     obsWeekly,
+    obsModelWindows,
     planType,
     nowMs,
+    usageRetryAfterMs: args.usageRetryAfterMs,
   };
-  if (hasPercentage(obsFiveHour) || hasPercentage(obsWeekly)) {
+  if (
+    hasPercentage(obsFiveHour) ||
+    hasPercentage(obsWeekly) ||
+    obsModelWindows.some(hasPercentage)
+  ) {
     return measuredQuotaUpdate(ctx);
   }
   // Non-quota metadata (e.g. Codex credits-only, Claude plan-only, or
@@ -501,12 +647,12 @@ export function subscriptionCacheUpdate(args: {
   return metadataOnlyUpdate(ctx);
 }
 
-function visibleUsageWindow(
-  window: UsageWindow | null | undefined,
+function visibleUsageWindow<T extends UsageWindow>(
+  window: T | null | undefined,
   quotaFresh: boolean,
   ttlFresh: boolean,
   nowMs: number,
-): UsageWindow | null {
+): T | null {
   const live = liveWindow(window, nowMs);
   if (!live) {
     return null;
@@ -556,12 +702,14 @@ function responseProfileFields(
   quotaFresh: boolean,
 ) {
   return {
-    accountEmail:
-      (quotaFresh ? snapshot?.accountEmail : undefined) ??
-      provider.accountEmail,
-    workspaceName:
-      (quotaFresh ? snapshot?.workspaceName : undefined) ??
-      provider.workspaceName,
+    accountEmail: account.hideAccountIdentity
+      ? null
+      : ((quotaFresh ? snapshot?.accountEmail : undefined) ??
+        provider.accountEmail),
+    workspaceName: account.hideAccountIdentity
+      ? null
+      : ((quotaFresh ? snapshot?.workspaceName : undefined) ??
+        provider.workspaceName),
     planType:
       account.planType ?? (quotaFresh ? snapshot?.planType : undefined) ?? null,
   };
@@ -597,7 +745,17 @@ export function subscriptionResponse(
     ttlFresh,
     nowMs,
   );
-  const hasVisibleUsage = hasPercentage(fiveHour) || hasPercentage(weekly);
+  const modelWindows = (snapshot?.subscriptionUsage?.modelWindows ?? [])
+    .map((window) => {
+      return visibleUsageWindow(window, quotaFresh, ttlFresh, nowMs);
+    })
+    .filter((window): window is ModelUsageWindow => {
+      return window !== null;
+    });
+  const hasVisibleUsage =
+    hasPercentage(fiveHour) ||
+    hasPercentage(weekly) ||
+    modelWindows.some(hasPercentage);
 
   return {
     ...provider,
@@ -608,7 +766,13 @@ export function subscriptionResponse(
       snapshot?.subscriptionUsage?.fiveHour,
       snapshot?.subscriptionUsage?.weekly,
     ),
-    subscriptionUsage: hasVisibleUsage ? { fiveHour, weekly } : null,
+    subscriptionUsage: hasVisibleUsage
+      ? {
+          fiveHour,
+          weekly,
+          ...(modelWindows.length > 0 ? { modelWindows } : {}),
+        }
+      : null,
     subscriptionUsageCachedAt:
       hasVisibleUsage && cachedAtMs !== undefined
         ? new Date(cachedAtMs).toISOString()

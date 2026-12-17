@@ -1,5 +1,4 @@
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
-import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatThreadWorkspace,
   GenerationTemplateRequest,
@@ -7,16 +6,14 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
@@ -40,6 +37,7 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
@@ -71,7 +69,7 @@ interface SendNewThreadMessageRequest {
   prompt: string;
   /** Undefined uses the composer selection; null resolves the member default. */
   modelSelection?: ModelProviderSelection | null;
-  generationTemplate: GenerationTemplateRequest | undefined;
+  generationTemplate?: GenerationTemplateRequest;
   generationTemplateTitleSnapshot?: string;
   editorDocument?: EditorDocumentSnapshot;
   routeSearchParams?: URLSearchParams;
@@ -101,7 +99,6 @@ function userMessageForNewThread(
   }
   const userMessage = request.editorDocument
     ? request.editorDocument.toMessageDocument({
-        selectedTemplate: generationTemplate,
         attachments: prepared.attachments,
       })
     : textToMessageDocument(
@@ -249,94 +246,8 @@ const routeMainChatThread$ = command(
   },
 );
 
-const mintOptimisticThreadWithEvent$ = command(
-  (
-    { set },
-    args: {
-      readonly threadId: string;
-      readonly eventId: string;
-      readonly projectId?: string;
-      readonly title?: string;
-      readonly selectedModel: string | null;
-      readonly serviceTier: "priority" | "ultrafast" | null;
-      readonly modelSettings: ModelSettings;
-      readonly workspace: ChatThreadWorkspace | null;
-    },
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    L.debug("optimistic thread minted", {
-      threadId: args.threadId,
-    });
-    set(registerOptimisticChatThreadEvent$, {
-      id: args.eventId,
-      kind: "created",
-      chatThreadId: args.threadId,
-      projectId: args.projectId,
-      title: args.title ?? null,
-      selectedModel: args.selectedModel,
-      modelSettings: args.modelSettings,
-      serviceTier: args.serviceTier,
-      workspace: args.workspace,
-    });
-  },
-);
-
-async function createChatThread(
-  args: {
-    readonly createClient: ApiClientFactory;
-    readonly projectId?: string;
-    readonly title: string | undefined;
-    readonly clientThreadId: string;
-    readonly eventId: string;
-    readonly modelSelection: ModelProviderSelection;
-    readonly models: V2ModelsResponse;
-    readonly workspace?: ChatThreadWorkspace;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  const { selectedModel } = args.modelSelection;
-  const selectedEffort = requestedNewThreadReasoningEffort(
-    args.modelSelection,
-    findUserModel(args.models, selectedModel),
-  );
-  const client = args.createClient(chatThreadsContract);
-  await accept(
-    client.create({
-      body: {
-        projectId: args.projectId,
-        clientThreadId: args.clientThreadId,
-        eventId: args.eventId,
-        model: selectedModel,
-        serviceTier: apiServiceTierFromSelection(args.modelSelection),
-        ...(selectedEffort === undefined
-          ? {}
-          : { reasoningEffort: selectedEffort }),
-        ...(args.title ? { title: args.title } : {}),
-        ...(args.workspace ? { workspace: args.workspace } : {}),
-      },
-      fetchOptions: { signal },
-    }),
-    [201],
-    signal,
-  );
-  signal.throwIfAborted();
-}
-
-/** The thread row, created alongside the send it is about to carry. */
-async function createNewThreadRecord(
-  args: Parameters<typeof createChatThread>[0],
-  signal: AbortSignal,
-): Promise<void> {
-  await createChatThread(args, signal);
-  L.debug("sendNewThreadMessage$ POST chat-threads 201", {
-    threadId: args.clientThreadId,
-  });
-  signal.throwIfAborted();
-}
-
 const mintNewThreadSubmission$ = command(
-  async (
+  (
     { set },
     request: Pick<
       SendNewThreadMessageRequest,
@@ -348,7 +259,7 @@ const mintNewThreadSubmission$ = command(
       readonly userMessage: UserMessageDocument;
     },
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): void => {
     signal.throwIfAborted();
     const { modelSelection, userMessage } = submission;
     set(
@@ -361,20 +272,20 @@ const mintNewThreadSubmission$ = command(
         }),
       ),
     );
-    await set(
-      mintOptimisticThreadWithEvent$,
-      {
-        threadId: identity.threadId,
-        eventId: identity.chatThreadEventId,
-        projectId: request.projectId,
-        title: request.title,
-        selectedModel: modelSelection.selectedModel,
-        modelSettings: modelSelection.modelSettings ?? {},
-        serviceTier: apiServiceTierFromSelection(modelSelection),
-        workspace: request.workspace ?? null,
-      },
-      signal,
-    );
+    L.debug("optimistic thread minted", {
+      threadId: identity.threadId,
+    });
+    set(registerOptimisticChatThreadEvent$, {
+      id: identity.chatThreadEventId,
+      kind: "created",
+      chatThreadId: identity.threadId,
+      projectId: request.projectId,
+      title: request.title ?? null,
+      selectedModel: modelSelection.selectedModel,
+      modelSettings: modelSelection.modelSettings ?? {},
+      serviceTier: apiServiceTierFromSelection(modelSelection),
+      workspace: request.workspace ?? null,
+    });
   },
 );
 
@@ -455,7 +366,6 @@ const clearSubmittedNewThreadDraft$ = command(
       readonly submittedInput: string;
       readonly submittedDocument: EditorDocumentSnapshot | null;
       readonly submittedAttachments: readonly ChatAttachment[];
-      readonly submittedTemplate: GenerationTemplateRequest | undefined;
     },
     signal: AbortSignal,
   ) => {
@@ -463,8 +373,7 @@ const clearSubmittedNewThreadDraft$ = command(
     const unchanged =
       get(draft.input$) === args.submittedInput &&
       set(draft.readEditorDocument$) === args.submittedDocument &&
-      get(draft.attachments$) === args.submittedAttachments &&
-      get(draft.generationTemplate$) === args.submittedTemplate;
+      get(draft.attachments$) === args.submittedAttachments;
     if (!unchanged) {
       return;
     }
@@ -475,28 +384,28 @@ const clearSubmittedNewThreadDraft$ = command(
   },
 );
 
-function newThreadRecordOptions(args: {
-  readonly createClient: ApiClientFactory;
-  readonly request: SendNewThreadMessageRequest;
-  readonly identity: {
-    readonly threadId: string;
-    readonly chatThreadEventId: string;
-  };
-  readonly resolved: {
-    readonly modelSelection: ModelProviderSelection;
-    readonly models: V2ModelsResponse;
-  };
-}): Parameters<typeof createChatThread>[0] {
-  const { createClient, request, identity, resolved } = args;
+function newThreadBody(
+  request: SendNewThreadMessageRequest,
+  identity: Pick<PendingThreadIdentity, "threadId" | "chatThreadEventId">,
+  modelSelection: ModelProviderSelection,
+  models: V2ModelsResponse,
+) {
+  const { selectedModel } = modelSelection;
+  const selectedEffort = requestedNewThreadReasoningEffort(
+    modelSelection,
+    findUserModel(models, selectedModel),
+  );
   return {
-    createClient,
     projectId: request.projectId,
-    title: request.title,
     clientThreadId: identity.threadId,
     eventId: identity.chatThreadEventId,
-    modelSelection: resolved.modelSelection,
-    models: resolved.models,
-    workspace: request.workspace,
+    model: selectedModel,
+    serviceTier: apiServiceTierFromSelection(modelSelection),
+    ...(selectedEffort === undefined
+      ? {}
+      : { reasoningEffort: selectedEffort }),
+    ...(request.title ? { title: request.title } : {}),
+    ...(request.workspace ? { workspace: request.workspace } : {}),
   };
 }
 
@@ -522,7 +431,6 @@ const sendNewThreadMessage$ = command(
     const submittedInput = get(draft.input$);
     const submittedDocument = set(draft.readEditorDocument$);
     const submittedAttachments = get(draft.attachments$);
-    const submittedTemplate = get(draft.generationTemplate$);
     const resolved = await set(
       resolveNewThreadModelSelection$,
       request.modelSelection,
@@ -561,20 +469,17 @@ const sendNewThreadMessage$ = command(
       );
     const createClient = get(apiClient$);
     L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
-    const creation = newThreadRecordOptions({
-      createClient,
+    const creation = newThreadBody(
       request,
-      identity: { threadId, chatThreadEventId },
-      resolved,
-    });
-    const createResult = requiresThreadBeforeSend(request, customDirection)
-      ? createNewThreadRecord(creation, signal)
-      : null;
-    // Phone Use grants and explicit chat destinations require the Chat to
+      { threadId, chatThreadEventId },
+      resolvedModelSelection,
+      resolved.models,
+    );
+    const createFirst = requiresThreadBeforeSend(request, customDirection);
+    // Workspaces and custom follow-ups require the Chat to
     // exist before publishing or clearing the composer.
-    if (createResult) {
-      await createResult;
-      signal.throwIfAborted();
+    if (createFirst) {
+      await createNewThreadRecord(createClient, creation, signal);
     }
     const sendBody = newThreadSendBody({
       threadId,
@@ -592,7 +497,7 @@ const sendNewThreadMessage$ = command(
       await sendChatEvent(createClient, sendBody, signal, direction);
       signal.throwIfAborted();
     }
-    await set(
+    set(
       mintNewThreadSubmission$,
       request,
       { threadId, clientEventId, chatThreadEventId },
@@ -611,23 +516,26 @@ const sendNewThreadMessage$ = command(
         submittedInput,
         submittedDocument,
         submittedAttachments,
-        submittedTemplate,
       },
       signal,
     );
-    const sendResult = (async (): Promise<void> => {
-      await Promise.all([
-        clearDraftResult,
-        createResult ?? createNewThreadRecord(creation, signal),
-      ]);
-      signal.throwIfAborted();
+    if (createFirst) {
       set(draft.confirmThreadIdentity$, threadId);
-      if (!customDirection) {
-        await sendChatEvent(createClient, sendBody, signal, direction);
-      }
-      signal.throwIfAborted();
-      L.debug("sendNewThreadMessage$ POST chat/events 201", { threadId });
-    })();
+    }
+    const sendResult = customDirection
+      ? clearDraftResult
+      : set(
+          sendRawEvent$,
+          {
+            clearDraft: clearDraftResult,
+            body: sendBody,
+            direction,
+            creation: createFirst
+              ? undefined
+              : { body: creation, confirm$: draft.confirmThreadIdentity$ },
+          },
+          signal,
+        );
     return { threadId, sendResult };
   },
 );

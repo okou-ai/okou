@@ -1,12 +1,16 @@
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   assistantEvent,
   completedEvent,
   createChatRunFixtures,
+  expectTextOrder,
   findEnabledButton,
   promptEvent,
   publishRunUpdate,
@@ -102,6 +106,59 @@ test("chat-run-steer-005 interrupts the active run while its queued follow-up re
   expect(screen.getByText(followup)).toBeVisible();
   expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
+
+test.each(["history", "live"])(
+  "keeps the follow-up and final reply in order on their original day when delivery is confirmed after midnight (%s)",
+  async (mode) => {
+    mockNow(new Date(2026, 9, 28, 12), context.signal);
+    const at = (seqId: number) => {
+      return {
+        seqId,
+        createdAt: new Date(2026, 9, 27, 23, 59, 56 + seqId).toISOString(),
+      };
+    };
+    const request = "Review the launch plan.";
+    const followup = "Include the release date.";
+    const answer = "Launch is scheduled for Friday.";
+    const pending = promptEvent({ id: "pending", text: followup, ...at(2) });
+    const events = [
+      promptEvent({ id: runId, runId, text: request, ...at(1) }),
+      pending,
+    ];
+    const finish = [
+      assistantEvent({ id: "reply", runId, text: answer, ...at(3) }),
+      {
+        ...pending,
+        id: "delivered",
+        runId,
+        revokesEventId: pending.id,
+        ...at(4),
+      },
+      completedEvent({ id: "done-1", runId, ...at(5) }),
+    ];
+    if (mode === "history") {
+      events.push(...finish);
+    }
+    installRunChat({ chatEvents: events });
+    await setupPage({ context, path: RUN_PATH });
+    if (mode === "live") {
+      await screen.findByText(followup);
+      events.push(...finish);
+      publishRunUpdate();
+    }
+
+    const done = await screen.findByText(/^All done/);
+    expectTextOrder(request, followup, answer);
+    const days = screen.getAllByRole("separator", {
+      name: /^(Yesterday|Today)$/,
+    });
+    expect(days).toHaveLength(1);
+    expect(days[0]).toHaveAccessibleName("Yesterday");
+    expect(done.closest('[data-role="assistant"]')).toContainElement(
+      screen.getByText(answer),
+    );
+  },
+);
 
 test("An unclaimed steer shows Thinking before delivery and keeps both timed results when claimed", async () => {
   const at = (sec: number) => {
@@ -241,3 +298,39 @@ test("prompt-link-008 A separate composer retains Claude Sonnet 5.5 after the li
   expect(completed).toStrictEqual([model, "claude-sonnet-5-5"]);
   await expect(screen.findByText(next)).resolves.toBeVisible();
 });
+
+test.each([
+  { active: 10, status: "All Okou Computers are busy" },
+  { active: 1, status: "Waiting for an Okou Computer" },
+])(
+  "A queued prompt shows '$status' beside a separate usage action",
+  async ({ active, status }) => {
+    context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
+      return respond(200, {
+        concurrency: {
+          tier: "team",
+          limit: 10,
+          active,
+          available: 10 - active,
+          memberUsage: [],
+        },
+        runningTasks: [],
+      });
+    });
+    installRunChat({
+      chatEvents: [
+        promptEvent({ id: "before-claim", text: "Review the API", seqId: 1 }),
+      ],
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      featureSwitches: { [FeatureSwitchKey.Computers]: true },
+    });
+    await screen.findByText(status);
+    await click(await findFastControl("button", "View usage"));
+    await expect(
+      findFastControl("link", "View computers"),
+    ).resolves.toHaveAttribute("href", "/computers");
+  },
+);

@@ -67,7 +67,6 @@ fn fallback_home_lock_policy_reads_live_predecessor() {
         deadline: Instant::now(),
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
-        native_generation_run_id: Some(predecessor_run_id),
     };
     assert_eq!(
         handoff_context.fallback_home_prepare_policy(),
@@ -122,7 +121,6 @@ fn released_handoff_context() -> FinalizingHandoffContext {
         deadline: Instant::now(),
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
-        native_generation_run_id: Some(predecessor_run_id),
     }
 }
 
@@ -196,7 +194,6 @@ async fn expired_pre_finalization_deadline_uses_fallback_without_releasing_prede
         deadline: Instant::now() - Duration::from_secs(1),
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
-        native_generation_run_id: Some(predecessor_run_id),
     };
     let idle_pool = Arc::new(tokio::sync::Mutex::new(IdlePool::new(
         IdlePoolConfig::default(),
@@ -268,7 +265,6 @@ async fn cancelled_successor_does_not_reserve_fallback_capacity() {
         deadline: Instant::now() + Duration::from_secs(60),
         reuse_key: "thread:finalizing-owner".into(),
         source_run_id: predecessor_run_id,
-        native_generation_run_id: Some(predecessor_run_id),
     };
     let idle_pool = Arc::new(tokio::sync::Mutex::new(IdlePool::new(
         IdlePoolConfig::default(),
@@ -392,22 +388,17 @@ async fn fallback_capacity_wait_wakes_when_budget_is_released() {
 
 #[tokio::test]
 async fn fallback_budget_wakeup_reuses_exact_published_while_waiting() {
-    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Exact, true).await;
+    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Exact).await;
 }
 
 #[tokio::test]
 async fn fallback_budget_wakeup_reuses_generic_published_while_waiting() {
-    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Generic, true).await;
+    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Generic).await;
 }
 
 #[tokio::test]
 async fn fallback_budget_wakeup_reuses_blank_published_while_waiting() {
-    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Blank, true).await;
-}
-
-#[tokio::test]
-async fn history_free_budget_wakeup_keeps_generationless_publication_generic() {
-    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Generic, false).await;
+    assert_fallback_budget_wakeup_reuses_published(FallbackPublication::Blank).await;
 }
 
 enum FallbackPublication {
@@ -416,14 +407,8 @@ enum FallbackPublication {
     Blank,
 }
 
-async fn assert_fallback_budget_wakeup_reuses_published(
-    publication: FallbackPublication,
-    native_history: bool,
-) {
+async fn assert_fallback_budget_wakeup_reuses_published(publication: FallbackPublication) {
     let mut handoff_context = released_handoff_context();
-    if !native_history {
-        handoff_context.native_generation_run_id = None;
-    }
     let budget = Arc::new(ResourceBudget::new(5, 4096, 1.0, 0));
     let held = ResourceBudget::try_reserve_lease(&budget, 2, 2048).unwrap();
     let published_lease = ResourceBudget::try_reserve_lease(&budget, 2, 2048).unwrap();
@@ -441,14 +426,13 @@ async fn assert_fallback_budget_wakeup_reuses_published(
         FallbackPublication::Exact | FallbackPublication::Generic => {
             let builder =
                 ParkedIdleCandidateBuilder::new(&handoff_context.reuse_key, published_lease)
-                    .with_source_run_id(handoff_context.source_run_id)
                     .with_sandbox_id(published_id);
             if matches!(publication, FallbackPublication::Exact) {
                 builder
-                    .with_native_generation_run_id(handoff_context.source_run_id)
+                    .with_source_run_id(handoff_context.source_run_id)
                     .build()
             } else {
-                builder.build()
+                builder.with_source_run_id(RunId::new_v4()).build()
             }
         }
     };

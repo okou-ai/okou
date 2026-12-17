@@ -236,7 +236,7 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
   }
   expect(geminiRow.querySelector("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("gemini-"),
+    expect.stringContaining("antigravity-"),
   );
 
   click(geminiRow);
@@ -244,7 +244,10 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
   const triggerIcons = Array.from(trigger.querySelectorAll("img"));
   expect(triggerIcons.length).toBeGreaterThan(0);
   for (const icon of triggerIcons) {
-    expect(icon).toHaveAttribute("src", expect.stringContaining("gemini-"));
+    expect(icon).toHaveAttribute(
+      "src",
+      expect.stringContaining("antigravity-"),
+    );
   }
 });
 

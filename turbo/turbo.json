@@ -41,10 +41,16 @@
     "OKOU_TOKEN",
     "XDG_CACHE_HOME",
     "OKOU_CHAT_THREAD_ID",
+    "OKOU_RUN_CONTEXT",
     "OKOU_RUNNER_TOKEN",
     "OKOU_API_BACKEND_URL",
     "OKOU_APP_URL",
     "OKOU_PIPE_RELAY_URL",
+    "OKOU_NODE_BIN",
+    "OKOU_RELAY_ENV",
+    "OKOU_RELAY_TOKEN_PRIVATE_KEY",
+    "OKOU_TUNNEL_V3_ENABLED",
+    "FAL_WEBHOOK_BASE_URL",
     "FEISHU_CALLBACK_BASE_URL",
     "FINICITY_WEBHOOK_BASE_URL",
     "R2_ACCOUNT_ID",
@@ -117,7 +123,6 @@
     "FAL_KEY",
     "GCP_LLM_PROJECT_ID",
     "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER",
-    "GCP_LLM_SERVICE_ACCOUNT_EMAIL",
     "GCP_FCM_SERVICE_ACCOUNT_EMAIL",
     "VAPID_PUBLIC_KEY",
     "VAPID_PRIVATE_KEY",
@@ -198,10 +203,10 @@
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "CLERK_WEBHOOK_SIGNING_SECRET",
-    "ATOM_GRANT_PRICE",
     "OKOU_PRICE_PRO",
     "OKOU_PRICE_TEAM",
     "OKOU_PRICE_USAGE_PACK_PLAN_PRO",
+    "OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2",
     "OKOU_PRICE_USAGE_PACK_PLAN_TEAM",
     "OKOU_PRICE_USAGE_PACK_20",
     "OKOU_PRICE_USAGE_PACK_50",
@@ -332,10 +337,6 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/api-contracts/src/contracts/__tests__/fixtures/x-resource-observations.json"
       ]
-    },
-    "dev": {
-      "cache": false,
-      "persistent": true
     }
   }
 }

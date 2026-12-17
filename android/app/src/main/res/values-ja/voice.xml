@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_record">音声を録音</string>
+    <string name="voice_message">音声メッセージ</string>
+    <string name="voice_recording">録音中</string>
+    <string name="voice_time">%1$02d / %2$d 秒</string>
+    <string name="voice_seconds">%1$02d 秒</string>
+    <string name="voice_text">文字起こし</string>
+    <string name="voice_release_draft">離して下書きに保存</string>
+    <string name="voice_release_text">離して文字起こし</string>
+    <string name="voice_release_send">離して音声を送信</string>
+    <string name="voice_stop">停止して音声の下書きを保存</string>
+    <string name="voice_play">音声メッセージを再生</string>
+    <string name="voice_pause">音声メッセージを一時停止</string>
+    <string name="voice_delete">音声の下書きを削除</string>
+    <string name="voice_clip">クリップ %1$d / %2$d</string>
+    <string name="voice_converting">文字起こし中…</string>
+    <string name="voice_dismiss">閉じる</string>
+    <string name="voice_permission">録音するにはマイクへのアクセスを許可してください。</string>
+    <string name="voice_hold_again">もう一度マイクを長押ししてください。</string>
+    <string name="voice_record_failed">録音できませんでした。もう一度お試しください。</string>
+    <string name="voice_play_failed">再生できません</string>
+    <string name="voice_limit">1 件につき最大 32 クリップ、合計 25 MB までです。</string>
+    <string name="voice_quota">音声入力の上限に達しました。録音は保存されています。</string>
+    <string name="voice_no_speech">音声が検出されませんでした。録音は保存されています。</string>
+    <string name="voice_dictation_failed">文字起こしできませんでした。録音は保存されています。</string>
+    <string name="voice_changed">テキストが変更されました。録音は保存されています。</string>
+    <string name="dictation_quota">音声入力の上限に達しました。</string>
+    <string name="dictation_no_speech">音声が検出されませんでした。</string>
+    <string name="dictation_failed">文字起こしできませんでした。</string>
+    <string name="dictation_changed">テキストが変更されました。</string>
+</resources>

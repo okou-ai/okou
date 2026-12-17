@@ -27,6 +27,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import { reverificationPending$ } from "../../../../signals/reverification.ts";
 import {
   customConnectorConnectForm$,
   setCustomConnectorConnectField$,
@@ -73,6 +74,14 @@ function declaredValuesFromForm(
   });
 }
 
+function requiredFieldKeys(
+  connector: CustomConnectorResponse,
+): readonly string[] {
+  return connector.fields.flatMap((field) => {
+    return field.required ? [field.key] : [];
+  });
+}
+
 function customConnectorValuesReady(
   connector: CustomConnectorResponse,
   values: readonly CustomConnectorValueInput[],
@@ -85,11 +94,7 @@ function customConnectorValuesReady(
     }),
   );
   const requiredKeys =
-    mode?.kind === "add"
-      ? connector.fields.flatMap((field) => {
-          return field.required ? [field.key] : [];
-        })
-      : missingRequiredFields;
+    mode?.kind === "add" ? requiredFieldKeys(connector) : missingRequiredFields;
   return requiredKeys.every((key) => {
     return submittedKeys.has(key);
   });
@@ -169,58 +174,6 @@ function CredentialFields({
   });
 }
 
-function ConnectDialogFooter({
-  authorization,
-  noAuth,
-  submitting,
-  canSubmit,
-  onClose,
-}: {
-  readonly authorization: boolean;
-  readonly noAuth: boolean;
-  readonly submitting: boolean;
-  readonly canSubmit: boolean;
-  readonly onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const submitLabel = submitting
-    ? authorization || noAuth
-      ? t(($) => {
-          return $.connectors.custom.connect.connecting;
-        })
-      : t(($) => {
-          return $.connectors.custom.connect.saving;
-        })
-    : authorization
-      ? t(($) => {
-          return $.connectors.custom.connect.continue;
-        })
-      : noAuth
-        ? t(($) => {
-            return $.connectors.custom.connect.connect;
-          })
-        : t(($) => {
-            return $.connectors.custom.connect.save;
-          });
-  return (
-    <DialogFooter>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={onClose}
-        disabled={submitting && !authorization}
-      >
-        {t(($) => {
-          return $.connectors.actions.cancel;
-        })}
-      </Button>
-      <Button type="submit" disabled={!canSubmit}>
-        {submitLabel}
-      </Button>
-    </DialogFooter>
-  );
-}
-
 export function CustomReconnectDialog({
   action,
 }: {
@@ -250,103 +203,33 @@ interface CustomConnectorConnectDialogProps {
   readonly accountMode?: ConnectorAccountConnectMode;
 }
 
-function CustomConnectorConnectForm({
-  connector,
-  configuredFieldKeys,
-  values,
-  setField,
-  submitting,
-  canSubmit,
-  close,
-  onSubmit,
-}: {
-  readonly connector: CustomConnectorResponse;
+interface CustomConnectorSetupState {
+  readonly setupAvailable: boolean;
+  readonly missingRequiredFields: readonly string[];
   readonly configuredFieldKeys: readonly string[];
-  readonly values: Readonly<Record<string, string>>;
-  readonly setField: (args: {
-    readonly key: string;
-    readonly value: string;
-  }) => void;
-  readonly submitting: boolean;
-  readonly canSubmit: boolean;
-  readonly close: () => void;
-  readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-  const { t } = useTranslation();
-  const authorization =
-    connector.authMode === "oauth" || connector.authMode === "automatic";
-  const noAuth = connector.authMode === "none";
-  return (
-    <form
-      autoComplete="off"
-      className="flex flex-col gap-4"
-      onSubmit={onSubmit}
-    >
-      {authorization ? (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return connector.authMode === "automatic"
-              ? $.connectors.custom.connect.continueWithAutomatic
-              : $.connectors.custom.connect.continueToProvider;
-          })}
-        </p>
-      ) : (
-        <CredentialFields
-          connector={connector}
-          configuredFieldKeys={configuredFieldKeys}
-          values={values}
-          setField={setField}
-        />
-      )}
-      <ConnectDialogFooter
-        authorization={authorization}
-        noAuth={noAuth}
-        submitting={submitting}
-        canSubmit={canSubmit}
-        onClose={close}
-      />
-    </form>
-  );
-}
-
-function useCustomConnectorAccountSetup(
-  connector: CustomConnectorResponse,
-  accountMode: CustomConnectorConnectDialogProps["accountMode"],
-) {
-  const accounts = useLastLoadable(connectorAccountSetup.accounts$);
-  const account =
-    accountMode?.kind === "reconnect"
-      ? accountMode.account
-      : accountMode?.kind === "add"
-        ? undefined
-        : accounts.state === "hasData"
-          ? accounts.data.defaultConnection
-          : undefined;
-  const setupAvailable =
-    accountMode?.kind === "add" ||
-    accountMode?.kind === "reconnect" ||
-    (accounts.state === "hasData" && accounts.data.available);
-  const missingRequiredFields =
-    account?.missingRequiredFields ??
-    connector.fields
-      .filter((field) => {
-        return field.required;
-      })
-      .map((field) => {
-        return field.key;
-      });
-  const configuredFieldKeys = account?.configuredFieldKeys ?? [];
-  return { setupAvailable, missingRequiredFields, configuredFieldKeys };
 }
 
 function CustomConnectorValuesConnectDialog(
   props: CustomConnectorConnectDialogProps,
 ) {
-  const setup = useCustomConnectorAccountSetup(
-    props.connector,
-    props.accountMode,
-  );
+  const accounts = useLastLoadable(connectorAccountSetup.accounts$);
   const setupRef = useSet(connectorAccountSetupRef$);
+  const account =
+    props.accountMode?.kind === "reconnect"
+      ? props.accountMode.account
+      : props.accountMode?.kind === "add"
+        ? undefined
+        : accounts.state === "hasData"
+          ? accounts.data.defaultConnection
+          : undefined;
+  const setup: CustomConnectorSetupState = {
+    setupAvailable:
+      props.accountMode !== undefined ||
+      (accounts.state === "hasData" && accounts.data.available),
+    missingRequiredFields:
+      account?.missingRequiredFields ?? requiredFieldKeys(props.connector),
+    configuredFieldKeys: account?.configuredFieldKeys ?? [],
+  };
   return (
     <div
       ref={setupRef}
@@ -389,25 +272,73 @@ export function CustomConnectorConnectDialog(
   return <CustomConnectorValuesConnectDialog {...props} />;
 }
 
-function CustomConnectorSecretDescription({
+function useConnectSubmitLabel(
+  submitting: boolean,
+  authorization: boolean,
+  noAuth: boolean,
+): string {
+  const { t } = useTranslation();
+  if (submitting) {
+    return authorization || noAuth
+      ? t(($) => {
+          return $.connectors.custom.connect.connecting;
+        })
+      : t(($) => {
+          return $.connectors.custom.connect.saving;
+        });
+  }
+  if (authorization) {
+    return t(($) => {
+      return $.connectors.custom.connect.continue;
+    });
+  }
+  return noAuth
+    ? t(($) => {
+        return $.connectors.custom.connect.connect;
+      })
+    : t(($) => {
+        return $.connectors.custom.connect.save;
+      });
+}
+
+function CustomConnectorConnectHeader({
   connector,
 }: {
   readonly connector: CustomConnectorResponse;
 }) {
   const { t } = useTranslation();
-  if (
-    connector.authMode !== "manual" ||
-    connector.fields.length !== 1 ||
-    connector.fields[0]?.kind !== "secret"
-  ) {
-    return null;
-  }
+  const isSingleSecret =
+    connector.authMode === "manual" &&
+    connector.fields.length === 1 &&
+    connector.fields[0]?.kind === "secret";
   return (
-    <p className="text-sm text-muted-foreground">
-      {t(($) => {
-        return $.connectors.custom.connect.description;
-      })}
-    </p>
+    <>
+      <DialogHeader>
+        <div className="flex items-center gap-3">
+          <CustomConnectorIcon
+            id={connector.id}
+            iconDataUrl={connector.iconDataUrl}
+            displayName={connector.displayName}
+            size={20}
+          />
+          <DialogTitle>
+            {t(
+              ($) => {
+                return $.connectors.custom.connect.title;
+              },
+              { connector: connector.displayName },
+            )}
+          </DialogTitle>
+        </div>
+      </DialogHeader>
+      {isSingleSecret && (
+        <p className="text-sm text-muted-foreground">
+          {t(($) => {
+            return $.connectors.custom.connect.description;
+          })}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -419,13 +350,10 @@ function CustomConnectorConnectDialogContent({
   setupAvailable,
   missingRequiredFields,
   configuredFieldKeys,
-}: CustomConnectorConnectDialogProps & {
-  readonly setupAvailable: boolean;
-  readonly missingRequiredFields: readonly string[];
-  readonly configuredFieldKeys: readonly string[];
-}) {
+}: CustomConnectorConnectDialogProps & CustomConnectorSetupState) {
   const { t } = useTranslation();
   const form = useGet(customConnectorConnectForm$);
+  const verifying = useGet(reverificationPending$);
   const setField = useSet(setCustomConnectorConnectField$);
   const [connectionLoadable, submit] = useLoadableSet(
     submitCustomConnectorConnectionAndContinue$,
@@ -447,26 +375,17 @@ function CustomConnectorConnectDialogContent({
     !submitting &&
     setupAvailable &&
     (authorization || (hasRequiredValues && (noAuth || values.length > 0)));
-
+  const submitLabel = useConnectSubmitLabel(submitting, authorization, noAuth);
   const cancel = () => {
     cancelConnection(origin, signal);
   };
-
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSubmit) {
       return;
     }
     detach(
-      submit(
-        {
-          connector,
-          values,
-          accountOptions,
-          origin,
-        },
-        signal,
-      ),
+      submit({ connector, values, accountOptions, origin }, signal),
       Reason.DomCallback,
     );
   };
@@ -475,40 +394,68 @@ function CustomConnectorConnectDialogContent({
     <Dialog
       open
       onOpenChange={(open, details) => {
-        if (!open && submitting && details.reason === "outside-press") {
+        if (open) {
+          return;
+        }
+        if (verifying || (submitting && details.reason === "outside-press")) {
           details.cancel();
           return;
         }
-        if (!open) {
-          cancel();
-        }
+        cancel();
       }}
     >
       <DialogContent
         maxWidth="md"
         aria-describedby={undefined}
+        hidden={verifying}
         closeLabel={t(($) => {
           return $.connectors.actions.close;
         })}
       >
         <CustomConnectorConnectHeader connector={connector} />
-        <CustomConnectorSecretDescription connector={connector} />
         <div>
           {connectionLoadable.state === "hasError" && (
             <p role="alert" className="text-sm text-destructive">
               {String(connectionLoadable.error)}
             </p>
           )}
-          <CustomConnectorConnectForm
-            connector={connector}
-            configuredFieldKeys={configuredFieldKeys}
-            values={form.values}
-            setField={setField}
-            submitting={submitting}
-            canSubmit={canSubmit}
-            close={cancel}
+          <form
+            autoComplete="off"
+            className="flex flex-col gap-4"
             onSubmit={onSubmit}
-          />
+          >
+            {authorization ? (
+              <p className="text-sm text-muted-foreground">
+                {t(($) => {
+                  return connector.authMode === "automatic"
+                    ? $.connectors.custom.connect.continueWithAutomatic
+                    : $.connectors.custom.connect.continueToProvider;
+                })}
+              </p>
+            ) : (
+              <CredentialFields
+                connector={connector}
+                configuredFieldKeys={configuredFieldKeys}
+                values={form.values}
+                setField={setField}
+              />
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={cancel}
+                disabled={submitting && !authorization}
+              >
+                {t(($) => {
+                  return $.connectors.actions.cancel;
+                })}
+              </Button>
+              <Button type="submit" disabled={!canSubmit}>
+                {submitLabel}
+              </Button>
+            </DialogFooter>
+          </form>
           {!setupAvailable && (
             <p role="alert" className="text-sm text-muted-foreground">
               {t(($) => {
@@ -519,33 +466,5 @@ function CustomConnectorConnectDialogContent({
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CustomConnectorConnectHeader({
-  connector,
-}: {
-  readonly connector: CustomConnectorResponse;
-}) {
-  const { t } = useTranslation();
-  return (
-    <DialogHeader>
-      <div className="flex items-center gap-3">
-        <CustomConnectorIcon
-          id={connector.id}
-          iconDataUrl={connector.iconDataUrl}
-          displayName={connector.displayName}
-          size={20}
-        />
-        <DialogTitle>
-          {t(
-            ($) => {
-              return $.connectors.custom.connect.title;
-            },
-            { connector: connector.displayName },
-          )}
-        </DialogTitle>
-      </div>
-    </DialogHeader>
   );
 }

@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
+import ai.okou.android.core.ui.R as UiR
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
@@ -12,12 +14,15 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,6 +45,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,7 +97,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         feed.firstDirectionThread = null
         feed.composer.rejectCreate = true
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         send.performClick()
         assertFailureKeepsNote()
@@ -109,7 +115,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         feed.firstDirectionThread = null
         feed.composer.rejectCreate = true
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         send.performClick()
         assertFailureKeepsNote()
@@ -140,7 +146,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             fixture.firstDirectionThread = CHAT_PERSONAL
         }
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         addUploadedAttachment()
         send.performClick()
@@ -332,11 +338,53 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
         compose.onNodeWithContentDescription("notes.txt").performClick()
         awaitText("Interview notes")
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         awaitDestination("Personal chat")
         input
             .assertTextContains(SUGGESTION_NOTE)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
+        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+        assertTrue(sentRequests().isEmpty())
+    }
+
+    @Test
+    fun stagedDirectionFileOpensInRouteAndReturnsWithoutStealingEditorFocus() {
+        openFeed()
+        openDirection("Personal chat")
+        input.assertIsFocused()
+        input.performTextInput(SUGGESTION_NOTE)
+        addUploadedAttachment()
+        val caret = TextRange(12, 12)
+        input.performTextInputSelection(caret)
+
+        compose.onNodeWithContentDescription("notes.txt").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+        awaitText("Interview notes")
+        assertTrue(
+            "Expected For You draft preview in detail route rather than Dialog",
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready?.composer)
+            val visit = checkNotNull(composer.draftPreviewVisit)
+            assertFalse(visit.inModal)
+            assertFalse(visit.restoreKeyboard)
+        }
+
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        awaitDestination("Personal chat")
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready?.composer)
+            assertNull(composer.draftPreviewVisit)
+            assertNull(composer.draftPreviewReturn)
+        }
+        input
+            .assertIsNotFocused()
+            .assertTextContains(SUGGESTION_NOTE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, caret))
         compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
         assertTrue(sentRequests().isEmpty())
     }
@@ -421,14 +469,14 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(target.key, target.key, listOf(selection))
+                .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = compose.onNodeWithContentDescription("notes.txt")
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
         val ready =
             label(
                 R.string.chat_attachment_type_size,
-                label(R.string.chat_attachment_type_file),
+                label(R.string.chat_attachment_type_text),
                 size,
             )
         compose.waitUntil(10_000) {

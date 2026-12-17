@@ -326,28 +326,16 @@ pub const PI_MODEL_CONFIG_ENV: &str = "OKOU_PI_MODEL_CONFIG";
 /// rather than environment keys.
 pub const PI_MODEL_CONFIG_RUN_PAYLOAD_FIELD: &str = PI_MODEL_CONFIG_ENV;
 
-/// Runner-owned bootstrap key carrying the Chat Thread-owned Pi session id
+/// Runner-owned bootstrap key carrying the Pi correlation ID
 /// into the Pi CLI child environment.
 pub const PI_SESSION_ID_ENV: &str = "OKOU_PI_SESSION_ID";
 
-/// Logical run-payload field name for the Chat Thread-owned Pi session id.
+/// Logical run-payload field name for the Pi correlation ID.
 ///
 /// Same spelling as the bootstrap key [`PI_SESSION_ID_ENV`]; this alias names
 /// the [`RunPayload::fields`] role so diagnostics read as payload fields
 /// rather than environment keys.
 pub const PI_SESSION_ID_RUN_PAYLOAD_FIELD: &str = PI_SESSION_ID_ENV;
-
-/// API-owned native continuation intent. No remote history reference is carried.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct NativeContinuation {
-    /// Exact native identity to look for in the intended retained home.
-    pub session_id: Option<String>,
-    /// Existing Run that produced that retained generation.
-    pub generation_run_id: Option<String>,
-    /// Mandatory recovery item for a later round, enabled only after a miss.
-    pub recovery_prompt: Option<String>,
-}
 
 /// Audio from the current message, separate from model-visible text.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -374,9 +362,9 @@ pub struct RunPayload {
     /// Optional extra system prompt text.
     #[serde(default)]
     pub append_system_prompt: String,
-    /// Serialized native continuation intent; empty for captured legacy work.
+    /// Use the newest native session in this working directory, if any.
     #[serde(default)]
-    pub native_continuation: String,
+    pub continue_session: bool,
     /// Comma-separated Claude Code tool names that should be disallowed.
     #[serde(default)]
     pub disallowed_tools: String,
@@ -395,7 +383,7 @@ pub struct RunPayload {
     /// JSON object describing non-secret Pi model metadata.
     #[serde(default)]
     pub pi_model_config: String,
-    /// Chat Thread id used as Pi's native session id.
+    /// Pi RPC correlation ID (thread or proactive Run).
     #[serde(default)]
     pub pi_session_id: String,
 }
@@ -411,12 +399,12 @@ pub struct RunPayloadField<'a> {
 
 impl RunPayload {
     /// Return all logical string fields carried by this run payload.
-    pub fn fields(&self) -> [RunPayloadField<'_>; 10] {
+    pub fn fields(&self) -> [RunPayloadField<'_>; 9] {
         let Self {
             voice: _,
             prompt,
             append_system_prompt,
-            native_continuation,
+            continue_session: _,
             disallowed_tools,
             artifacts,
             feature_flags,
@@ -427,10 +415,6 @@ impl RunPayload {
         } = self;
 
         [
-            RunPayloadField {
-                name: "nativeContinuation",
-                value: native_continuation,
-            },
             RunPayloadField {
                 name: PROMPT_RUN_PAYLOAD_FIELD,
                 value: prompt,

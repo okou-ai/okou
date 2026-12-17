@@ -410,6 +410,7 @@ _runner_axiom_dataset_name() {
 
 _runner_axiom_query() {
     local apl="$1"
+    local max_time="${2:-30}"
     if [[ -z "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
         echo "AXIOM_TOKEN_TELEMETRY is required for Axiom telemetry queries" >&2
         return 1
@@ -424,14 +425,22 @@ _runner_axiom_query() {
         '{apl: $apl, startTime: $startTime, endTime: $endTime}')"
     response="$(curl --fail-with-body --silent --show-error \
         --connect-timeout 10 \
-        --max-time 30 \
+        --max-time "$((max_time < 30 ? max_time : 30))" \
         -X POST \
         -H "Authorization: Bearer ${AXIOM_TOKEN_TELEMETRY}" \
         -H "Content-Type: application/json" \
         -H "Accept: application/json" \
         -d "$body" \
-        "https://api.axiom.co/v1/datasets/_apl?format=legacy&nocache=true")" || return
-    jq -c '[.matches[]? | (.data + {timestamp: ._time})]' <<< "$response"
+        "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy&nocache=true")" || return
+    # Legacy filter queries can omit matches for zero rows. An unreadable
+    # or partial response must not count as evidence that an event is absent.
+    jq -cse '
+        select(length == 1) | .[0]
+        | select(.status.isPartial != true)
+        | if .matches == null and .status.rowsMatched == 0 then [] else .matches end
+        | select(type == "array" and all(.[]; (.data | type) == "object"))
+        | map(.data + {timestamp: ._time})
+    ' <<< "$response"
 }
 
 runner_e2e_run_completion_summary() {
@@ -449,7 +458,6 @@ runner_e2e_run_completion_summary() {
                 .[0] // empty | {
                     id: $runId,
                     status: .status,
-                    sessionId: (.sessionId // null),
                     modelProvider: (.modelProvider // null),
                     modelRuntimeProvider: (.modelRuntimeProvider // null),
                     selectedModel: (.selectedModel // null)
@@ -463,15 +471,6 @@ runner_e2e_run_completion_summary() {
 
     echo "Timed out waiting for Axiom run-completion summary for run ${run_id}" >&2
     return 1
-}
-
-runner_e2e_run_context() {
-    local run_id="$1"
-    local dataset start_time apl
-    dataset="$(_runner_axiom_dataset_name "run-context")"
-    start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
-    apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time desc | limit 5"
-    _runner_axiom_query "$apl"
 }
 
 runner_e2e_run_is_running() {
@@ -716,11 +715,8 @@ runner_chat_steer() {
     fi
 
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed steered run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Steered run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -736,12 +732,10 @@ runner_chat_steer() {
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
         --arg steerEventId "$steer_event_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
             steerEventId: $steerEventId,
-            sessionId: $sessionId,
             status: "completed"
         }'
 }
@@ -771,11 +765,8 @@ runner_chat_send_after_completion() {
     run_id="$(jq -er '.runId' <<< "$send_response")" || return 1
 
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed successor run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Successor run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -788,11 +779,9 @@ runner_chat_send_after_completion() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
-            sessionId: $sessionId,
             status: "completed"
         }'
 }
@@ -811,11 +800,8 @@ _runner_chat_execute() {
     resolved_thread_id="$(jq -er '.threadId | select(type == "string" and length > 0)' <<< "$send_response")" || return 1
 
     run_response="$(runner_wait_for_run "$run_id")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -830,11 +816,9 @@ _runner_chat_execute() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$resolved_thread_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
-            sessionId: $sessionId,
             status: "completed"
         }'
     printf '%s\n' "$chat_output"
@@ -851,12 +835,6 @@ runner_chat_start_mock_codex() {
     local prompt="$1"
     runner_e2e_require_mock_codex_profile || return 1
     _runner_chat_execute "$prompt" "" "$E2E_MOCK_CODEX_MODEL"
-}
-
-runner_chat_continue() {
-    local thread_id="$1"
-    local prompt="$2"
-    _runner_chat_execute "$prompt" "$thread_id" ""
 }
 
 runner_chat_field() {

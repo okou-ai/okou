@@ -6,7 +6,6 @@ import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -16,7 +15,6 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -35,7 +33,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -385,24 +382,13 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
         [200],
       );
     }
-    const cliAgentType =
-      started.execution.cliAgentType === "pi" ||
-      started.execution.cliAgentType === "codex" ||
-      started.execution.cliAgentType === "claude-code"
-        ? started.execution.cliAgentType
-        : "claude-code";
     await accept(
       runAgentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId:
-              started.execution.piSessionId ?? `mcp-sel-${started.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -460,34 +446,24 @@ describe("MCP form continuations", () => {
     async () => {
       const envSetup = prepareMcpRunEnv();
       const { actor } = envSetup;
-      const endpoint = "https://continuation-mcp.example.test/mcp";
-      const connector = await connectors.createCustomConnector(
-        actor,
-        manualMcpBody({ displayName: "Continuation MCP", endpoint }),
-      );
-      const account = await connectors.setCustomConnectorValues(
-        actor,
-        connector.id,
-        [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
-        { intent: "add", displayName: "Original account" },
-      );
-      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      await accept(
-        flags.update({
-          headers: signInRunActor(actor),
-          body: { switches: { [FeatureSwitchKey.McpFormElicitation]: true } },
-        }),
-        [200],
-      );
-
-      const first = await envSetup.startRun();
+      const [first, account] = await Promise.all([
+        envSetup.startRun(),
+        connectors.requestManualGrant(
+          actor,
+          "manual-mcp",
+          "api-token",
+          { apiKey: "mcp-test-secret" },
+          { statuses: [200] },
+        ),
+      ]);
+      if (account.status !== 200) {
+        throw new Error("Expected a direct MCP connection");
+      }
       const requestId = randomUUID();
       const binding = {
-        connectorTarget: { kind: "custom", customConnectorId: connector.id },
-        endpoint,
-        connectionId: account.connectionId,
+        connectorTarget: { kind: "builtin", connectorSlug: "manual-mcp" },
+        endpoint: "https://manual-mcp.example.test/server",
+        connectionId: account.body.connectionId,
         protocolEra: "modern",
         toolName: "search",
       } as const;
@@ -504,60 +480,73 @@ describe("MCP form continuations", () => {
         },
       };
       const expiringRequestId = randomUUID();
-      await Promise.all(
-        [requestId, expiringRequestId].map((id) => {
-          return accept(
-            mcpApi.createElicitation({
-              headers: bearerHeaders(first.okouToken),
-              body: { requestId: id, invocation },
-            }),
-            [201],
-          );
-        }),
-      );
-      await envSetup.cancelAndAcknowledge(first);
+      const createForm = (id: string) => {
+        return accept(
+          mcpApi.createElicitation({
+            headers: bearerHeaders(first.okouToken),
+            body: { requestId: id, invocation },
+          }),
+          [201],
+        );
+      };
+      const [other] = await Promise.all([
+        envSetup.startRun(),
+        createForm(requestId),
+        createForm(expiringRequestId),
+      ]);
 
       const body = {
         requestId,
         binding,
         answer: { action: "accept", content: { approved: true } },
       } as const;
-      const other = await envSetup.startRun();
-      await accept(
-        mcpApi.consumeElicitation({
-          headers: bearerHeaders(other.okouToken),
-          body,
-        }),
-        [404],
-      );
-      await envSetup.cancelAndAcknowledge(other);
-
+      await Promise.all([
+        envSetup.cancelAndAcknowledge(first),
+        // A direct MCP request never exposes a member approval token.
+        accept(
+          mcpApi.toolForm({
+            headers: signInRunActor(actor),
+            query: { threadId: first.threadId, requestId },
+          }),
+          [404],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers: bearerHeaders(other.okouToken),
+            body,
+          }),
+          [404],
+        ),
+      ]);
       const second = await envSetup.startRun({ threadId: first.threadId });
       const headers = bearerHeaders(second.okouToken);
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: {
-            ...body,
-            binding: { ...binding, connectionId: randomUUID() },
-          },
-        }),
-        [404],
-      );
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: { ...body, binding: { ...binding, protocolEra: "legacy" } },
-        }),
-        [409],
-      );
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: { ...body, answer: { action: "accept", content: {} } },
-        }),
-        [400],
-      );
+      // No failed validation may consume the form before the valid requests race.
+      await Promise.all([
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: {
+              ...body,
+              binding: { ...binding, connectionId: randomUUID() },
+            },
+          }),
+          [404],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: { ...body, binding: { ...binding, protocolEra: "legacy" } },
+          }),
+          [409],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: { ...body, answer: { action: "accept", content: {} } },
+          }),
+          [400],
+        ),
+      ]);
       const results = await Promise.all([
         mcpApi.consumeElicitation({ headers, body }),
         mcpApi.consumeElicitation({ headers, body }),

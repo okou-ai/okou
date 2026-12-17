@@ -221,7 +221,9 @@ class ConversationModelNoticeRouteTest {
         val layouts = mutableListOf<TextLayoutResult>()
         compose
             .onNodeWithText("Model changed to Gemini 4 Carbon", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
         val layout = layouts.single()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
@@ -241,7 +243,7 @@ class ConversationModelNoticeRouteTest {
     }
 
     private fun open(fontScale: Float = 1f): ChatListModel {
-        val model = compose.runOnIdle {
+        val model = compose.runOnUiThread {
             val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
             cache = storage
             ViewModelProvider(

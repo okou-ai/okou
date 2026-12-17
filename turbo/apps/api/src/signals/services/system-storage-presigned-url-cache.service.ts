@@ -65,7 +65,6 @@ export interface PresentationTemplatePreviewPresignedUrlRequest {
 export interface PrivateArtifactPreviewPresignedUrlRequest {
   readonly bucket: string;
   readonly objectKey: string;
-  readonly filename?: string;
 }
 
 interface StoragePresignedUrlRequest {
@@ -75,7 +74,6 @@ interface StoragePresignedUrlRequest {
   readonly storageVersionId: string;
   readonly resolvedOrgId: string | null;
   readonly publicEndpoint: boolean;
-  readonly filename?: string;
 }
 
 export interface StoragePresignedUrlResult {
@@ -174,7 +172,7 @@ export function privateArtifactPreviewPresignedUrlCacheKey(
         PRIVATE_ARTIFACT_PREVIEW_PRESIGNED_URL_CACHE_POLICY,
         request.bucket,
         request.objectKey,
-        request.filename ?? null,
+        null,
         env("R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID"),
         env("R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY"),
         env("S3_PUBLIC_ENDPOINT") ?? env("S3_ENDPOINT") ?? env("R2_ACCOUNT_ID"),
@@ -212,7 +210,6 @@ function privateArtifactPreviewRequest(
       .digest("hex"),
     resolvedOrgId: null,
     publicEndpoint: true,
-    ...(request.filename !== undefined ? { filename: request.filename } : {}),
   };
 }
 
@@ -236,7 +233,6 @@ function cacheSigningOptions(args: CacheSigningRequest) {
     ? new Date(Math.floor(args.issuedAt.getTime() / 1000) * 1000)
     : undefined;
   return {
-    filename: privatePreview ? args.request.filename : undefined,
     signingDate,
     responseCacheControl:
       args.request.bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
@@ -309,7 +305,7 @@ function storagePresignedUrlCacheValues(
     });
 }
 
-function storagePresignedUrlCacheConflictSet() {
+export function storagePresignedUrlCacheConflictSet() {
   return {
     scope: sql`excluded.scope`,
     bucket: sql`excluded.bucket`,
@@ -466,12 +462,6 @@ function appendFreshStoragePresignedUrlResults(args: {
   }
 }
 
-interface PreparedStoragePresignedUrlRequests {
-  readonly results: Map<string, StoragePresignedUrlResult>;
-  readonly needsFresh: readonly StoragePresignedUrlFreshRequest[];
-  readonly issuedAt: Date;
-}
-
 /** Classify the captured cache snapshot at the owner's signing clock. */
 function storagePresignedUrlSigningPlan(
   unique: ReadonlyMap<string, StoragePresignedUrlSigningRequest>,
@@ -543,114 +533,80 @@ export async function signStoragePresignedUrls(args: {
   return { results, freshValues };
 }
 
-/** Callers observe cancellation after this complete finite lookup/sign/write stage. */
-export const resolvePresentationTemplatePreviewPresignedUrls$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly requests: readonly PresentationTemplatePreviewPresignedUrlRequest[];
-    },
-  ): Promise<ReadonlyMap<string, StoragePresignedUrlResult>> => {
-    const db = set(writeDb$);
-    const requests =
-      await (async (): Promise<PreparedStoragePresignedUrlRequests> => {
-        if (args.requests.length === 0) {
-          return { results: new Map(), needsFresh: [], issuedAt: nowDate() };
-        }
-        const requestsByCacheKey = presentationTemplatePreviewRequests(
-          args.requests,
-        );
-        const cacheKeys = [...requestsByCacheKey.keys()];
-        const rows = await db
-          .select({
-            cacheKey: systemStoragePresignedUrlCache.cacheKey,
-            presignedUrl: systemStoragePresignedUrlCache.presignedUrl,
-            expiresAt: systemStoragePresignedUrlCache.expiresAt,
-          })
-          .from(systemStoragePresignedUrlCache)
-          .where(
-            and(
-              eq(
-                systemStoragePresignedUrlCache.scope,
-                "presentation_template_preview",
-              ),
-              inArray(systemStoragePresignedUrlCache.cacheKey, cacheKeys),
-            ),
-          );
-        const issuedAt = nowDate();
-        const results = new Map<string, StoragePresignedUrlResult>();
-        const needsFresh: StoragePresignedUrlFreshRequest[] = [];
-        classifyStoragePresignedUrlCacheRows({
-          requestsByCacheKey,
-          rows,
-          issuedAt,
-          minimumRemainingMs: 0,
-          results,
-          needsFresh,
-        });
-        return { results, needsFresh, issuedAt };
-      })();
-    const signingRequests = requests.needsFresh.map((entry) => {
-      return {
-        ...entry,
-        sign: get(
-          presignedGetUrlSignerForBucket(
-            entry.request.bucket,
-            entry.request.publicEndpoint,
-          ),
-        ),
-      };
-    });
-    const freshValues = await Promise.all(
-      signingRequests.map((entry) => {
-        return signCacheValue({
-          ...entry,
-          ttlSeconds: PRESIGNED_URL_TTL_SECONDS,
-          issuedAt: requests.issuedAt,
-        });
-      }),
+function resolvedPresignedPreviewAssets(
+  assets: readonly AccessibleTemplatePreviewAsset[],
+  urlsByCacheKey: ReadonlyMap<
+    string,
+    { readonly url: string; readonly expiresAt: Date }
+  >,
+) {
+  return assets.map((asset) => {
+    const result = urlsByCacheKey.get(
+      presentationTemplatePreviewPresignedUrlCacheKey(asset.request),
     );
-    appendFreshStoragePresignedUrlResults({
-      results: requests.results,
-      needsFresh: requests.needsFresh,
-      freshValues,
-    });
-    await (async (): Promise<void> => {
-      if (freshValues.length === 0) {
-        return;
-      }
-      await db
-        .insert(systemStoragePresignedUrlCache)
-        .values(storagePresignedUrlCacheValues(freshValues))
-        .onConflictDoUpdate({
-          target: systemStoragePresignedUrlCache.cacheKey,
-          set: storagePresignedUrlCacheConflictSet(),
-        });
-    })();
-    return requests.results;
+    if (result === undefined) {
+      throw new Error(`Preview URL not resolved: ${asset.previewAssetId}`);
+    }
+    return {
+      previewAssetId: asset.previewAssetId,
+      url: result.url,
+      expiresAt: result.expiresAt.toISOString(),
+    };
+  });
+}
+
+export interface AccessibleTemplatePreviewAsset {
+  readonly previewAssetId: string;
+  readonly request: PresentationTemplatePreviewPresignedUrlRequest;
+}
+
+export const resolvedTemplatePreviewAssets = resolvedPresignedPreviewAssets;
+
+export const resolveTemplatePreviewAssets$ = command(
+  async ({ set }, assets: readonly AccessibleTemplatePreviewAsset[]) => {
+    const urlsByCacheKey = await set(
+      resolvePresentationTemplatePreviewPresignedUrls$,
+      {
+        requests: assets.map((asset) => {
+          return asset.request;
+        }),
+      },
+    );
+    return resolvedPresignedPreviewAssets(assets, urlsByCacheKey);
   },
 );
 
-export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
+export const resolveTemplateCoverUrl$ = command(
+  async (
+    { set },
+    coverAsset: AccessibleTemplatePreviewAsset | undefined,
+  ): Promise<string | null> => {
+    const resolved = await set(
+      resolveTemplatePreviewAssets$,
+      coverAsset === undefined ? [] : [coverAsset],
+    );
+    return resolved[0]?.url ?? null;
+  },
+);
+
+const resolveScopedPreviewPresignedUrls$ = command(
   async (
     { get, set },
     args: {
-      readonly requests: readonly PrivateArtifactPreviewPresignedUrlRequest[];
+      readonly scope:
+        "presentation_template_preview" | "private_artifact_preview";
+      readonly requestsByCacheKey: ReadonlyMap<
+        string,
+        StoragePresignedUrlRequest
+      >;
       readonly issuedAt?: Date;
+      readonly minimumRemainingMs: number;
     },
-    signal: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<ReadonlyMap<string, StoragePresignedUrlResult>> => {
-    if (args.requests.length === 0) {
+    if (args.requestsByCacheKey.size === 0) {
       return new Map();
     }
-    const requestsByCacheKey = new Map(
-      args.requests.map((request) => {
-        return [
-          privateArtifactPreviewPresignedUrlCacheKey(request),
-          privateArtifactPreviewRequest(request),
-        ];
-      }),
-    );
     const db = set(writeDb$);
     const rows = await db
       .select({
@@ -661,21 +617,21 @@ export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
       .from(systemStoragePresignedUrlCache)
       .where(
         and(
-          eq(systemStoragePresignedUrlCache.scope, "private_artifact_preview"),
+          eq(systemStoragePresignedUrlCache.scope, args.scope),
           inArray(systemStoragePresignedUrlCache.cacheKey, [
-            ...requestsByCacheKey.keys(),
+            ...args.requestsByCacheKey.keys(),
           ]),
         ),
       );
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     const issuedAt = args.issuedAt ?? nowDate();
     const results = new Map<string, StoragePresignedUrlResult>();
     const needsFresh: StoragePresignedUrlFreshRequest[] = [];
     classifyStoragePresignedUrlCacheRows({
-      requestsByCacheKey,
+      requestsByCacheKey: args.requestsByCacheKey,
       rows,
       issuedAt,
-      minimumRemainingMs: PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS,
+      minimumRemainingMs: args.minimumRemainingMs,
       results,
       needsFresh,
     });
@@ -694,7 +650,7 @@ export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
         });
       }),
     );
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     appendFreshStoragePresignedUrlResults({ results, needsFresh, freshValues });
     if (freshValues.length > 0) {
       await db
@@ -704,9 +660,54 @@ export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
           target: systemStoragePresignedUrlCache.cacheKey,
           set: storagePresignedUrlCacheConflictSet(),
         });
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
     }
     return results;
+  },
+);
+
+/** Callers observe cancellation after this complete finite lookup/sign/write stage. */
+export const resolvePresentationTemplatePreviewPresignedUrls$ = command(
+  async (
+    { set },
+    args: {
+      readonly requests: readonly PresentationTemplatePreviewPresignedUrlRequest[];
+    },
+  ): Promise<ReadonlyMap<string, StoragePresignedUrlResult>> => {
+    return await set(resolveScopedPreviewPresignedUrls$, {
+      scope: "presentation_template_preview",
+      requestsByCacheKey: presentationTemplatePreviewRequests(args.requests),
+      minimumRemainingMs: 0,
+    });
+  },
+);
+
+export const resolvePrivateArtifactPreviewPresignedUrls$ = command(
+  async (
+    { set },
+    args: {
+      readonly requests: readonly PrivateArtifactPreviewPresignedUrlRequest[];
+      readonly issuedAt?: Date;
+    },
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, StoragePresignedUrlResult>> => {
+    return await set(
+      resolveScopedPreviewPresignedUrls$,
+      {
+        scope: "private_artifact_preview",
+        requestsByCacheKey: new Map(
+          args.requests.map((request) => {
+            return [
+              privateArtifactPreviewPresignedUrlCacheKey(request),
+              privateArtifactPreviewRequest(request),
+            ];
+          }),
+        ),
+        issuedAt: args.issuedAt,
+        minimumRemainingMs: PRIVATE_ARTIFACT_PREVIEW_MIN_REMAINING_MS,
+      },
+      signal,
+    );
   },
 );
 

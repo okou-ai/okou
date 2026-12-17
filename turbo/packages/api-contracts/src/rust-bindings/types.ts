@@ -20,13 +20,13 @@ import {
 } from "../contracts/integrations-heartbeat";
 import { fileEntryWithHashSchema } from "../contracts/storages";
 import {
+  runCompletionMetadataSchema,
   webhookCompleteContract,
   webhookMemoryArchiveContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
 } from "../contracts/webhooks";
 import { browserTypeBindings } from "./browser-types";
-import { ephemeralTaskTypeBindings } from "./ephemeral-task-types";
 
 export interface RustTypeBinding {
   readonly schema: ZodType;
@@ -69,10 +69,6 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "browser"],
     rustDoc: ["Private official Runner Browser authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "ephemeral_tasks"],
-    rustDoc: ["Private control DTOs for disposable Runner tasks."],
   },
   {
     rustModulePath: ["runners"],
@@ -237,7 +233,6 @@ export const rustTypeBindings = [
     ],
   },
   ...browserTypeBindings,
-  ...ephemeralTaskTypeBindings,
   {
     schema: modelProviderCodexRuntimeConfigSchema,
     rustModulePath: ["runners", "runs"],
@@ -607,7 +602,10 @@ export const rustTypeBindings = [
             "The provider requires acceptance of updated terms.",
           ],
           account_verification_required: [
-            "The provider requires account verification before replying.",
+            "Anthropic requires account verification before replying.",
+          ],
+          google_account_verification_required: [
+            "Google requires account verification in Antigravity.",
           ],
           context_window_exceeded: ["The model context window was exceeded."],
           input_too_large: ["The Codex app-server input limit was exceeded."],
@@ -676,7 +674,10 @@ export const rustTypeBindings = [
     ],
   },
   {
-    schema: webhookCompleteContract.complete.body,
+    // Guests write only storage outputs. The API also accepts older identities.
+    schema: webhookCompleteContract.complete.body.extend({
+      completion: runCompletionMetadataSchema.optional(),
+    }),
     rustModulePath: ["webhooks", "agent", "complete"],
     rustTypeName: "Request",
     direction: "request",
@@ -691,13 +692,6 @@ export const rustTypeBindings = [
         rustTypeName: "RequestCompletion",
         rustDoc: ["Final Run output metadata included with completion."],
         fields: {
-          cliAgentType: ["CLI agent implementation that produced the session."],
-          cliAgentSessionId: [
-            "Native CLI session identifier retained for continuation.",
-          ],
-          cliAgentSessionHistoryDisposition: [
-            "Native history is retained only in the disposable sandbox/home.",
-          ],
           storageOutputs: ["Writeback Storage versions published by this Run."],
         },
       },
@@ -725,17 +719,6 @@ export const rustTypeBindings = [
         },
       },
       {
-        rustTypeName: "RequestCompletionCliAgentSessionHistoryDisposition",
-        rustDoc: [
-          "Reason a final Run output intentionally omits resumable CLI agent session history.",
-        ],
-        variants: {
-          native_only: [
-            "Native history is retained only in the disposable sandbox/home.",
-          ],
-        },
-      },
-      {
         rustTypeName: "Request",
         rustDoc: ["Request body for completing an agent run."],
         fields: {
@@ -750,9 +733,7 @@ export const rustTypeBindings = [
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
           diagnostics: ["Optional aggregate counters for the completed run."],
-          completion: [
-            "Native history and published file outputs saved with completion.",
-          ],
+          completion: ["Writeback Storage outputs published with completion."],
         },
       },
     ],

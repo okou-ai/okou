@@ -109,35 +109,18 @@ internal class ServerDraftSynchronizer(
                             syncStatus(target.key, ComposerSync.Unsupported)
                             return@launch
                         }
-                        if (target.threadId != null && indexVersion != null)
-                            list.confirmDraftPresence(
-                                target.threadId,
-                                remote.hasContent,
-                                indexVersion,
-                            )
+                        val threadId = target.threadId
+                        if (threadId != null && indexVersion != null)
+                            list.confirmDraftPresence(threadId, remote.hasContent, indexVersion)
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()
-                        val localReferences = local.attachments.map { it.reference }
                         if (
                             !local.dirty &&
                                 local.revision == before.revision &&
-                                (local.text != remote.text ||
-                                    local.mentions != remote.mentions ||
-                                    localReferences != remote.attachments ||
-                                    local.structuredParts != remote.structuredParts)
+                                !local.sameContentAs(remote)
                         ) {
-                            val unmatched =
-                                local.attachments
-                                    .groupBy { it.reference }
-                                    .mapValues { (_, files) ->
-                                        ArrayDeque(files)
-                                    }
-                            val attachments =
-                                remote.attachments.map { reference ->
-                                    unmatched[reference]?.removeFirstOrNull()
-                                        ?: reference.restoredAttachment()
-                                }
+                            val attachments = remote.restoreAttachments(local.attachments)
                             replace(
                                 journal.copy(
                                     drafts =
@@ -148,10 +131,14 @@ internal class ServerDraftSynchronizer(
                                                     mentions = remote.mentions,
                                                     attachments = attachments,
                                                     structuredParts = remote.structuredParts,
+                                                    feedbackBlocks = remote.feedbackBlocks,
+                                                    textGaps = remote.textGaps,
                                                 )),
                                 ),
                             )
-                            unmatched.values.flatten().forEach { discardAttachment(it.key) }
+                            (local.attachments - attachments.toSet()).forEach {
+                                discardAttachment(it.key)
+                            }
                         }
                         val opened = openedTarget
                         if (
@@ -162,9 +149,7 @@ internal class ServerDraftSynchronizer(
                                 !remote.hasContent &&
                                 state.value.draftKey(opened) == target.key &&
                                 state.value.entry(opened).pending == null &&
-                                state.value.readingAttachmentSelections.none {
-                                    it.destination(journal) == target.key
-                                }
+                                target.key !in state.value.readingAttachmentKeys.values
                         )
                             restoreCompatibleDraft(opened)
                     }
@@ -181,7 +166,10 @@ internal class ServerDraftSynchronizer(
                         )
                             break
                         val attachments = draft.attachments.mapNotNull { it.reference }
-                        if (attachments.size != draft.attachments.size) {
+                        if (
+                            attachments.size != draft.attachments.size ||
+                                draft.attachments.voiceOverLimit
+                        ) {
                             syncStatus(target.key, ComposerSync.Idle)
                             return@launch
                         }
@@ -206,15 +194,15 @@ internal class ServerDraftSynchronizer(
                         var failures = 0
                         while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
                             try {
-                                if (draft.structuredParts != null || draft.mentions.isNotEmpty())
+                                if (
+                                    draft.structuredParts != null ||
+                                        draft.mentions.isNotEmpty() ||
+                                        draft.hasFeedback ||
+                                        attachments.any { it.voice }
+                                )
                                     connection.service.saveComposerDocument(
                                         target,
-                                        plainDraftDocument(
-                                            draft.text,
-                                            attachments,
-                                            draft.structuredParts,
-                                            draft.mentions,
-                                        ),
+                                        draft.draftDocument(attachments),
                                     )
                                 else if (attachments.isEmpty())
                                     connection.service.saveComposerDraft(target, draft.text)

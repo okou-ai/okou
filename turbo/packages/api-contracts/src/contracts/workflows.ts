@@ -15,6 +15,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { workflowRecapSchema } from "../validators/workflow-recap";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import {
@@ -109,13 +110,9 @@ export const workflowFileMetadataSchema = object({
 
 export const workflowInstructionSchema = string().max(WORKFLOW_FILES_MAX_BYTES);
 
-export const workflowScheduleTypeSchema = zEnum(["cron", "loop", "once"]);
-export type WorkflowScheduleType = zInfer<typeof workflowScheduleTypeSchema>;
+export type WorkflowScheduleType = "cron" | "loop" | "once";
 
-export const workflowAutomationKindSchema = zEnum(["schedule", "event"]);
-export type WorkflowAutomationKind = zInfer<
-  typeof workflowAutomationKindSchema
->;
+export type WorkflowAutomationKind = "schedule" | "event";
 
 export const automationEventTypeSchema = zEnum([
   "chat-run-finished",
@@ -1358,6 +1355,7 @@ export const workflowSummarySchema = object({
 });
 
 export const workflowDetailResponseSchema = workflowSummarySchema.extend({
+  recap: workflowRecapSchema.nullable().optional(),
   createdByUserId: string(),
   updatedByUserId: string(),
   updatedAt: iso.datetime(),
@@ -1392,6 +1390,8 @@ export const workflowAutomationsListResponseSchema = array(
 );
 
 export const workflowCreateRequestSchema = object({
+  recap: workflowRecapSchema.optional(),
+  recapOperationId: uuid().optional(),
   chatThreadId: uuid().optional(),
   name: workflowNameSchema,
   instruction: workflowInstructionSchema.optional(),
@@ -1402,6 +1402,8 @@ export const workflowCreateRequestSchema = object({
 });
 
 export const workflowUpdateRequestSchema = object({
+  recap: workflowRecapSchema.optional(),
+  recapOperationId: uuid().optional(),
   name: workflowNameSchema.optional(),
   instruction: workflowInstructionSchema.nullable().optional(),
   files: workflowFilesSchema.optional(),
@@ -1437,6 +1439,48 @@ export const workflowChatThreadResponseSchema = object({
 const workflowIdParams = object({ workflowId: uuid() });
 
 export const workflowsCollectionContract = c.router({
+  ownedSummaries: {
+    method: "GET",
+    path: "/api/workflows/owned-summaries",
+    headers: authHeadersSchema,
+    query: object({
+      id: uuid().optional(),
+      q: string().trim().max(100).optional(),
+      limit: string()
+        .regex(/^(?:[1-9]|[1-4][0-9]|50)$/u)
+        .optional(),
+      cursor: uuid().optional(),
+    })
+      .strict()
+      .refine(({ id, q, cursor, limit }) => {
+        return !id || (q === undefined && !cursor && !limit);
+      }),
+    responses: {
+      200: object({
+        items: array(
+          object({
+            id: uuid(),
+            title: string(),
+            description: string().nullable(),
+            updatedAt: iso.datetime(),
+            hasRecap: boolean(),
+            recap: object({
+              steps: array(object({ title: string() })),
+              outputs: array(string()),
+            })
+              .nullable()
+              .optional(),
+          }),
+        ),
+        nextCursor: uuid().nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Search summaries owned by the current workspace member",
+  },
   list: {
     method: "GET",
     path: "/api/workflows",

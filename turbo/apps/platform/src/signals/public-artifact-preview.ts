@@ -63,21 +63,6 @@ function storedArtifactPreview(
   };
 }
 
-const downloadStoredArtifact$ = command(
-  async (
-    { set },
-    preview: PublicArtifactPreview["preview"],
-    signal: AbortSignal,
-  ) => {
-    return await set(
-      downloadAttachmentContent$,
-      { filename: preview.filename, url: preview.url },
-      "public",
-      signal,
-    );
-  },
-);
-
 /** One public page owns its preview and cancels actions on close/leave. */
 export function createPublicArtifactPreviewSignals() {
   const current$ = state<PublicArtifactPreview | null>(null);
@@ -144,11 +129,7 @@ export function createPublicArtifactPreviewSignals() {
     const current = get(current$);
     if (current && get(visible$)) {
       const signal = set(resetCopy$, parentSignal);
-      await copyAttachmentLinkToClipboard(
-        current.preview.url,
-        undefined,
-        signal,
-      );
+      await copyAttachmentLinkToClipboard(current.preview.url, signal);
     }
   });
   const download$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
@@ -167,7 +148,12 @@ export function createPublicArtifactPreviewSignals() {
       }),
     });
     const signal = set(resetDownload$, parentSignal);
-    return await set(downloadStoredArtifact$, current.preview, signal);
+    return await set(
+      downloadAttachmentContent$,
+      { filename: current.preview.filename, url: current.preview.url },
+      "public",
+      signal,
+    );
   });
 
   return {

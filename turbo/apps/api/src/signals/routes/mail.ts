@@ -17,21 +17,25 @@ import {
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
-  getMailDraftBatch$,
+  loadOwnedMailDraftBatch$,
+  mailDraftBatchSummary,
   getMailDraft$,
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
+  sendReviewedMailDraft$,
   sendMailDrafts$,
+  reviewMailDraftMember$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -190,14 +194,61 @@ const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const getBatchParams$ = pathParamsOf(mailContract.getBatch);
 const getBatchInner$ = command(async ({ get, set }) => {
   const auth = get(organizationAuthContext$);
-  const batch = await set(getMailDraftBatch$, {
+  const batch = await set(loadOwnedMailDraftBatch$, {
     orgId: auth.orgId,
     userId: auth.userId,
     ...get(getBatchParams$),
   });
   return batch === null
     ? notFound("Mail draft batch not found")
-    : { status: 200 as const, body: batch };
+    : { status: 200 as const, body: mailDraftBatchSummary(batch) };
+});
+
+const reviewBatchParams$ = pathParamsOf(mailContract.reviewBatch);
+const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const batch = await set(loadOwnedMailDraftBatch$, {
+    orgId,
+    userId,
+    ...get(reviewBatchParams$),
+  });
+  signal.throwIfAborted();
+  if (!batch) {
+    return notFound("Mail draft batch not found");
+  }
+  const cancelled = new AbortController();
+  const owner = AbortSignal.any([
+    signal,
+    get(request$).raw.signal,
+    cancelled.signal,
+  ]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      await mapConcurrent(batch.mailDraftIds, 8, async (mailDraftId) => {
+        owner.throwIfAborted();
+        const item = await set(
+          reviewMailDraftMember$,
+          { orgId, userId, batch, mailDraftId },
+          owner,
+        );
+        owner.throwIfAborted();
+        controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
+      });
+      owner.throwIfAborted();
+      controller.close();
+    },
+    cancel() {
+      cancelled.abort();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 });
 
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
@@ -287,6 +338,37 @@ const deleteDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return mutationResponse(result);
   }
   return { status: 204 as const, body: undefined };
+});
+
+const reviewedParams$ = pathParamsOf(mailContract.sendReviewedDraft);
+const reviewedBody$ = bodyResultOf(mailContract.sendReviewedDraft);
+const reviewedSend$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const review = await get(reviewedBody$);
+  signal.throwIfAborted();
+  if (!review.ok) {
+    return review.response;
+  }
+  const result = await set(
+    sendReviewedMailDraft$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(reviewedParams$),
+      review: review.data,
+    },
+    signal,
+  );
+  if (result.kind === "declined") {
+    return { status: 204 as const, body: undefined };
+  }
+  if (result.kind === "approval") {
+    return { status: 202 as const, body: result.approval };
+  }
+  if (result.kind === "blocked") {
+    return badRequestMessage(result.message);
+  }
+  return mutationResponse(result);
 });
 
 const sendDraftParams$ = pathParamsOf(mailContract.sendDraft);
@@ -382,6 +464,10 @@ export const mailRoutes: readonly RouteEntry[] = [
     responseTransforms: mailDraftBatchGetIosTransforms,
   },
   {
+    route: mailContract.reviewBatch,
+    handler: authRoute(mailDraftHumanAuth, reviewBatchInner$),
+  },
+  {
     route: mailContract.getDraft,
     handler: authRoute(mailDraftHumanAuth, getDraftInner$),
     responseTransforms: mailDraftGetIosTransforms,
@@ -393,6 +479,10 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.deleteDraft,
     handler: authRoute(mailDraftHumanAuth, deleteDraftInner$),
+  },
+  {
+    route: mailContract.sendReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedSend$),
   },
   {
     route: mailContract.sendDraft,

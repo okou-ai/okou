@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde_json::Value;
 
+use super::claude::is_subagent_event;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 
 const MAX_TRACKED_MESSAGES: usize = 16;
@@ -160,12 +161,6 @@ impl ClaudeTextPreview {
             stream.push(0, text);
         }
     }
-}
-
-fn is_subagent_event(event: &Value) -> bool {
-    event
-        .get("parent_tool_use_id")
-        .is_some_and(|value| !value.is_null())
 }
 
 fn stream_message_id<'a>(event: &'a Value, inner: &'a Value) -> Option<&'a str> {

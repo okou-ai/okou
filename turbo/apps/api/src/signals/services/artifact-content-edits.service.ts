@@ -1,10 +1,6 @@
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
-import {
-  artifacts,
-  imageArtifacts,
-  presentationArtifacts,
-} from "@okouai/db/schema/artifact";
+import { artifacts } from "@okouai/db/schema/artifact";
 import {
   artifactContentEdits,
   artifactEditorVisits,
@@ -12,7 +8,10 @@ import {
 import { hostedDeployments, hostedSites } from "@okouai/db/schema/hosted-site";
 import { files } from "@okouai/db/schema/file";
 import type { PrepareArtifactEdit } from "@okouai/api-contracts/contracts/artifact-access";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -22,7 +21,11 @@ import {
   canEditArtifact$,
   type ArtifactEditorIdentity,
 } from "./artifact-editor-access";
-import { findActiveArtifactByFileId$ } from "./artifact-file-share-access.service";
+import {
+  findActiveArtifactByFileId$,
+  resolveCatalogFileId$,
+  resolveCatalogSiteId$,
+} from "./artifact-file-share-access.service";
 import {
   allocatePrivateArtifact$,
   privateArtifactRecord$,
@@ -102,7 +105,7 @@ export const recordArtifactEditorVisit$ = command(
 
 const resolveEditableSite$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly kind: "hosted-site" | "presentation";
       readonly entityId: string;
@@ -111,22 +114,16 @@ const resolveEditableSite$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const db = get(db$);
-    let siteId: string | undefined;
-    if (args.kind === "hosted-site") {
-      siteId = args.entityId;
-    } else {
-      const [presentation] = await db
-        .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-        .from(presentationArtifacts)
-        .where(eq(presentationArtifacts.id, args.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      siteId = presentation?.hostedSiteId;
-    }
+    const siteId = await set(
+      resolveCatalogSiteId$,
+      args.kind,
+      args.entityId,
+      signal,
+    );
     if (!siteId) {
       return null;
     }
+    const db = get(db$);
     const [hostedSite] = await db
       .select({
         id: hostedSites.id,
@@ -207,16 +204,7 @@ const editableTarget$ = command(
     }
     const editable = await set(
       canEditArtifact$,
-      {
-        id: a.id,
-        orgId: a.orgId,
-        authorUserId: a.userId,
-        logicalKey: a.logicalKey,
-        visibility: a.visibility,
-        organizationRole: a.organizationRole,
-        publicRole: a.publicRole,
-        deletedAt: a.deletedAt,
-      },
+      { ...a, authorUserId: a.userId },
       identity,
       signal,
     );
@@ -224,18 +212,12 @@ const editableTarget$ = command(
       return null;
     }
     if (a.kind === "file" || a.kind === "image") {
-      let originalId: string | undefined;
-      if (a.kind === "file") {
-        originalId = a.entityId;
-      } else {
-        const [image] = await db
-          .select({ fileId: imageArtifacts.fileId })
-          .from(imageArtifacts)
-          .where(eq(imageArtifacts.id, a.entityId))
-          .limit(1);
-        signal.throwIfAborted();
-        originalId = image?.fileId;
-      }
+      const originalId = await set(
+        resolveCatalogFileId$,
+        a.kind,
+        a.entityId,
+        signal,
+      );
       if (!originalId) {
         return null;
       }
@@ -255,12 +237,7 @@ const editableTarget$ = command(
     }
     const site = await set(
       resolveEditableSite$,
-      {
-        kind: a.kind,
-        entityId: a.entityId,
-        orgId: a.orgId,
-        userId: a.userId,
-      },
+      { ...a, kind: a.kind },
       signal,
     );
     return site
@@ -377,8 +354,10 @@ export const prepareArtifactContentEdit$ = command(
       };
     }
     const { size, sha256 } = input.content;
-    if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-      return badRequestMessage("File is too large");
+    if (size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
+      return badRequestMessage(
+        `File is too large (max ${MAX_SINGLE_PUT_UPLOAD_LABEL})`,
+      );
     }
     await set(recordArtifactEditorVisit$, artifactId, identity, signal);
     const { file } = target;
@@ -389,7 +368,6 @@ export const prepareArtifactContentEdit$ = command(
         userId: file.userId,
         filename: file.filename,
         contentType: file.contentType,
-        size,
         checksumSha256: sha256,
       },
       signal,
@@ -401,7 +379,6 @@ export const prepareArtifactContentEdit$ = command(
         staged.key,
         file.contentType,
         {
-          usePublicEndpoint: true,
           contentLength: size,
           immutableChecksum: headers["x-amz-checksum-sha256"],
         },
@@ -516,14 +493,13 @@ export const commitArtifactContentEdit$ = command(
         )
         .returning({ id: files.id }),
     );
-    const [saved] = await db
+    const saved = await db
       .with(published, completed)
       .update(artifactContentEdits)
       .set({ committedAt: nowDate() })
-      .where(and(editKey, exists(db.select().from(completed))))
-      .returning({ id: artifactContentEdits.id });
+      .where(and(editKey, exists(db.select().from(completed))));
     signal.throwIfAborted();
-    if (saved) {
+    if (saved.rowCount) {
       return success;
     }
     const [receipt] = await db

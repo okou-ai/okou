@@ -39,6 +39,8 @@
 //!    bound to that waiting successor; an undelivered candidate remains owned
 //!    by the caller for cleanup.
 //!    Its Guest operations remain fenced while the VM is still running. The
+//!    finalization owner can still prepare Home if a valid report rejects
+//!    handoff for capacity before the candidate reaches the successor. The
 //!    guarded supplied-policy finalizing component retains failed delivery and
 //!    cancellation for mandatory covered saving without converting it to pool
 //!    inventory. Legacy unguarded disposal abandons unpublished promotion; P4
@@ -73,7 +75,6 @@ use crate::home_image_cache::{HomeImagePromotionContext, HomeImagePromotionIdent
 use crate::home_promotion::abandon_unpublished_home_promotion;
 use crate::idle_reuse_preparation::IdleReusePreparation;
 use crate::resource_budget::BudgetLease;
-use crate::restored_session_identity::RestoredSessionIdentity;
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_types::ids::RunId;
 
@@ -115,8 +116,6 @@ pub struct IdleParkRequestParts {
     pub budget_lease: BudgetLease,
     pub source_ip: String,
     pub storage_fingerprints: StorageFingerprints,
-    pub restored_session_identity: Option<RestoredSessionIdentity>,
-    pub native_generation_run_id: Option<RunId>,
     pub guest_timezone_intent: GuestTimezoneIntent,
     pub home_image_size_bytes: u64,
     pub home_promotion: Option<HomeImagePromotionContext>,
@@ -191,11 +190,10 @@ pub struct IdleParkNonReusable {
 /// the finalization caller receives the sandbox, factory, lease, and any
 /// still-publishable promotion. `Parked` means physical parking succeeded but
 /// post-park reuse validation rejected the candidate; its parked destroy path
-/// must be used instead. `RunningHandoff` preserves the distinct fenced-running
-/// ownership and must be destroyed without parked home promotion.
-/// `RunningTerminal` retains a never-paused sandbox and its full active lease
-/// after local admission closes; finish Guest readiness before optional Home
-/// preparation and finalized cleanup.
+/// must be used instead. A running handoff with invalid preparation evidence
+/// must be destroyed without promotion. A valid capacity rejection or closed
+/// local admission leaves a never-paused `RunningTerminal` sandbox with its
+/// full active lease. Finish Guest readiness before optional Home preparation.
 #[must_use = "idle park failures must be explicitly destroyed or otherwise handled"]
 pub struct IdleParkFailure {
     ownership: IdleParkFailureOwnership,
@@ -248,10 +246,14 @@ pub struct IdleParkActiveParts {
 /// are converted to a rollback destroy job.
 #[must_use = "idle park failure parts must be logged and cleaned up"]
 pub enum IdleParkFailureParts {
-    /// Local idle admission closed before pause. The VM remains running and
-    /// fenced, with its full active budget. Finish terminal readiness before
-    /// optional Home preparation; never admit it to idle or successor reuse.
-    RunningTerminal { active: IdleParkActiveParts },
+    /// Admission closed before pause or a running handoff lacked capacity.
+    /// Finish terminal readiness under the full active budget before optional
+    /// Home preparation. Never admit this VM to idle or successor reuse.
+    RunningTerminal {
+        active: IdleParkActiveParts,
+        reason: &'static str,
+        error: String,
+    },
     /// Park was not proven successful, or the transition state is uncertain.
     Active {
         active: IdleParkActiveParts,
@@ -265,13 +267,11 @@ pub enum IdleParkFailureParts {
         error: String,
         expected_capacity_rejection: bool,
     },
-    /// Running takeover succeeded, but preparation validation rejected reuse.
-    /// This candidate must be destroyed without parked home promotion.
+    /// A running handoff failed preparation itself. Destroy without promotion.
     RunningHandoff {
         candidate: Box<ImmediateHandoffCandidate>,
         reason: &'static str,
         error: String,
-        expected_capacity_rejection: bool,
     },
 }
 
@@ -359,8 +359,6 @@ impl IdleParkRequest {
             budget_lease,
             source_ip,
             storage_fingerprints,
-            restored_session_identity,
-            native_generation_run_id,
             guest_timezone_intent,
             home_image_size_bytes,
             home_promotion,
@@ -376,8 +374,6 @@ impl IdleParkRequest {
             device_rate_limits,
             source_ip,
             storage_fingerprints,
-            restored_session_identity,
-            native_generation_run_id,
             guest_timezone_intent,
             last_completed_at: None,
         };
@@ -435,12 +431,6 @@ async fn park_idle_transition(
         factory,
         home_promotion,
     } = resources;
-    let retained_runtime_dir = metadata
-        .restored_session_identity
-        .as_ref()
-        .and_then(RestoredSessionIdentity::final_metadata_verification)
-        .map(|verification| verification.runtime_dir.to_owned());
-
     if let Some(promotion) = home_promotion.as_ref()
         && let Err(mismatch) = metadata
             .reuse_key()
@@ -482,7 +472,7 @@ async fn park_idle_transition(
         sandbox.id(),
         operation_run_id,
         current_runtime_run_id,
-        retained_runtime_dir.as_deref(),
+        None,
     ) {
         Ok(preparation) => preparation,
         Err(error) => {
@@ -595,6 +585,14 @@ async fn park_idle_transition(
                         IdleParkCandidate::Ordinary(candidate) => {
                             IdleParkFailureOwnership::Parked {
                                 rejected: Box::new(candidate.into_rejected()),
+                            }
+                        }
+                        // The Guest completed cleanup but cannot serve another Run.
+                        // We still own the running VM and its full active lease.
+                        IdleParkCandidate::Immediate(candidate) if expected_capacity_rejection => {
+                            IdleParkFailureOwnership::RunningTerminal {
+                                resources: Box::new(candidate.resources),
+                                budget_lease: candidate.budget_lease,
                             }
                         }
                         IdleParkCandidate::Immediate(candidate) => {
@@ -867,6 +865,8 @@ impl IdleParkFailure {
                     home_promotion,
                 } = *resources;
                 IdleParkFailureParts::RunningTerminal {
+                    reason,
+                    error,
                     active: IdleParkActiveParts {
                         sandbox,
                         factory,
@@ -906,7 +906,6 @@ impl IdleParkFailure {
                     candidate,
                     reason,
                     error,
-                    expected_capacity_rejection,
                 }
             }
         }
@@ -914,11 +913,6 @@ impl IdleParkFailure {
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn into_error(self) -> String {
-        match self.into_parts() {
-            IdleParkFailureParts::Active { error, .. }
-            | IdleParkFailureParts::Parked { error, .. }
-            | IdleParkFailureParts::RunningHandoff { error, .. } => error,
-            IdleParkFailureParts::RunningTerminal { .. } => "local idle admission closed".into(),
-        }
+        self.error
     }
 }

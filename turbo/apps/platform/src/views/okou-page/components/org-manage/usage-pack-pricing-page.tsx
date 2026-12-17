@@ -1,11 +1,20 @@
-import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
+import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
+import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { computersEnabled$ } from "../../../../signals/computers.ts";
+import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
+  buttonVariants,
   Dialog,
   DialogClose,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Skeleton,
   Select,
   SelectContent,
   SelectItem,
@@ -26,12 +35,11 @@ import type {
   UsagePackMigrationConfiguration,
   UsagePackMigrationStateResponse,
   UsagePackSubscriptionChangePreviewResponse,
-  UsagePackMigrationPreviewResponse,
-  UsagePackMigrationRevisionPreviewResponse,
 } from "@okouai/api-contracts/contracts/billing";
 import {
   useGet,
   useLastLoadable,
+  useLastResolved,
   useLoadable,
   useLoadableState,
   useSet,
@@ -41,6 +49,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
+import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -53,18 +62,17 @@ import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   closeUsagePackSubscriptionChangePreview$,
   confirmUsagePackSubscriptionChange$,
+  planChangePromotionEditor$,
   previewUsagePackSubscriptionChange$,
-  previewUsagePackMigrationRevision$,
   previewUsagePackMigration$,
   startUsagePackCheckout$,
   type BillingTier,
+  billingStatusAsync$,
   memberUsagePackOptionsAsync$,
+  usagePackCatalogResponse$,
   usagePackManagementAsync$,
 } from "../../../../signals/okou-page/billing.ts";
-import {
-  confirmBillingMigration$,
-  confirmBillingMigrationRevision$,
-} from "../../../../signals/okou-page/settings/billing-plan-actions.ts";
+import { confirmBillingMigration$ } from "../../../../signals/okou-page/settings/billing-plan-actions.ts";
 import {
   orgMembers$,
   orgPendingInvitations$,
@@ -81,16 +89,19 @@ import {
   usagePackSubscriptionChangePreview$,
   usagePackPricingPageRef$,
   closeUsagePackMigrationPreview$,
-  closeUsagePackMigrationRevisionPreview$,
   usagePackMigrationPreview$,
-  usagePackMigrationRevisionPreview$,
   type MemberUsageSelection,
   type MemberUsagePackOption,
+  type UsagePackMigrationPreviewState,
   type UsagePackPlanTier,
   type UsagePackUsd,
 } from "../../../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { planProImg, planTeamImg } from "../../platform-assets.ts";
+import {
+  planEnterpriseImg,
+  planProImg,
+  planTeamImg,
+} from "../../platform-assets.ts";
 import {
   parseUsagePackOption,
   usagePackOptionLabel,
@@ -98,10 +109,10 @@ import {
 } from "./usage-pack-options.ts";
 
 interface UsagePackPlan {
+  readonly slots: number;
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly image: string;
-  readonly popular: boolean;
 }
 
 interface MemberDisplay {
@@ -128,26 +139,36 @@ type PlanSelectionAction =
   | "unavailable"
   | "upgrade";
 
-const USAGE_PACK_PLANS = [
-  {
-    tier: "pro",
-    basePriceUsd: 0,
-    image: planProImg,
-    popular: true,
-  },
-  {
-    tier: "team",
-    basePriceUsd: 160,
-    image: planTeamImg,
-    popular: false,
-  },
-] as const satisfies readonly UsagePackPlan[];
+function useUsagePackPlans() {
+  const billing = useLastResolved(billingStatusAsync$);
+  const catalog = useLoadable(usagePackCatalogResponse$);
+  // Older API deployments do not expose the Team fee yet.
+  const teamBasePriceUsd =
+    catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : undefined;
+  return [
+    {
+      tier: "pro",
+      slots: billing?.proPlanConcurrencyLimit ?? 3,
+      basePriceUsd: 0,
+      image: planProImg,
+    },
+    {
+      tier: "team",
+      slots: 10,
+      basePriceUsd: teamBasePriceUsd ?? 160,
+      image: planTeamImg,
+    },
+  ] as const satisfies readonly UsagePackPlan[];
+}
 
 const USAGE_PACK_DOWNGRADE_NOTICE_CLASS =
   "border border-yellow-200/70 bg-yellow-50/70 text-yellow-800 dark:border-yellow-400/20 dark:bg-yellow-400/10 dark:text-yellow-200";
 
-function usagePackPlan(tier: UsagePackPlanTier): UsagePackPlan {
-  return tier === "pro" ? USAGE_PACK_PLANS[0] : USAGE_PACK_PLANS[1];
+function usagePackPlan(
+  plans: ReturnType<typeof useUsagePackPlans>,
+  tier: UsagePackPlanTier,
+): UsagePackPlan {
+  return tier === "pro" ? plans[0] : plans[1];
 }
 
 function canCheckoutUsagePackPlan(
@@ -181,25 +202,16 @@ function usagePackPlanAction(
   if (managedTier === "team" && targetTier === "pro") {
     return "downgrade";
   }
-  if (
-    currentTier === targetTier &&
-    canCheckoutUsagePackPlan(
-      checkoutAllowed,
-      grantedPlanCheckoutAllowed,
-      currentTier,
-      targetTier,
-    )
-  ) {
-    return "manage";
-  }
-  return canCheckoutUsagePackPlan(
+  const canCheckout = canCheckoutUsagePackPlan(
     checkoutAllowed,
     grantedPlanCheckoutAllowed,
     currentTier,
     targetTier,
-  )
-    ? "select"
-    : "disabled";
+  );
+  if (currentTier === targetTier && canCheckout) {
+    return "manage";
+  }
+  return canCheckout ? "select" : "disabled";
 }
 
 function planName(tier: UsagePackPlanTier): string {
@@ -210,10 +222,6 @@ function planName(tier: UsagePackPlanTier): string {
     : i18n.t(($) => {
         return $.billing.plans.team.name;
       });
-}
-
-function planConcurrentSlots(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 3 : 10;
 }
 
 /* Both caps are printed. ORG_PLAN_ENTITLEMENT_TIER_VALUES gives Pro and Team
@@ -283,20 +291,13 @@ interface MemberUsageTotals {
   readonly totalUsd: number;
 }
 
-function memberUsageTotals(
-  members: readonly MemberDisplay[],
-  selections: Readonly<Record<string, MemberUsageSelection>>,
+function sumUsagePackTotals(
+  usages: readonly MemberUsageSelection[],
   catalog: readonly MemberUsagePackOption[],
-  defaultUsage: MemberUsageSelection,
 ): MemberUsageTotals {
-  return members.reduce<MemberUsageTotals>(
-    (totals, member) => {
-      const selection = memberUsageSelection(
-        selections,
-        member.id,
-        defaultUsage,
-      );
-      const item = usagePackCatalogItem(catalog, selection);
+  return usages.reduce<MemberUsageTotals>(
+    (totals, usage) => {
+      const item = usagePackCatalogItem(catalog, usage);
       return {
         bonusCredits: totals.bonusCredits + item.bonusCredits,
         totalCredits: totals.totalCredits + item.totalCredits,
@@ -304,6 +305,20 @@ function memberUsageTotals(
       };
     },
     { bonusCredits: 0, totalCredits: 0, totalUsd: 0 },
+  );
+}
+
+function memberUsageTotals(
+  members: readonly MemberDisplay[],
+  selections: Readonly<Record<string, MemberUsageSelection>>,
+  catalog: readonly MemberUsagePackOption[],
+  defaultUsage: MemberUsageSelection,
+): MemberUsageTotals {
+  return sumUsagePackTotals(
+    members.map((member) => {
+      return memberUsageSelection(selections, member.id, defaultUsage);
+    }),
+    catalog,
   );
 }
 
@@ -314,23 +329,6 @@ function migrationConfigurationSelections(
     configuration.memberUsagePacks.map((selection) => {
       return [selection.memberId, selection.usagePackUsd] as const;
     }),
-  );
-}
-
-function migrationConfigurationTotals(
-  configuration: UsagePackMigrationConfiguration,
-  catalog: readonly MemberUsagePackOption[],
-): MemberUsageTotals {
-  return configuration.memberUsagePacks.reduce<MemberUsageTotals>(
-    (totals, selection) => {
-      const item = usagePackCatalogItem(catalog, selection.usagePackUsd);
-      return {
-        bonusCredits: totals.bonusCredits + item.bonusCredits,
-        totalCredits: totals.totalCredits + item.totalCredits,
-        totalUsd: totals.totalUsd + item.priceUsd,
-      };
-    },
-    { bonusCredits: 0, totalCredits: 0, totalUsd: 0 },
   );
 }
 
@@ -356,30 +354,6 @@ function migrationConfigurationChanged(
   return paidRequested.some((selection) => {
     return currentByMember.get(selection.memberId) !== selection.usagePackUsd;
   });
-}
-
-function managedMemberUsageTotals(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-  catalog: readonly MemberUsagePackOption[],
-): MemberUsageTotals {
-  const allocations = members
-    ? managedAllocationsForMembers(management, members)
-    : management.allocations;
-  return allocations.reduce<MemberUsageTotals>(
-    (totals, allocation) => {
-      const item = usagePackCatalogItem(
-        catalog,
-        managedUsagePackSelection(allocation),
-      );
-      return {
-        bonusCredits: totals.bonusCredits + item.bonusCredits,
-        totalCredits: totals.totalCredits + item.totalCredits,
-        totalUsd: totals.totalUsd + item.priceUsd,
-      };
-    },
-    { bonusCredits: 0, totalCredits: 0, totalUsd: 0 },
-  );
 }
 
 function checkoutMemberUsagePacks(
@@ -630,36 +604,32 @@ function MemberUsageRow({
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
   const labelFormats = { number: numberFormat, usdWhole: usdWholeFormat };
-  const downgradeSummary = downgrade
-    ? downgrade.effectiveAt
-      ? i18n.t(
-          ($) => {
-            return $.billing.plans.usagePacks.management.downgradesToDate;
-          },
-          {
-            package:
-              downgrade.targetUsagePackUsd === 0
-                ? i18n.t(($) => {
-                    return $.billing.plans.usagePacks.noPackage;
-                  })
-                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-            date: dateFormat.format(new Date(downgrade.effectiveAt)),
-          },
-        )
-      : i18n.t(
-          ($) => {
-            return $.billing.plans.usagePacks.management.downgradesToPeriod;
-          },
-          {
-            package:
-              downgrade.targetUsagePackUsd === 0
-                ? i18n.t(($) => {
-                    return $.billing.plans.usagePacks.noPackage;
-                  })
-                : usdWholeFormat.format(downgrade.targetUsagePackUsd),
-          },
-        )
+  const downgradePackage = downgrade
+    ? downgrade.targetUsagePackUsd === 0
+      ? i18n.t(($) => {
+          return $.billing.plans.usagePacks.noPackage;
+        })
+      : usdWholeFormat.format(downgrade.targetUsagePackUsd)
     : null;
+  const downgradeSummary =
+    downgrade && downgradePackage
+      ? downgrade.effectiveAt
+        ? i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.management.downgradesToDate;
+            },
+            {
+              package: downgradePackage,
+              date: dateFormat.format(new Date(downgrade.effectiveAt)),
+            },
+          )
+        : i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.management.downgradesToPeriod;
+            },
+            { package: downgradePackage },
+          )
+      : null;
   return (
     <div className={LEDGER_ROW}>
       <MemberIdentity member={member} />
@@ -722,16 +692,6 @@ function MemberUsageRow({
   );
 }
 
-function pendingMemberUsagePack(
-  management: UsagePackManagementResponse | null,
-  member: MemberDisplay,
-): UsagePackUsd | null {
-  if (management === null || !member.isPending) {
-    return null;
-  }
-  return member.usagePackUsd ?? null;
-}
-
 function memberUsageDowngrade(
   allocation: UsagePackManagementResponse["allocations"][number] | undefined,
   selection: MemberUsageSelection,
@@ -757,13 +717,47 @@ function memberUsageDowngrade(
     : null;
 }
 
+function MemberLedgerSkeleton({
+  plan,
+  rows = 1,
+}: {
+  readonly plan?: UsagePackPlan;
+  readonly rows?: number;
+}) {
+  return (
+    <div role="status" aria-busy="true">
+      {plan ? (
+        <LedgerPlanRow plan={plan} />
+      ) : (
+        <Skeleton className="my-3 h-10 w-full" />
+      )}
+      {Array.from({ length: Math.max(1, rows) }, (_, index) => {
+        return (
+          <div key={index} className={`${LEDGER_ROW} ${LEDGER_RULE}`}>
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-full" />
+              <Skeleton className="h-4 w-28" />
+            </div>
+            <Skeleton className="col-span-2 row-start-2 h-10 md:col-span-1 md:row-auto" />
+            <Skeleton className="h-5 w-16 justify-self-end" />
+          </div>
+        );
+      })}
+      <div className={`${LEDGER_ROW} border-t border-border`}>
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="col-span-2 row-start-2 h-4 w-32 md:col-span-1 md:row-auto" />
+        <Skeleton className="h-7 w-20 justify-self-end" />
+      </div>
+    </div>
+  );
+}
+
 function MemberUsageConfiguration({
   catalog,
   comparisonRows,
   defaultUsage,
   management,
   members,
-  onSelectionChange,
   pendingMembers = [],
   plan,
   totals,
@@ -773,7 +767,6 @@ function MemberUsageConfiguration({
   readonly defaultUsage: MemberUsageSelection;
   readonly management: UsagePackManagementResponse | null;
   readonly members: readonly MemberDisplay[] | undefined;
-  readonly onSelectionChange?: () => void;
   readonly pendingMembers?: readonly MemberDisplay[];
   readonly plan: UsagePackPlan;
   readonly totals: MemberUsageTotals;
@@ -782,31 +775,37 @@ function MemberUsageConfiguration({
   const setSelection = useSet(setMemberUsageSelection$);
 
   if (!members) {
-    return <div className="h-36 animate-pulse rounded-xl bg-muted/40" />;
+    return (
+      <MemberLedgerSkeleton plan={plan} rows={management?.allocations.length} />
+    );
   }
-  const memberUsageLabel = i18n.t(($) => {
-    return $.billing.plans.usagePacks.memberUsage;
-  });
+  const allocationByMember = new Map(
+    management?.allocations.map((allocation) => {
+      return [allocation.memberId, allocation] as const;
+    }),
+  );
   const displayedMembers = [...members, ...pendingMembers];
 
   return (
     <section
       role="group"
-      aria-label={memberUsageLabel}
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.memberUsage;
+      })}
       className="flex flex-col"
     >
       <LedgerPlanRow plan={plan} />
 
       {displayedMembers.map((member) => {
-        const pendingUsagePack = pendingMemberUsagePack(management, member);
+        const pendingUsagePack =
+          management !== null && member.isPending
+            ? (member.usagePackUsd ?? null)
+            : null;
         const selection =
           pendingUsagePack ??
           memberUsageSelection(selections, member.id, defaultUsage);
-        const allocation = management?.allocations.find((candidate) => {
-          return candidate.memberId === member.id;
-        });
         const downgrade = memberUsageDowngrade(
-          allocation,
+          allocationByMember.get(member.id),
           selection,
           management?.currentPeriodEnd ?? null,
         );
@@ -819,11 +818,9 @@ function MemberUsageConfiguration({
               member={member}
               selection={selection}
               onSelect={(usage) => {
-                if (usage === selection) {
-                  return;
+                if (usage !== selection) {
+                  setSelection({ memberId: member.id, usage });
                 }
-                setSelection({ memberId: member.id, usage });
-                onSelectionChange?.();
               }}
             />
           </div>
@@ -848,6 +845,10 @@ const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
 /* One price, expressed as a floor. A workspace pays the plan plus at least one
    paid package, and paid packages run from $20 to $200. The figure carries the
    credits the lowest package buys; the line under it shows the package range. */
+// Reserve two lines for the capacity summary in the shared desktop price row.
+const PLAN_PRICE_CLASS =
+  "-mx-6 mt-4 flex flex-col sm:min-h-[134px] border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4";
+
 function PlanPrice({
   tier,
   basePriceUsd,
@@ -874,7 +875,7 @@ function PlanPrice({
   const usdWholeFormat = useGet(usdWholeFormat$);
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="-mx-6 mt-4 flex flex-col border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
+    <div className={PLAN_PRICE_CLASS}>
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
@@ -945,20 +946,26 @@ function PlanPrice({
 /* Team also highlights inherited collaboration capabilities. Its label avoids
    presenting shared workflows, member management, or permissions as exclusive. */
 function planHighlights(
-  tier: UsagePackPlanTier,
+  computers: boolean,
+  plan: UsagePackPlan,
   numberFormat: Intl.NumberFormat,
 ): readonly string[] {
-  const slots = numberFormat.format(planConcurrentSlots(tier));
+  const slots = numberFormat.format(plan.slots);
+  const { tier } = plan;
   if (tier === "team") {
     return [
       i18n.t(
         ($) => {
-          return $.billing.plans.highlights.teamCloudComputers;
+          return computers
+            ? $.computers.plan
+            : $.billing.plans.highlights.teamCloudComputers;
         },
         { slots },
       ),
       i18n.t(($) => {
-        return $.billing.plans.highlights.addOnConcurrency;
+        return computers
+          ? $.computers.increase
+          : $.billing.plans.highlights.addOnConcurrency;
       }),
       i18n.t(($) => {
         return $.billing.plans.highlights.sharedWorkflows;
@@ -980,7 +987,9 @@ function planHighlights(
   return [
     i18n.t(
       ($) => {
-        return $.billing.plans.highlights.cloudComputers;
+        return computers
+          ? $.computers.plan
+          : $.billing.plans.highlights.cloudComputers;
       },
       { slots },
     ),
@@ -1008,21 +1017,16 @@ function planHighlights(
   ];
 }
 
-function planDetails(
-  tier: UsagePackPlanTier,
-  numberFormat: Intl.NumberFormat,
-): string {
-  const limits = {
-    minutes: numberFormat.format(planVoiceMinutes(tier)),
-    requests: numberFormat.format(planVoiceRequests(tier)),
-  };
-  return tier === "pro"
-    ? i18n.t(($) => {
-        return $.billing.plans.highlights.proDetails;
-      }, limits)
-    : i18n.t(($) => {
-        return $.billing.plans.highlights.voiceInput;
-      }, limits);
+function teamVoiceDetails(numberFormat: Intl.NumberFormat): string {
+  return i18n.t(
+    ($) => {
+      return $.billing.plans.highlights.voiceInput;
+    },
+    {
+      minutes: numberFormat.format(planVoiceMinutes("team")),
+      requests: numberFormat.format(planVoiceRequests("team")),
+    },
+  );
 }
 
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
@@ -1038,15 +1042,52 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
-function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
+function PlanHighlights({
+  plan,
+  security,
+}: {
+  readonly plan: UsagePackPlan;
+  readonly security: boolean;
+}) {
+  const switches = useLoadable(featureSwitches$);
+  const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
+  const { tier } = plan;
+  const highlights = [
+    ...planHighlights(computers, plan, numberFormat),
+    ...(tier === "team"
+      ? [
+          teamVoiceDetails(numberFormat),
+          i18n.t(($) => {
+            return $.billing.plans.highlights.teamCompliance;
+          }),
+        ]
+      : []),
+  ];
+  if (security && tier === "team") {
+    if (
+      switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.ComputerAccessLimit]
+    ) {
+      highlights.unshift(
+        i18n.t(($) => {
+          return $.settings.workspace.security.computerLimit;
+        }),
+      );
+    }
+    highlights.unshift(
+      i18n.t(($) => {
+        return $.settings.workspace.security.title;
+      }),
+    );
+  }
   return (
     <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {planHighlights(tier, numberFormat).map((item) => {
+        {highlights.map((item) => {
           return (
             <li
               key={item}
@@ -1062,32 +1103,24 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
           );
         })}
       </ul>
-      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        {planDetails(tier, numberFormat)}
-      </p>
-      {tier === "team" && (
-        <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.highlights.teamCompliance;
-          })}
-        </p>
-      )}
     </div>
   );
 }
 
 function PlanSelectionCard({
   action,
-  busy,
   catalog,
-  divided,
+  enterpriseLayout = false,
+  primary,
+  security,
   onAction,
   plan,
 }: {
-  readonly action: PlanSelectionAction;
-  readonly busy: boolean;
-  readonly catalog: readonly MemberUsagePackOption[];
-  readonly divided: boolean;
+  readonly action: PlanSelectionAction | "loading";
+  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly enterpriseLayout?: boolean;
+  readonly primary: boolean;
+  readonly security: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1127,11 +1160,16 @@ function PlanSelectionCard({
         },
         { plan: name },
       )}
-      className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
-        divided
-          ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
-          : ""
-      }`}
+      className={cn(
+        "flex flex-col p-6",
+        enterpriseLayout
+          ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
+          : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
+        !primary &&
+          (enterpriseLayout
+            ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
+            : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
+      )}
     >
       <div className="flex items-center gap-2.5">
         <img
@@ -1148,25 +1186,37 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      <PlanPrice
-        tier={plan.tier}
-        basePriceUsd={plan.basePriceUsd}
-        catalog={catalog}
-      />
+      {catalog ? (
+        <PlanPrice
+          tier={plan.tier}
+          basePriceUsd={plan.basePriceUsd}
+          catalog={catalog}
+        />
+      ) : (
+        <div className={PLAN_PRICE_CLASS}>
+          <Skeleton className="h-[30px] w-2/3" />
+          <Skeleton className="my-2 h-4 w-full" />
+          <Skeleton className="mt-auto h-5 w-3/4" />
+        </div>
+      )}
 
-      <PlanHighlights tier={plan.tier} />
+      <PlanHighlights plan={plan} security={security} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
-        <Button
-          type="button"
-          variant={plan.popular ? "default" : "outline"}
-          className="h-10 w-full text-sm font-medium"
-          disabled={action === "disabled" || action === "unavailable" || busy}
-          onClick={onAction}
-        >
-          {actionLabel}
-        </Button>
+        {action === "loading" ? (
+          <Skeleton className="h-10 w-full" />
+        ) : (
+          <Button
+            type="button"
+            variant={primary ? "default" : "outline"}
+            className="h-10 w-full text-sm font-medium"
+            disabled={action === "disabled" || action === "unavailable"}
+            onClick={onAction}
+          >
+            {actionLabel}
+          </Button>
+        )}
       </div>
     </article>
   );
@@ -1272,6 +1322,9 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseEnabled =
+    features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
     <Dialog
       open={open}
@@ -1285,7 +1338,7 @@ export function BillingPricingDialog({
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
-        maxWidth={860}
+        maxWidth={enterpriseEnabled ? 1120 : 860}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
@@ -1308,7 +1361,7 @@ export function PricingStepContent({
 } & (
   | {
       readonly step: PricingStep;
-      readonly total: PricingStepTotal;
+      readonly total: PricingStepTotal | null;
       readonly title?: string;
     }
   | {
@@ -1337,7 +1390,11 @@ export function PricingStepContent({
         </DialogTitle>
         {step !== undefined && (
           <div className={cn("min-w-0", !onBack && "col-span-2")}>
-            <PricingStepIndicator current={step} total={total} />
+            {total === null ? (
+              <Skeleton className="h-5 w-20" />
+            ) : (
+              <PricingStepIndicator current={step} total={total} />
+            )}
           </div>
         )}
         <DialogClose
@@ -1359,7 +1416,7 @@ export function PricingStepContent({
         className={cn(
           "flex flex-none flex-col",
           !flush && "px-5 pt-5",
-          step === 2 && "pt-0 md:pt-5",
+          step === 2 && "min-h-96 pt-0 md:pt-5",
         )}
       >
         {children}
@@ -1368,57 +1425,37 @@ export function PricingStepContent({
   );
 }
 
-function OrderSummary({
-  checkoutDisabled,
-  checkoutError,
-  checkoutLoading,
-  checkoutRequirement,
-  configuresGrantedPlan,
-  onCheckout,
-  plan,
+function StepActionBar({
+  buttonLabel,
+  disabled,
+  error,
+  notice,
+  onAction,
+  requirement,
 }: {
-  readonly checkoutDisabled: boolean;
-  readonly checkoutError: string | null;
-  readonly checkoutLoading: boolean;
-  readonly checkoutRequirement: string | null;
-  readonly configuresGrantedPlan: boolean;
-  readonly onCheckout: (event: MouseEvent<HTMLButtonElement>) => void;
-  readonly plan: UsagePackPlan;
+  readonly buttonLabel: string;
+  readonly disabled: boolean;
+  readonly error?: string | null;
+  readonly notice?: ReactNode;
+  readonly onAction: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly requirement?: string | null;
 }) {
   return (
-    <section
-      aria-label={i18n.t(($) => {
-        return $.billing.plans.usagePacks.orderSummary;
-      })}
-      className={STEP_ACTION_BAR}
-    >
-      {checkoutRequirement && (
-        <p className="text-sm text-muted-foreground">{checkoutRequirement}</p>
+    <div className={notice ? STEP_ACTION_BAR_WITH_NOTICE : STEP_ACTION_BAR}>
+      {notice}
+      {requirement && (
+        <p className="text-sm text-muted-foreground">{requirement}</p>
       )}
-      {checkoutError && (
-        <p className="text-sm text-destructive">{checkoutError}</p>
-      )}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       <Button
+        type="button"
         className="h-10 w-full text-sm font-medium"
-        disabled={checkoutDisabled || checkoutLoading}
-        onClick={onCheckout}
+        disabled={disabled}
+        onClick={onAction}
       >
-        {checkoutLoading
-          ? i18n.t(($) => {
-              return $.billing.common.redirecting;
-            })
-          : configuresGrantedPlan
-            ? i18n.t(($) => {
-                return $.billing.plans.usagePacks.configurePackages;
-              })
-            : i18n.t(
-                ($) => {
-                  return $.billing.plans.upgradeTo;
-                },
-                { plan: planName(plan.tier) },
-              )}
+        {buttonLabel}
       </Button>
-    </section>
+    </div>
   );
 }
 
@@ -1447,38 +1484,183 @@ function CheckoutOrderSummary({
     selections,
     defaultUsage,
   );
+  const buttonLabel = checkoutLoading
+    ? i18n.t(($) => {
+        return $.billing.common.redirecting;
+      })
+    : configuresGrantedPlan
+      ? i18n.t(($) => {
+          return $.billing.plans.usagePacks.configurePackages;
+        })
+      : i18n.t(
+          ($) => {
+            return $.billing.plans.upgradeTo;
+          },
+          { plan: planName(plan.tier) },
+        );
 
   return (
-    <OrderSummary
-      checkoutDisabled={!members || !hasPaidUsagePack}
-      checkoutError={checkoutError}
-      checkoutLoading={checkoutLoading}
-      checkoutRequirement={
-        members && !hasPaidUsagePack
-          ? i18n.t(($) => {
-              return $.billing.plans.usagePacks.paidPackageRequired;
-            })
-          : null
-      }
-      configuresGrantedPlan={configuresGrantedPlan}
-      onCheckout={(event) => {
-        if (!memberUsagePacks || !hasPaidUsagePack) {
-          return;
+    <section
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.orderSummary;
+      })}
+    >
+      <StepActionBar
+        buttonLabel={buttonLabel}
+        disabled={!members || !hasPaidUsagePack || checkoutLoading}
+        error={checkoutError}
+        requirement={
+          members && !hasPaidUsagePack
+            ? i18n.t(($) => {
+                return $.billing.plans.usagePacks.paidPackageRequired;
+              })
+            : null
         }
-        detach(
-          checkout(
-            {
-              tier: plan.tier,
-              memberUsagePacks,
+        onAction={(event) => {
+          if (!memberUsagePacks || !hasPaidUsagePack) {
+            return;
+          }
+          detach(
+            checkout(
+              { tier: plan.tier, memberUsagePacks },
+              event.metaKey || event.ctrlKey,
+              pageSignal,
+            ),
+            Reason.DomCallback,
+          );
+        }}
+      />
+    </section>
+  );
+}
+
+function EnterprisePlanCard() {
+  const { t, i18n } = useTranslation();
+  const name = t(($) => {
+    return $.billing.plans.enterprise.name;
+  });
+  const highlights = [
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.customScale;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.ssoRbacMfa;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.granularAccessControl;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.auditLogsZdr;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.privateHosting;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.frontierModelManagement;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.bringOwnLlm;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.dedicatedSupport;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.compliance;
+    }),
+  ];
+  return (
+    <article
+      aria-label={t(
+        ($) => {
+          return $.billing.plans.namedPlan;
+        },
+        { plan: name },
+      )}
+      className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
+    >
+      <div className="flex items-center gap-2.5">
+        <img
+          src={planEnterpriseImg}
+          alt=""
+          loading="lazy"
+          className="h-9 w-9 shrink-0 object-contain"
+        />
+        <h3 className="text-2xl font-medium leading-tight text-foreground">
+          {name}
+        </h3>
+      </div>
+      <p className="mt-2 min-h-[21px] text-sm leading-normal text-muted-foreground">
+        {t(($) => {
+          return $.billing.plans.enterprise.description;
+        })}
+      </p>
+
+      <div className={PLAN_PRICE_CLASS}>
+        <p className="text-2xl font-medium leading-tight text-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.price;
+          })}
+        </p>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.priceSummary;
+          })}
+        </p>
+        <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.billingSummary;
+          })}
+        </p>
+      </div>
+
+      <div className="mt-5">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t(
+            ($) => {
+              return $.billing.plans.enterprise.everythingInTeam;
             },
-            event.metaKey || event.ctrlKey,
-            pageSignal,
-          ),
-          Reason.DomCallback,
-        );
-      }}
-      plan={plan}
-    />
+            { plan: planName("team") },
+          )}
+        </p>
+        <ul className="mt-3 flex flex-col gap-2">
+          {highlights.map((item) => {
+            return (
+              <li
+                key={item}
+                className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
+              >
+                <Check
+                  size={15}
+                  aria-hidden
+                  className="mt-px shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0">{item}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="mt-auto pt-6">
+        <a
+          href={publicSiteUrl(
+            i18n.resolvedLanguage ?? i18n.language,
+            "support",
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "h-10 w-full text-sm font-medium",
+          )}
+        >
+          {t(($) => {
+            return $.billing.plans.enterprise.contactSales;
+          })}
+          <ArrowUpRight aria-hidden className="size-4" />
+        </a>
+      </div>
+    </article>
   );
 }
 
@@ -1486,39 +1668,60 @@ function PlanSelectionStep({
   catalog,
   onAction,
   resolveAction,
+  showEnterprise = false,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[];
-  readonly onAction: (
+  readonly showEnterprise?: boolean;
+  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly onAction?: (
     plan: UsagePackPlanTier,
     action: PlanSelectionAction,
   ) => void;
-  readonly resolveAction: (
+  readonly resolveAction?: (
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
+  const security =
+    useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
+  const [pro, team] = useUsagePackPlans();
+  const plans = security ? [team, pro] : [pro, team];
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseVisible =
+    showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
-    /* No panel border inside the dialog frame -- the only rule between the two
-       plans is the hairline the second column carries, and it runs the full
-       height of the body so the frame reads as two columns, not two cards.
+    /* No panel border inside the dialog frame -- the only rule between the
+       plans is the hairline each following column carries, and it runs the full
+       height of the body so the frame reads as columns, not nested cards.
        Shared rows align the price bands and benefits without placeholder copy. */
-    <div className="flex flex-col">
-      <div className="grid grid-cols-1 sm:grid-cols-2">
-        {USAGE_PACK_PLANS.map((plan, index) => {
-          const action = resolveAction(plan.tier);
+    <div className="flex flex-col" aria-busy={!catalog || !resolveAction}>
+      <div
+        className={cn(
+          "grid grid-cols-1",
+          enterpriseVisible ? "lg:grid-cols-3" : "sm:grid-cols-2",
+        )}
+      >
+        {plans.map((plan, index) => {
+          const action =
+            catalog && resolveAction && onAction
+              ? resolveAction(plan.tier)
+              : "loading";
           return (
             <PlanSelectionCard
               key={plan.tier}
               action={action}
-              busy={false}
               catalog={catalog}
-              divided={index > 0}
+              enterpriseLayout={enterpriseVisible}
+              primary={index === 0}
+              security={security}
               plan={plan}
               onAction={() => {
-                onAction(plan.tier, action);
+                if (action !== "loading") {
+                  onAction?.(plan.tier, action);
+                }
               }}
             />
           );
         })}
+        {enterpriseVisible && <EnterprisePlanCard />}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
@@ -1613,10 +1816,6 @@ const STEP_ACTION_BAR_BASE =
 const STEP_ACTION_BAR = `${STEP_ACTION_BAR_BASE} ${REVIEW_RULE}`;
 const STEP_ACTION_BAR_WITH_NOTICE = STEP_ACTION_BAR_BASE;
 
-function stepActionBarClass(hasNotice: boolean): string {
-  return hasNotice ? STEP_ACTION_BAR_WITH_NOTICE : STEP_ACTION_BAR;
-}
-
 function ReviewSectionLabel({ label }: { readonly label: string }) {
   return (
     <p className="pb-0.5 pt-1 text-xs font-medium text-muted-foreground">
@@ -1680,9 +1879,11 @@ function ReviewRow({
 /* The one line the workspace is agreeing to pay every month. It carries the
    same weight as the page ledger's total so the two screens read as one. */
 function ReviewTotalRow({
+  editing,
   fractionDigits,
   value,
 }: {
+  readonly editing?: boolean;
   readonly fractionDigits: 0 | 2;
   readonly value: number;
 }) {
@@ -1693,33 +1894,61 @@ function ReviewTotalRow({
           return $.billing.plans.usagePacks.monthlyTotal;
         })}
       />
-      <LedgerPrice strong fractionDigits={fractionDigits} value={value} />
+      {editing ? (
+        <span className="text-right text-3xl">—</span>
+      ) : (
+        <LedgerPrice strong fractionDigits={fractionDigits} value={value} />
+      )}
     </div>
   );
 }
 
 function ManagedSubscriptionSummaryDetails({
+  confirming,
+  change,
+  editing,
+  concurrencySubtotalCents,
+  subtotalCents,
+  appliedDiscounts,
   monthlyTotalCents,
   plan,
   totals,
 }: {
+  readonly confirming?: boolean;
+  readonly change?: UsagePackSubscriptionChangePreviewResponse;
+  readonly editing?: boolean;
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
+  readonly subtotalCents?: number;
+  readonly concurrencySubtotalCents?: number;
   readonly monthlyTotalCents?: number;
   readonly plan: UsagePackPlan;
   readonly totals: MemberUsageTotals;
 }) {
+  const usdFormat = useGet(usdFormat$);
+  const dateFormat = useGet(monthDayYearFormat$);
+  const computers = useLastResolved(computersEnabled$) === true;
   const monthlyTotalUsd =
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
       : monthlyTotalCents / 100;
-  const concurrentSlots = planConcurrentSlots(plan.tier);
+  const concurrentSlots = plan.slots;
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
   return (
     <div>
       <ReviewSectionLabel
-        label={i18n.t(($) => {
-          return $.billing.plans.usagePacks.management.everyMonth;
-        })}
+        label={
+          change?.nextBillingDate
+            ? i18n.t(
+                ($) => {
+                  return $.billing.plans.renews;
+                },
+                { date: dateFormat.format(new Date(change.nextBillingDate)) },
+              )
+            : i18n.t(($) => {
+                return $.billing.plans.usagePacks.management.everyMonth;
+              })
+        }
       />
       <ReviewRow
         rule="strong"
@@ -1731,7 +1960,9 @@ function ManagedSubscriptionSummaryDetails({
         )}
         meta={i18n.t(
           ($) => {
-            return $.billing.concurrency.concurrentRun;
+            return computers
+              ? $.computers.quantity
+              : $.billing.concurrency.concurrentRun;
           },
           {
             count: concurrentSlots,
@@ -1746,6 +1977,14 @@ function ManagedSubscriptionSummaryDetails({
         })}
         amount={usdWholeFormat.format(totals.totalUsd)}
       />
+      {concurrencySubtotalCents !== undefined && (
+        <ReviewRow
+          label={i18n.t(($) => {
+            return $.billing.plans.usagePacks.concurrentSlots;
+          })}
+          amount={usdFormat.format(concurrencySubtotalCents / 100)}
+        />
+      )}
       <ReviewRow
         label={i18n.t(($) => {
           return $.billing.plans.usagePacks.credits;
@@ -1762,7 +2001,23 @@ function ManagedSubscriptionSummaryDetails({
           : {})}
         amount={numberFormat.format(totals.totalCredits)}
       />
+      {change?.promotionCodesEnabled && (
+        <fieldset
+          disabled={confirming}
+          className={
+            editing ? "text-sm" : "border-t border-border py-2 text-sm"
+          }
+        >
+          <PromotionControl target="planChange" preview={change} />
+        </fieldset>
+      )}
+      <AppliedDiscountRows
+        discounts={appliedDiscounts}
+        subtotalCents={subtotalCents}
+        totalCents={monthlyTotalCents}
+      />
       <ReviewTotalRow
+        editing={editing}
         fractionDigits={Number.isInteger(monthlyTotalUsd) ? 0 : 2}
         value={monthlyTotalUsd}
       />
@@ -1774,71 +2029,74 @@ interface SubscriptionComparisonRow {
   readonly label: string;
   readonly current: ReactNode;
   readonly next: ReactNode;
-  readonly changed: boolean;
 }
 
-function managedSubscriptionComparisonRows({
-  currentPlan,
-  currentTotals,
+function buildSubscriptionComparisonRows({
+  computers,
+  currentBonusCredits,
+  currentMemberPackagesUsd,
+  currentMonthlyTotalUsd,
+  currentPlanLabel,
+  currentPurchasedCredits,
+  currentSlots,
   formats,
-  plan,
-  totals,
+  nextMonthlyTotalUsd,
+  nextPlanLabel,
+  nextSlots,
+  nextTotals,
 }: {
-  readonly currentPlan: UsagePackPlan;
-  readonly currentTotals: MemberUsageTotals;
+  readonly computers: boolean;
+  readonly currentBonusCredits: number;
+  readonly currentMemberPackagesUsd: number;
+  readonly currentMonthlyTotalUsd: number;
+  readonly currentPlanLabel: ReactNode;
+  readonly currentPurchasedCredits: number;
+  readonly currentSlots: number;
   readonly formats: UsagePackFormats;
-  readonly plan: UsagePackPlan;
-  readonly totals: MemberUsageTotals;
+  readonly nextMonthlyTotalUsd: number;
+  readonly nextPlanLabel: ReactNode;
+  readonly nextSlots: number;
+  readonly nextTotals: MemberUsageTotals;
 }): readonly SubscriptionComparisonRow[] {
-  const currentMonthlyTotalUsd =
-    currentPlan.basePriceUsd + currentTotals.totalUsd;
-  const nextMonthlyTotalUsd = plan.basePriceUsd + totals.totalUsd;
   return [
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.planStep;
       }),
-      current: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
-      next: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
-      changed: currentPlan.tier !== plan.tier,
+      current: currentPlanLabel,
+      next: nextPlanLabel,
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.memberPackages;
       }),
-      current: formats.usdWhole.format(currentTotals.totalUsd),
-      next: formats.usdWhole.format(totals.totalUsd),
-      changed: currentTotals.totalUsd !== totals.totalUsd,
+      current: formats.usdWhole.format(currentMemberPackagesUsd),
+      next: formats.usdWhole.format(nextTotals.totalUsd),
     },
     {
       label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.concurrentSlots;
+        return computers
+          ? $.computers.limit
+          : $.billing.plans.usagePacks.concurrentSlots;
       }),
-      current: formats.number.format(planConcurrentSlots(currentPlan.tier)),
-      next: formats.number.format(planConcurrentSlots(plan.tier)),
-      changed:
-        planConcurrentSlots(currentPlan.tier) !==
-        planConcurrentSlots(plan.tier),
+      current: formats.number.format(currentSlots),
+      next: formats.number.format(nextSlots),
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.purchasedCredits;
       }),
-      current: formats.number.format(
-        currentTotals.totalCredits - currentTotals.bonusCredits,
+      current: formats.number.format(currentPurchasedCredits),
+      next: formats.number.format(
+        nextTotals.totalCredits - nextTotals.bonusCredits,
       ),
-      next: formats.number.format(totals.totalCredits - totals.bonusCredits),
-      changed:
-        currentTotals.totalCredits - currentTotals.bonusCredits !==
-        totals.totalCredits - totals.bonusCredits,
     },
     {
       label: i18n.t(($) => {
         return $.billing.plans.usagePacks.bonusCredits;
       }),
-      current: formats.number.format(currentTotals.bonusCredits),
-      next: formats.number.format(totals.bonusCredits),
-      changed: currentTotals.bonusCredits !== totals.bonusCredits,
+      current: formats.number.format(currentBonusCredits),
+      next: formats.number.format(nextTotals.bonusCredits),
     },
     {
       label: i18n.t(($) => {
@@ -1856,9 +2114,40 @@ function managedSubscriptionComparisonRows({
         },
         { price: formats.usdWhole.format(nextMonthlyTotalUsd) },
       ),
-      changed: currentMonthlyTotalUsd !== nextMonthlyTotalUsd,
     },
   ];
+}
+
+function managedSubscriptionComparisonRows({
+  computers,
+  currentPlan,
+  currentTotals,
+  formats,
+  plan,
+  totals,
+}: {
+  readonly computers: boolean;
+  readonly currentPlan: UsagePackPlan;
+  readonly currentTotals: MemberUsageTotals;
+  readonly formats: UsagePackFormats;
+  readonly plan: UsagePackPlan;
+  readonly totals: MemberUsageTotals;
+}): readonly SubscriptionComparisonRow[] {
+  return buildSubscriptionComparisonRows({
+    computers,
+    currentBonusCredits: currentTotals.bonusCredits,
+    currentMemberPackagesUsd: currentTotals.totalUsd,
+    currentMonthlyTotalUsd: currentPlan.basePriceUsd + currentTotals.totalUsd,
+    currentPlanLabel: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
+    currentPurchasedCredits:
+      currentTotals.totalCredits - currentTotals.bonusCredits,
+    currentSlots: currentPlan.slots,
+    formats,
+    nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
+    nextPlanLabel: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
+    nextSlots: plan.slots,
+    nextTotals: totals,
+  });
 }
 
 function ManagedSubscriptionComparisonTooltip({
@@ -1905,7 +2194,7 @@ function ManagedSubscriptionComparisonTooltip({
                 .comparisonDescription;
             })}
           </p>
-          <SubscriptionComparisonTable presentation="tooltip" rows={rows} />
+          <SubscriptionComparisonTable rows={rows} />
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -1913,68 +2202,32 @@ function ManagedSubscriptionComparisonTooltip({
 }
 
 function SubscriptionComparisonTable({
-  presentation = "contained",
   rows,
 }: {
-  readonly presentation?: "contained" | "tooltip";
   readonly rows: readonly SubscriptionComparisonRow[];
 }) {
-  const tooltip = presentation === "tooltip";
   return (
-    <div
-      className={
-        tooltip
-          ? "mt-3"
-          : "mt-4 overflow-hidden rounded-lg border border-border/70"
-      }
-    >
+    <div className="mt-3">
       <table
         aria-label={i18n.t(($) => {
           return $.billing.plans.usagePacks.management.comparison;
         })}
-        className={
-          tooltip
-            ? "w-full table-fixed text-[13px]"
-            : "w-full table-fixed text-sm"
-        }
+        className="w-full table-fixed text-[13px]"
       >
-        {tooltip && (
-          <colgroup>
-            <col className="w-[48%]" />
-            <col className="w-[26%]" />
-            <col className="w-[26%]" />
-          </colgroup>
-        )}
-        <thead
-          className={
-            tooltip
-              ? "text-[13px] font-normal leading-5 text-muted-foreground"
-              : "bg-muted/40 text-sm font-medium uppercase tracking-wide text-muted-foreground"
-          }
-        >
+        <colgroup>
+          <col className="w-[48%]" />
+          <col className="w-[26%]" />
+          <col className="w-[26%]" />
+        </colgroup>
+        <thead className="text-[13px] font-normal leading-5 text-muted-foreground">
           <tr>
-            <th
-              scope="col"
-              className={
-                tooltip ? "pb-1 text-left" : "w-[40%] px-3 py-2 text-left"
-              }
-            />
-            <th
-              scope="col"
-              className={
-                tooltip ? "pb-1 text-right" : "w-[30%] px-3 py-2 text-right"
-              }
-            >
+            <th scope="col" className="pb-1 text-left" />
+            <th scope="col" className="pb-1 text-right">
               {i18n.t(($) => {
                 return $.billing.plans.usagePacks.management.current;
               })}
             </th>
-            <th
-              scope="col"
-              className={
-                tooltip ? "pb-1 text-right" : "w-[30%] px-3 py-2 text-right"
-              }
-            >
+            <th scope="col" className="pb-1 text-right">
               {i18n.t(($) => {
                 return $.billing.plans.usagePacks.management.new;
               })}
@@ -1984,42 +2237,22 @@ function SubscriptionComparisonTable({
         <tbody>
           {rows.map((row, index) => {
             const monthlyTotal = index === rows.length - 1;
+            const cellClass = monthlyTotal
+              ? "bg-gray-50 py-2 font-medium text-foreground"
+              : "py-1.5 text-muted-foreground";
             return (
-              <tr
-                key={row.label}
-                className={
-                  tooltip
-                    ? ""
-                    : `border-t border-border/60 ${monthlyTotal ? "bg-muted/20" : ""}`
-                }
-              >
+              <tr key={row.label}>
                 <th
                   scope="row"
-                  className={
-                    tooltip
-                      ? `${monthlyTotal ? "rounded-l-md bg-gray-50 py-2 font-medium text-foreground" : "py-1.5 font-normal text-muted-foreground"} text-left`
-                      : `px-3 py-2.5 text-left ${monthlyTotal ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`
-                  }
+                  className={`${monthlyTotal ? "rounded-l-md " : "font-normal "}${cellClass} text-left`}
                 >
                   {row.label}
                 </th>
-                <td
-                  className={
-                    tooltip
-                      ? `${monthlyTotal ? "bg-gray-50 py-2 font-medium text-foreground" : "py-1.5 text-muted-foreground"} text-right tabular-nums`
-                      : `px-3 py-2.5 text-right text-muted-foreground ${monthlyTotal ? "font-medium" : ""}`
-                  }
-                >
+                <td className={`${cellClass} text-right tabular-nums`}>
                   {row.current}
                 </td>
-                {/* Contained comparisons use weight to mark a changed value.
-                    The tooltip keeps both columns quiet and equivalent. */}
                 <td
-                  className={
-                    tooltip
-                      ? `${monthlyTotal ? "rounded-r-md bg-gray-50 py-2 font-medium text-foreground" : "py-1.5 text-muted-foreground"} text-right tabular-nums`
-                      : `px-3 py-2.5 text-right text-foreground ${monthlyTotal || row.changed ? "font-semibold" : "font-medium"}`
-                  }
+                  className={`${monthlyTotal ? "rounded-r-md " : ""}${cellClass} text-right tabular-nums`}
                 >
                   {row.next}
                 </td>
@@ -2128,6 +2361,7 @@ function UsagePackDowngradeNotice({
 }
 
 interface UsagePackPaymentPreview {
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
   readonly immediateAmountCents: number;
   readonly immediateCreditGrant?: {
     readonly purchasedCredits: number;
@@ -2142,7 +2376,11 @@ interface UsagePackPaymentPreview {
    two large numerals answer two questions instead of competing. */
 function UsagePackChangeCharges({
   preview,
+  editing = false,
+  showZero = false,
 }: {
+  readonly editing?: boolean;
+  readonly showZero?: boolean;
   readonly preview: UsagePackPaymentPreview;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
@@ -2153,7 +2391,10 @@ function UsagePackChangeCharges({
     preview.immediateCreditGrant.totalCredits > 0
       ? preview.immediateCreditGrant
       : null;
-  const hasImmediateAmount = preview.immediateAmountCents > 0;
+  const hasImmediateAmount =
+    showZero ||
+    preview.immediateAmountCents > 0 ||
+    !!preview.appliedDiscounts?.length;
   if (!hasImmediateAmount && !grant) {
     return null;
   }
@@ -2174,7 +2415,9 @@ function UsagePackChangeCharges({
           meta={i18n.t(($) => {
             return $.billing.plans.usagePacks.management.immediateAmountNote;
           })}
-          amount={usdFormat.format(preview.immediateAmountCents / 100)}
+          amount={
+            editing ? "—" : usdFormat.format(preview.immediateAmountCents / 100)
+          }
         />
       )}
       {grant && (
@@ -2228,6 +2471,7 @@ function PackageReviewStep({
   readonly preview: UsagePackSubscriptionChangePreviewResponse;
   readonly totals: MemberUsageTotals;
 }) {
+  const editing = !!useGet(planChangePromotionEditor$);
   const pageSignal = useGet(pageSignal$);
   const [confirmationLoadable, confirmChange] = useLoadableSet(
     confirmUsagePackSubscriptionChange$,
@@ -2239,315 +2483,197 @@ function PackageReviewStep({
           return $.billing.plans.usagePacks.planChangeError;
         })
       : null;
-  const submitChange = async (): Promise<void> => {
-    await confirmChange(pageSignal);
-  };
 
   return (
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
-        {i18n.t(($) => {
-          return $.billing.plans.usagePacks.management.reviewDescription;
-        })}
+        {editing || preview.immediateAmountCents === 0
+          ? i18n.t(($) => {
+              return $.billing.concurrency.reviewDescription;
+            })
+          : i18n.t(($) => {
+              return $.billing.plans.usagePacks.management.reviewDescription;
+            })}
       </p>
-      <UsagePackChangeCharges preview={preview} />
-      <ManagedSubscriptionSummaryDetails plan={plan} totals={totals} />
-      <div className={STEP_ACTION_BAR}>
-        {error && <p className="text-xs text-destructive">{error}</p>}
-        <Button
-          type="button"
-          className="h-10 w-full text-sm font-medium"
-          disabled={confirming || !dataReady}
-          onClick={() => {
-            detach(submitChange(), Reason.DomCallback);
-          }}
-        >
-          {confirming
+      <UsagePackChangeCharges
+        preview={preview}
+        editing={editing}
+        showZero={!!preview.promotionCodesEnabled}
+      />
+      <ManagedSubscriptionSummaryDetails
+        change={preview}
+        confirming={confirming}
+        editing={editing}
+        plan={plan}
+        totals={totals}
+        monthlyTotalCents={preview.nextRecurringAmountCents}
+        appliedDiscounts={preview.appliedDiscounts}
+        concurrencySubtotalCents={preview.concurrencySubtotalCents}
+        subtotalCents={preview.subtotalCents}
+      />
+      <StepActionBar
+        buttonLabel={
+          confirming
             ? i18n.t(($) => {
                 return $.billing.common.updating;
               })
             : i18n.t(($) => {
                 return $.billing.common.confirm;
-              })}
-        </Button>
-      </div>
+              })
+        }
+        disabled={confirming || editing || !dataReady}
+        error={error}
+        onAction={() => {
+          detach(confirmChange(pageSignal), Reason.DomCallback);
+        }}
+      />
     </div>
   );
 }
 
-interface ManagedSubscriptionOrderSummaryProps {
-  readonly management: UsagePackManagementResponse;
-  readonly members: readonly MemberDisplay[] | undefined;
-  readonly plan: UsagePackPlan;
-  readonly selections: Readonly<Record<string, MemberUsageSelection>>;
+interface ManagedSubscriptionAnalysis {
+  readonly allocations: readonly UsagePackManagementResponse["allocations"][number][];
+  readonly hasConfigurationChange: boolean;
+  readonly hasDowngrade: boolean;
+  readonly hasPendingChange: boolean;
+  readonly hasScheduledDowngrade: boolean;
+  readonly restoresScheduledDowngrade: boolean;
 }
 
-function managementMembersMatch(
+function analyzeManagedSubscription(
   management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[],
-): boolean {
-  const memberIds = new Set(
-    members.map((member) => {
-      return member.id;
+  members: readonly MemberDisplay[] | undefined,
+  plan: UsagePackPlan,
+  selections: Readonly<Record<string, MemberUsageSelection>>,
+): ManagedSubscriptionAnalysis {
+  const memberIds = members
+    ? new Set(
+        members.map((member) => {
+          return member.id;
+        }),
+      )
+    : null;
+  const allocations = memberIds
+    ? management.allocations.filter((allocation) => {
+        return memberIds.has(allocation.memberId);
+      })
+    : management.allocations;
+  const allocationByMember = new Map(
+    allocations.map((allocation) => {
+      return [allocation.memberId, allocation] as const;
     }),
   );
-  return (
+  const membersMatch =
+    members !== undefined &&
+    memberIds !== null &&
     memberIds.size === members.length &&
     management.allocations.every((allocation) => {
       return (
         memberIds.has(allocation.memberId) ||
-        isPendingRemovedMemberAllocation(allocation)
+        (allocation.pendingChange?.kind === "removal" &&
+          allocation.pendingChange.status !== "previewed")
       );
-    })
-  );
-}
-
-type ManagedUsagePackAllocation =
-  UsagePackManagementResponse["allocations"][number];
-
-function isPendingRemovedMemberAllocation(
-  allocation: ManagedUsagePackAllocation,
-): boolean {
-  return (
-    allocation.pendingChange?.kind === "removal" &&
-    allocation.pendingChange.status !== "previewed"
-  );
-}
-
-function managedAllocationsForMembers(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[],
-): readonly ManagedUsagePackAllocation[] {
-  const memberIds = new Set(
-    members.map((member) => {
-      return member.id;
-    }),
-  );
-  return management.allocations.filter((allocation) => {
-    return memberIds.has(allocation.memberId);
-  });
-}
-
-function hasPendingUsagePackChange(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-): boolean {
-  const allocations = members
-    ? managedAllocationsForMembers(management, members)
-    : management.allocations;
-  return allocations.some((allocation) => {
-    return (
-      allocation.pendingChange !== null &&
-      allocation.pendingChange.status !== "previewed"
-    );
-  });
-}
-
-function hasRestorableUsagePackDowngrade(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-): boolean {
-  const allocations = members
-    ? managedAllocationsForMembers(management, members)
-    : management.allocations;
+    });
   const pendingChanges = allocations.flatMap((allocation) => {
     return allocation.pendingChange ? [allocation.pendingChange] : [];
   });
-  return (
+  const hasPendingChange = pendingChanges.some((change) => {
+    return change.status !== "previewed";
+  });
+  const hasScheduledDowngrade =
     pendingChanges.length > 0 &&
     pendingChanges.every((change) => {
       return (
         (change.kind === "downgrade" || change.kind === "removal") &&
         change.status === "scheduled"
       );
-    })
-  );
-}
-
-function hasUsagePackConfigurationChange(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-  plan: UsagePackPlan,
-  selections: Readonly<Record<string, MemberUsageSelection>>,
-): boolean {
-  if (!members) {
-    return false;
-  }
-  return (
-    management.tier !== plan.tier ||
-    !managementMembersMatch(management, members) ||
-    members.some((member) => {
-      const allocation = management.allocations.find((candidate) => {
-        return candidate.memberId === member.id;
-      });
-      return (
-        memberUsageSelection(selections, member.id, 0) !==
-        (allocation ? managedUsagePackSelection(allocation) : 0)
-      );
-    })
-  );
-}
-
-function restoresScheduledUsagePackDowngrade(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-  plan: UsagePackPlan,
-  selections: Readonly<Record<string, MemberUsageSelection>>,
-): boolean {
-  const allocations = members
-    ? managedAllocationsForMembers(management, members)
-    : [];
-  return (
+    });
+  const hasConfigurationChange =
     members !== undefined &&
-    managementMembersMatch(management, members) &&
+    (management.tier !== plan.tier ||
+      !membersMatch ||
+      members.some((member) => {
+        const allocation = allocationByMember.get(member.id);
+        return (
+          memberUsageSelection(selections, member.id, 0) !==
+          (allocation ? managedUsagePackSelection(allocation) : 0)
+        );
+      }));
+  const restoresScheduledDowngrade =
+    members !== undefined &&
+    membersMatch &&
     management.tier === plan.tier &&
-    hasRestorableUsagePackDowngrade(management, members) &&
+    hasScheduledDowngrade &&
     members.every((member) => {
-      const allocation = allocations.find((candidate) => {
-        return candidate.memberId === member.id;
-      });
       return (
         memberUsageSelection(selections, member.id, 0) ===
-        (allocation?.usagePackUsd ?? 0)
+        (allocationByMember.get(member.id)?.usagePackUsd ?? 0)
       );
-    })
-  );
-}
-
-function hasUsagePackDowngrade(
-  management: UsagePackManagementResponse,
-  members: readonly MemberDisplay[] | undefined,
-  plan: UsagePackPlan,
-  selections: Readonly<Record<string, MemberUsageSelection>>,
-): boolean {
-  const allocations = members
-    ? managedAllocationsForMembers(management, members)
-    : management.allocations;
-  return (
+    });
+  const hasDowngrade =
     (management.tier === "team" && plan.tier === "pro") ||
     allocations.some((allocation) => {
       return (
         memberUsageSelection(selections, allocation.memberId) <
         allocation.usagePackUsd
       );
-    })
-  );
-}
-
-function managedSubscriptionActionLabel(args: {
-  readonly previewing: boolean;
-  readonly restoresScheduledDowngrade: boolean;
-}): string {
-  if (args.previewing) {
-    return i18n.t(($) => {
-      return $.billing.common.updating;
     });
-  }
-  if (args.restoresScheduledDowngrade) {
-    return i18n.t(($) => {
-      return $.billing.common.restore;
-    });
-  }
-  return i18n.t(($) => {
-    return $.billing.common.confirm;
-  });
-}
-
-function managedSubscriptionChangeState({
-  management,
-  members,
-  plan,
-  selections,
-}: Pick<
-  ManagedSubscriptionOrderSummaryProps,
-  "management" | "members" | "plan" | "selections"
->) {
   return {
-    hasConfigurationChange: hasUsagePackConfigurationChange(
-      management,
-      members,
-      plan,
-      selections,
-    ),
-    hasDowngrade: hasUsagePackDowngrade(management, members, plan, selections),
-    hasPendingChange: hasPendingUsagePackChange(management, members),
-    hasScheduledDowngrade: hasRestorableUsagePackDowngrade(management, members),
-    restoresScheduledDowngrade: restoresScheduledUsagePackDowngrade(
-      management,
-      members,
-      plan,
-      selections,
-    ),
+    allocations,
+    hasConfigurationChange,
+    hasDowngrade,
+    hasPendingChange,
+    hasScheduledDowngrade,
+    restoresScheduledDowngrade,
   };
 }
 
-function ManagedSubscriptionActionBar({
-  dataReady,
-  downgradeNotice,
-  error,
-  hasPaidUsagePack,
-  hasPendingChange,
-  hasScheduledDowngrade,
-  membersLoaded,
-  onPreview,
-  previewing,
-  restoresScheduledDowngrade,
+function renderManagedDowngradeNotice({
+  hasDowngrade,
+  hasSubscriptionAction,
+  periodEnd,
+  scheduledDowngradeEffectiveAt,
 }: {
-  readonly dataReady: boolean;
-  readonly downgradeNotice: ReactNode;
-  readonly error: string | null;
-  readonly hasPaidUsagePack: boolean;
-  readonly hasPendingChange: boolean;
-  readonly hasScheduledDowngrade: boolean;
-  readonly membersLoaded: boolean;
-  readonly onPreview: () => Promise<void>;
-  readonly previewing: boolean;
-  readonly restoresScheduledDowngrade: boolean;
+  readonly hasDowngrade: boolean;
+  readonly hasSubscriptionAction: boolean;
+  readonly periodEnd: string | null;
+  readonly scheduledDowngradeEffectiveAt: string | null;
 }) {
+  if (scheduledDowngradeEffectiveAt) {
+    return (
+      <UsagePackDowngradeNotice
+        effectiveAt={scheduledDowngradeEffectiveAt}
+        scheduled
+      />
+    );
+  }
+  if (!hasDowngrade || !periodEnd) {
+    return null;
+  }
   return (
-    <div className={stepActionBarClass(Boolean(downgradeNotice))}>
-      {downgradeNotice}
-      {!hasPaidUsagePack && (
-        <p className="text-sm text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.usagePacks.paidPackageRequired;
-          })}
-        </p>
-      )}
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <Button
-        type="button"
-        className="h-10 w-full text-sm font-medium"
-        disabled={
-          !dataReady ||
-          !membersLoaded ||
-          !hasPaidUsagePack ||
-          (hasPendingChange && !hasScheduledDowngrade) ||
-          previewing
-        }
-        onClick={() => {
-          detach(onPreview(), Reason.DomCallback);
-        }}
-      >
-        {managedSubscriptionActionLabel({
-          previewing,
-          restoresScheduledDowngrade,
-        })}
-      </Button>
-    </div>
+    <UsagePackDowngradeNotice
+      className={hasSubscriptionAction ? "" : "mb-5 mt-3"}
+      effectiveAt={periodEnd}
+    />
   );
 }
 
 function ManagedSubscriptionOrderSummary({
+  analysis,
   dataReady,
   defaultUsage,
   management,
   members,
   plan,
   selections,
-}: ManagedSubscriptionOrderSummaryProps & {
+}: {
+  readonly analysis: ManagedSubscriptionAnalysis;
   readonly dataReady: boolean;
   readonly defaultUsage: MemberUsageSelection;
+  readonly management: UsagePackManagementResponse;
+  readonly members: readonly MemberDisplay[] | undefined;
+  readonly plan: UsagePackPlan;
+  readonly selections: Readonly<Record<string, MemberUsageSelection>>;
 }) {
   const pageSignal = useGet(pageSignal$);
   const [previewLoadable, previewChange] = useLoadableSet(
@@ -2566,10 +2692,11 @@ function ManagedSubscriptionOrderSummary({
     hasPendingChange,
     hasScheduledDowngrade,
     restoresScheduledDowngrade,
-  } = managedSubscriptionChangeState({ management, members, plan, selections });
+  } = analysis;
+  const pendingNonDowngrade = hasPendingChange && !hasScheduledDowngrade;
   const hasSubscriptionAction =
     (hasConfigurationChange || restoresScheduledDowngrade) &&
-    (!hasPendingChange || hasScheduledDowngrade);
+    !pendingNonDowngrade;
   const { hasPaidUsagePack, memberUsagePacks } = checkoutMemberUsagePackState(
     members,
     selections,
@@ -2579,32 +2706,24 @@ function ManagedSubscriptionOrderSummary({
     hasScheduledDowngrade && !hasConfigurationChange
       ? management.currentPeriodEnd
       : null;
-  const downgradeNotice = scheduledDowngradeEffectiveAt ? (
-    <UsagePackDowngradeNotice
-      effectiveAt={scheduledDowngradeEffectiveAt}
-      scheduled
-    />
-  ) : (
-    hasDowngrade &&
-    management.currentPeriodEnd && (
-      <UsagePackDowngradeNotice
-        className={hasSubscriptionAction ? "" : "mb-5 mt-3"}
-        effectiveAt={management.currentPeriodEnd}
-      />
-    )
-  );
-  const openPreview = async (): Promise<void> => {
-    if (!memberUsagePacks || !hasPaidUsagePack) {
-      return;
-    }
-    await previewChange(
-      {
-        targetTier: plan.tier,
-        memberUsagePacks,
-      },
-      pageSignal,
-    );
-  };
+  const downgradeNotice = renderManagedDowngradeNotice({
+    hasDowngrade,
+    hasSubscriptionAction,
+    periodEnd: management.currentPeriodEnd,
+    scheduledDowngradeEffectiveAt,
+  });
+  const buttonLabel = previewing
+    ? i18n.t(($) => {
+        return $.billing.common.updating;
+      })
+    : restoresScheduledDowngrade
+      ? i18n.t(($) => {
+          return $.billing.common.restore;
+        })
+      : i18n.t(($) => {
+          return $.billing.common.confirm;
+        });
+
   return (
     <section
       aria-label={i18n.t(($) => {
@@ -2613,7 +2732,7 @@ function ManagedSubscriptionOrderSummary({
       className={scheduledDowngradeEffectiveAt ? "pb-5" : undefined}
     >
       {!hasSubscriptionAction && downgradeNotice}
-      {hasPendingChange && !hasScheduledDowngrade && (
+      {pendingNonDowngrade && (
         <p className="mt-3 text-sm text-muted-foreground">
           {i18n.t(($) => {
             return $.billing.plans.usagePacks.management.processing;
@@ -2621,17 +2740,32 @@ function ManagedSubscriptionOrderSummary({
         </p>
       )}
       {hasSubscriptionAction && (
-        <ManagedSubscriptionActionBar
-          dataReady={dataReady}
-          downgradeNotice={downgradeNotice}
+        <StepActionBar
+          buttonLabel={buttonLabel}
+          disabled={
+            !dataReady || !memberUsagePacks || !hasPaidUsagePack || previewing
+          }
           error={error}
-          hasPaidUsagePack={hasPaidUsagePack}
-          hasPendingChange={hasPendingChange}
-          hasScheduledDowngrade={hasScheduledDowngrade}
-          membersLoaded={Boolean(members)}
-          onPreview={openPreview}
-          previewing={previewing}
-          restoresScheduledDowngrade={restoresScheduledDowngrade}
+          notice={downgradeNotice}
+          requirement={
+            !hasPaidUsagePack
+              ? i18n.t(($) => {
+                  return $.billing.plans.usagePacks.paidPackageRequired;
+                })
+              : null
+          }
+          onAction={() => {
+            if (!memberUsagePacks || !hasPaidUsagePack) {
+              return;
+            }
+            detach(
+              previewChange(
+                { targetTier: plan.tier, memberUsagePacks },
+                pageSignal,
+              ),
+              Reason.DomCallback,
+            );
+          }}
         />
       )}
     </section>
@@ -2651,6 +2785,7 @@ function PackageConfigurationStep({
   readonly plan: UsagePackPlan;
   readonly preview: UsagePackSubscriptionChangePreviewResponse | null;
 }) {
+  const computers = useLastResolved(computersEnabled$) === true;
   const selections = useGet(memberUsageSelections$);
   const allMembers = useUsagePackMembers();
   const dataReady = useUsagePackDataReady();
@@ -2685,12 +2820,19 @@ function PackageConfigurationStep({
     catalog,
     defaultUsage,
   );
+  const plans = useUsagePackPlans();
+  const managementAnalysis = management
+    ? analyzeManagedSubscription(management, members, plan, selections)
+    : null;
   const comparisonRows =
-    management &&
-    hasUsagePackConfigurationChange(management, members, plan, selections)
+    management && managementAnalysis?.hasConfigurationChange
       ? managedSubscriptionComparisonRows({
-          currentPlan: usagePackPlan(management.tier),
-          currentTotals: managedMemberUsageTotals(management, members, catalog),
+          computers,
+          currentPlan: usagePackPlan(plans, management.tier),
+          currentTotals: sumUsagePackTotals(
+            managementAnalysis.allocations.map(managedUsagePackSelection),
+            catalog,
+          ),
           formats: { number: numberFormat, usdWhole: usdWholeFormat },
           plan,
           totals,
@@ -2723,11 +2865,12 @@ function PackageConfigurationStep({
         plan={plan}
         totals={totals}
       />
-      {/* Desktop keeps step 1's height, with any slack above the action bar.
+      {/* Keep unused space above the action bar while the ledger fills in.
           Keep the wrapper sticky so short viewports retain the whole action. */}
       <div className="sticky bottom-0 mt-auto">
-        {management ? (
+        {management && managementAnalysis ? (
           <ManagedSubscriptionOrderSummary
+            analysis={managementAnalysis}
             dataReady={dataReady}
             defaultUsage={defaultUsage}
             management={management}
@@ -2750,13 +2893,17 @@ function PackageConfigurationStep({
 }
 
 function MigrationOrderSummary({
-  effectiveAt,
   canReview,
+  effectiveAt,
+  hasConfigurationChange = true,
+  migrationId,
   plan,
   requested,
 }: {
-  readonly effectiveAt: string;
   readonly canReview: boolean;
+  readonly effectiveAt: string;
+  readonly hasConfigurationChange?: boolean;
+  readonly migrationId: string | null;
   readonly plan: UsagePackPlan;
   readonly requested: readonly MemberUsagePack[];
 }) {
@@ -2766,39 +2913,49 @@ function MigrationOrderSummary({
   );
   const preview = useGet(usagePackMigrationPreview$);
   const previewing = previewLoadable.state === "loading" || preview !== null;
-  const previewError = previewLoadable.state === "hasError";
+  const noticeDescription = i18n.t(($) => {
+    return $.billing.plans.usagePacks.migration.confirmDescription;
+  });
+
   return (
     <section
       aria-label={i18n.t(($) => {
         return $.billing.plans.usagePacks.orderSummary;
       })}
     >
-      <div className={STEP_ACTION_BAR_WITH_NOTICE}>
+      {!hasConfigurationChange ? (
         <SubscriptionChangeNotice
-          className=""
-          description={i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.confirmDescription;
-          })}
+          description={noticeDescription}
           effectiveAt={effectiveAt}
         />
-        {previewError && (
-          <p className="text-sm text-destructive">
-            {i18n.t(($) => {
-              return $.billing.plans.usagePacks.migration.error;
-            })}
-          </p>
-        )}
-        <Button
-          type="button"
-          className="h-10 w-full text-sm font-medium"
+      ) : (
+        <StepActionBar
+          buttonLabel={i18n.t(($) => {
+            return $.billing.plans.usagePacks.migration.review;
+          })}
           disabled={!canReview || previewing}
-          onClick={() => {
+          error={
+            previewLoadable.state === "hasError"
+              ? i18n.t(($) => {
+                  return $.billing.plans.usagePacks.migration.error;
+                })
+              : null
+          }
+          notice={
+            <SubscriptionChangeNotice
+              className=""
+              description={noticeDescription}
+              effectiveAt={effectiveAt}
+            />
+          }
+          onAction={() => {
             if (!canReview) {
               return;
             }
             detach(
               previewMigration(
                 {
+                  ...(migrationId ? { migrationId } : {}),
                   targetTier: plan.tier,
                   memberUsagePacks: requested,
                 },
@@ -2807,183 +2964,32 @@ function MigrationOrderSummary({
               Reason.DomCallback,
             );
           }}
-        >
-          {i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.review;
-          })}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-function MigrationRevisionOrderSummary({
-  effectiveAt,
-  hasConfigurationChange,
-  canReview,
-  migrationId,
-  plan,
-  requested,
-}: {
-  readonly effectiveAt: string;
-  readonly hasConfigurationChange: boolean;
-  readonly canReview: boolean;
-  readonly migrationId: string;
-  readonly plan: UsagePackPlan;
-  readonly requested: readonly MemberUsagePack[];
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const [previewLoadable, previewRevision] = useLoadableSet(
-    previewUsagePackMigrationRevision$,
-  );
-  const preview = useGet(usagePackMigrationRevisionPreview$);
-  const previewing = previewLoadable.state === "loading" || preview !== null;
-  const previewError = previewLoadable.state === "hasError";
-  return (
-    <section
-      aria-label={i18n.t(($) => {
-        return $.billing.plans.usagePacks.orderSummary;
-      })}
-    >
-      {!hasConfigurationChange && (
-        <SubscriptionChangeNotice
-          description={i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.confirmDescription;
-          })}
-          effectiveAt={effectiveAt}
         />
       )}
-      {hasConfigurationChange && (
-        <div className={STEP_ACTION_BAR_WITH_NOTICE}>
-          <SubscriptionChangeNotice
-            className=""
-            description={i18n.t(($) => {
-              return $.billing.plans.usagePacks.migration.confirmDescription;
-            })}
-            effectiveAt={effectiveAt}
-          />
-          {previewError && (
-            <p className="text-sm text-destructive">
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.error;
-              })}
-            </p>
-          )}
-          <Button
-            type="button"
-            className="h-10 w-full text-sm font-medium"
-            disabled={!canReview || previewing}
-            onClick={() => {
-              if (!canReview) {
-                return;
-              }
-              detach(
-                previewRevision(
-                  {
-                    migrationId,
-                    targetTier: plan.tier,
-                    memberUsagePacks: requested,
-                  },
-                  pageSignal,
-                ),
-                Reason.DomCallback,
-              );
-            }}
-          >
-            {i18n.t(($) => {
-              return $.billing.plans.usagePacks.migration.review;
-            })}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
 
-function MigrationReviewDialog({
+function MigrationReviewStep({
+  memberUsagePacks,
+  previewState,
   totals,
 }: {
+  readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
+  readonly previewState: UsagePackMigrationPreviewState;
   readonly totals: MemberUsageTotals;
 }) {
   const pageSignal = useGet(pageSignal$);
-  const preview = useGet(usagePackMigrationPreview$);
+  const plans = useUsagePackPlans();
   const [confirmLoadable, confirmMigration] = useLoadableSet(
     confirmBillingMigration$,
   );
   const confirming = confirmLoadable.state === "loading";
-  const error = confirmLoadable.state === "hasError";
-  const handleConfirm = async (): Promise<void> => {
-    if (!preview) {
-      return;
-    }
-    await confirmMigration(preview.migrationId, pageSignal);
-  };
-  return preview ? (
-    <MigrationReviewStepContent
-      confirming={confirming}
-      error={error}
-      onConfirm={handleConfirm}
-      preview={preview}
-      totals={totals}
-    />
-  ) : null;
-}
+  const { preview } = previewState;
+  if (previewState.kind === "revision" && !memberUsagePacks) {
+    return null;
+  }
 
-function MigrationRevisionReviewDialog({
-  memberUsagePacks,
-  migrationId,
-  totals,
-}: {
-  readonly memberUsagePacks: readonly MemberUsagePack[] | undefined;
-  readonly migrationId: string;
-  readonly totals: MemberUsageTotals;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const preview = useGet(usagePackMigrationRevisionPreview$);
-  const [confirmLoadable, confirmRevision] = useLoadableSet(
-    confirmBillingMigrationRevision$,
-  );
-  const confirming = confirmLoadable.state === "loading";
-  const error = confirmLoadable.state === "hasError";
-  const handleConfirm = async (): Promise<void> => {
-    if (!preview || !memberUsagePacks) {
-      return;
-    }
-    await confirmRevision(
-      {
-        migrationId,
-        targetTier: preview.targetTier,
-        memberUsagePacks,
-      },
-      pageSignal,
-    );
-  };
-  return preview && memberUsagePacks ? (
-    <MigrationReviewStepContent
-      confirming={confirming}
-      error={error}
-      onConfirm={handleConfirm}
-      preview={preview}
-      totals={totals}
-    />
-  ) : null;
-}
-
-function MigrationReviewStepContent({
-  confirming,
-  error,
-  onConfirm,
-  preview,
-  totals,
-}: {
-  readonly confirming: boolean;
-  readonly error: boolean;
-  readonly onConfirm: () => Promise<void>;
-  readonly preview:
-    | UsagePackMigrationPreviewResponse
-    | UsagePackMigrationRevisionPreviewResponse;
-  readonly totals: MemberUsageTotals;
-}) {
   return (
     <div className="flex flex-1 flex-col gap-5">
       <p className="text-[13px] text-muted-foreground">
@@ -2993,142 +2999,58 @@ function MigrationReviewStepContent({
       </p>
       <ManagedSubscriptionSummaryDetails
         monthlyTotalCents={preview.nextRecurringAmountCents}
-        plan={usagePackPlan(preview.targetTier)}
+        plan={usagePackPlan(plans, preview.targetTier)}
         totals={{
           bonusCredits: preview.bonusCredits,
           totalCredits: preview.totalCredits,
           totalUsd: totals.totalUsd,
         }}
       />
-      <div className={STEP_ACTION_BAR_WITH_NOTICE}>
-        <SubscriptionChangeNotice
-          className=""
-          description={i18n.t(($) => {
-            return $.billing.plans.usagePacks.migration.confirmDescription;
-          })}
-          effectiveAt={preview.effectiveAt}
-        />
-        {error && (
-          <p className="text-sm text-destructive">
-            {i18n.t(($) => {
-              return $.billing.plans.usagePacks.migration.error;
-            })}
-          </p>
-        )}
-        <Button
-          type="button"
-          className="h-10 w-full text-sm font-medium"
-          disabled={confirming}
-          onClick={() => {
-            detach(onConfirm(), Reason.DomCallback);
-          }}
-        >
-          {confirming
+      <StepActionBar
+        buttonLabel={
+          confirming
             ? i18n.t(($) => {
                 return $.billing.common.updating;
               })
             : i18n.t(($) => {
                 return $.billing.common.confirm;
-              })}
-        </Button>
-      </div>
+              })
+        }
+        disabled={confirming}
+        error={
+          confirmLoadable.state === "hasError"
+            ? i18n.t(($) => {
+                return $.billing.plans.usagePacks.migration.error;
+              })
+            : null
+        }
+        notice={
+          <SubscriptionChangeNotice
+            className=""
+            description={i18n.t(($) => {
+              return $.billing.plans.usagePacks.migration.confirmDescription;
+            })}
+            effectiveAt={preview.effectiveAt}
+          />
+        }
+        onAction={() => {
+          const args =
+            previewState.kind === "revision" && memberUsagePacks
+              ? ({
+                  kind: "revision",
+                  migrationId: preview.migrationId,
+                  targetTier: preview.targetTier,
+                  memberUsagePacks,
+                } as const)
+              : ({
+                  kind: "initial",
+                  migrationId: preview.migrationId,
+                } as const);
+          detach(confirmMigration(args, pageSignal), Reason.DomCallback);
+        }}
+      />
     </div>
   );
-}
-
-interface MigrationPlanComparisonProps {
-  readonly currentAmountCents: number;
-  readonly formats: UsagePackFormats;
-  readonly nextAmountCents: number;
-  readonly nextTotals: MemberUsageTotals;
-  readonly sourceTier: UsagePackPlanTier;
-  readonly targetTier: UsagePackPlanTier;
-}
-
-function migrationPlanComparisonRows({
-  currentAmountCents,
-  formats,
-  nextAmountCents,
-  nextTotals,
-  sourceTier,
-  targetTier,
-}: MigrationPlanComparisonProps): readonly SubscriptionComparisonRow[] {
-  const rows: readonly SubscriptionComparisonRow[] = [
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.planStep;
-      }),
-      current: (
-        <span className="inline-flex items-center justify-end gap-1.5">
-          <span>{planName(sourceTier)}</span>
-          <Badge className="text-[10px] font-medium text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.legacy;
-            })}
-          </Badge>
-        </span>
-      ),
-      next: planName(targetTier),
-      changed: true,
-    },
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.memberPackages;
-      }),
-      current: formats.usdWhole.format(0),
-      next: formats.usdWhole.format(nextTotals.totalUsd),
-      changed: nextTotals.totalUsd !== 0,
-    },
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.concurrentSlots;
-      }),
-      current: formats.number.format(planConcurrentSlots(sourceTier)),
-      next: formats.number.format(planConcurrentSlots(targetTier)),
-      changed:
-        planConcurrentSlots(sourceTier) !== planConcurrentSlots(targetTier),
-    },
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.purchasedCredits;
-      }),
-      current: formats.number.format(legacyPlanMonthlyCredits(sourceTier)),
-      next: formats.number.format(
-        nextTotals.totalCredits - nextTotals.bonusCredits,
-      ),
-      changed:
-        legacyPlanMonthlyCredits(sourceTier) !==
-        nextTotals.totalCredits - nextTotals.bonusCredits,
-    },
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.bonusCredits;
-      }),
-      current: formats.number.format(0),
-      next: formats.number.format(nextTotals.bonusCredits),
-      changed: nextTotals.bonusCredits !== 0,
-    },
-    {
-      label: i18n.t(($) => {
-        return $.billing.plans.usagePacks.monthlyTotal;
-      }),
-      current: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(currentAmountCents / 100) },
-      ),
-      next: i18n.t(
-        ($) => {
-          return $.billing.plans.pricePerMonth;
-        },
-        { price: formats.usdWhole.format(nextAmountCents / 100) },
-      ),
-      changed: currentAmountCents !== nextAmountCents,
-    },
-  ];
-
-  return rows;
 }
 
 function UsagePackMigrationPlanSelectionPage({
@@ -3143,9 +3065,6 @@ function UsagePackMigrationPlanSelectionPage({
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
-  if (!catalog) {
-    return <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />;
-  }
   const resolveAction = (
     targetTier: UsagePackPlanTier,
   ): PlanSelectionAction => {
@@ -3183,6 +3102,8 @@ interface MigrationConfigurationViewState {
 }
 
 function migrationConfigurationViewState({
+  computers,
+  plans,
   catalog,
   configuration,
   defaultUsage,
@@ -3194,6 +3115,8 @@ function migrationConfigurationViewState({
   sourceTier,
   totals,
 }: {
+  readonly computers: boolean;
+  readonly plans: ReturnType<typeof useUsagePackPlans>;
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
   readonly defaultUsage: MemberUsageSelection;
@@ -3210,15 +3133,30 @@ function migrationConfigurationViewState({
     : [];
   if (!configuration || !migrationId) {
     return {
-      comparisonRows: migrationPlanComparisonRows({
-        currentAmountCents: (sourceTier === "pro" ? 20 : 200) * 100,
+      comparisonRows: buildSubscriptionComparisonRows({
+        computers,
+        currentBonusCredits: 0,
+        currentMemberPackagesUsd: 0,
+        currentMonthlyTotalUsd: sourceTier === "pro" ? 20 : 200,
+        currentPlanLabel: (
+          <span className="inline-flex items-center justify-end gap-1.5">
+            <span>{planName(sourceTier)}</span>
+            <Badge className="text-[10px] font-medium text-muted-foreground">
+              {i18n.t(($) => {
+                return $.billing.plans.legacy;
+              })}
+            </Badge>
+          </span>
+        ),
+        currentPurchasedCredits: legacyPlanMonthlyCredits(sourceTier),
+        currentSlots: usagePackPlan(plans, sourceTier).slots,
         formats,
-        nextAmountCents: (plan.basePriceUsd + totals.totalUsd) * 100,
+        nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
+        nextPlanLabel: planName(plan.tier),
+        nextSlots: plan.slots,
         nextTotals: totals,
-        sourceTier,
-        targetTier: plan.tier,
       }),
-      hasConfigurationChange: false,
+      hasConfigurationChange: true,
       requested,
       revising: false,
     };
@@ -3228,8 +3166,14 @@ function migrationConfigurationViewState({
     migrationConfigurationChanged(configuration, plan.tier, requested);
   const revisionRows = catalog
     ? managedSubscriptionComparisonRows({
-        currentPlan: usagePackPlan(configuration.tier),
-        currentTotals: migrationConfigurationTotals(configuration, catalog),
+        computers,
+        currentPlan: usagePackPlan(plans, configuration.tier),
+        currentTotals: sumUsagePackTotals(
+          configuration.memberUsagePacks.map((selection) => {
+            return selection.usagePackUsd;
+          }),
+          catalog,
+        ),
         formats,
         plan,
         totals,
@@ -3243,28 +3187,61 @@ function migrationConfigurationViewState({
   };
 }
 
-function UsagePackMigrationConfigurationStep({
-  catalog,
+function UsagePackMigrationPage({
   configuration,
   defaultUsage,
   effectiveAt,
-  members,
   migrationId,
-  plan,
-  totals,
-  viewState,
+  sourceTier,
+  targetTier,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly configuration: UsagePackMigrationConfiguration | null;
   readonly defaultUsage: MemberUsageSelection;
   readonly effectiveAt: string;
-  readonly members: readonly MemberDisplay[] | undefined;
   readonly migrationId: string | null;
-  readonly plan: UsagePackPlan;
-  readonly totals: MemberUsageTotals;
-  readonly viewState: MigrationConfigurationViewState;
+  readonly sourceTier: UsagePackPlanTier;
+  readonly targetTier: UsagePackPlanTier;
 }) {
+  const computers = useLastResolved(computersEnabled$) === true;
+  const selections = useGet(memberUsageSelections$);
+  const members = useUsagePackMembers();
+  const migrationPreview = useGet(usagePackMigrationPreview$);
+  const numberFormat = useGet(numberFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
   const usagePackPricingPageRef = useSet(usagePackPricingPageRef$);
+  const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
+  const catalog =
+    catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
+  const plans = useUsagePackPlans();
+  const plan = usagePackPlan(plans, targetTier);
+  const totals = catalog
+    ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
+    : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
+  const viewState = migrationConfigurationViewState({
+    computers,
+    plans,
+    catalog,
+    configuration,
+    defaultUsage,
+    formats: { number: numberFormat, usdWhole: usdWholeFormat },
+    members,
+    migrationId,
+    plan,
+    selections,
+    sourceTier,
+    totals,
+  });
+  const expectedPreviewKind =
+    viewState.revising && migrationId ? "revision" : "initial";
+  if (migrationPreview?.kind === expectedPreviewKind) {
+    return (
+      <MigrationReviewStep
+        memberUsagePacks={members ? viewState.requested : undefined}
+        previewState={migrationPreview}
+        totals={totals}
+      />
+    );
+  }
   const canReview = hasPaidMemberUsagePack(viewState.requested);
   return (
     <div
@@ -3294,99 +3271,18 @@ function UsagePackMigrationConfigurationStep({
                 })}
               </p>
             )}
-            {configuration && migrationId ? (
-              <MigrationRevisionOrderSummary
-                effectiveAt={effectiveAt}
-                hasConfigurationChange={viewState.hasConfigurationChange}
-                canReview={canReview}
-                migrationId={migrationId}
-                plan={plan}
-                requested={viewState.requested}
-              />
-            ) : (
-              <MigrationOrderSummary
-                effectiveAt={effectiveAt}
-                canReview={canReview}
-                plan={plan}
-                requested={viewState.requested}
-              />
-            )}
+            <MigrationOrderSummary
+              canReview={canReview}
+              effectiveAt={effectiveAt}
+              hasConfigurationChange={viewState.hasConfigurationChange}
+              migrationId={viewState.revising ? migrationId : null}
+              plan={plan}
+              requested={viewState.requested}
+            />
           </div>
         </>
       )}
     </div>
-  );
-}
-
-function UsagePackMigrationPage({
-  configuration,
-  defaultUsage,
-  effectiveAt,
-  migrationId,
-  sourceTier,
-  targetTier,
-}: {
-  readonly configuration: UsagePackMigrationConfiguration | null;
-  readonly defaultUsage: MemberUsageSelection;
-  readonly effectiveAt: string;
-  readonly migrationId: string | null;
-  readonly sourceTier: UsagePackPlanTier;
-  readonly targetTier: UsagePackPlanTier;
-}) {
-  const selections = useGet(memberUsageSelections$);
-  const members = useUsagePackMembers();
-  const migrationPreview = useGet(usagePackMigrationPreview$);
-  const migrationRevisionPreview = useGet(usagePackMigrationRevisionPreview$);
-  const numberFormat = useGet(numberFormat$);
-  const usdWholeFormat = useGet(usdWholeFormat$);
-  const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
-  const catalog =
-    catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
-  const plan = USAGE_PACK_PLANS.find((candidate) => {
-    return candidate.tier === targetTier;
-  });
-  if (!plan) {
-    throw new Error(`Usage pack migration plan is missing for ${targetTier}`);
-  }
-  const totals = catalog
-    ? memberUsageTotals(members ?? [], selections, catalog, defaultUsage)
-    : { bonusCredits: 0, totalCredits: 0, totalUsd: 0 };
-  const viewState = migrationConfigurationViewState({
-    catalog,
-    configuration,
-    defaultUsage,
-    formats: { number: numberFormat, usdWhole: usdWholeFormat },
-    members,
-    migrationId,
-    plan,
-    selections,
-    sourceTier,
-    totals,
-  });
-  if (viewState.revising && migrationId && migrationRevisionPreview) {
-    return (
-      <MigrationRevisionReviewDialog
-        memberUsagePacks={members ? viewState.requested : undefined}
-        migrationId={migrationId}
-        totals={totals}
-      />
-    );
-  }
-  if (!viewState.revising && migrationPreview) {
-    return <MigrationReviewDialog totals={totals} />;
-  }
-  return (
-    <UsagePackMigrationConfigurationStep
-      catalog={catalog}
-      configuration={configuration}
-      defaultUsage={defaultUsage}
-      effectiveAt={effectiveAt}
-      members={members}
-      migrationId={migrationId}
-      plan={plan}
-      totals={totals}
-      viewState={viewState}
-    />
   );
 }
 
@@ -3404,11 +3300,7 @@ export function UsagePackMigrationContent({
   readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
   const migrationPreview = useGet(usagePackMigrationPreview$);
-  const migrationRevisionPreview = useGet(usagePackMigrationRevisionPreview$);
   const closeMigrationPreview = useSet(closeUsagePackMigrationPreview$);
-  const closeMigrationRevisionPreview = useSet(
-    closeUsagePackMigrationRevisionPreview$,
-  );
   const configurationStep =
     migrationOpen &&
     migrationTargetTier !== null &&
@@ -3421,11 +3313,12 @@ export function UsagePackMigrationContent({
   const configuring = configurationStep !== null;
   const scheduledConfiguration =
     migration.status === "scheduled" ? (migration.configuration ?? null) : null;
-  const revising =
-    scheduledConfiguration !== null && migration.migrationId !== null;
+  const expectedPreviewKind =
+    scheduledConfiguration !== null && migration.migrationId !== null
+      ? "revision"
+      : "initial";
   const reviewing =
-    configuring &&
-    (revising ? migrationRevisionPreview !== null : migrationPreview !== null);
+    configuring && migrationPreview?.kind === expectedPreviewKind;
   return (
     <PricingStepContent
       flush={!configuring}
@@ -3439,13 +3332,7 @@ export function UsagePackMigrationContent({
       }
       total={3}
       onBack={
-        reviewing
-          ? revising
-            ? closeMigrationRevisionPreview
-            : closeMigrationPreview
-          : configuring
-            ? onBack
-            : undefined
+        reviewing ? closeMigrationPreview : configuring ? onBack : undefined
       }
     >
       {configurationStep ? (
@@ -3467,24 +3354,9 @@ export function UsagePackMigrationContent({
   );
 }
 
-export function UsagePackPricingContent({
-  checkoutAllowed,
-  currentTier,
-  grantedPlanCheckoutAllowed,
-  onReplaceCancellationWithPro,
-}: {
-  readonly checkoutAllowed: boolean;
-  readonly currentTier: BillingTier;
-  readonly grantedPlanCheckoutAllowed: boolean;
-  readonly onReplaceCancellationWithPro?: () => void;
-}) {
-  const selectedPlanTier = useGet(selectedUsagePackPlan$);
-  const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
-  const changePreview = useGet(usagePackSubscriptionChangePreview$);
-  const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
+function usePricingData(currentTier: BillingTier | undefined) {
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
-  const managementLoadable = useLastLoadable(usagePackManagementAsync$);
+  const managementLoadable = useLastLoadable(pricingManagement$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
   const management =
@@ -3492,7 +3364,39 @@ export function UsagePackPricingContent({
   const managementLoaded =
     (currentTier !== "pro" && currentTier !== "team") ||
     managementLoadable.state === "hasData";
-  const selectedPlan = USAGE_PACK_PLANS.find((plan) => {
+  return { catalog, management, managementLoaded };
+}
+
+export function UsagePackPricingContent({
+  eligibility,
+  onReplaceCancellationWithPro,
+}: {
+  readonly eligibility: {
+    readonly currentTier: BillingTier;
+    readonly checkoutAllowed: boolean;
+    readonly grantedPlanCheckoutAllowed: boolean;
+  } | null;
+  readonly onReplaceCancellationWithPro?: () => void;
+}) {
+  const selectedPlanTier = useGet(selectedUsagePackPlan$);
+  const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
+  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const changePreview = useGet(usagePackSubscriptionChangePreview$);
+  const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
+  const { catalog, management, managementLoaded } = usePricingData(
+    eligibility?.currentTier,
+  );
+  const plans = useUsagePackPlans();
+  if (!eligibility) {
+    return (
+      <PricingStepContent flush step={1} total={null}>
+        <PlanSelectionStep showEnterprise catalog={null} />
+      </PricingStepContent>
+    );
+  }
+  const { currentTier, checkoutAllowed, grantedPlanCheckoutAllowed } =
+    eligibility;
+  const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&
       (management !== null ||
@@ -3512,7 +3416,7 @@ export function UsagePackPricingContent({
     <PricingStepContent
       flush={!selectedPlan}
       step={reviewing ? 3 : selectedPlan ? 2 : 1}
-      total={management === null ? 2 : 3}
+      total={!managementLoaded ? null : management === null ? 2 : 3}
       onBack={
         reviewing
           ? closePreview
@@ -3523,13 +3427,12 @@ export function UsagePackPricingContent({
             : undefined
       }
     >
-      {!catalog || !managementLoaded ? (
-        <div
-          className={`flex-1 animate-pulse rounded-xl bg-muted/40 ${
-            selectedPlan ? "mb-5" : "m-5"
-          }`}
+      {selectedPlan && (!catalog || !managementLoaded) ? (
+        <MemberLedgerSkeleton
+          plan={catalog ? selectedPlan : undefined}
+          rows={management?.allocations.length}
         />
-      ) : selectedPlan ? (
+      ) : selectedPlan && catalog ? (
         <PackageConfigurationStep
           catalog={catalog}
           configuresGrantedPlan={
@@ -3541,6 +3444,7 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
+          showEnterprise
           catalog={catalog}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {
@@ -3568,15 +3472,19 @@ export function UsagePackPricingContent({
             );
             setSelectedPlan(plan);
           }}
-          resolveAction={(targetTier) => {
-            return usagePackPlanAction(
-              checkoutAllowed,
-              grantedPlanCheckoutAllowed,
-              currentTier,
-              management?.tier ?? null,
-              targetTier,
-            );
-          }}
+          resolveAction={
+            !managementLoaded
+              ? undefined
+              : (targetTier) => {
+                  return usagePackPlanAction(
+                    checkoutAllowed,
+                    grantedPlanCheckoutAllowed,
+                    currentTier,
+                    management?.tier ?? null,
+                    targetTier,
+                  );
+                }
+          }
         />
       )}
     </PricingStepContent>

@@ -314,26 +314,14 @@ describe("chat thread workspace routes and prompt injection", () => {
 
       expect(prompt).toContain("# Thread workspace");
       expect(prompt).toContain(
-        `Ethan's MacBook Air (Desktop connection ${host.hostId}, device `,
+        `Ethan's MacBook Air (Desktop connection ${host.hostId})`,
       );
       expect(prompt).toContain(
         "- Folder: ~/Downloads/V60_Smooth90_ClearOpening",
       );
-      expect(prompt).not.toContain("State when this run started");
-      expect(prompt).toContain(
-        `okou remote exec --connection-id ${host.hostId} --cwd "~/Downloads/V60_Smooth90_ClearOpening" --reason "<purpose>" '<command>'`,
-      );
-      expect(prompt).toContain(
-        `okou remote download --connection-id ${host.hostId}`,
-      );
-      expect(prompt).toContain(
-        `okou remote upload --connection-id ${host.hostId}`,
-      );
-      expect(prompt).toContain(
-        `okou remote pipe <port> --connection-id ${host.hostId} --reason "<purpose>"`,
-      );
-      expect(prompt).toContain("Remote Device operations:");
-      expect(prompt).toContain("cloud sandbox with its own file system");
+      expect(prompt).toContain("okou remote --help");
+      expect(prompt).toContain("Separate cloud filesystem");
+      expect(prompt).toContain("Remote writes affect real files immediately");
     },
   );
 

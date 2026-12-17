@@ -10,6 +10,10 @@ import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.UserModels
+import ai.okou.android.api.generated.UserModelsModelsItem
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
+import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.api.generated.UserPreferencesTheme
@@ -21,6 +25,7 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
+import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatCheckpoint
@@ -37,6 +42,8 @@ import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -57,7 +64,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -87,6 +94,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** External responses are controllable, with the real Activity and disk cache. */
 open class PendingWorkspaceApplication : TestOkouApplication() {
@@ -325,10 +333,29 @@ open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication(
 }
 
 class CachedConversationStartupApplication : HeldConversationStartupApplication() {
-    internal val connectorFixture = ConnectorApiFixture()
-
     override fun onCreate() {
-        connectorService = connectorFixture.service
+        val selectableModels =
+            UserModels(
+                UserModelsPreference("auto", null, emptyMap()),
+                listOf(
+                    UserModelsModelsItem(
+                        "auto",
+                        "Okou",
+                        UserModelsModelsItemProvider.BUILT_IN,
+                        "Okou",
+                    ),
+                    UserModelsModelsItem(
+                        "gpt-test",
+                        "GPT 5.6 Sol",
+                        UserModelsModelsItemProvider.CODEX,
+                        "GPT 5.6 Sol",
+                    ),
+                ),
+            )
+        recoveryService =
+            object : AssistantRecoveryService by TestAssistantRecoveryService() {
+                override suspend fun userModels() = selectableModels
+            }
         super.onCreate()
     }
 
@@ -365,7 +392,6 @@ class PendingWorkspaceRootTest {
             application.historyResponse.complete(Unit)
             runBlocking { application.chatCache.close() }
             connectorFixture?.close()
-            (application as? CachedConversationStartupApplication)?.connectorFixture?.close()
         }
     }
 
@@ -546,8 +572,10 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("Display mode").assertIsEnabled()
         creditBalance.assertIsEnabled()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        compose.onNodeWithText(app.getString(R.string.settings_tools)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.settings_built_in_tools)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(UiR.string.settings_tools)).assertDoesNotExist()
+        compose
+            .onNodeWithText(app.getString(SettingsR.string.settings_built_in_tools))
+            .assertDoesNotExist()
         compose.onNodeWithText("Follow system").assertExists()
     }
 
@@ -690,7 +718,7 @@ class PendingWorkspaceRootTest {
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Unavailable }
         row.assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { app.authorizationResponse.complete(Unit) }
-        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+        compose.waitThroughRetries { sessionState().opening is OpeningWorkspace.Authorized }
         row.assertIsDisplayed().assertIsEnabled()
     }
 
@@ -710,6 +738,7 @@ class PendingWorkspaceRootTest {
 
     @Test
     @Config(application = CachedConversationStartupApplication::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
         awaitCachedRow()
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
@@ -746,16 +775,16 @@ class PendingWorkspaceRootTest {
         )
         add.performClick()
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
-        compose.onNodeWithTag("chat-options-model").assertIsDisplayed().assertIsNotEnabled()
-        val connector = compose.onNodeWithTag("chat-options-connectors")
-        connector.assertIsDisplayed().assertIsNotEnabled()
-        val connectorBounds = connector.getUnclippedBoundsInRoot()
+        val model = compose.onNodeWithTag("chat-options-model")
+        model.assertIsDisplayed().assertIsNotEnabled()
+        val modelBounds = model.getUnclippedBoundsInRoot()
 
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-model") and isEnabled(), 10_000)
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
-        connector.assertIsDisplayed().assertIsEnabled()
-        assertEquals(connectorBounds, connector.getUnclippedBoundsInRoot())
+        model.assertIsDisplayed().assertIsEnabled()
+        assertEquals(modelBounds, model.getUnclippedBoundsInRoot())
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .performSemanticsAction(SemanticsActions.Dismiss)
@@ -946,7 +975,7 @@ class PendingWorkspaceRootTest {
 
         compose.openChatListSettings()
         compose
-            .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+            .onNodeWithText(app.getString(UiR.string.chat_list_first_load_failed))
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Try again").assertDoesNotExist()
@@ -971,7 +1000,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
-        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.waitThroughRetries { sessionState().stage == SessionStage.Ready }
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         row.assertExists()

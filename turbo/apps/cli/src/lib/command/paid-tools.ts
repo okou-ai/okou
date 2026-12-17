@@ -32,21 +32,21 @@ export function isDataRouterToolEnabled(tool: DataRouterTool): boolean {
   return Boolean(metadata && isPaidToolEnabled(metadata.family));
 }
 
-async function getPaidToolUnavailableMessage(
-  tool: PaidToolId,
-): Promise<string | undefined> {
+async function getImageGenerationUnavailableMessage(): Promise<
+  string | undefined
+> {
   const policy = readPolicy();
   if (policy === null) {
     return `Paid tool configuration is invalid: ${DISABLED_PAID_TOOLS_ENV_VAR} must contain a JSON array of tool IDs. Start a new run or contact support.`;
   }
-  if (!policy.has(tool)) return undefined;
+  if (!policy.has("image-generation")) return undefined;
 
   const settingsUrl = new URL("/", await getPlatformOrigin());
   settingsUrl.searchParams.set("settings", "tools");
-  return `Paid tool "${tool}" is disabled for this run. Re-enable it in Settings > Personal > Tools: ${settingsUrl.toString()}\nChanges apply to later runs.`;
+  return `Paid tool "image-generation" is disabled for this run. Re-enable it in Settings > Personal > Tools: ${settingsUrl.toString()}\nChanges apply to later runs.`;
 }
 
-export async function assertPaidToolEnabled(tool: PaidToolId): Promise<void> {
-  const message = await getPaidToolUnavailableMessage(tool);
+export async function assertPaidToolEnabled(): Promise<void> {
+  const message = await getImageGenerationUnavailableMessage();
   if (message) throw new Error(message);
 }

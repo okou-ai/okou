@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.37.1",
+  "version": "3.70.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,9 @@
     "build:worker": "node scripts/build-worker.mjs",
     "test:worker-build": "node --test scripts/build-worker.node-test.mjs scripts/worker-contract-boundaries.node-test.mjs",
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
+    "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
     "test:runner-dispatch-transport": "node --import tsx scripts/runner-dispatch-transport.node-test.mjs",
+    "test:subscription-usage-cli-parity": "node --import tsx scripts/subscription-usage-cli-parity.node-test.mjs",
     "check-types:worker": "bash scripts/check-types.sh worker",
     "dev": "bash scripts/dev.sh",
     "env:validate": "tsx src/scripts/validate-env.ts",
@@ -107,13 +109,14 @@
     "adm-zip": "^0.6.1",
     "clerk": "^3.0.1",
     "eslint": "^9.34.0",
+    "gpt-tokenizer": "3.4.0",
     "htmlparser2": "^10.1.0",
     "msw": "^2.13.2",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "7.0.2001",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "^8.1.6",
+    "vite": "^8.3.7",
     "vitest": "^5.1.2"
   }
 }

@@ -39,8 +39,10 @@ final class ChatModelCommandTests: XCTestCase {
         case "/api/indicators" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"threads\":{}}")
         case "/api/chat/events" where request.httpMethod == "POST":
+          try requireChatEventTarget(request, threadID: ModelHTTPFixtures.threadID)
           sends.withLock { $0.append(chatRequestBody(request)) }
-          return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
+          return ChatHTTPResponse(
+            status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
         where request.httpMethod == "GET":
           return missingHistorySnapshot()
@@ -179,11 +181,12 @@ final class ChatModelCommandTests: XCTestCase {
         if count == 1 {
           return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Uncertain send\"}}")
         }
-        return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
+        return ChatHTTPResponse(
+          status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/composer-draft":
         if request.httpMethod == "PATCH" { return ChatHTTPResponse(status: 204, body: "") }
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(body: "{}")
+        return ChatHTTPResponse(body: #"{"draftUserMessage":null,"draftAttachments":null}"#)
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
       where request.httpMethod == "GET":
         return missingHistorySnapshot()

@@ -1,22 +1,12 @@
 import { setImmediate } from "node:timers/promises";
 import type { PreparedExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import type { RunContextResponse } from "@okouai/api-contracts/contracts/run-routes";
-import {
-  firewallAwsSigv4AuthSchema,
-  firewallBaseHostPolicySchema,
-  firewallPermissionSchema,
-  type ExecutionFirewallInlineEntry,
-  type ExecutionFirewalls,
-  type NetworkPolicies,
+import type {
+  ExecutionFirewallInlineEntry,
+  ExecutionFirewalls,
+  FirewallBaseHostPolicy,
+  NetworkPolicies,
 } from "@okouai/connectors/firewall-types";
-import {
-  array,
-  literal,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
 
 import { env } from "../../lib/env";
 import { previewAutomationBypassSecret } from "../../lib/preview-automation-bypass";
@@ -50,37 +40,27 @@ interface RunContextFeatureFlagEntry {
   readonly enabled: boolean;
 }
 
-const runContextAxiomAuthEntrySchema = object({
-  name: string(),
-  value: string(),
-});
+interface RunContextAxiomFirewallAuth {
+  readonly headerEntries?: readonly RunContextValueEntry[];
+  readonly base?: string;
+  readonly queryEntries?: readonly RunContextValueEntry[];
+  readonly awsSigv4?: ExecutionFirewallInlineEntry["firewall"]["apis"][number]["auth"]["awsSigv4"];
+}
 
-const runContextAxiomFirewallAuthSchema = object({
-  headerEntries: array(runContextAxiomAuthEntrySchema).optional(),
-  base: string().min(1).optional(),
-  queryEntries: array(runContextAxiomAuthEntrySchema).optional(),
-  awsSigv4: firewallAwsSigv4AuthSchema.optional(),
-});
+interface RunContextAxiomInlineFirewall {
+  readonly kind: "inline";
+  readonly name: string;
+  readonly customConnectorId?: string;
+  readonly sourceId?: string;
+  readonly apis: readonly {
+    readonly id?: string;
+    readonly base: string;
+    readonly hostPolicy?: FirewallBaseHostPolicy;
+    readonly auth: RunContextAxiomFirewallAuth;
+    readonly permissions?: ExecutionFirewallInlineEntry["firewall"]["apis"][number]["permissions"];
+  }[];
+}
 
-const runContextAxiomInlineFirewallSchema = object({
-  kind: literal("inline"),
-  name: string().min(1),
-  customConnectorId: uuid().optional(),
-  sourceId: uuid().optional(),
-  apis: array(
-    object({
-      id: string().min(1).optional(),
-      base: string(),
-      hostPolicy: firewallBaseHostPolicySchema.optional(),
-      auth: runContextAxiomFirewallAuthSchema,
-      permissions: array(firewallPermissionSchema).optional(),
-    }),
-  ),
-});
-
-type RunContextAxiomInlineFirewall = zInfer<
-  typeof runContextAxiomInlineFirewallSchema
->;
 type RunContextAxiomFirewall =
   RunContextBuiltinFirewall | RunContextAxiomInlineFirewall;
 
@@ -90,6 +70,7 @@ const PROMPT_PREVIEW_MAX_CHARS = 240;
 
 type RunContextAxiomSnapshot = Omit<
   RunContextResponse,
+  | "sessionId"
   | "vars"
   | "environment"
   | "firewalls"
@@ -172,7 +153,6 @@ export function recordRunContextSnapshot(args: {
       promptPreview: promptPreview(args.prompt),
       debugRun: context.debugRun,
       appendSystemPrompt: args.appendSystemPrompt,
-      sessionId: context.piSessionId ?? context.nativeContinuation.sessionId,
       cliAgentType: context.cliAgentType,
       ...piModelConfigObservation(context.cliAgentType, context.piModelConfig),
       secretNames: [...secretNames],
@@ -198,7 +178,6 @@ export interface RunCompletionSnapshot {
   readonly chatThreadId: string | null;
   readonly status: "completed" | "failed" | "cancelled" | "timeout";
   readonly failureReason: string | null;
-  readonly sessionId: string | null;
   readonly framework: string | null;
   readonly triggerSource: string | null;
   readonly modelProvider: string | null;
@@ -243,7 +222,6 @@ export function recordRunCompletionSnapshots(
               chatThreadId: snapshot.chatThreadId,
               status: snapshot.status,
               failureReason: snapshot.failureReason,
-              sessionId: snapshot.sessionId,
               framework: snapshot.framework,
               triggerSource: snapshot.triggerSource,
               modelProvider: snapshot.modelProvider,
@@ -284,7 +262,10 @@ function redactedValueEntries(
   secrets: ReadonlySet<string>,
 ): RunContextValueEntry[] {
   return Object.entries(values).map(([name, value]) => {
-    return { name, value: secrets.has(value) ? "***" : value };
+    return {
+      name,
+      value: name === "OKOU_RUN_CONTEXT" || secrets.has(value) ? "***" : value,
+    };
   });
 }
 
@@ -306,7 +287,7 @@ function featureFlagsRecordToEntries(
 
 function authRecordToEntries(
   values: Record<string, string> | undefined,
-): zInfer<typeof runContextAxiomAuthEntrySchema>[] | undefined {
+): RunContextValueEntry[] | undefined {
   return values === undefined
     ? undefined
     : Object.entries(values).map(([name, value]) => {

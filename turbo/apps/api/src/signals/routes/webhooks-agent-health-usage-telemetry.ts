@@ -16,7 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
@@ -139,342 +139,177 @@ interface SandboxRunnerDimensionInput {
   readonly runnerVersion?: string;
 }
 
-function runnerResourceBudgetDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string> {
-  return {
-    ...(op.runner_resource_budget_vcpu_utilization_bucket
-      ? {
-          runner_resource_budget_vcpu_utilization_bucket:
-            op.runner_resource_budget_vcpu_utilization_bucket,
-        }
-      : {}),
-    ...(op.runner_resource_budget_memory_utilization_bucket
-      ? {
-          runner_resource_budget_memory_utilization_bucket:
-            op.runner_resource_budget_memory_utilization_bucket,
-        }
-      : {}),
-    ...(op.runner_resource_budget_lease_count_bucket
-      ? {
-          runner_resource_budget_lease_count_bucket:
-            op.runner_resource_budget_lease_count_bucket,
-        }
-      : {}),
-  };
-}
+type TelemetryDimensionValue = string | number | boolean;
 
-function dnsReadinessDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | number | boolean> {
-  return {
-    ...(op.dns_readiness_attempt !== undefined
-      ? { dns_readiness_attempt: op.dns_readiness_attempt }
-      : {}),
-    ...(op.dns_readiness_final_attempt !== undefined
-      ? { dns_readiness_final_attempt: op.dns_readiness_final_attempt }
-      : {}),
-    ...(op.dns_readiness_guest_duration_ms !== undefined
-      ? { dns_readiness_guest_duration_ms: op.dns_readiness_guest_duration_ms }
-      : {}),
-    ...(op.dns_readiness_host_residual_ms !== undefined
-      ? { dns_readiness_host_residual_ms: op.dns_readiness_host_residual_ms }
-      : {}),
-    ...(op.dns_readiness_timing
-      ? { dns_readiness_timing: op.dns_readiness_timing }
-      : {}),
-  };
-}
-
-function storageBatchGuestEvidenceDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | number> {
-  return {
-    ...(op.storage_batch_guest_timing !== undefined
-      ? { storage_batch_guest_timing: op.storage_batch_guest_timing }
-      : {}),
-    ...(op.storage_batch_resources !== undefined
-      ? { storage_batch_resources: op.storage_batch_resources }
-      : {}),
-    ...(op.storage_batch_guest_request_ownership_us !== undefined
-      ? {
-          storage_batch_guest_request_ownership_us:
-            op.storage_batch_guest_request_ownership_us,
-        }
-      : {}),
-    ...(op.storage_batch_guest_worker_wait_us !== undefined
-      ? {
-          storage_batch_guest_worker_wait_us:
-            op.storage_batch_guest_worker_wait_us,
-        }
-      : {}),
-    ...(op.storage_batch_guest_response_prepare_us !== undefined
-      ? {
-          storage_batch_guest_response_prepare_us:
-            op.storage_batch_guest_response_prepare_us,
-        }
-      : {}),
-    ...(op.storage_batch_containment_wall_us !== undefined
-      ? {
-          storage_batch_containment_wall_us:
-            op.storage_batch_containment_wall_us,
-        }
-      : {}),
-    ...(op.storage_batch_resource_collection_us !== undefined
-      ? {
-          storage_batch_resource_collection_us:
-            op.storage_batch_resource_collection_us,
-        }
-      : {}),
-    ...(op.storage_batch_cpu_usage_us !== undefined
-      ? { storage_batch_cpu_usage_us: op.storage_batch_cpu_usage_us }
-      : {}),
-    ...(op.storage_batch_cpu_throttled_us !== undefined
-      ? { storage_batch_cpu_throttled_us: op.storage_batch_cpu_throttled_us }
-      : {}),
-    ...(op.storage_batch_memory_peak_bytes !== undefined
-      ? { storage_batch_memory_peak_bytes: op.storage_batch_memory_peak_bytes }
-      : {}),
-    ...(op.storage_batch_memory_events_oom !== undefined
-      ? { storage_batch_memory_events_oom: op.storage_batch_memory_events_oom }
-      : {}),
-    ...(op.storage_batch_memory_events_oom_kill !== undefined
-      ? {
-          storage_batch_memory_events_oom_kill:
-            op.storage_batch_memory_events_oom_kill,
-        }
-      : {}),
-    ...(op.storage_batch_memory_events_oom_group_kill !== undefined
-      ? {
-          storage_batch_memory_events_oom_group_kill:
-            op.storage_batch_memory_events_oom_group_kill,
-        }
-      : {}),
-    ...(op.storage_batch_pids_events_max !== undefined
-      ? { storage_batch_pids_events_max: op.storage_batch_pids_events_max }
-      : {}),
-  };
-}
-
-function storageBatchDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | number> {
-  return {
-    ...storageBatchGuestEvidenceDimensions(op),
-    ...(op.storage_batch_admission_ms !== undefined
-      ? { storage_batch_admission_ms: op.storage_batch_admission_ms }
-      : {}),
-    ...(op.storage_batch_request_setup_ms !== undefined
-      ? { storage_batch_request_setup_ms: op.storage_batch_request_setup_ms }
-      : {}),
-    ...(op.storage_batch_frame_builder_wait_ms !== undefined
-      ? {
-          storage_batch_frame_builder_wait_ms:
-            op.storage_batch_frame_builder_wait_ms,
-        }
-      : {}),
-    ...(op.storage_batch_frame_encode_ms !== undefined
-      ? { storage_batch_frame_encode_ms: op.storage_batch_frame_encode_ms }
-      : {}),
-    ...(op.storage_batch_writer_wait_ms !== undefined
-      ? { storage_batch_writer_wait_ms: op.storage_batch_writer_wait_ms }
-      : {}),
-    ...(op.storage_batch_frame_write_ms !== undefined
-      ? { storage_batch_frame_write_ms: op.storage_batch_frame_write_ms }
-      : {}),
-    ...(op.storage_batch_response_wait_ms !== undefined
-      ? { storage_batch_response_wait_ms: op.storage_batch_response_wait_ms }
-      : {}),
-    ...(op.storage_batch_result_decode_ms !== undefined
-      ? { storage_batch_result_decode_ms: op.storage_batch_result_decode_ms }
-      : {}),
-    ...(op.storage_batch_resource_log_ms !== undefined
-      ? { storage_batch_resource_log_ms: op.storage_batch_resource_log_ms }
-      : {}),
-    ...(op.storage_batch_host_timing !== undefined
-      ? { storage_batch_host_timing: op.storage_batch_host_timing }
-      : {}),
-    ...(op.storage_batch_payload_size_bucket !== undefined
-      ? {
-          storage_batch_payload_size_bucket:
-            op.storage_batch_payload_size_bucket,
-        }
-      : {}),
-    ...(op.storage_batch_guest_duration_ms !== undefined
-      ? { storage_batch_guest_duration_ms: op.storage_batch_guest_duration_ms }
-      : {}),
-    ...(op.storage_batch_outer_residual_ms !== undefined
-      ? { storage_batch_outer_residual_ms: op.storage_batch_outer_residual_ms }
-      : {}),
-    ...(op.storage_batch_timing
-      ? { storage_batch_timing: op.storage_batch_timing }
-      : {}),
-  };
-}
-
-function storageStageWriteDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | number> {
-  const stage = op.storage_stage_write;
-  if (!stage) {
-    return {};
+function assignDefinedEntries<T extends object>(
+  target: Record<string, TelemetryDimensionValue>,
+  source: T | undefined,
+  keys: readonly (keyof T & string)[],
+  prefix = "",
+): void {
+  if (!source) {
+    return;
   }
-  return {
-    storage_stage_file_count: stage.file_count,
-    storage_stage_content_bytes: stage.content_bytes,
-    storage_stage_host_timing: stage.host_timing,
-    ...(stage.lock_wait_us === undefined
-      ? {}
-      : { storage_stage_lock_wait_us: stage.lock_wait_us }),
-    ...(stage.admission_us === undefined
-      ? {}
-      : { storage_stage_admission_us: stage.admission_us }),
-    ...(stage.validation_us === undefined
-      ? {}
-      : { storage_stage_validation_us: stage.validation_us }),
-    ...(stage.path_lock_wait_us === undefined
-      ? {}
-      : { storage_stage_path_lock_wait_us: stage.path_lock_wait_us }),
-    ...(stage.file_gate_wait_us === undefined
-      ? {}
-      : { storage_stage_file_gate_wait_us: stage.file_gate_wait_us }),
-    ...(stage.request_setup_us === undefined
-      ? {}
-      : { storage_stage_request_setup_us: stage.request_setup_us }),
-    ...(stage.frame_builder_wait_us === undefined
-      ? {}
-      : { storage_stage_frame_builder_wait_us: stage.frame_builder_wait_us }),
-    ...(stage.frame_encode_us === undefined
-      ? {}
-      : { storage_stage_frame_encode_us: stage.frame_encode_us }),
-    ...(stage.writer_wait_us === undefined
-      ? {}
-      : { storage_stage_writer_wait_us: stage.writer_wait_us }),
-    ...(stage.frame_write_us === undefined
-      ? {}
-      : { storage_stage_frame_write_us: stage.frame_write_us }),
-    ...(stage.response_wait_us === undefined
-      ? {}
-      : { storage_stage_response_wait_us: stage.response_wait_us }),
-    ...(stage.result_decode_us === undefined
-      ? {}
-      : { storage_stage_result_decode_us: stage.result_decode_us }),
-  };
-}
-
-function archiveConnectionAttemptDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, number | boolean> {
-  const attempt = op.archive_connection_attempt;
-  if (!attempt) {
-    return {};
+  for (const key of keys) {
+    const value = source[key];
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      target[`${prefix}${key}`] = value;
+    }
   }
-  return {
-    archive_connection_attempt_started: attempt.started,
-    archive_connection_attempt_succeeded: attempt.succeeded,
-    archive_connection_attempt_failed: attempt.failed,
-    archive_connection_attempt_dropped: attempt.dropped,
-    archive_connection_attempt_active_at_headers: attempt.active_at_headers,
-    archive_connection_attempt_terminal_duration_ms:
-      attempt.terminal_duration_ms,
-    archive_connection_attempt_saturated: attempt.saturated,
-  };
 }
 
-function homeObservationDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | number | boolean> {
-  return {
-    ...(op.cache_key === undefined ? {} : { cache_key: op.cache_key }),
-    ...(op.profile_name === undefined ? {} : { profile_name: op.profile_name }),
-    ...(op.image_generation === undefined
-      ? {}
-      : { image_generation: op.image_generation }),
-    ...(op.allocated_bytes === undefined
-      ? {}
-      : { allocated_bytes: op.allocated_bytes }),
-    ...(op.handoff_path === undefined ? {} : { handoff_path: op.handoff_path }),
-    ...(op.runner_id === undefined ? {} : { runner_id: op.runner_id }),
-    ...(op.runner_heartbeat_generation === undefined
-      ? {}
-      : {
-          runner_heartbeat_generation: String(op.runner_heartbeat_generation),
-        }),
-    ...(op.inventory_loaded === undefined
-      ? {}
-      : { inventory_loaded: op.inventory_loaded }),
-    ...(op.inventory_observed_states === undefined
-      ? {}
-      : { inventory_observed_states: op.inventory_observed_states }),
-    ...(op.inventory_output_states === undefined
-      ? {}
-      : { inventory_output_states: op.inventory_output_states }),
-    ...(op.inventory_omitted_states === undefined
-      ? {}
-      : { inventory_omitted_states: op.inventory_omitted_states }),
-  };
+function assignTruthyStringEntries<T extends object>(
+  target: Record<string, TelemetryDimensionValue>,
+  source: T,
+  keys: readonly (keyof T & string)[],
+): void {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string" && value.length > 0) {
+      target[key] = value;
+    }
+  }
 }
+
+const SANDBOX_OP_TRUTHY_KEYS = [
+  "error",
+  "outcome",
+  "reason",
+  "dns_readiness_timing",
+  "storage_batch_timing",
+  "runner_startup_path",
+  "home_reuse_result",
+  "sandbox_reuse_result",
+  "runner_pre_spawn_concurrency_bucket",
+  "runner_resource_budget_vcpu_utilization_bucket",
+  "runner_resource_budget_memory_utilization_bucket",
+  "runner_resource_budget_lease_count_bucket",
+] as const;
+
+const SANDBOX_OP_DEFINED_KEYS = [
+  "cache_key",
+  "profile_name",
+  "image_generation",
+  "allocated_bytes",
+  "handoff_path",
+  "runner_id",
+  "inventory_loaded",
+  "inventory_observed_states",
+  "inventory_output_states",
+  "inventory_omitted_states",
+  "dns_readiness_attempt",
+  "dns_readiness_final_attempt",
+  "dns_readiness_guest_duration_ms",
+  "dns_readiness_host_residual_ms",
+  "storage_batch_guest_timing",
+  "storage_batch_resources",
+  "storage_batch_guest_request_ownership_us",
+  "storage_batch_guest_worker_wait_us",
+  "storage_batch_guest_response_prepare_us",
+  "storage_batch_containment_wall_us",
+  "storage_batch_resource_collection_us",
+  "storage_batch_cpu_usage_us",
+  "storage_batch_cpu_throttled_us",
+  "storage_batch_memory_peak_bytes",
+  "storage_batch_memory_events_oom",
+  "storage_batch_memory_events_oom_kill",
+  "storage_batch_memory_events_oom_group_kill",
+  "storage_batch_pids_events_max",
+  "storage_batch_admission_ms",
+  "storage_batch_request_setup_ms",
+  "storage_batch_frame_builder_wait_ms",
+  "storage_batch_frame_encode_ms",
+  "storage_batch_writer_wait_ms",
+  "storage_batch_frame_write_ms",
+  "storage_batch_response_wait_ms",
+  "storage_batch_result_decode_ms",
+  "storage_batch_resource_log_ms",
+  "storage_batch_host_timing",
+  "storage_batch_payload_size_bucket",
+  "storage_batch_guest_duration_ms",
+  "storage_batch_outer_residual_ms",
+  "is_first_run",
+  "reuse_key",
+] as const;
+
+const ARCHIVE_SIZE_MISMATCH_KEYS = [
+  "expected_bytes",
+  "response_bytes",
+  "source_kind",
+  "source_index",
+  "content_encoding",
+] as const;
+
+const ARCHIVE_CONNECTION_ATTEMPT_KEYS = [
+  "started",
+  "succeeded",
+  "failed",
+  "dropped",
+  "active_at_headers",
+  "terminal_duration_ms",
+  "saturated",
+] as const;
+
+const STORAGE_STAGE_WRITE_KEYS = [
+  "file_count",
+  "content_bytes",
+  "host_timing",
+  "lock_wait_us",
+  "admission_us",
+  "validation_us",
+  "path_lock_wait_us",
+  "file_gate_wait_us",
+  "request_setup_us",
+  "frame_builder_wait_us",
+  "frame_encode_us",
+  "writer_wait_us",
+  "frame_write_us",
+  "response_wait_us",
+  "result_decode_us",
+] as const;
 
 function sandboxOperationDimensions(
   op: SandboxOperationDimensionInput,
   runner: SandboxRunnerDimensionInput,
   sourceDimensions: Readonly<Record<string, string>>,
-): Record<string, string | number | boolean> {
-  return {
+): Record<string, TelemetryDimensionValue> {
+  const dimensions: Record<string, TelemetryDimensionValue> = {
     ...sourceDimensions,
     ...(runner.runnerHostname
       ? { runner_hostname: runner.runnerHostname }
       : {}),
     ...(runner.runnerVersion ? { runner_version: runner.runnerVersion } : {}),
-    ...(op.error ? { error: op.error } : {}),
-    ...(op.outcome ? { outcome: op.outcome } : {}),
-    ...(op.reason ? { reason: op.reason } : {}),
-    ...homeObservationDimensions(op),
-    ...(op.archive_size_mismatch
-      ? {
-          archive_size_mismatch_expected_bytes:
-            op.archive_size_mismatch.expected_bytes,
-          archive_size_mismatch_response_bytes:
-            op.archive_size_mismatch.response_bytes,
-          archive_size_mismatch_source_kind:
-            op.archive_size_mismatch.source_kind,
-          archive_size_mismatch_source_index:
-            op.archive_size_mismatch.source_index,
-          archive_size_mismatch_content_encoding:
-            op.archive_size_mismatch.content_encoding,
-        }
-      : {}),
-    ...archiveConnectionAttemptDimensions(op),
-    ...storageStageWriteDimensions(op),
-    ...dnsReadinessDimensions(op),
-    ...storageBatchDimensions(op),
-    ...sandboxStartupContextDimensions(op),
-    ...(op.sandbox_reuse_result
-      ? { sandbox_reuse_result: op.sandbox_reuse_result }
-      : {}),
-    ...(op.runner_pre_spawn_concurrency_bucket
-      ? {
-          runner_pre_spawn_concurrency_bucket:
-            op.runner_pre_spawn_concurrency_bucket,
-        }
-      : {}),
-    ...runnerResourceBudgetDimensions(op),
   };
-}
-
-function sandboxStartupContextDimensions(
-  op: SandboxOperationDimensionInput,
-): Record<string, string | boolean> {
-  return {
-    ...(op.runner_startup_path
-      ? { runner_startup_path: op.runner_startup_path }
-      : {}),
-    ...(op.is_first_run !== undefined ? { is_first_run: op.is_first_run } : {}),
-    ...(op.reuse_key !== undefined ? { reuse_key: op.reuse_key } : {}),
-    ...(op.home_reuse_result
-      ? { home_reuse_result: op.home_reuse_result }
-      : {}),
-  };
+  assignTruthyStringEntries(dimensions, op, SANDBOX_OP_TRUTHY_KEYS);
+  assignDefinedEntries(dimensions, op, SANDBOX_OP_DEFINED_KEYS);
+  if (op.runner_heartbeat_generation !== undefined) {
+    dimensions.runner_heartbeat_generation = String(
+      op.runner_heartbeat_generation,
+    );
+  }
+  assignDefinedEntries(
+    dimensions,
+    op.archive_size_mismatch,
+    ARCHIVE_SIZE_MISMATCH_KEYS,
+    "archive_size_mismatch_",
+  );
+  assignDefinedEntries(
+    dimensions,
+    op.archive_connection_attempt,
+    ARCHIVE_CONNECTION_ATTEMPT_KEYS,
+    "archive_connection_attempt_",
+  );
+  assignDefinedEntries(
+    dimensions,
+    op.storage_stage_write,
+    STORAGE_STAGE_WRITE_KEYS,
+    "storage_stage_",
+  );
+  return dimensions;
 }
 
 const heartbeatBody$ = bodyResultOf(webhookHeartbeatContract.send);
@@ -496,7 +331,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
   // The active row outlives the public status: a run cancelled while running
   // keeps it until the runner reports completion, and its sandbox keeps
   // heartbeating meanwhile. Row existence is the only gate.
-  await db
+  const [run] = await db
     .update(activeAgentRuns)
     .set({ lastHeartbeatAt: heartbeatAt })
     .where(
@@ -504,31 +339,20 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(activeAgentRuns.runId, body.runId),
         eq(activeAgentRuns.userId, auth.userId),
       ),
-    );
-  signal.throwIfAborted();
-  const result = await db
-    .select({
+    )
+    .returning({
+      status: activeAgentRuns.status,
       triggerSource: activeAgentRuns.triggerSource,
       chatThreadId: activeAgentRuns.chatThreadId,
       startedAt: activeAgentRuns.startedAt,
-    })
-    .from(activeAgentRuns)
-    .where(
-      and(
-        eq(activeAgentRuns.runId, body.runId),
-        eq(activeAgentRuns.userId, auth.userId),
-        inArray(activeAgentRuns.status, ["pending", "running"]),
-      ),
-    );
+    });
   signal.throwIfAborted();
 
-  if (result.length === 0) {
+  if (!run || (run.status !== "pending" && run.status !== "running")) {
     return notFound("Agent run not found");
   }
-
-  const run = result[0];
   if (
-    run?.chatThreadId &&
+    run.chatThreadId &&
     run.startedAt &&
     run.triggerSource &&
     heartbeatAt.getTime() - run.startedAt.getTime() >=
@@ -716,64 +540,44 @@ async function ingestTelemetryBatches(
   return settled;
 }
 
+const METRIC_OPTIONAL_KEYS = [
+  "memory",
+  "cpu_steal_percent",
+  "scheduled_lag_ms",
+  "control_cpu_usage_usec",
+  "control_cpu_nr_throttled",
+  "control_cpu_throttled_usec",
+  "workload_cpu_usage_usec",
+  "workload_cpu_nr_throttled",
+  "workload_cpu_throttled_usec",
+] as const;
+
+const METRIC_FS_KEYS = [
+  "used_bytes",
+  "total_bytes",
+  "available_bytes",
+  "used_inodes",
+  "total_inodes",
+  "available_inodes",
+] as const;
+
 function telemetryMetricEvent(
   metric: TelemetryMetric,
   runId: string,
   userId: string,
 ): Record<string, unknown> {
-  return {
+  const event: Record<string, TelemetryDimensionValue> = {
     _time: metric.ts,
     runId,
     userId,
     cpu: metric.cpu,
-    ...(metric.memory === undefined ? {} : { memory: metric.memory }),
-    ...(metric.cpu_steal_percent === undefined
-      ? {}
-      : { cpu_steal_percent: metric.cpu_steal_percent }),
-    ...(metric.scheduled_lag_ms === undefined
-      ? {}
-      : { scheduled_lag_ms: metric.scheduled_lag_ms }),
     mem_used: metric.mem_used,
     mem_total: metric.mem_total,
-    ...(metric.rootfs === undefined
-      ? {}
-      : {
-          rootfs_used_bytes: metric.rootfs.used_bytes,
-          rootfs_total_bytes: metric.rootfs.total_bytes,
-          rootfs_available_bytes: metric.rootfs.available_bytes,
-          rootfs_used_inodes: metric.rootfs.used_inodes,
-          rootfs_total_inodes: metric.rootfs.total_inodes,
-          rootfs_available_inodes: metric.rootfs.available_inodes,
-        }),
-    ...(metric.home === undefined
-      ? {}
-      : {
-          home_used_bytes: metric.home.used_bytes,
-          home_total_bytes: metric.home.total_bytes,
-          home_available_bytes: metric.home.available_bytes,
-          home_used_inodes: metric.home.used_inodes,
-          home_total_inodes: metric.home.total_inodes,
-          home_available_inodes: metric.home.available_inodes,
-        }),
-    ...(metric.control_cpu_usage_usec === undefined
-      ? {}
-      : { control_cpu_usage_usec: metric.control_cpu_usage_usec }),
-    ...(metric.control_cpu_nr_throttled === undefined
-      ? {}
-      : { control_cpu_nr_throttled: metric.control_cpu_nr_throttled }),
-    ...(metric.control_cpu_throttled_usec === undefined
-      ? {}
-      : { control_cpu_throttled_usec: metric.control_cpu_throttled_usec }),
-    ...(metric.workload_cpu_usage_usec === undefined
-      ? {}
-      : { workload_cpu_usage_usec: metric.workload_cpu_usage_usec }),
-    ...(metric.workload_cpu_nr_throttled === undefined
-      ? {}
-      : { workload_cpu_nr_throttled: metric.workload_cpu_nr_throttled }),
-    ...(metric.workload_cpu_throttled_usec === undefined
-      ? {}
-      : { workload_cpu_throttled_usec: metric.workload_cpu_throttled_usec }),
   };
+  assignDefinedEntries(event, metric, METRIC_OPTIONAL_KEYS);
+  assignDefinedEntries(event, metric.rootfs, METRIC_FS_KEYS, "rootfs_");
+  assignDefinedEntries(event, metric.home, METRIC_FS_KEYS, "home_");
+  return event;
 }
 
 function telemetryOomEvents(
@@ -998,16 +802,6 @@ function handleRunlessRunnerTelemetry(
   return { status: 200 as const, body: { success: true } };
 }
 
-function networkTelemetryEvents(
-  entries: NonNullable<TelemetryBody["networkLogs"]>,
-  runId: string,
-  userId: string,
-) {
-  return entries.map(({ timestamp, ...rest }) => {
-    return { ...rest, _time: timestamp, runId, userId };
-  });
-}
-
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
 const runOperationAttributionColumns = Object.freeze({
   launchFramework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`.mapWith(
@@ -1104,7 +898,9 @@ const telemetry$ = command(async ({ get }, signal: AbortSignal) => {
   if (body.networkLogs && body.networkLogs.length > 0) {
     telemetryBatches.push({
       dataset: getDatasetName(SANDBOX_TELEMETRY_NETWORK_DATASET),
-      events: networkTelemetryEvents(body.networkLogs, runId, auth.userId),
+      events: body.networkLogs.map(({ timestamp, ...rest }) => {
+        return { ...rest, _time: timestamp, runId, userId: auth.userId };
+      }),
     });
   }
 

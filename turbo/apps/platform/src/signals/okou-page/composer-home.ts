@@ -120,13 +120,13 @@ function createPrepareWorkflowCommand(actions: WorkflowRecommendationActions) {
 
 function createPrepareExploreCommand(
   exploreKind$: State<HomeExploreKind | null>,
-  selectTask$: Command<void, [ComposerTask | null]>,
+  clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
   return command(async ({ get, set }, prompt: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const kind = get(exploreKind$);
-    set(selectTask$, null);
+    set(clearTask$);
     set(exploreKind$, kind);
     set(actions.insertPrompt$, prompt);
     set(actions.focusEditor$);
@@ -196,13 +196,13 @@ function createHomeSwapCommand(
 export function createComposerHomeSignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,
-  selectTask$: Command<void, [ComposerTask | null]>,
+  clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
   const home = createHomeDiscoverySignals(
     selectedTask$,
     openTask$,
-    selectTask$,
+    clearTask$,
     actions,
   );
   return { ...home, swap$: createHomeSwapCommand(home, openTask$) };
@@ -227,7 +227,7 @@ function createRememberedCreationTaskSignals(
  * Whether the open tray offers its capability's kinds as tabs. Opening Create
  * or Workflow as a whole offers them; opening one of their kinds directly, from
  * a card's choice or a type the slash search found, keeps the tray to that
- * kind. Only the tray without capability tabs reads it.
+ * kind.
  */
 function createKindTabsSignals() {
   const internalOffered$ = state(true);
@@ -243,6 +243,7 @@ function createKindTabsSignals() {
 function createTrayDismissActions(
   internalVisible$: State<boolean>,
   internalMenuOpen$: State<boolean>,
+  exitTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
   syncLayout$: Command<Promise<void>, [AbortSignal]>,
 ) {
@@ -263,10 +264,8 @@ function createTrayDismissActions(
   );
   const close$ = command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
+    const cleared = set(exitTask$);
     set(hide$);
-    const cleared = set(actions.clearPrompt$);
-    // The initiating capability control has unmounted; the composer remains.
-    set(actions.focusEditor$);
     await set(syncLayout$, signal);
     if (cleared) {
       await set(actions.saveDraft$, signal);
@@ -278,7 +277,7 @@ function createTrayDismissActions(
 function createHomeDiscoverySignals(
   selectedTask$: Computed<ComposerTask | null>,
   openTask$: Command<void, [ComposerTask]>,
-  selectTask$: Command<void, [ComposerTask | null]>,
+  clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
   const internalVisible$ = state(true);
@@ -315,14 +314,17 @@ function createHomeDiscoverySignals(
       }
     },
   );
+  const exitTask$ = command(({ set }) => {
+    set(creationTask.remember$);
+    return set(clearTask$);
+  });
   const openWorkflow$ = command(({ set }, kind: HomeWorkflowKind) => {
     set(creationTask.remember$);
     set(internalWorkflowKind$, kind);
     set(openTask$, "workflow");
   });
   const openExplore$ = command(({ set }, kind: HomeExploreKind) => {
-    set(creationTask.remember$);
-    set(selectTask$, null);
+    set(exitTask$);
     set(internalVisible$, true);
     set(internalExploreKind$, kind);
   });
@@ -380,6 +382,7 @@ function createHomeDiscoverySignals(
     ...createTrayDismissActions(
       internalVisible$,
       internalMenuOpen$,
+      exitTask$,
       actions,
       layout.sync$,
     ),
@@ -392,7 +395,7 @@ function createHomeDiscoverySignals(
     prepareWorkflow$: createPrepareWorkflowCommand(actions),
     prepareExplore$: createPrepareExploreCommand(
       internalExploreKind$,
-      selectTask$,
+      clearTask$,
       actions,
     ),
   };

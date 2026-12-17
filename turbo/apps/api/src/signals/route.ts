@@ -4,7 +4,6 @@ import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
 import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
 import { larkOfficialRoutes } from "./routes/lark-official";
-import { phoneUseRoutes } from "./routes/phone-use";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
@@ -75,8 +74,8 @@ import { cronBrowserReconcileRoutes } from "./routes/cron-browser-reconcile";
 import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat-thread-snapshots";
+import { cronRunEstimatesRoutes } from "./routes/cron-run-estimates";
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
-import { cronPhoneUseCleanupRoutes } from "./routes/cron-phone-use-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
@@ -87,7 +86,7 @@ import { cronCleanupBackgroundJobsRoutes } from "./routes/cron-cleanup-backgroun
 import { cronProcessBackgroundJobsRoutes } from "./routes/cron-process-background-jobs";
 import { cronCheckMailBouncesRoutes } from "./routes/cron-check-mail-bounces";
 import { cronProcessGmailSendQueueRoutes } from "./routes/cron-process-gmail-send-queue";
-import { cronProcessMarketingRewardJobsRoutes } from "./routes/cron-process-marketing-reward-jobs";
+import { cronProcessGetStartedTasksRoutes } from "./routes/cron-process-get-started-tasks";
 import { cronProcessUserExportsRoutes } from "./routes/cron-process-user-exports";
 import { cronReconcileImageGenerationsRoutes } from "./routes/cron-reconcile-image-generations";
 import { cronProcessUsageEventsRoutes } from "./routes/cron-process-usage-events";
@@ -118,14 +117,13 @@ import { emailSubscriptionRoutes } from "./routes/email-subscription";
 import { notificationsRoutes } from "./routes/notifications";
 import { emailUnsubscribeRoutes } from "./routes/email-unsubscribe";
 import { featureSwitchesRoutes } from "./routes/feature-switches";
+import { appBootstrapRoutes } from "./routes/app-bootstrap";
 import { featureGuidesRoutes } from "./routes/feature-guides";
 import { feishuBrowserConnectRoutes } from "./routes/feishu-browser-connect";
 import { feishuConnectRoutes } from "./routes/feishu-connect";
 import { feishuEventsRoutes } from "./routes/feishu-events";
 import { feishuOauthRoutes } from "./routes/feishu-oauth";
 import { getStartedRoutes } from "./routes/get-started";
-import { marketingRewardSettlementRoutes } from "./routes/marketing-reward-settlement";
-import { marketingRewardNotificationRoutes } from "./routes/marketing-reward-notification";
 import { friendReferralRoutes } from "./routes/friend-referrals";
 import { githubOauthRoutes } from "./routes/github-oauth";
 import { googleDrivePickerRoutes } from "./routes/google-drive-picker";
@@ -248,6 +246,7 @@ import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewal
 import { webhooksAgentHealthUsageTelemetryRoutes } from "./routes/webhooks-agent-health-usage-telemetry";
 import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
+import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
 import { runnersStartupRoutes } from "./routes/runners-startup";
 import { webhooksBuiltInGenerationRoutes } from "./routes/webhooks-built-in-generations";
 import { webhooksClerkRoutes } from "./routes/webhooks-clerk";
@@ -267,8 +266,6 @@ import { workflowsRoutes } from "./routes/workflows";
 export const ROUTES: readonly RouteEntry[] = [
   ...runnersStartupRoutes,
   ...getStartedRoutes,
-  ...marketingRewardSettlementRoutes,
-  ...marketingRewardNotificationRoutes,
   ...friendReferralRoutes,
   ...healthRoutes,
   ...buildInfoRoutes,
@@ -281,7 +278,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronProcessBackgroundJobsRoutes,
   ...cronCheckMailBouncesRoutes,
   ...cronProcessGmailSendQueueRoutes,
-  ...cronProcessMarketingRewardJobsRoutes,
+  ...cronProcessGetStartedTasksRoutes,
   ...cronProcessUserExportsRoutes,
   ...cronCleanupBackgroundJobsRoutes,
   ...cronReconcileImageGenerationsRoutes,
@@ -306,6 +303,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...webhooksAgentSessionOutputRoutes,
   ...webhooksAgentFirewallAuthRoutes,
   ...webhooksAgentStorageRoutes,
+  ...webhooksSubscriptionUsageRoutes,
   ...builtinConnectorsAutomaticRoutes,
   ...walletRoutes,
   ...linkApprovalWorkflowRoutes,
@@ -315,6 +313,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronSnapshotChatEventsRoutes,
   ...cronRetainChatEventsRoutes,
   ...cronCompactUsageEventsRoutes,
+  ...cronRunEstimatesRoutes,
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
   ...cronConnectorCatalogRoutes,
@@ -332,7 +331,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronRefreshCodexTokensRoutes,
   ...cronPruneStoragePresignedUrlsRoutes,
   ...cronPruneMemoryVersionsRoutes,
-  ...cronPhoneUseCleanupRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
   ...cronSyncSkillsRoutes,
@@ -369,7 +367,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...desktopShellAuthorizationRoutes,
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
-  ...phoneUseRoutes,
   ...codexDeviceAuthRoutes,
   ...connectorCatalogRoutes,
   ...connectedConnectorsRoutes,
@@ -392,6 +389,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...integrationsEmailUploadCompleteRoutes,
   ...integrationsEmailSessionRoutes,
   ...featureSwitchesRoutes,
+  ...appBootstrapRoutes,
   ...featureGuidesRoutes,
   ...hostRoutes,
   ...artifactAccessRoutes,

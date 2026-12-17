@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use guest_contracts::guest_timezone::GuestStateRestoreTimezone;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,10 @@ pub struct StorageManifestRequest<'a> {
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout.
     pub timeout: Duration,
+    /// Allow Guest to execute this batch concurrently with its immediate
+    /// pipeline predecessor (`0x2B`) after Guest-side mount-disjointness
+    /// verification. Ignored for single requests and index 0 of a pipeline.
+    pub allow_concurrent_with_predecessor: bool,
 }
 
 /// Terminal outcome and host-measured duration for one batch in
@@ -175,17 +180,6 @@ impl AgentInstructionsRequest<'_> {
     pub fn timeout_ms(&self) -> u32 {
         duration_ms(self.timeout)
     }
-}
-
-/// Timezone behavior for a fixed guest-state restore operation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GuestStateRestoreTimezone<'a> {
-    /// Leave the guest timezone unchanged.
-    None,
-    /// Attempt timezone synchronization without failing the restore.
-    BestEffort(&'a str),
-    /// Require timezone synchronization to succeed.
-    Required(&'a str),
 }
 
 /// Request to restore snapshot-sensitive guest state through a fixed helper.
@@ -1031,9 +1025,8 @@ pub enum ProcessOutputMode {
     },
     /// Request real-time stdout delivery through a bounded host receiver.
     ///
-    /// By default this mode requests stdout streaming only. Callers that need
-    /// startup diagnostics can request a small captured stderr tail without
-    /// changing stdout streaming behavior.
+    /// The Guest merges Agent stderr into stdout before streaming. Separate
+    /// workload stderr is discarded.
     Stream {
         /// Maximum stdout bytes the guest should emit as stream chunks.
         ///
@@ -1053,10 +1046,6 @@ pub enum ProcessOutputMode {
         /// The queue retains at most this many chunks; the next valid chunk
         /// closes delivery and marks the process exit as overflowed.
         queue_capacity: usize,
-        /// Optional captured stderr byte limit retained in [`ProcessExit`].
-        ///
-        /// When unset, providers may discard stderr in stream mode.
-        stderr_capture_limit_bytes: Option<u32>,
     },
 }
 
@@ -1085,17 +1074,6 @@ impl ProcessOutputMode {
             stream_limit_bytes: Self::DEFAULT_STREAM_LIMIT_BYTES,
             chunk_limit_bytes: Self::DEFAULT_CHUNK_LIMIT_BYTES,
             queue_capacity: Self::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: None,
-        }
-    }
-
-    /// Return stdout stream mode with bounded defaults and captured stderr.
-    pub const fn stream_with_stderr_capture(stderr_capture_limit_bytes: u32) -> Self {
-        Self::Stream {
-            stream_limit_bytes: Self::DEFAULT_STREAM_LIMIT_BYTES,
-            chunk_limit_bytes: Self::DEFAULT_CHUNK_LIMIT_BYTES,
-            queue_capacity: Self::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: Some(stderr_capture_limit_bytes),
         }
     }
 

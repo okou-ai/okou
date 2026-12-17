@@ -1,5 +1,6 @@
 import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
 import { connectorCatalogArtifactSchema } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { prepareConnectorCatalog } from "@okouai/connectors/connector-catalog/artifacts/prepare";
 import { validateConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/relationships";
 import { mockOptionalEnv } from "../lib/env";
 import { connectorCatalogSource } from "../signals/services/connector-catalog-source";
@@ -9,7 +10,9 @@ export const API_TEST_CONNECTOR_CATALOG = connectorCatalogArtifactSchema.parse(
   API_TEST_CONNECTOR_CATALOG_ARTIFACT,
 );
 
-validateConnectorCatalogArtifact(API_TEST_CONNECTOR_CATALOG);
+const catalog = prepareConnectorCatalog(API_TEST_CONNECTOR_CATALOG);
+validateConnectorCatalogArtifact(catalog);
+export const API_TEST_CONNECTOR_ENTRIES = catalog.entries;
 
 export const API_TEST_CONNECTOR_CATALOG_SOURCE = connectorCatalogSource();
 

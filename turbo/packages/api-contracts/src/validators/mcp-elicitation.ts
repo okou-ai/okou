@@ -512,19 +512,28 @@ export function decodeBase64UrlUtf8(encoded: string): string | null {
   }
 }
 
+// Only links can request member verification. A provider's form cannot
+// choose how the client submits an answer.
+const elicitationActionPayloadSchema = mcpElicitationPayloadSchema.extend({
+  confirmation: literal("member").optional(),
+});
+type ElicitationActionPayload = zInfer<typeof elicitationActionPayloadSchema>;
+
 export interface BuildElicitationActionUrlArgs {
   readonly origin: string;
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: McpElicitationPayload;
+  readonly payload: ElicitationActionPayload;
 }
+
+export class ElicitationUrlTooLongError extends Error {}
 
 export function buildElicitationActionUrl(
   args: BuildElicitationActionUrlArgs,
 ): string {
   const parsedRequestId = idSchema.parse(args.requestId);
   const parsedThreadId = idSchema.parse(args.threadId);
-  const parsedPayload = mcpElicitationPayloadSchema.parse({
+  const parsedPayload = elicitationActionPayloadSchema.parse({
     ...args.payload,
     requestedSchema: normalizeRequestedSchema(args.payload.requestedSchema),
   });
@@ -542,7 +551,7 @@ export function buildElicitationActionUrl(
   const serialized = url.toString();
   const byteLength = new TextEncoder().encode(serialized).byteLength;
   if (byteLength > MCP_ELICITATION_MAX_URL_BYTES) {
-    throw new Error(
+    throw new ElicitationUrlTooLongError(
       `Elicitation URL exceeds the ${MCP_ELICITATION_MAX_URL_BYTES}-byte limit (${byteLength} bytes).`,
     );
   }
@@ -552,7 +561,7 @@ export function buildElicitationActionUrl(
 export interface ParsedElicitationActionUrl {
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: McpElicitationPayload;
+  readonly payload: ElicitationActionPayload;
   readonly encodedPayload: string;
 }
 
@@ -615,7 +624,7 @@ export function parseElicitationActionUrlParts(
     return null;
   }
 
-  const parsedPayload = mcpElicitationPayloadSchema.safeParse(rawPayload);
+  const parsedPayload = elicitationActionPayloadSchema.safeParse(rawPayload);
   if (!parsedPayload.success) {
     return null;
   }
@@ -652,61 +661,6 @@ export type McpElicitationFieldIssue =
   | { readonly code: "too_few_options"; readonly min: number }
   | { readonly code: "select_at_least_one" }
   | { readonly code: "too_many_options"; readonly max: number };
-
-export function formatElicitationFieldIssue(
-  issue: McpElicitationFieldIssue,
-): string {
-  switch (issue.code) {
-    case "required": {
-      return "This field is required";
-    }
-    case "invalid_boolean": {
-      return "Must be a boolean";
-    }
-    case "invalid_text": {
-      return "Must be text";
-    }
-    case "invalid_number": {
-      return "Must be a valid number";
-    }
-    case "invalid_integer": {
-      return "Must be a whole number";
-    }
-    case "number_too_small": {
-      return `Must be at least ${issue.min}`;
-    }
-    case "number_too_large": {
-      return `Must be at most ${issue.max}`;
-    }
-    case "string_too_short": {
-      return `Must be at least ${issue.min} characters`;
-    }
-    case "string_too_long": {
-      return `Must be at most ${issue.max} characters`;
-    }
-    case "invalid_format": {
-      return `Must be a valid ${issue.format}`;
-    }
-    case "invalid_option": {
-      return issue.required ? "Select a valid option" : "Invalid option";
-    }
-    case "invalid_option_list": {
-      return "Must be a list of options";
-    }
-    case "duplicate_options": {
-      return "Selections must be unique";
-    }
-    case "too_few_options": {
-      return `Select at least ${issue.min}`;
-    }
-    case "select_at_least_one": {
-      return "Select at least one option";
-    }
-    case "too_many_options": {
-      return `Select at most ${issue.max}`;
-    }
-  }
-}
 
 export type ElicitationContentValidationResult =
   | { readonly valid: true; readonly content: McpElicitationContent }
@@ -969,14 +923,12 @@ export function initialElicitationContent(
   return initial;
 }
 
-export interface FormatElicitationIntentMessageArgs {
+export type FormatElicitationIntentMessageArgs = McpElicitationResult & {
   readonly elicitationId: string;
   readonly title?: string;
   readonly source?: string;
-  readonly action: "accept" | "decline";
-  readonly content?: McpElicitationContent;
   readonly requestedSchema: McpElicitationRequestedSchema;
-}
+};
 
 function summarizeFieldValue(
   field: McpElicitationField,
@@ -1008,15 +960,16 @@ export function formatElicitationIntentMessage(
 ): string {
   const rawSubject = args.title ?? args.source ?? "form request";
   const subject = rawSubject.replace(/\s+/gu, " ").trim() || "form request";
-  if (args.action === "decline") {
+  if (args.action !== "accept") {
     const payload = JSON.stringify({
       elicitationId: args.elicitationId,
-      action: "decline",
+      action: args.action,
     });
-    return `Declined "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
+    const verb = args.action === "decline" ? "Declined" : "Canceled";
+    return `${verb} "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
   }
 
-  const content = args.content ?? {};
+  const { content } = args;
   const entries = Object.entries(content);
   const summaryParts = entries.map(([key, value]) => {
     const field = args.requestedSchema.properties[key];

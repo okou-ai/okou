@@ -17,6 +17,7 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
 import {
   ablyTokenRequestSchema,
   computerUseCommandNotificationsSchema,
@@ -77,13 +78,17 @@ const computerUseRuntimeBodySchema = object({
   osVersion: hostOsVersionSchema,
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
+  /** Accepted for older hosts. Tunnel clients connect with a pipe grant. */
   localPort: number().int().min(1).max(65535).nullable().optional(),
+  /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
+  irohTransport: irohHostTransportSchema.nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
   livenessMode: literal("presence").optional(),
   presenceOnly: boolean().optional(),
+  rendezvous: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
@@ -103,6 +108,10 @@ export const computerUseHostSchema = object({
 export const computerUseHeartbeatResponseSchema = object({
   ok: literal(true),
   hostId: string(),
+  /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+  irohRelays: array(irohRelayUrlSchema).optional(),
+  /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
+  irohRelayToken: string().min(1).optional(),
 });
 
 export const computerUseHostStopResponseSchema = object({
@@ -148,7 +157,13 @@ export const computerUseHostCommandNextResponseSchema = object({
   status: literal("idle"),
 });
 
+const hostPathParamsSchema = object({ hostId: uuid() });
+
 export const computerUseHostsContract = c.router({
+  /**
+   * Inventory only. `status` reflects registration state and never waits on a
+   * presence provider; read `get` for one host's live presence.
+   */
   list: {
     method: "GET",
     path: "/api/computer-use/hosts",
@@ -160,6 +175,20 @@ export const computerUseHostsContract = c.router({
       403: apiErrorSchema,
     },
     summary: "List linked desktop computer-use hosts",
+  },
+  get: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId",
+    headers: authHeadersSchema,
+    pathParams: hostPathParamsSchema,
+    responses: {
+      503: apiErrorSchema,
+      200: computerUseHostSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read one linked computer-use host with live presence",
   },
 });
 
@@ -253,8 +282,13 @@ export const computerUseSessionHostsContract = c.router({
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
         commandNotifications: computerUseCommandNotificationsSchema,
+        rendezvous: boolean().optional(),
         livenessMode: zEnum(["heartbeat", "presence"]).optional(),
         presenceOnly: boolean().optional(),
+        /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+        irohRelays: array(irohRelayUrlSchema).optional(),
+        /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
+        irohRelayToken: string().min(1).optional(),
       }),
       426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,
@@ -292,6 +326,18 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
+  },
+  rendezvous: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/rendezvous",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
+    responses: {
+      200: object({ url: string(), key: string() }),
+      ...sessionHostResponses,
+    },
+    summary: "Authorize a Node rendezvous socket for this host generation",
   },
   realtimeToken: {
     method: "POST",

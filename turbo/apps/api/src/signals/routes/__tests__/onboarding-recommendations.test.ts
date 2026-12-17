@@ -13,15 +13,15 @@ import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback
 import { onboardingRecommendationRoutes } from "../onboarding-recommendations";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
+  createConnectorBddApi,
   mockGitHubConnectorOAuth,
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -172,30 +172,40 @@ function mockGmailInbox() {
 }
 
 interface CapturedModelRequest {
-  url: string;
   body: unknown;
   raw: string;
 }
 
 function mockRecommendationModel() {
-  mockGoogleText();
   const captured: { latest?: CapturedModelRequest } = {};
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+    http.post(OPENROUTER_URL, async ({ request }) => {
       const raw = await request.text();
-      captured.latest = { url: request.url, body: JSON.parse(raw), raw };
-      return vertexTextResponse(JSON.stringify(expectedRecommendation()));
+      captured.latest = { body: JSON.parse(raw), raw };
+      return openRouterTextResponse(JSON.stringify(expectedRecommendation()));
     }),
   );
   return captured;
 }
 
-async function runGmailWithFailingGithubRecommendation() {
+async function runGmailWithFailingGithubRecommendation(mcpOnly = false) {
   mockGmailConnectorOAuth();
   mockGitHubConnectorOAuth();
   const admin = createBddApi(context).user();
   await Promise.all([connect(admin, "gmail"), connect(admin, "github")]);
   mockGmailInbox();
+  let mailboxReads = 0;
+  if (mcpOnly) {
+    await createConnectorBddApi(context).updateFeatureSwitches(admin, {
+      _googleOAuthRemediation: true,
+    });
+    server.use(
+      http.get("https://gmail.googleapis.com/*", () => {
+        mailboxReads++;
+        return HttpResponse.error();
+      }),
+    );
+  }
   const captured = mockRecommendationModel();
   createRouteMocks(context).clerk.session(
     admin.userId,
@@ -210,7 +220,7 @@ async function runGmailWithFailingGithubRecommendation() {
     [202],
   );
   await flushWaitUntilForTest();
-  return { started, captured };
+  return { started, captured, mailboxReads };
 }
 
 test("onboarding-recommendations-002 (1/2) returns the completed recommendation when GitHub fails and Gmail succeeds", async () => {
@@ -238,12 +248,10 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   if (!model) {
     throw new Error("Expected recommendation model request");
   }
-  const wire = vertexTextRequest(model.body, model.url);
-  expect(wire.model).toBe("gemini-3.1-flash-lite");
-  expect(wire.generationConfig).toMatchObject({
-    thinkingConfig: { thinkingLevel: "MINIMAL" },
-    responseMimeType: "application/json",
-  });
+  const wire = openRouterTextRequest(model.body);
+  expect(wire.model).toBe("google/gemini-3.1-flash-lite");
+  expect(wire.reasoning.effort).toBe("minimal");
+  expect(wire.response_format?.type).toBe("json_schema");
   const userMessage = wire.messages.find((message) => {
     return message.role === "user";
   });
@@ -282,4 +290,12 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   ]) {
     expect(model.raw).not.toContain(secret);
   }
+});
+
+test("workspace remediation keeps onboarding capability hints without mailbox reads", async () => {
+  const { mailboxReads, captured } =
+    await runGmailWithFailingGithubRecommendation(true);
+  expect(mailboxReads).toBe(0);
+  expect(captured.latest?.raw).toContain("gmail");
+  expect(captured.latest?.raw).not.toContain("Recent email subject");
 });

@@ -59,8 +59,6 @@ export function getProjectFoldRange(
   childEnd: number;
   suffixStart: number;
   suffixEnd: number;
-  totalHeightFrom: number;
-  totalHeightTo: number;
   animate: boolean;
 } {
   const {
@@ -114,8 +112,6 @@ export function getProjectFoldRange(
         ? blockStartIndex + childEnd
         : blockStartIndex;
   const baseHeight = totalRowsWithoutChildren * rowHeight;
-  const totalHeightFrom = baseHeight + fromHeight;
-  const totalHeightTo = baseHeight + toHeight;
   const mountCount =
     blockStartIndex -
     startIndex +
@@ -136,8 +132,6 @@ export function getProjectFoldRange(
     childEnd,
     suffixStart,
     suffixEnd,
-    totalHeightFrom,
-    totalHeightTo,
     animate:
       fromHeight !== toHeight &&
       headerVisible &&

@@ -1,7 +1,8 @@
+import { computersEnabled$ } from "../computers.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
-import { pathParams$, type RouterPathParams } from "../route.ts";
+import { pathParams$ } from "../route.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -11,21 +12,10 @@ import { assistantName$ } from "../branding.ts";
 interface MobileBreadcrumb {
   section: string;
   sectionPath?: RoutePath;
-  sectionOptions?: {
-    pathParams?: RouterPathParams;
-    searchParams?: URLSearchParams;
-  };
   name?: string;
 }
 
 type Params = Record<string, unknown> | null;
-
-function getStringParam(params: Params, key: string): string | null {
-  if (params && key in params) {
-    return String(params[key]);
-  }
-  return null;
-}
 
 const CHAT_PATH = "/" as RoutePath;
 
@@ -36,7 +26,8 @@ const workflowsBreadcrumb$ = computed(
       return $.appShell.sidebar.navigation.workflows;
     });
     const params = get(pathParams$) as Params;
-    const workflowId = getStringParam(params, "workflowId");
+    const workflowId =
+      params && "workflowId" in params ? String(params.workflowId) : null;
     if (workflowId) {
       const detail = await get(currentWorkflowDetail$);
       if (detail) {
@@ -73,6 +64,10 @@ export const mobileBreadcrumb$ = computed(
     get(locale$);
     const route = get(activeRoute$);
 
+    if (route === "computers" && !(await get(computersEnabled$))) {
+      return null;
+    }
+
     if (route === "workflows" || isWorkflowDetailRouteKey(route)) {
       return await get(workflowsBreadcrumb$);
     }
@@ -105,17 +100,17 @@ export const mobileBreadcrumb$ = computed(
         }),
         path: ROUTES.settings,
       },
+      computers: {
+        label: i18n.t(($) => {
+          return $.computers.title;
+        }),
+        path: ROUTES.computers,
+      },
       connectors: {
         label: i18n.t(($) => {
           return $.appShell.sidebar.navigation.connectors;
         }),
         path: ROUTES.connectors,
-      },
-      audit: {
-        label: i18n.t(($) => {
-          return $.appShell.sidebar.navigation.audit;
-        }),
-        path: ROUTES.audit,
       },
       artifacts: {
         label: i18n.t(($) => {

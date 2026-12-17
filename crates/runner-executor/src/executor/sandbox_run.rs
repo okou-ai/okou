@@ -5,8 +5,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id;
-use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use sandbox::{
     Sandbox, SandboxConfig, SandboxCreateObserver, SandboxCreateStage, SandboxError,
     SandboxFactory, SandboxGuestConnectionPhase, SandboxGuestDnsReadinessReason, SandboxId,
@@ -21,16 +19,12 @@ use super::agent_run::{
     PreparedRunInputs, ProcessCancelTimeouts, RunControls, RunStart,
     run_in_sandbox_with_process_cancel_timeouts,
 };
-use super::cli_framework::{
-    EffectiveCliFramework, effective_cli_framework, normalized_cli_agent_type,
-};
+use super::cli_framework::normalized_cli_agent_type;
 use super::diagnostics::{
     AgentStdoutStreamDiagnostics, append_stdout_stream_diagnostics_to_stream_log,
     collect_agent_abnormal_exit_diagnostics, copy_guest_logs, explicit_enospc_evidence,
-    read_guest_cli_agent_session_id,
 };
 use super::env::PreparedRunPayload;
-use super::session_id::invalid_session_id_diagnostic_preview;
 use super::{
     ExecuteOutcome, ExecutionFailure, ExecutorConfig, JobParams, NewSandboxDispatch,
     PROCESS_CANCEL_TIMEOUTS, RunnerError, RunnerResult, SandboxPreparedNotifier,
@@ -668,10 +662,6 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
             return Err(error);
         }
     };
-    controls.home_history_proof = home_image
-        .as_ref()
-        .filter(|image| image.is_cache_hit())
-        .and_then(|image| image.history_proof_binding().cloned());
     let mut used_retry = preparation != FreshPreparation::Initial;
     let mut used_home_fallback = preparation == FreshPreparation::DiskReplacement;
     let mut codex_model_catalog_prefetch = preparation == FreshPreparation::Initial;
@@ -735,7 +725,6 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
                 ));
             }
             if failure.invalidate_consumed_home_cache && cache_hit {
-                controls.home_history_proof = None;
                 invalidate_home_cache_hit(
                     home_image.as_ref(),
                     context.run_id,
@@ -832,7 +821,6 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
                     ));
                 }
                 used_home_fallback = true;
-                controls.home_history_proof = None;
                 cancel_prepared_storage(&mut controls, telemetry).await;
                 invalidate_home_cache_hit(
                     home_image.as_ref(),
@@ -2078,10 +2066,6 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         |_| AgentStdoutStreamDiagnostics::default(),
         |result| result.stdout_stream_diagnostics,
     );
-    let restored_session_identity = result
-        .as_ref()
-        .ok()
-        .and_then(|result| result.reusable_session_identity.clone());
 
     let cleanup_result = post_job_cleanup(
         sandbox.as_ref(),
@@ -2121,28 +2105,10 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             SandboxReuseDisposition::Ineligible(SandboxReuseRejection::PostJobCleanupFailure);
     }
 
-    // Read the CLI-generated session ID after execution only when no ID was supplied.
     let retry_inputs = agent_result
         .pre_agent_retry
         .take()
         .filter(|_| cleanup_completed);
-    let discovered_cli_agent_session_id =
-        if retry_inputs.is_none() && context.cli_agent_session_id().is_none() {
-            let id = read_guest_cli_agent_session_id(sandbox.as_ref(), context.run_id)
-                .await
-                .and_then(|id| normalize_guest_cli_agent_session_id(context, id));
-            if let Some(ref sid) = id {
-                info!(
-                    run_id = %context.run_id,
-                    session_id = %sid,
-                    "read guest CLI agent session ID after execution"
-                );
-            }
-            id
-        } else {
-            None
-        };
-
     let current_inputs = context.storage_fingerprints();
     let mut storage_fingerprints = if lifecycle.storage_preparation_complete {
         current_inputs
@@ -2165,6 +2131,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
+            deferred_completion: lifecycle.deferred_completion,
             failure: agent_result.failure,
             sandbox_reuse_disposition: agent_result.sandbox_reuse_disposition,
             storage_fingerprints,
@@ -2174,66 +2141,8 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             home_image: None,
             home_reuse_result: lifecycle.startup_report.as_ref().map(|_| home_reuse_result),
             startup_report: lifecycle.startup_report,
-            discovered_cli_agent_session_id,
-            restored_session_identity,
             memory_published: agent_result.memory_published,
         },
-    }
-}
-
-fn normalize_guest_cli_agent_session_id(
-    context: &ExecutionContext,
-    session_id: String,
-) -> Option<String> {
-    match effective_cli_framework(&context.cli_agent_type) {
-        EffectiveCliFramework::Codex => canonical_codex_thread_id(&session_id).or_else(|| {
-            warn!(
-                run_id = %context.run_id,
-                framework = "codex",
-                session_id = %invalid_session_id_diagnostic_preview(&session_id),
-                "ignoring invalid guest session ID for framework"
-            );
-            None
-        }),
-        EffectiveCliFramework::ClaudeCode => {
-            if is_valid_cli_agent_session_id(&session_id) {
-                Some(session_id)
-            } else {
-                warn!(
-                    run_id = %context.run_id,
-                    framework = "claude-code",
-                    session_id = %invalid_session_id_diagnostic_preview(&session_id),
-                    "ignoring invalid guest session ID for framework"
-                );
-                None
-            }
-        }
-        EffectiveCliFramework::Antigravity => {
-            if is_valid_cli_agent_session_id(&session_id) {
-                Some(session_id)
-            } else {
-                warn!(
-                    run_id = %context.run_id,
-                    framework = "antigravity",
-                    session_id = %invalid_session_id_diagnostic_preview(&session_id),
-                    "ignoring invalid guest session ID for framework"
-                );
-                None
-            }
-        }
-        EffectiveCliFramework::Pi => {
-            if is_valid_cli_agent_session_id(&session_id) {
-                Some(session_id)
-            } else {
-                warn!(
-                    run_id = %context.run_id,
-                    framework = "pi",
-                    session_id = %invalid_session_id_diagnostic_preview(&session_id),
-                    "ignoring invalid guest session ID for framework"
-                );
-                None
-            }
-        }
     }
 }
 

@@ -72,13 +72,11 @@ function formatCodexResetCreditsDisplay(
 }
 
 export function CodexResetCreditsButton({
-  className,
   resetCredits,
   resetCreditsNextExpiresAt,
   resetPending,
   onReset,
 }: {
-  readonly className?: string;
   readonly resetCredits: number | null;
   readonly resetCreditsNextExpiresAt?: string | null;
   readonly resetPending: boolean;
@@ -104,8 +102,7 @@ export function CodexResetCreditsButton({
             aria-label={label}
             aria-disabled={resetDisabled || undefined}
             className={cn(
-              "h-7 min-w-0 gap-1.5 rounded-md px-1 text-xs tabular-nums",
-              className,
+              "ml-auto h-7 min-w-0 gap-1.5 rounded-md px-1 text-xs tabular-nums",
               resetDisabled &&
                 "cursor-default opacity-50 hover:bg-transparent active:bg-transparent",
             )}

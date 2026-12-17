@@ -153,24 +153,13 @@ export function createRunConnectorSelectionHelper(context: TestContext) {
           if (!active) {
             return;
           }
-          const cliAgentType =
-            active.cliAgentType === "pi" ||
-            active.cliAgentType === "codex" ||
-            active.cliAgentType === "claude-code"
-              ? active.cliAgentType
-              : "claude-code";
           await accept(
             agentCompleteApi.complete({
               headers: { authorization: `Bearer ${active.sandboxToken}` },
               body: {
                 runId: active.runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType,
-                  cliAgentSessionId:
-                    active.piSessionId ?? `sel-cli-${active.runId}`,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],

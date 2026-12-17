@@ -21,6 +21,12 @@
       "storageId": "7c051ebc-28e0-5d86-a936-26e63b52e54a"
     },
     {
+      "slug": "bold-signal-native",
+      "resourceId": "template:pptx-bold-signal-runbook",
+      "defaultColorSystem": "vermilion_obsidian",
+      "storageId": "94f90f3b-411f-5952-a606-36a1661f5dbf"
+    },
+    {
       "slug": "botane-organic-native",
       "resourceId": "template:pptx-botane-organic-runbook",
       "defaultColorSystem": "mauve_dusk",
@@ -51,6 +57,12 @@
       "storageId": "4a64b3fa-4336-53c7-9778-55c54db12c63"
     },
     {
+      "slug": "editorial-luxury-native",
+      "resourceId": "template:pptx-editorial-luxury-runbook",
+      "defaultColorSystem": "burgundy_ivory",
+      "storageId": "76ceda56-90d7-5740-a7f7-ddf632181559"
+    },
+    {
       "slug": "editorial-magazine-native",
       "resourceId": "template:pptx-editorial-magazine-runbook",
       "defaultColorSystem": "warm_sand",
@@ -67,6 +79,12 @@
       "resourceId": "template:pptx-lumina-runbook",
       "defaultColorSystem": "prism",
       "storageId": "e0aa97a0-676d-57ff-818b-c51b50b57a91"
+    },
+    {
+      "slug": "mediterranean-native",
+      "resourceId": "template:pptx-mediterranean-runbook",
+      "defaultColorSystem": "riviera",
+      "storageId": "c7ecfe51-ac43-5692-bce2-4778e18bae92"
     },
     {
       "slug": "meridian-native",
@@ -109,6 +127,12 @@
       "resourceId": "template:pptx-playful-pop-runbook",
       "defaultColorSystem": "pop_art",
       "storageId": "55c2b633-76cd-573b-8adf-939e033ab8d2"
+    },
+    {
+      "slug": "precision-minimal-native",
+      "resourceId": "template:pptx-precision-minimal-runbook",
+      "defaultColorSystem": "solis_ice",
+      "storageId": "2e65b3aa-c73b-5c8d-81d4-a5877fea8ce0"
     },
     {
       "slug": "prospectus-native",

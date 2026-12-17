@@ -666,7 +666,7 @@
     },
     "password": {
       "actionLink": "Réinitialiser le mot de passe",
-      "subtitle": "Entrez votre mot de passe pour continuer.",
+      "subtitle": "Entrez le mot de passe de votre compte Okou pour continuer.",
       "title": "Vérification par mot de passe"
     },
     "phoneCode": {

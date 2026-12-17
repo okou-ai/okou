@@ -27,6 +27,7 @@ test("org-usage-tab-001 Finance sees when each credit addition expires, includin
           label: "March internal grant",
           amount: 10_000,
           remaining: 8000,
+          overdraftApplied: 306,
           createdAt: "2026-03-01T12:00:00Z",
           expiresAt: april,
         },
@@ -56,6 +57,10 @@ test("org-usage-tab-001 Finance sees when each credit addition expires, includin
   expect(
     within(card).queryByText("March internal grant"),
   ).not.toBeInTheDocument();
+  await userEvent.hover(within(grant).getByText("8,000"));
+  await expect(
+    screen.findByText("306 credits covered a previous overdraft."),
+  ).resolves.toBeInTheDocument();
 });
 test("org-usage-tab-005 Hovering Finance's purchased balance identifies its value", async () => {
   setBilling(context, () => {

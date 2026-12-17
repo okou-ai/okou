@@ -1,19 +1,24 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ComposerWorkflowsItem
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 
 internal data class WorkflowToken(val range: TextRange, val query: String)
 
+internal data class ComposerDraftText(val text: String, val selection: TextRange)
+
 private val fuzzyParts = Regex("[0-9]+|[^0-9]")
 
-internal fun TextFieldValue.activeWorkflowToken(): WorkflowToken? {
+internal fun TextFieldState.activeWorkflowToken(): WorkflowToken? =
+    activeWorkflowToken(text, selection)
+
+internal fun activeWorkflowToken(text: CharSequence, selection: TextRange): WorkflowToken? {
     if (!selection.collapsed) return null
     val cursor = selection.start
     var start = cursor
     while (start > 0) {
-        val codePoint = text.codePointBefore(start)
+        val codePoint = Character.codePointBefore(text, start)
         if (!codePoint.isWorkflowCharacter()) break
         start -= Character.charCount(codePoint)
     }
@@ -21,13 +26,13 @@ internal fun TextFieldValue.activeWorkflowToken(): WorkflowToken? {
     if (text.getOrNull(slash) != '/' || slash > 0 && !text[slash - 1].isWhitespace()) return null
     var end = cursor
     while (end < text.length) {
-        val codePoint = text.codePointAt(end)
+        val codePoint = Character.codePointAt(text, end)
         if (!codePoint.isWorkflowCharacter()) break
         end += Character.charCount(codePoint)
     }
     val after = text.getOrNull(end)
     if (after == '/' || after == '.') return null
-    return WorkflowToken(TextRange(slash, end), text.substring(start, cursor))
+    return WorkflowToken(TextRange(slash, end), text.subSequence(start, cursor).toString())
 }
 
 private fun Int.isWorkflowCharacter(): Boolean =
@@ -42,7 +47,12 @@ private fun Int.isWorkflowCharacter(): Boolean =
             else -> false
         }
 
-internal fun TextFieldValue.insertWorkflow(name: String, token: WorkflowToken?): TextFieldValue {
+internal fun insertWorkflow(
+    text: String,
+    selection: TextRange,
+    name: String,
+    token: WorkflowToken?,
+): ComposerDraftText {
     val range = token?.range ?: TextRange(selection.max)
     val prefix = text.substring(0, range.min)
     val suffix = text.substring(range.max)
@@ -50,7 +60,7 @@ internal fun TextFieldValue.insertWorkflow(name: String, token: WorkflowToken?):
     val padding = if (suffix.firstOrNull()?.isWhitespace() == true) "" else " "
     val command = "$separator/$name$padding"
     val cursor = prefix.length + command.length + if (suffix.startsWith(' ')) 1 else 0
-    return TextFieldValue(prefix + command + suffix, TextRange(cursor))
+    return ComposerDraftText(prefix + command + suffix, TextRange(cursor))
 }
 
 internal fun sentWorkflowNames(text: String): Set<String> {

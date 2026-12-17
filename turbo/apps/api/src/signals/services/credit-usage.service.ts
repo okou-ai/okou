@@ -3,15 +3,40 @@ import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { and, asc, eq } from "drizzle-orm";
 import { recordBillingOperationTimings } from "../external/sandbox-op-log";
 import { writeDb$ } from "../external/db";
-import { publishChatThreadUsageChangedSafely } from "../external/realtime";
+import { visibleChatBroadcastTargets$ } from "./chat-event-publication.service";
+import { publishChatDatabaseSignal } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { safeSync, tapError } from "../utils";
 import { enqueueCreditLowBalanceAlert$ } from "./credit-low-balance-alert.service";
 import { triggerAutoRecharge$ } from "./credit-recharge.service";
 import { USAGE_SETTLEMENT_BATCH_SIZE } from "./credit-usage-batch";
+import { steerRunsLowOnCredits$ } from "./run-budget-input.service";
 import { settleOrgUsage$ } from "./credit-usage-settlement.service";
 import type { ProcessOrgUsageEventsResult } from "./credit-usage-pricing";
 const L = logger("CreditUsage");
+
+export const publishVisibleChatUsage$ = command(
+  async (
+    { set },
+    orgId: string,
+    targets: ProcessOrgUsageEventsResult["threadTargets"],
+    signal: AbortSignal,
+  ) => {
+    const visible = await set(
+      visibleChatBroadcastTargets$,
+      orgId,
+      targets,
+      signal,
+    );
+    for (const target of visible) {
+      await publishChatDatabaseSignal(
+        { userId: target.userId, orgId },
+        `chatThreadUsageChanged:${target.threadId}`,
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
 
 export const completeProcessedOrgUsage$ = command(
   async (
@@ -82,6 +107,23 @@ export const completeProcessedOrgUsage$ = command(
       signal.throwIfAborted();
     }
 
+    if (result.chargedRunIds.length > 0) {
+      await tapError(
+        set(
+          steerRunsLowOnCredits$,
+          { orgId, runIds: result.chargedRunIds },
+          signal,
+        ),
+        (error) => {
+          L.warn("Credit budget warning failed after settlement", {
+            orgId,
+            error,
+          });
+        },
+      );
+      signal.throwIfAborted();
+    }
+
     if (lowBalanceAlert) {
       await tapError(
         set(enqueueCreditLowBalanceAlert$, lowBalanceAlert, signal),
@@ -95,14 +137,7 @@ export const completeProcessedOrgUsage$ = command(
       signal.throwIfAborted();
     }
 
-    for (const target of threadTargets) {
-      await publishChatThreadUsageChangedSafely({
-        userId: target.userId,
-        orgId,
-        threadId: target.threadId,
-      });
-      signal.throwIfAborted();
-    }
+    await set(publishVisibleChatUsage$, orgId, threadTargets, signal);
   },
 );
 

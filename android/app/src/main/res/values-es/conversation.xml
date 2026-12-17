@@ -60,13 +60,7 @@
     <string name="conversation_link_unavailable">Este enlace de conversación no está disponible</string>
     <string name="chat_model_save_failed">No se pudo confirmar el cambio de modelo para este chat.</string>
     <string name="conversation_code_generic">Código</string>
-    <string name="conversation_code_copy">Copiar código</string>
-    <string name="conversation_code_copied">Código copiado</string>
-    <string name="conversation_code_copy_failed">No se pudo copiar el código</string>
     <string name="conversation_table">Tabla</string>
-    <string name="conversation_table_copy">Copiar tabla</string>
-    <string name="conversation_table_copied">Tabla copiada</string>
-    <string name="conversation_table_copy_failed">No se pudo copiar la tabla</string>
     <string name="conversation_mermaid_show_source">Ver código fuente</string>
     <string name="conversation_mermaid_hide_source">Ocultar código fuente</string>
     <string name="conversation_mermaid_unavailable">No se pudo mostrar este diagrama</string>
@@ -79,6 +73,7 @@
     </plurals>
     <string name="conversation_code_view">Ver código completo</string>
     <string name="conversation_code_full">Código completo</string>
+    <string name="conversation_code_loading">Cargando código…</string>
     <string name="conversation_code_expand">Ampliar la vista de código</string>
     <string name="conversation_code_collapse">Reducir la vista de código</string>
     <string name="conversation_feedback_suggestion">Sugerencia</string>
@@ -104,4 +99,13 @@
     </plurals>
     <string name="conversation_task_completed">Completado</string>
     <string name="conversation_task_incomplete">Sin completar</string>
+    <string name="conversation_selection_quote">Citar</string>
+    <string name="conversation_selection_fork">Crear rama</string>
+    <string name="composer_quote_note_hint">Pregunta o comenta sobre esta cita</string>
+    <string name="composer_quote_remove">Quitar cita</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d cita</item>
+        <item quantity="many">%1$d citas</item>
+        <item quantity="other">%1$d citas</item>
+    </plurals>
 </resources>

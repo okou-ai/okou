@@ -132,6 +132,23 @@ and covers every change already published under that lock. A failed reload or
 interrupted publisher leaves work pending. Before startup, the Stripe worker
 checks that the manager loaded the expected fragment and reports it current.
 
+## Image readiness after reopening a PR
+
+Crates and Turbo use `wait-runner-image.sh` to resolve a manifest for the
+target triple, event merge SHA and PR namespace. GitHub can retain the
+artifact after closed-PR cleanup retires its host files. The PR ownership
+check reads the latest reopening from the timeline. When one exists, the
+waiter accepts only Runner Image runs created since that reopening for the
+same PR head repository, branch and SHA. An explicit PR association must
+include the requested PR. A rerun keeps its original creation time.
+
+The target can start as soon as its producer publishes the validated
+manifest, even while another architecture is building. A new reopening
+during download or failure handling restarts selection within the original
+deadline. Consumer retries can reuse a publication from the same open
+interval. Pushes, merge groups and PRs without reopenings retain the
+artifact-first lookup.
+
 ## Image operation recovery
 
 `python3 runner-image-operation.py claim|cancel HOST`,
@@ -265,6 +282,27 @@ preview/production deployment ownership.
 
 ## Closed PR resource reconciliation
 
+`Cleanup Resources` runs `settle-pr-ci.py` from the default branch on close.
+Only this job has Actions write permission. On an unmerged close it requests
+cancellation of active pull-request checks with a matching source repository,
+branch, head SHA and lifetime. Cancellation requires exclusive use of the
+branch at run creation, even when the Actions PR list is empty. Merge groups,
+merged checks and ambiguous owners keep their resources until completion.
+
+The job polls observed run IDs, scans again for late arrivals and verifies
+that the same close event is still current. A cancellation request, including
+a conflict response, cannot release cleanup. A reopen supersedes the close
+through the existing workflow concurrency group. An API failure or the
+30-minute job timeout blocks destructive jobs.
+
+`pr_ci.py` shares discovery between the close job, metal reconciliation and
+`cleanup-neon.py`. Immediate and scheduled Neon collection both recheck CI
+ownership and PR state before deleting the inventoried branch ID. Only exact
+`preview/pr-N` names qualify. The scheduled sweep refreshes ownership for
+each closed PR in turn since CI may start during an earlier deletion. It
+retains active previews for a later pass and honors `DRY_RUN=true` without
+cancelling any workflow.
+
 `python3 .github/scripts/runner/cleanup-metal-runners.py` is shared by scheduled
 and PR-close cleanup. It requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`,
 `METAL_HOSTS` and `METAL_USER`, plus the established SSH tunnel configuration.
@@ -294,18 +332,33 @@ readiness budget. The controller requests release from the other sessions before
 retiring their channels. It reacquires the full lock set in the original host
 order and refreshes GitHub authorization before sending cleanup.
 PR state and stabilized owner discovery are fresh under those locks.
-Exact owner association protects older CI generations; unresolved
-association fails closed instead of guessing from a reused branch. Proven live
-owners are reported as deferred, and reopened PRs are retained. Other batches
-continue after errors; failed/unknown cleanup and lock outcomes fail the job.
-Owner discovery fails closed when a status search reports or returns GitHub's
-1,000-run limit. Below that cap, `total_count` is not a coverage predicate: counts
-can drift even within one page. Paginated results are deduplicated by run ID, and
-selected PR owner ID sets must agree across consecutive sweeps (at most four).
-Previously observed selected owners missing from a later sweep are refreshed by
-exact ID regardless of count equality. Still-active runs remain owners across
-status changes and repeated omissions; only confirmed completed runs leave the
-set. These observations are not an atomic GitHub snapshot. Lookup, identity,
+Actions can list a newer PR that reused the original branch. A PR opened
+after the run cannot own it. Even when Actions returns a nonempty list, the
+controller compares unlisted candidates on the same branch with the run's
+source repository, SHA and creation time using the existing PR state query.
+When Actions omits a run's PRs, the controller lists PRs across all states by
+source owner and branch, including PRs outside the batch. An unmerged close
+can also remove the commit-to-PR association. A matching head requires the
+full source repository, branch, SHA and a PR lifetime covering the original run
+creation time. This protects matching namespaces without blocking unrelated
+branches. Concurrent PRs on the same branch can still be ambiguous.
+If the head changed, commit lookup can identify older owners, but cannot rule
+out other historical owners by itself. Only positive associations are cached
+for a run ID and SHA during this invocation.
+
+Proven live owners are deferred and reopened PRs are retained. An unresolved
+association retains the affected namespace as `unverified` while verified
+siblings can proceed. Failed GitHub reads block the batch. Other batches
+continue after errors. Failed or unknown cleanup and lock outcomes fail the job.
+Owner discovery fails closed when a status search reports or returns 1,000
+results, including repeated entries. Below that cap, counts can drift even
+within one page. The controller combines associations by PR and run ID across
+pages, statuses, sweeps and batches in one invocation. A later observation can
+confirm a possible owner, but a changed PR list cannot erase an active owner.
+Each batch rechecks missing owners by exact run ID under its own locks. Only
+confirmed completion releases them. Owner IDs and their confirmation status
+must agree across consecutive fresh sweeps (at most four) for the locked PRs.
+GitHub reads do not provide an atomic snapshot. Lookup, identity,
 association or stabilization failures remain unverified and retain resources.
 An unverified or failed result exits 1 because cleanup was not established;
 proven live-owner deferrals and reopened PR skips exit 0.

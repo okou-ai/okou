@@ -371,11 +371,7 @@ async function completePiRunOk(
       body: {
         runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "pi",
-          cliAgentSessionId: threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
     }),
     [200],

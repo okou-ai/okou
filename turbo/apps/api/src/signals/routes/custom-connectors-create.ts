@@ -10,21 +10,8 @@ import {
 } from "../services/custom-connector.service";
 import type { RouteEntry } from "../route-entry";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can create custom connectors",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
-
 const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired;
-  }
 
   const bodyResult = await get(bodyResultOf(customConnectorsContract.create));
   signal.throwIfAborted();
@@ -33,7 +20,11 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const result = await set(
     createCustomConnector$,
-    { orgId: auth.orgId, userId: auth.userId, input: bodyResult.data },
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      input: bodyResult.data,
+    },
     signal,
   );
 
@@ -43,9 +34,10 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   return {
     status: 201 as const,
-    body: serialiseCustomConnector({
-      row: result,
-    }),
+    body: {
+      ...serialiseCustomConnector({ row: result }),
+      access: { mode: "private" as const, owner: true },
+    },
   };
 });
 

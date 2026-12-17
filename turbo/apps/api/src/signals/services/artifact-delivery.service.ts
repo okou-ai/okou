@@ -22,41 +22,56 @@ import { settle } from "../utils";
 
 export class ArtifactDeliveryAliasConflict extends Error {}
 
+function deliveryRegistryBucket(): string {
+  const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
+  if (!bucket) {
+    throw new Error("Artifact delivery registry storage is not configured");
+  }
+  return bucket;
+}
+
+function decodeDeliveryRecordResult(
+  result:
+    | { readonly ok: true; readonly value: { readonly buffer: Buffer } }
+    | { readonly ok: false; readonly error: unknown },
+  layout: LinkLayout | undefined,
+): ArtifactDeliveryRecord | null {
+  if (!result.ok) {
+    if (isS3NotFoundError(result.error)) {
+      return null;
+    }
+    throw artifactStorageReadError(result.error, "read_delivery_alias");
+  }
+  const record = artifactDeliveryRecordSchema.parse(
+    JSON.parse(result.value.buffer.toString("utf8")),
+  );
+  if (
+    layout !== undefined &&
+    record.publicBrand !== linkLayoutSegment(layout)
+  ) {
+    throw new Error("Artifact delivery alias has an inconsistent layout");
+  }
+  return record;
+}
+
 /** Registry entries identify an alias; publication access still requires its live policy. */
 export function artifactDeliveryRecord(
   layout: LinkLayout,
-  kind: "file" | "html",
   alias: string,
   signal: AbortSignal,
 ) {
   return computed(async (get) => {
-    const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-    if (!bucket) {
-      throw new Error("Artifact delivery registry storage is not configured");
-    }
     const result = await settle(
       get(
         readArtifactSharePolicyObject(
-          bucket,
-          artifactDeliveryKey(linkLayoutSegment(layout), kind, alias),
+          deliveryRegistryBucket(),
+          artifactDeliveryKey(linkLayoutSegment(layout), "html", alias),
           signal,
         ),
       ),
       signal,
     );
-    if (!result.ok) {
-      if (isS3NotFoundError(result.error)) {
-        return null;
-      }
-      throw artifactStorageReadError(result.error, "read_delivery_alias");
-    }
-    const record = artifactDeliveryRecordSchema.parse(
-      JSON.parse(result.value.buffer.toString("utf8")),
-    );
-    if (record.publicBrand !== linkLayoutSegment(layout)) {
-      throw new Error("Artifact delivery alias has an inconsistent layout");
-    }
-    return record;
+    return decodeDeliveryRecordResult(result, layout);
   });
 }
 
@@ -70,15 +85,11 @@ export const readArtifactDeliveryRecord$ = command(
     ),
     signal: AbortSignal,
   ) => {
-    const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-    if (!bucket) {
-      throw new Error("Artifact delivery registry storage is not configured");
-    }
     const result = await settle(
       set(
         readArtifactSharePolicyObject$,
         {
-          bucket,
+          bucket: deliveryRegistryBucket(),
           key: artifactDeliveryKey(
             args.layout ? linkLayoutSegment(args.layout) : null,
             args.kind,
@@ -89,42 +100,23 @@ export const readArtifactDeliveryRecord$ = command(
       ),
       signal,
     );
-    if (!result.ok) {
-      if (isS3NotFoundError(result.error)) {
-        return null;
-      }
-      throw artifactStorageReadError(result.error, "read_delivery_alias");
-    }
-    const record = artifactDeliveryRecordSchema.parse(
-      JSON.parse(result.value.buffer.toString("utf8")),
-    );
-    if (
-      args.layout !== undefined &&
-      record.publicBrand !== linkLayoutSegment(args.layout)
-    ) {
-      throw new Error("Artifact delivery alias has an inconsistent layout");
-    }
-    return record;
+    return decodeDeliveryRecordResult(result, args.layout);
   },
 );
 
 /** Immutable alias ownership survives revocation; only the share policy changes. */
 export const registerArtifactDelivery$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly alias: string;
       readonly targetKind: "file" | "html";
       readonly record: ArtifactDeliveryRecord;
-      readonly reuseExisting?: boolean;
     },
     signal: AbortSignal,
   ) => {
     const record = artifactDeliveryRecordSchema.parse(args.record);
-    const bucket = env("R2_HOSTED_SITES_BUCKET_NAME");
-    if (!bucket) {
-      throw new Error("Artifact delivery registry storage is not configured");
-    }
+    const bucket = deliveryRegistryBucket();
     const key = artifactDeliveryKey(
       record.publicBrand,
       args.targetKind,
@@ -160,40 +152,26 @@ export const registerArtifactDelivery$ = command(
       }
     }
     const body = JSON.stringify(record);
-    let previous = args.reuseExisting
-      ? await set(
-          readArtifactDeliveryRecord$,
-          {
-            layout: linkLayoutFromSegment(record.publicBrand),
-            kind: args.targetKind,
-            alias: args.alias,
-          },
-          signal,
-        )
-      : null;
-    signal.throwIfAborted();
-    if (!previous) {
-      const written = await settle(
-        get(writeArtifactSharePolicyObject(bucket, key, body, null, signal)),
-        signal,
-      );
-      if (written.ok) {
-        return;
-      }
-      if (
-        !(written.error instanceof Error) ||
-        written.error.name !== "PreconditionFailed"
-      ) {
-        throw written.error;
-      }
-      const existing = await get(
-        readArtifactSharePolicyObject(bucket, key, signal),
-      );
-      signal.throwIfAborted();
-      previous = artifactDeliveryRecordSchema.parse(
-        JSON.parse(existing.buffer.toString("utf8")),
-      );
+    const written = await settle(
+      get(writeArtifactSharePolicyObject(bucket, key, body, null, signal)),
+      signal,
+    );
+    if (written.ok) {
+      return;
     }
+    if (
+      !(written.error instanceof Error) ||
+      written.error.name !== "PreconditionFailed"
+    ) {
+      throw written.error;
+    }
+    const existing = await get(
+      readArtifactSharePolicyObject(bucket, key, signal),
+    );
+    signal.throwIfAborted();
+    const previous = artifactDeliveryRecordSchema.parse(
+      JSON.parse(existing.buffer.toString("utf8")),
+    );
     if (JSON.stringify(previous) !== body) {
       throw new ArtifactDeliveryAliasConflict(
         "Artifact delivery alias is already allocated",
@@ -231,34 +209,6 @@ export const registerLegacyArtifactFile$ = command(
           key: args.key,
           filename: args.filename,
           contentType: args.contentType,
-        },
-      },
-      signal,
-    );
-  },
-);
-
-export const registerLegacyHostedSite$ = command(
-  (
-    { set },
-    args: {
-      readonly alias: string;
-      readonly layout: LinkLayout;
-      readonly pointerKey: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    return set(
-      registerArtifactDelivery$,
-      {
-        alias: args.alias,
-        targetKind: "html",
-        record: {
-          version: 1,
-          kind: "legacy-site",
-          audience: "public",
-          publicBrand: linkLayoutSegment(args.layout),
-          pointerKey: args.pointerKey,
         },
       },
       signal,

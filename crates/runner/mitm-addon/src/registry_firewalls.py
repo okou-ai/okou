@@ -247,10 +247,8 @@ def _resolve_builtin_firewall_entry(
         ) as e:
             raise _resolution_error(e) from e
         api["base"] = resolved_base
-        if api.get("hostPolicy") is not None:
-            api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = (
-                compiled_host_policy if compiled_host_policy is not None else True
-            )
+        if compiled_host_policy is not None:
+            api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = compiled_host_policy
         resolved_bases.append(resolved_base)
 
     return ResolvedFirewallEntry(

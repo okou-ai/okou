@@ -1,5 +1,4 @@
 import { DEFAULT_AGENT_AVATAR_URL } from "@okouai/core/agent-avatar";
-import { assistantName$ } from "../../signals/branding.ts";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import {
@@ -262,14 +261,13 @@ function SpotlightMessageCommandItem({
   shortcutNumber,
 }: {
   readonly message: ChatSearchResult;
-  readonly thread: WorkspaceSearchChatThread | undefined;
+  readonly thread: WorkspaceSearchChatThread;
   readonly onSelect: () => void;
   readonly shortcutNumber: number | undefined;
 }) {
-  const assistantName = useGet(assistantName$);
   const relativeTimeFormat = useGet(relativeTimeFormat$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
-  const title = thread?.title ?? assistantName;
+  const title = thread.title;
 
   return (
     <CommandItem
@@ -329,8 +327,10 @@ function SpotlightSearchInput() {
 
 interface SpotlightSearchResultsProps {
   readonly threads: readonly WorkspaceSearchChatThread[];
-  readonly messages: readonly ChatSearchResult[];
-  readonly threadMap: ReadonlyMap<string, WorkspaceSearchChatThread>;
+  readonly messages: readonly {
+    readonly message: ChatSearchResult;
+    readonly thread: WorkspaceSearchChatThread;
+  }[];
   readonly searching: boolean;
   readonly showNoResults: boolean;
   readonly onSelectChatThread: (threadId: string) => void;
@@ -370,7 +370,6 @@ function spotlightLoadableIsSearching<Result extends SpotlightQueryResult>(
 function SpotlightSearchResults({
   threads,
   messages,
-  threadMap,
   searching,
   showNoResults,
   onSelectChatThread,
@@ -409,13 +408,13 @@ function SpotlightSearchResults({
             return $.sidebar.sections.messages;
           })}
         >
-          {messages.map((message, index) => {
+          {messages.map(({ message, thread }, index) => {
             return (
               <SpotlightMessageCommandItem
                 shortcutNumber={shortcutNumber(threads.length + index)}
                 key={`${message.matchedMessage.chatThreadId}:${message.matchedMessage.seqId}`}
                 message={message}
-                thread={threadMap.get(message.chatThreadId)}
+                thread={thread}
                 onSelect={() => {
                   return onSelectChatThread(message.chatThreadId);
                 }}
@@ -459,11 +458,9 @@ function SpotlightSearchResults({
 }
 
 export function ThreeColumnSearchDialog({
-  open,
   onOpenChange,
   onSelectChatThread,
 }: {
-  readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSelectChatThread: (threadId: string) => void;
 }) {
@@ -483,10 +480,12 @@ export function ThreeColumnSearchDialog({
       return result.chatMessages;
     },
   );
-  const visibleMessages = messageMatches.slice(
-    0,
-    MAX_VISIBLE_SEARCH_RESULTS - threadMatches.length,
-  );
+  const visibleMessages = messageMatches
+    .flatMap((message) => {
+      const thread = threadMap.get(message.chatThreadId);
+      return thread ? [{ thread, message }] : [];
+    })
+    .slice(0, MAX_VISIBLE_SEARCH_RESULTS - threadMatches.length);
   const resultCount = threadMatches.length + visibleMessages.length;
   const visibleSearching = spotlightLoadableIsSearching(
     messageLoadable,
@@ -500,7 +499,7 @@ export function ThreeColumnSearchDialog({
 
   return (
     <CommandDialog
-      open={open}
+      open
       onOpenChange={onOpenChange}
       closeLabel={t(($) => {
         return $.actions.close;
@@ -536,7 +535,7 @@ export function ThreeColumnSearchDialog({
           event.stopPropagation();
           const threadId =
             threadMatches[index]?.id ??
-            visibleMessages[index - threadMatches.length]?.chatThreadId;
+            visibleMessages[index - threadMatches.length]?.thread.id;
           if (threadId) {
             selectThread(threadId);
           }
@@ -568,7 +567,6 @@ export function ThreeColumnSearchDialog({
             <SpotlightSearchResults
               threads={threadMatches}
               messages={visibleMessages}
-              threadMap={threadMap}
               searching={visibleSearching}
               showNoResults={showNoResults}
               onSelectChatThread={selectThread}

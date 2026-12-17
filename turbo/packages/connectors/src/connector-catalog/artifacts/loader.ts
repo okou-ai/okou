@@ -24,7 +24,12 @@ import {
   type ConnectorCatalogRelationshipRule,
 } from "./relationship-error";
 
-const ACTIVE_POINTER_MAX_BYTES = 16 * 1024;
+import {
+  prepareConnectorCatalog,
+  type PreparedConnectorCatalog,
+} from "./prepare";
+
+export const CONNECTOR_CATALOG_ACTIVE_MAX_BYTES = 16 * 1024;
 
 const connectorCatalogActivePointerSchema = object({
   catalogVersion: connectorCatalogVersionSchema,
@@ -37,27 +42,14 @@ const connectorCatalogActivePointerSchema = object({
       pointer.catalogKey ===
       `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/releases/${pointer.catalogVersion}/catalog.json`
     );
-  }, "Catalog key must match its supported generation and release version");
-
+  }, "Catalog key must match its supported schema and release version");
 export type ConnectorCatalogActivePointer = zInfer<
   typeof connectorCatalogActivePointerSchema
 >;
 
-export interface ConnectorCatalogIdentity {
-  readonly schemaVersion: number;
-  readonly catalogVersion: string;
-  readonly catalogKey: string;
-  readonly catalogDigest: string;
-}
-
-export interface ValidatedConnectorCatalogCandidate {
-  readonly identity: ConnectorCatalogIdentity;
-  readonly artifact: ConnectorCatalogArtifact;
-  readonly rawBytes: Buffer;
-}
-
-export interface ConnectorCatalogArtifactReader {
-  readArtifact(key: string, maxBytes: number): Promise<Uint8Array>;
+export interface ValidatedConnectorCatalogCandidate extends PreparedConnectorCatalog {
+  readonly pointer: ConnectorCatalogActivePointer;
+  readonly byteLength: number;
 }
 
 class ConnectorCatalogArtifactError extends Error {
@@ -107,18 +99,6 @@ function assertDigest(bytes: Uint8Array, expectedDigest: string): void {
   }
 }
 
-async function readBoundedArtifact(
-  reader: ConnectorCatalogArtifactReader,
-  key: string,
-  maxBytes: number,
-): Promise<Buffer> {
-  const bytes = Buffer.from(await reader.readArtifact(key, maxBytes));
-  if (bytes.length > maxBytes) {
-    fail("object-too-large");
-  }
-  return bytes;
-}
-
 function decodedJson(bytes: Uint8Array): unknown {
   const decoded = attempt(() => {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -158,7 +138,7 @@ function assertSupportedArtifactSchema(value: unknown): void {
 function parseAndValidateCatalog(args: {
   readonly bytes: Uint8Array;
   readonly catalogVersion: string;
-}): ConnectorCatalogArtifact {
+}) {
   const json = decodedJson(args.bytes);
   assertSupportedArtifactSchema(json);
   const artifact = parseStrict<ConnectorCatalogArtifact>(
@@ -169,14 +149,16 @@ function parseAndValidateCatalog(args: {
   if (artifact.catalogVersion !== args.catalogVersion) {
     fail("invalid-reference");
   }
+  const prepared = prepareConnectorCatalog(artifact);
+
   const publicProjection = attempt(() => {
-    validateConnectorCatalogPublicProjection(artifact);
+    validateConnectorCatalogPublicProjection(prepared);
   });
   if (!("ok" in publicProjection)) {
     fail("public-leakage");
   }
   const relationships = attempt(() => {
-    validateConnectorCatalogArtifact(artifact);
+    validateConnectorCatalogArtifact(prepared);
   });
   if (!("ok" in relationships)) {
     fail(
@@ -186,15 +168,13 @@ function parseAndValidateCatalog(args: {
         : undefined,
     );
   }
-  return artifact;
+  return prepared;
 }
-
-export const CONNECTOR_CATALOG_ACTIVE_MAX_BYTES = ACTIVE_POINTER_MAX_BYTES;
 
 export function parseConnectorCatalogActivePointer(
   bytes: Uint8Array,
 ): ConnectorCatalogActivePointer {
-  if (bytes.length > ACTIVE_POINTER_MAX_BYTES) {
+  if (bytes.length > CONNECTOR_CATALOG_ACTIVE_MAX_BYTES) {
     fail("object-too-large");
   }
   return parseStrict(
@@ -204,54 +184,22 @@ export function parseConnectorCatalogActivePointer(
   );
 }
 
-export async function loadConnectorCatalogCandidate(args: {
-  readonly reader: ConnectorCatalogArtifactReader;
-  readonly pointer: ConnectorCatalogActivePointer;
-}): Promise<ValidatedConnectorCatalogCandidate> {
-  parseStrict(
-    args.pointer,
-    connectorCatalogActivePointerSchema,
-    "invalid-pointer",
-  );
-  const rawBytes = await readBoundedArtifact(
-    args.reader,
-    args.pointer.catalogKey,
-    CONNECTOR_CATALOG_MAX_RAW_BYTES,
-  );
-  return validateConnectorCatalogCandidateBytes({
-    pointer: args.pointer,
-    rawBytes,
-  });
-}
-
-// Pure validation for callers whose owning gateway has already captured bytes.
-// Keep the reader API above for existing consumers; do not inject I/O into a
-// command's value input merely to reuse validation.
 export function validateConnectorCatalogCandidateBytes(args: {
   readonly pointer: ConnectorCatalogActivePointer;
   readonly rawBytes: Uint8Array;
 }): ValidatedConnectorCatalogCandidate {
-  parseStrict(
+  const pointer = parseStrict(
     args.pointer,
     connectorCatalogActivePointerSchema,
     "invalid-pointer",
   );
-  const rawBytes = Buffer.from(args.rawBytes);
+  const { rawBytes } = args;
   if (rawBytes.length > CONNECTOR_CATALOG_MAX_RAW_BYTES)
     fail("object-too-large");
-  assertDigest(rawBytes, args.pointer.catalogDigest);
-  const artifact = parseAndValidateCatalog({
+  assertDigest(rawBytes, pointer.catalogDigest);
+  const prepared = parseAndValidateCatalog({
     bytes: rawBytes,
-    catalogVersion: args.pointer.catalogVersion,
+    catalogVersion: pointer.catalogVersion,
   });
-  return {
-    identity: {
-      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      catalogVersion: args.pointer.catalogVersion,
-      catalogKey: args.pointer.catalogKey,
-      catalogDigest: args.pointer.catalogDigest,
-    },
-    artifact,
-    rawBytes,
-  };
+  return { pointer, ...prepared, byteLength: rawBytes.byteLength };
 }

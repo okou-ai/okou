@@ -1,7 +1,6 @@
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -20,7 +19,6 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 
 const context = testContext();
 
@@ -30,11 +28,6 @@ test("keeps real-run activity in telemetry while auditing account creation and e
   if (!actor.orgId) {
     throw new Error("Expected a workspace member");
   }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId },
-    { [FeatureSwitchKey.AuditEvents]: true },
-  );
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -180,11 +173,6 @@ test("attributes agent account changes to the run's chat during and after the ru
   if (!actor.orgId) {
     throw new Error("Expected a workspace member");
   }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId },
-    { [FeatureSwitchKey.AuditEvents]: true },
-  );
   const run = await owner.sendChatRun(actor, {
     prompt: "Connect the research account",
   });
@@ -214,11 +202,7 @@ test("attributes agent account changes to the run's chat during and after the ru
     {
       runId: run.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: execution.cliAgentType,
-        cliAgentSessionId: execution.piSessionId ?? `audit-${run.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],

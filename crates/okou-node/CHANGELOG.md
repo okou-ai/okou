@@ -1,5 +1,185 @@
 # Changelog
 
+## [1.27.1](https://github.com/okou-ai/okou/compare/okou-node-v1.27.0...okou-node-v1.27.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+## [1.27.0](https://github.com/okou-ai/okou/compare/okou-node-v1.26.0...okou-node-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+## [1.26.0](https://github.com/okou-ai/okou/compare/okou-node-v1.25.0...okou-node-v1.26.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+## [1.25.0](https://github.com/okou-ai/okou/compare/okou-node-v1.24.2...okou-node-v1.25.0) (2026-12-16)
+
+
+### Features
+
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+## [1.24.2](https://github.com/okou-ai/okou/compare/okou-node-v1.24.1...okou-node-v1.24.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* render linux remote desktop cursors locally ([#56882](https://github.com/okou-ai/okou/issues/56882)) ([537a530](https://github.com/okou-ai/okou/commit/537a53012542646fdce90ad91e911798622516ec))
+* stop okou-node on uninstall and restart the managed service on update ([#56892](https://github.com/okou-ai/okou/issues/56892)) ([2798d92](https://github.com/okou-ai/okou/commit/2798d928da4a334e562bb5243650aed9e6bea066))
+
+## [1.24.1](https://github.com/okou-ai/okou/compare/okou-node-v1.24.0...okou-node-v1.24.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* wake displays and prevent idle sleep during macos and linux remote desktop sessions ([#56821](https://github.com/okou-ai/okou/issues/56821)) ([a253369](https://github.com/okou-ai/okou/commit/a2533693d1b81d2e5ccb672f2191ca9091feadaf))
+
+## [1.24.0](https://github.com/okou-ai/okou/compare/okou-node-v1.23.1...okou-node-v1.24.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
+## [1.23.1](https://github.com/okou-ai/okou/compare/okou-node-v1.23.0...okou-node-v1.23.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy node feature gates and jpeg from remote desktop ([#56818](https://github.com/okou-ai/okou/issues/56818)) ([2487e93](https://github.com/okou-ai/okou/commit/2487e93db40aec2b96072d41fe7f50600038a29b))
+
+## [1.23.0](https://github.com/okou-ai/okou/compare/okou-node-v1.22.0...okou-node-v1.23.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** support pi delegation and subagent results over svc:agent ([#56795](https://github.com/okou-ai/okou/issues/56795)) ([75984c5](https://github.com/okou-ai/okou/commit/75984c5fcd83257cc0f3d4f7f29d73dd6ca01620))
+* share clipboard content over paired desktop sessions ([#56791](https://github.com/okou-ai/okou/issues/56791)) ([02b3beb](https://github.com/okou-ai/okou/commit/02b3beb5ef3459518a628357d30967c4cd8cb3c6))
+
+
+### Bug Fixes
+
+* launch the signed Okou Node app directly for macOS permissions ([#56802](https://github.com/okou-ai/okou/issues/56802)) ([7763347](https://github.com/okou-ai/okou/commit/776334754410ac66697d5f2d6fae7fb121e1b803))
+
+## [1.22.0](https://github.com/okou-ai/okou/compare/okou-node-v1.21.0...okou-node-v1.22.0) (2026-12-15)
+
+
+### Features
+
+* add desktop resolution controls, adaptive video bitrate and smoother input ([#56769](https://github.com/okou-ai/okou/issues/56769)) ([321bc77](https://github.com/okou-ai/okou/commit/321bc77ddc76fd149b8a880c35c70593f600d869))
+
+## [1.21.0](https://github.com/okou-ai/okou/compare/okou-node-v1.20.1...okou-node-v1.21.0) (2026-12-15)
+
+
+### Features
+
+* add okou-node doctor and desktop permission setup for macos and linux ([#56752](https://github.com/okou-ai/okou/issues/56752)) ([57a057c](https://github.com/okou-ai/okou/commit/57a057c4d964ca2eea0a6808d7444e1c10f98a59))
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* start web terminals in the project folder with the configured login shell ([#56761](https://github.com/okou-ai/okou/issues/56761)) ([345fef7](https://github.com/okou-ai/okou/commit/345fef7ae7f662b0fdfb6d0cc9fd422c4475e7a0))
+
+## [1.20.1](https://github.com/okou-ai/okou/compare/okou-node-v1.20.0...okou-node-v1.20.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **okou-node:** bound inherited pipe draining after argv exit ([#56642](https://github.com/okou-ai/okou/issues/56642)) ([6cb902b](https://github.com/okou-ai/okou/commit/6cb902b0e50c1976adc0f3787febd4c1713f5473))
+* **okou-node:** enforce argv timeouts while output is blocked ([#56641](https://github.com/okou-ai/okou/issues/56641)) ([29d7d07](https://github.com/okou-ai/okou/commit/29d7d07168a64ff93cc7faf1dd4ed459c2c5ab1a))
+* **okou-node:** prevent late workspace scans from replacing newer search results ([#56640](https://github.com/okou-ai/okou/issues/56640)) ([91499e2](https://github.com/okou-ai/okou/commit/91499e2328a007cab62a814f0a69f2092653f011))
+* **okou-node:** retry the service update lock after contention ([#56639](https://github.com/okou-ai/okou/issues/56639)) ([7bb6642](https://github.com/okou-ai/okou/commit/7bb66423ab0e2c417d1654171c4d030d83c55433))
+* **okou-node:** run in the foreground in containers without user systemd ([#56665](https://github.com/okou-ai/okou/issues/56665)) ([e47d4a4](https://github.com/okou-ai/okou/commit/e47d4a45185c227bf86279aa86e34e0eb52b55a0))
+
+## [1.20.0](https://github.com/okou-ai/okou/compare/okou-node-v1.19.2...okou-node-v1.20.0) (2026-12-15)
+
+
+### Features
+
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+## [1.19.2](https://github.com/okou-ai/okou/compare/okou-node-v1.19.1...okou-node-v1.19.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **okou-node:** share worker caches, refresh rotated keys, and unblock pty input ([#56444](https://github.com/okou-ai/okou/issues/56444)) ([0577099](https://github.com/okou-ai/okou/commit/0577099a81fea6021a8f2714a5eb21d558033ffa))
+
+## [1.19.1](https://github.com/okou-ai/okou/compare/okou-node-v1.19.0...okou-node-v1.19.1) (2026-12-14)
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+## [1.19.0](https://github.com/okou-ai/okou/compare/okou-node-v1.18.0...okou-node-v1.19.0) (2026-12-14)
+
+
+### Features
+
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+## [1.18.0](https://github.com/okou-ai/okou/compare/okou-node-v1.17.2...okou-node-v1.18.0) (2026-12-14)
+
+
+### Features
+
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+## [1.17.2](https://github.com/okou-ai/okou/compare/okou-node-v1.17.1...okou-node-v1.17.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **okou-node:** start and verify macos and linux user services on install ([#56254](https://github.com/okou-ai/okou/issues/56254)) ([164d619](https://github.com/okou-ai/okou/commit/164d6198ce4cacbbd291adfb012e036c1ea16408))
+
+
+### Refactoring
+
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+## [1.17.1](https://github.com/okou-ai/okou/compare/okou-node-v1.17.0...okou-node-v1.17.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* separate shared device web access from agent permissions ([#56184](https://github.com/okou-ai/okou/issues/56184)) ([593e68e](https://github.com/okou-ai/okou/commit/593e68e3dbe47f6705cbb4c5cdbfc18346cb275e))
+
+## [1.17.0](https://github.com/okou-ai/okou/compare/okou-node-v1.16.0...okou-node-v1.17.0) (2026-12-14)
+
+
+### Features
+
+* **okou-node:** verify updates and switch service workers without dropping active streams ([#56171](https://github.com/okou-ai/okou/issues/56171)) ([1c87356](https://github.com/okou-ai/okou/commit/1c873569ac0354c5ae2de14c813645a0c338205b))
+
+
+### Refactoring
+
+* **okou-node:** unify process group lifecycle across exec, shell, and terminal ([#56142](https://github.com/okou-ai/okou/issues/56142)) ([1fb0ef5](https://github.com/okou-ai/okou/commit/1fb0ef5a2e85b8797c63166e6c62cbae5e9e1434))
+
+## [1.16.0](https://github.com/okou-ai/okou/compare/okou-node-v1.15.1...okou-node-v1.16.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Refactoring
+
+* **okou-node:** centralize yamux client driver and pipe wake dispatch ([#56140](https://github.com/okou-ai/okou/issues/56140)) ([607dfd8](https://github.com/okou-ai/okou/commit/607dfd817557349d298713596267e233dd3e4f57))
+* **okou-node:** replace hand-written http/1.1 parser with hyper ([#56145](https://github.com/okou-ai/okou/issues/56145)) ([bb9dcb6](https://github.com/okou-ai/okou/commit/bb9dcb6f7653be935aeffca73f0ea14c9d43d087))
+
 ## [1.15.1](https://github.com/okou-ai/okou/compare/okou-node-v1.15.0...okou-node-v1.15.1) (2026-12-13)
 
 

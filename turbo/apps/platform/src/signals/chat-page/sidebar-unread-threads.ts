@@ -50,7 +50,8 @@ export const sidebarUnreadThreadIds$ = computed(
         ? projects.get(thread.projectId)
         : undefined;
       if (
-        !thread?.muted &&
+        thread &&
+        !thread.muted &&
         !project?.archived &&
         (!project?.lastArchivedAt ||
           Date.parse(timestamp) > Date.parse(project.lastArchivedAt)) &&

@@ -233,6 +233,8 @@ final class WorkspaceLifecycle {
       modelBootstrap: WorkspaceReadBootstrap(),
       projectBootstrap: WorkspaceReadBootstrap(),
       indicatorsBootstrap: WorkspaceReadBootstrap(),
+      aiDataSharing: AIDataSharingConsentStorage(
+        apiBaseURL: configuration.apiURL, userID: data.userID),
       didRefreshReadState: { notifications.requestNotificationStateRefresh() })
   }
 

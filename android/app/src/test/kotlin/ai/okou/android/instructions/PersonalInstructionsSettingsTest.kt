@@ -3,13 +3,15 @@ package ai.okou.android.instructions
 import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.OkouTypography
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -82,7 +84,7 @@ class PersonalInstructionsSettingsTest {
 
     @Test
     fun twoAuthorizedActivitiesShareEditsAndTheFrozenSaveTransaction() {
-        val app = compose.activity.application as InstructionsApplication
+        val currentApp = app
         var other: ActivityScenario<MainActivity>? = null
         var otherJob: Job? = null
         val failures = mutableListOf<Throwable>()
@@ -94,7 +96,7 @@ class PersonalInstructionsSettingsTest {
             var secondSession: SessionModel? = null
             other =
                 ActivityScenario.launch(
-                    Intent(app, MainActivity::class.java)
+                    Intent(currentApp, MainActivity::class.java)
                         .addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK,
                         ),
@@ -113,10 +115,8 @@ class PersonalInstructionsSettingsTest {
                 first.open()
                 second.open()
             }
-            app.readGate.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { first.uiState.value.phase == InstructionsPhase.Ready }
-            }
+            currentApp.readGate.countDown()
+            awaitPhase(first, InstructionsPhase.Ready)
             compose.runOnIdle {
                 first.edit("Draft from first Activity")
                 assertEquals("Draft from first Activity", second.uiState.value.content)
@@ -127,22 +127,19 @@ class PersonalInstructionsSettingsTest {
                 assertFalse(second.uiState.value.canEdit)
                 assertEquals("Latest accepted draft", first.uiState.value.content)
             }
-            compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    second.uiState.value.phase == InstructionsPhase.Ready &&
-                        second.uiState.value.draft == null
-                }
-            }
-            assertEquals("Latest accepted draft", app.fixture.saved.content)
-            assertEquals(1, app.fixture.requests.count { it.method == "PUT" })
+            awaitState(second) { it.phase == InstructionsPhase.Ready && it.draft == null }
+            assertEquals("Latest accepted draft", currentApp.fixture.saved.content)
+            assertEquals(1, requestCount("PUT"))
             other.close()
             compose.runOnIdle {
                 assertTrue(first.uiState.value.canEdit)
                 first.edit("Keep editing after the other Activity closes")
             }
-            compose.waitUntil(10_000) { compose.runOnIdle { !first.uiState.value.persisting } }
+            awaitState(first) { !it.persisting }
             val restored = runBlocking {
-                app.instructionsDrafts.load(checkNotNull(firstSession.uiState.value.ready).identity)
+                currentApp.instructionsDrafts.load(
+                    checkNotNull(firstSession.uiState.value.ready).identity,
+                )
             }
             assertEquals(
                 "Keep editing after the other Activity closes",
@@ -152,17 +149,11 @@ class PersonalInstructionsSettingsTest {
         } catch (error: Throwable) {
             failures += error
         } finally {
-            for (cleanup in
-                listOf<() -> Unit>(
-                    { other?.close() },
-                    { runBlocking { withTimeout(10_000) { otherJob?.join() } } },
-                )) {
-                try {
-                    cleanup()
-                } catch (error: Throwable) {
-                    failures += error
-                }
-            }
+            runCleanups(
+                failures,
+                { other?.close() },
+                { runBlocking { withTimeout(10_000) { otherJob?.join() } } },
+            )
         }
         MultipleFailureException.assertEmpty(failures)
     }
@@ -178,7 +169,6 @@ class PersonalInstructionsSettingsTest {
     fun shortWideSettingsWindowUsesAvailableWidth() = assertShortEditor(788.dp)
 
     private fun assertShortEditor(editorWidth: Dp) {
-        val app = compose.activity.application as InstructionsApplication
         val originalFontScale = RuntimeEnvironment.getFontScale()
         try {
             RuntimeEnvironment.setFontScale(2f)
@@ -191,14 +181,9 @@ class PersonalInstructionsSettingsTest {
                 .assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.OnClick)
             compose.onNodeWithText("Cancel").assertExists()
-            val editor = compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                checkNotNull(session.uiState.value.ready).instructions.also {
-                    editorJob = it.viewModelScope.coroutineContext[Job]
-                }
-            }
+            val editor = currentModel()
             app.readGate.countDown()
-            compose.waitUntil(10_000) { compose.runOnIdle { !editor.uiState.value.busy } }
+            awaitState(editor) { !it.busy }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
             val input = compose.onNodeWithTag("instructions_editor")
             input
@@ -209,7 +194,7 @@ class PersonalInstructionsSettingsTest {
             val save = compose.onNodeWithText("Save")
             if (!save.isDisplayed()) save.performScrollTo()
             save.assertIsDisplayed().performClick()
-            compose.waitUntil(10_000) { compose.runOnIdle { editor.uiState.value.draft == null } }
+            awaitState(editor) { it.draft == null }
             assertEquals("Short window draft", app.fixture.saved.content)
         } finally {
             RuntimeEnvironment.setFontScale(originalFontScale)
@@ -218,27 +203,14 @@ class PersonalInstructionsSettingsTest {
 
     @Test
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {
-        val app = compose.activity.application as InstructionsApplication
         compose.onNodeWithContentDescription("Chats").assertExists()
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
-        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+        openInstructionsRow()
         compose.waitUntilExactlyOneExists(hasContentDescription("Loading Instructions…"), 5_000)
-        val model = compose.runOnIdle {
-            checkNotNull(
-                    ViewModelProvider(compose.activity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready,
-                )
-                .instructions
-                .also { editorJob = it.viewModelScope.coroutineContext[Job] }
-        }
-        fun awaitPhase(phase: InstructionsPhase) {
-            compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.phase == phase } }
-        }
+        val model = currentModel()
         app.readGate.countDown()
-        awaitPhase(InstructionsPhase.Ready)
+        awaitPhase(model, InstructionsPhase.Ready)
         val input = compose.onNodeWithTag("instructions_editor")
         val save = compose.onNodeWithText("Save")
         val saved = checkNotNull(model.uiState.value.saved).content
@@ -256,81 +228,62 @@ class PersonalInstructionsSettingsTest {
         input.assertTextEquals(saved)
         save.assertIsNotEnabled()
         input.performTextReplacement("$saved\u0000")
-        val invalidMessage = app.getString(R.string.instructions_invalid)
+        val invalidMessage = app.getString(SettingsR.string.instructions_invalid)
         compose.onNodeWithText(invalidMessage).assertExists()
         assertEquals(invalidMessage, input.fetchSemanticsNode().config[SemanticsProperties.Error])
         save.assertIsNotEnabled()
         input.performScrollTo().performTextReplacement("Keep **my** 中文 👋 draft")
         compose.waitUntil(10_000) {
             val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             layouts.singleOrNull()?.layoutInput?.text?.spanStyles?.any {
                 it.item.fontWeight == FontWeight.Bold
             } == true
         }
         input.performTextInputSelection(TextRange(5, 8))
         input.assertIsFocused()
-        assertEquals(
-            TextRange(5, 8),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(5, 8), input.selectionRange())
         app.fixture.externalEdit("Changed on Web")
         compose.runOnIdle { model.refresh() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.uiState.value.let { !it.busy && it.saved?.content == "Changed on Web" }
-            }
-        }
-        assertEquals(
-            "Keep **my** 中文 👋 draft",
-            input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
-        )
-        assertEquals(
-            TextRange(5, 8),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        awaitState(model) { !it.busy && it.saved?.content == "Changed on Web" }
+        assertEquals("Keep **my** 中文 👋 draft", input.editableText())
+        assertEquals(TextRange(5, 8), input.selectionRange())
         save.assertIsEnabled()
-        assertEquals(0, app.fixture.requests.count { it.method == "PUT" })
+        assertEquals(0, requestCount("PUT"))
         val discard = compose.onNode(hasText("Discard changes") and hasClickAction())
         compose.onNodeWithText("Cancel").performClick()
         discard.assertIsDisplayed()
         discard.performClick()
         input.assertDoesNotExist()
         compose.runOnIdle { assertEquals("Changed on Web", model.uiState.value.content) }
-        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
-        awaitPhase(InstructionsPhase.Ready)
+        openInstructionsRow()
+        awaitPhase(model, InstructionsPhase.Ready)
         input.assertTextEquals("Changed on Web")
         input.performScrollTo().performTextClearance()
-        assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertEquals("", input.editableText())
         app.fixture.disconnectSave = true
         val markdown = "**Accepted** despite lost response"
         input.performScrollTo().performTextReplacement(markdown)
         input.performTextInputSelection(TextRange(2, 9))
-        val saveReply = CountDownLatch(1)
-        app.fixture.beforeSave = { saveReply.await() }
         val cancel = compose.onNodeWithText("Cancel")
         save.performScrollTo()
         val idleSaveBounds = save.getUnclippedBoundsInRoot()
         val idleCancelBounds = cancel.getUnclippedBoundsInRoot()
         val idleEditorBounds = input.getUnclippedBoundsInRoot()
-        val readCount = app.fixture.requests.count { it.method == "GET" }
-        try {
+        val readCount = requestCount("GET")
+        holdSave {
             save.performClick()
-            val pending = compose.onNodeWithText(app.getString(R.string.settings_saving))
+            val pending = stringNode(UiR.string.settings_saving)
             pending.assertIsDisplayed().assertIsNotEnabled()
             assertEquals(idleSaveBounds, pending.getUnclippedBoundsInRoot())
             assertEquals(idleCancelBounds, cancel.getUnclippedBoundsInRoot())
             assertEquals(idleEditorBounds, input.getUnclippedBoundsInRoot())
             cancel.assertIsNotEnabled()
-        } finally {
-            saveReply.countDown()
         }
-        compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
-        val failed =
-            compose.onNodeWithText(
-                app.getString(R.string.instructions_save_rejected),
-                useUnmergedTree = true,
-            )
+        awaitState(model) { it.saveRejected }
+        val failed = stringNode(SettingsR.string.instructions_save_rejected, unmerged = true)
         failed.assertIsDisplayed()
         save.assertIsEnabled()
         cancel.assertIsEnabled()
@@ -338,52 +291,35 @@ class PersonalInstructionsSettingsTest {
         assertEquals(idleSaveBounds, save.getUnclippedBoundsInRoot())
         assertEquals(idleCancelBounds, cancel.getUnclippedBoundsInRoot())
         assertEquals(idleEditorBounds, input.getUnclippedBoundsInRoot())
-        assertEquals(
-            markdown,
-            input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
-        )
-        assertEquals(
-            TextRange(2, 9),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
-        assertEquals(readCount, app.fixture.requests.count { it.method == "GET" })
-        assertEquals(1, app.fixture.requests.count { it.method == "PUT" })
+        assertEquals(markdown, input.editableText())
+        assertEquals(TextRange(2, 9), input.selectionRange())
+        assertEquals(readCount, requestCount("GET"))
+        assertEquals(1, requestCount("PUT"))
         app.fixture.disconnectSave = false
         save.performClick()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.uiState.value.phase == InstructionsPhase.Ready &&
-                    model.uiState.value.draft == null
-            }
-        }
+        awaitState(model) { it.phase == InstructionsPhase.Ready && it.draft == null }
         assertEquals(markdown, app.fixture.saved.content)
-        assertEquals(readCount + 1, app.fixture.requests.count { it.method == "GET" })
-        assertEquals(1, app.fixture.requests.count { it.method == "PUT" })
+        assertEquals(readCount + 1, requestCount("GET"))
+        assertEquals(1, requestCount("PUT"))
         input.assertDoesNotExist()
-        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
-        awaitPhase(InstructionsPhase.Ready)
+        openInstructionsRow()
+        awaitPhase(model, InstructionsPhase.Ready)
         val savedElsewhere = "Text written elsewhere after a rejected save"
         app.fixture.rejectSave = true
         input.performScrollTo().performTextReplacement(savedElsewhere)
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
+        awaitState(model) { it.saveRejected }
         app.fixture.externalEdit(savedElsewhere)
         compose.runOnIdle { model.refresh() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.uiState.value.saved?.content == savedElsewhere }
-        }
+        awaitState(model) { it.saved?.content == savedElsewhere }
         input.assertTextEquals(savedElsewhere)
         save.assertIsNotEnabled()
         val large = "Personal instructions 👋 ".repeat(5_000)
         input.performScrollTo().performClick().performTextReplacement(large)
         input.performTextInputSelection(TextRange(13))
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        val rejected =
-            compose.onNodeWithText(
-                app.getString(R.string.instructions_save_rejected),
-                useUnmergedTree = true,
-            )
-        compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
+        val rejected = stringNode(SettingsR.string.instructions_save_rejected, unmerged = true)
+        awaitState(model) { it.saveRejected }
         rejected.assertExists()
         assertTrue(
             rejected.getUnclippedBoundsInRoot().bottom <= save.getUnclippedBoundsInRoot().top,
@@ -392,39 +328,25 @@ class PersonalInstructionsSettingsTest {
         val requestCount = app.fixture.requests.size
         // Recreation also verifies the shared whole-Activity saved-state budget.
         compose.activityRule.scenario.recreate()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.uiState.value.phase == InstructionsPhase.Ready }
-        }
+        awaitPhase(model, InstructionsPhase.Ready)
         input.assertIsFocused()
         rejected.assertExists()
         assertEquals(requestCount, app.fixture.requests.size)
-        assertEquals(
-            large,
-            input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
-        )
-        assertEquals(
-            TextRange(13),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(large, input.editableText())
+        assertEquals(TextRange(13), input.selectionRange())
+        pressBack()
         discard.assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        pressBack()
         discard.assertDoesNotExist()
         input.assertIsFocused()
-        assertEquals(
-            TextRange(13),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(13), input.selectionRange())
         compose.onNodeWithText("Cancel").performClick()
         discard.assertIsDisplayed()
         compose.onNodeWithText("Keep editing").performClick()
         discard.assertDoesNotExist()
         input.assertIsFocused()
-        assertEquals(
-            TextRange(13),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(TextRange(13), input.selectionRange())
+        pressBack()
         discard.performClick()
         input.assertDoesNotExist()
         compose.onNodeWithText("Display mode").assertExists()
@@ -434,37 +356,23 @@ class PersonalInstructionsSettingsTest {
 
     @Test
     fun aFailedColdReadUsesItsReservedSpaceAndABackgroundFailureKeepsTheEditor() {
-        val app = compose.activity.application as InstructionsApplication
         compose.onNodeWithContentDescription("Chats").assertExists()
         compose.openChatListSettings()
-        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+        openInstructionsRow()
         val placeholder = compose.onNodeWithContentDescription("Loading Instructions…")
         val save = compose.onNodeWithText("Save")
         val cancel = compose.onNodeWithText("Cancel")
         compose.waitUntilExactlyOneExists(hasContentDescription("Loading Instructions…"), 5_000)
         val initialSave = save.getUnclippedBoundsInRoot()
         val initialCancel = cancel.getUnclippedBoundsInRoot()
-        val model = compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-            checkNotNull(session.uiState.value.ready).instructions.also {
-                editorJob = it.viewModelScope.coroutineContext[Job]
-            }
-        }
+        val model = currentModel()
         app.fixture.rejectRead = true
         app.readGate.countDown()
-        fun awaitRead(read: InstructionsRead) {
-            compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    model.uiState.value.let { !it.busy && it.read == read }
-                }
-            }
-        }
-        awaitRead(InstructionsRead.Failed)
+        awaitRead(model, InstructionsRead.Failed)
         val failureNode =
-            compose
-                .onNodeWithText(app.getString(R.string.instructions_load_failed))
+            stringNode(SettingsR.string.instructions_load_failed)
                 .assertIsDisplayed()
-                .assertTextEquals(app.getString(R.string.instructions_load_failed))
+                .assertTextEquals(app.getString(SettingsR.string.instructions_load_failed))
         val failureLayouts = mutableListOf<TextLayoutResult>()
         failureNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(failureLayouts))
@@ -478,15 +386,15 @@ class PersonalInstructionsSettingsTest {
         save.assertIsNotEnabled()
         assertEquals(initialSave, save.getUnclippedBoundsInRoot())
         assertEquals(initialCancel, cancel.getUnclippedBoundsInRoot())
-        assertEquals(3, app.fixture.requests.count { it.method == "GET" })
+        assertEquals(3, requestCount("GET"))
 
         compose.activityRule.scenario.recreate()
         failureNode.assertIsDisplayed()
-        assertEquals(3, app.fixture.requests.count { it.method == "GET" })
+        assertEquals(3, requestCount("GET"))
 
         app.fixture.rejectRead = false
         compose.runOnIdle { model.refresh() }
-        awaitRead(InstructionsRead.Ready)
+        awaitRead(model, InstructionsRead.Ready)
         val input = compose.onNodeWithTag("instructions_editor")
         input.assertTextEquals(app.fixture.saved.content)
         assertEquals(initialSave, save.getUnclippedBoundsInRoot())
@@ -494,8 +402,8 @@ class PersonalInstructionsSettingsTest {
         val initialEditor = input.getUnclippedBoundsInRoot()
         app.fixture.rejectRead = true
         compose.runOnIdle { model.refresh() }
-        awaitRead(InstructionsRead.RefreshFailed)
-        val feedback = compose.onNodeWithText(app.getString(R.string.instructions_refresh_failed))
+        awaitRead(model, InstructionsRead.RefreshFailed)
+        val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.getUnclippedBoundsInRoot()
         assertTrue(
@@ -509,70 +417,48 @@ class PersonalInstructionsSettingsTest {
 
         compose.mainClock.advanceTimeBy(5_500L)
         feedback.assertDoesNotExist()
-        val reads = app.fixture.requests.count { it.method == "GET" }
+        val reads = requestCount("GET")
         app.fixture.rejectSave = true
-        val permitSave = CountDownLatch(1)
-        app.fixture.beforeSave = { permitSave.await() }
-        try {
+        holdSave {
             save.performClick()
-            compose.onNodeWithText(app.getString(R.string.settings_saving)).assertExists()
-        } finally {
-            permitSave.countDown()
+            stringNode(UiR.string.settings_saving).assertExists()
         }
-        compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
-        compose.onNodeWithText(app.getString(R.string.instructions_save_rejected)).assertExists()
+        awaitState(model) { it.saveRejected }
+        stringNode(SettingsR.string.instructions_save_rejected).assertExists()
         feedback.assertDoesNotExist()
-        assertEquals(reads, app.fixture.requests.count { it.method == "GET" })
+        assertEquals(reads, requestCount("GET"))
     }
 
     @Test
     fun refreshFailureAnnouncesOnceAcrossWindowTransitionsAndReannouncesOnNextRound() {
-        val app = compose.activity.application as InstructionsApplication
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         try {
             compose.onNodeWithContentDescription("Chats").assertExists()
             compose.openChatListSettings()
-            compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
-            val model = compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                checkNotNull(session.uiState.value.ready).instructions.also {
-                    editorJob = it.viewModelScope.coroutineContext[Job]
-                }
-            }
+            openInstructionsRow()
+            val model = currentModel()
             app.readGate.countDown()
-            fun awaitRead(read: InstructionsRead) {
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        model.uiState.value.let { !it.busy && it.read == read }
-                    }
-                }
-            }
-            awaitRead(InstructionsRead.Ready)
+            awaitRead(model, InstructionsRead.Ready)
 
             app.fixture.rejectRead = true
             compose.runOnIdle { model.refresh() }
-            awaitRead(InstructionsRead.RefreshFailed)
-            val feedback =
-                compose.onNodeWithText(app.getString(R.string.instructions_refresh_failed))
+            awaitRead(model, InstructionsRead.RefreshFailed)
+            val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
             feedback.assertIsDisplayed()
             compose.mainClock.advanceTimeBy(5_500L)
             feedback.assertDoesNotExist()
 
-            val readsBeforeResize = app.fixture.requests.count { it.method == "GET" }
+            val readsBeforeResize = requestCount("GET")
             RuntimeEnvironment.setQualifiers("en-rUS-w900dp-h800dp")
             compose.activityRule.scenario.recreate()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    model.uiState.value.read == InstructionsRead.RefreshFailed
-                }
-            }
+            awaitState(model) { it.read == InstructionsRead.RefreshFailed }
             compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
             feedback.assertDoesNotExist()
-            assertEquals(readsBeforeResize, app.fixture.requests.count { it.method == "GET" })
+            assertEquals(readsBeforeResize, requestCount("GET"))
 
             compose.runOnIdle { model.refresh() }
             compose.waitUntil(10_000) {
-                app.fixture.requests.count { it.method == "GET" } > readsBeforeResize &&
+                requestCount("GET") > readsBeforeResize &&
                     compose.runOnIdle {
                         !model.uiState.value.busy &&
                             model.uiState.value.read == InstructionsRead.RefreshFailed
@@ -590,10 +476,10 @@ class PersonalInstructionsSettingsTest {
                 compose.onNodeWithText("Cancel").performClick()
                 compose.onNodeWithTag("instructions_editor").assertDoesNotExist()
                 backgroundGate.countDown()
-                awaitRead(InstructionsRead.RefreshFailed)
+                awaitRead(model, InstructionsRead.RefreshFailed)
 
                 app.fixture.beforeRead = { reopenGate.await() }
-                compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+                openInstructionsRow()
                 compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
                 feedback.assertDoesNotExist()
             } finally {
@@ -608,23 +494,79 @@ class PersonalInstructionsSettingsTest {
 
     @After
     fun closeActualOwners() {
-        val app = compose.activity.application as InstructionsApplication
+        val currentApp = app
         val failures = mutableListOf<Throwable>()
-        for (cleanup in
-            listOf<() -> Unit>(
-                { app.readGate.countDown() },
-                { compose.activityRule.scenario.close() },
-                { runBlocking { withTimeout(10_000) { editorJob?.join() } } },
-                { runBlocking { checkNotNull(app.instructionsStore).close() } },
-                { app.fixture.close() },
-                { check(app.draftDirectory.deleteRecursively()) },
-            )) {
+        runCleanups(
+            failures,
+            { currentApp.readGate.countDown() },
+            { compose.activityRule.scenario.close() },
+            { runBlocking { withTimeout(10_000) { editorJob?.join() } } },
+            { runBlocking { checkNotNull(currentApp.instructionsStore).close() } },
+            { currentApp.fixture.close() },
+            { check(currentApp.draftDirectory.deleteRecursively()) },
+        )
+        MultipleFailureException.assertEmpty(failures)
+    }
+
+    private val app
+        get() = compose.activity.application as InstructionsApplication
+
+    private fun currentModel(): PersonalInstructionsModel = compose.runOnIdle {
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+            .instructions
+            .also { editorJob = it.viewModelScope.coroutineContext[Job] }
+    }
+
+    private fun openInstructionsRow() =
+        compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+
+    private fun awaitState(
+        model: PersonalInstructionsModel,
+        condition: (PersonalInstructionsState) -> Boolean,
+    ) {
+        compose.waitUntil(10_000) { compose.runOnIdle { condition(model.uiState.value) } }
+    }
+
+    private fun awaitPhase(model: PersonalInstructionsModel, phase: InstructionsPhase) =
+        awaitState(model) { it.phase == phase }
+
+    private fun awaitRead(model: PersonalInstructionsModel, read: InstructionsRead) =
+        awaitState(model) { !it.busy && it.read == read }
+
+    private fun requestCount(method: String) = app.fixture.requests.count { it.method == method }
+
+    private fun stringNode(resId: Int, unmerged: Boolean = false) =
+        compose.onNodeWithText(app.getString(resId), useUnmergedTree = unmerged)
+
+    private fun SemanticsNodeInteraction.editableText() =
+        fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun SemanticsNodeInteraction.selectionRange() =
+        fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    private fun pressBack() = compose.runOnIdle {
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+    }
+
+    private fun holdSave(block: () -> Unit) {
+        val gate = CountDownLatch(1)
+        app.fixture.beforeSave = { gate.await() }
+        try {
+            block()
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    private fun runCleanups(failures: MutableList<Throwable>, vararg cleanups: () -> Unit) {
+        for (cleanup in cleanups) {
             try {
                 cleanup()
             } catch (error: Throwable) {
                 failures += error
             }
         }
-        MultipleFailureException.assertEmpty(failures)
     }
 }

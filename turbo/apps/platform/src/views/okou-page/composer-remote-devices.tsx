@@ -1,4 +1,10 @@
-import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { NodeActions } from "./remote-node-actions.tsx";
+import {
+  ServicePermissionButton,
+  serviceSummary,
+} from "./remote-service-permissions.tsx";
+import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -14,6 +20,7 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import {
   ArrowLeft,
   ChevronRight,
+  Laptop,
   Monitor,
   Search,
   Settings2,
@@ -30,9 +37,11 @@ import {
 } from "../../signals/remote-devices.ts";
 import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
+import { ComputerIdentity } from "./computer-identity.tsx";
+import { computers$ } from "../../signals/computer-signals.ts";
 import {
-  connectionKindLabel,
-  connectionIcons,
+  OfflineNode,
+  useDeviceHost,
   deviceLink,
   directoryParams,
   RemoteDeviceLoadError,
@@ -41,6 +50,90 @@ import {
   useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
+export function NodeShortcut({
+  device,
+  threadId,
+  time,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly threadId?: string;
+  readonly time: number;
+}) {
+  const open = useSet(openThreadRemote$);
+  const paired = device.connections.find((c) => {
+    return c.kind === "desktop";
+  });
+  const host = useDeviceHost(paired);
+  const computers = useLastResolved(computers$);
+  const computer = paired && computers?.get(paired.id);
+  if (!paired || !computer) {
+    return null;
+  }
+  const identity = (
+    <ComputerIdentity computer={computer} className="min-w-0 flex-1 py-2" />
+  );
+  const offline = host?.status === "offline";
+  const dashboard = (
+    <button
+      type="button"
+      className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
+      onClick={() => {
+        open(threadId, {
+          connectionId: paired.id,
+          name: device.displayName,
+          type: "dashboard",
+        });
+      }}
+    >
+      {identity}
+    </button>
+  );
+  return (
+    <div className="flex min-w-0 items-center gap-1 px-2">
+      {offline ? (
+        <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+          {identity}
+        </OfflineNode>
+      ) : (
+        <>
+          {dashboard}
+          <NodeActions device={device} connection={paired} time={time}>
+            {(tab, Icon, label) => {
+              return (
+                <Button
+                  variant="quiet"
+                  size="icon-xs"
+                  aria-label={label}
+                  showTooltip
+                  onClick={() => {
+                    open(threadId, {
+                      connectionId: paired.id,
+                      name: device.displayName,
+                      type: tab,
+                    });
+                  }}
+                >
+                  <Icon size={16} aria-hidden />
+                </Button>
+              );
+            }}
+          </NodeActions>
+        </>
+      )}
+      {device.services ? (
+        <ServicePermissionButton
+          device={device}
+          summary={serviceSummary(device.services, time)}
+        />
+      ) : (
+        <RemoteDevicePolicyControl
+          device={device}
+          enabled={deviceAccessAllowed(device, time)}
+        />
+      )}
+    </div>
+  );
+}
 function ComposerDeviceRow({
   threadId,
   device,
@@ -51,17 +144,13 @@ function ComposerDeviceRow({
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const open = useSet(openThreadDesktop$);
+  const open = useSet(openThreadRemote$);
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop";
   });
-  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
-  const ios = device.connections.find((c) => {
-    return c.kind === "ios";
-  });
   return (
     <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
-      <Icon size={16} aria-hidden className="text-muted-foreground" />
+      <Laptop size={16} aria-hidden className="text-muted-foreground" />
       <div className="grid min-w-0">
         <PopoverClose
           nativeButton={false}
@@ -77,17 +166,16 @@ function ComposerDeviceRow({
         >
           {device.displayName}
         </PopoverClose>
-        {(!desktop || ios) && (
+        {!desktop && (
           <span className="truncate text-xs text-muted-foreground">
-            {ios
-              ? connectionKindLabel(ios.kind)
-              : t(($) => {
-                  return $.remoteDevices.noConnections;
-                })}
+            {t(($) => {
+              return $.remoteDevices.noConnections;
+            })}
           </span>
         )}
       </div>
       {desktop &&
+        desktop.supportsRemoteDesktop !== false &&
         (device.ownerAccess ||
           deviceAccessAllowed(device, time, "desktop")) && (
           <PopoverClose
@@ -98,7 +186,11 @@ function ComposerDeviceRow({
                 <button
                   type="button"
                   onClick={() => {
-                    open(threadId, desktop.id, device.displayName);
+                    open(threadId, {
+                      connectionId: desktop.id,
+                      name: device.displayName,
+                      type: "desktop",
+                    });
                   }}
                 />
               ) : (
@@ -111,7 +203,7 @@ function ComposerDeviceRow({
             }
           >
             {t(($) => {
-              return $.remoteDesktop.view;
+              return $.remoteDesktop.title;
             })}
           </PopoverClose>
         )}
@@ -326,7 +418,17 @@ export function useComposerDevices() {
   return { mount, load, devices, time, allowed, expiry };
 }
 
-export function ComposerRemoteDevicesMenu({
+export function ComposerRemoteDevicesMenu(
+  props: Parameters<typeof LegacyDeviceMenu>[0],
+) {
+  const computers = useLastResolved(computersEnabled$);
+  return computers ? (
+    <ChatConnectorMenu {...props} footer={null} />
+  ) : (
+    <LegacyDeviceMenu {...props} />
+  );
+}
+function LegacyDeviceMenu({
   signals,
   onOpenAddDialog,
 }: {

@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { boolean, object, type ZodType } from "zod";
 import { authContract } from "../contracts/auth";
 import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import {
@@ -10,6 +10,8 @@ import {
   enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
+import { modelProviderResponseSchema } from "../contracts/model-providers";
+import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
@@ -24,14 +26,31 @@ export interface SwiftTypeBinding {
  */
 export const swiftTypeBindings = [
   {
-    schema: computerUseSessionHostsContract.register.responses[200],
+    // Project only the fields the rendezvous client consumes. Installed
+    // clients still need the complete registration and state responses.
+    schema: computerUseSessionHostsContract.register.responses[200]
+      .pick({
+        connectionGeneration: true,
+        hostId: true,
+        irohRelays: true,
+        irohRelayToken: true,
+      })
+      .extend({
+        rendezvous:
+          computerUseSessionHostsContract.register.responses[200].shape.rendezvous.unwrap(),
+      }),
     swiftTypeName: "ComputerUseHostRegistration",
     doc: ["`POST /api/computer-use/hosts/register` success body."],
   },
   {
-    schema: computerUseSessionHostsContract.heartbeat.responses[200],
-    swiftTypeName: "ComputerUseHostHeartbeat",
-    doc: ["`POST /api/computer-use/hosts/:hostId/heartbeat` success body."],
+    schema: computerUseSessionHostsContract.state.responses[200].pick({
+      ok: true,
+      hostId: true,
+      irohRelays: true,
+      irohRelayToken: true,
+    }),
+    swiftTypeName: "ComputerUseHostState",
+    doc: ["`POST /api/computer-use/hosts/:hostId/state` success body."],
   },
   {
     schema: computerUseSessionHostsContract.workspaces.responses[200],
@@ -71,6 +90,11 @@ export const swiftTypeBindings = [
     doc: ["`GET /api/org` success body."],
   },
   {
+    schema: orgContract.reverification.responses[200],
+    swiftTypeName: "OrganizationReverification",
+    doc: ["`GET /api/org/reverification` success body."],
+  },
+  {
     schema: featureSwitchesResponseSchema,
     swiftTypeName: "FeatureSwitches",
     doc: ["`GET /api/feature-switches` success body."],
@@ -89,6 +113,19 @@ export const swiftTypeBindings = [
     schema: remoteDevicesContract.setAccess.responses[200],
     swiftTypeName: "RemoteDevice",
     doc: ["`PUT /api/remote-devices/:deviceId/access` success body."],
+  },
+  {
+    schema: object({
+      provider: modelProviderResponseSchema.pick({
+        id: true,
+        type: true,
+        accountEmail: true,
+        planType: true,
+      }),
+      created: boolean(),
+    }),
+    swiftTypeName: "PersonalModelProviderUpsertResult",
+    doc: ["`POST /api/me/model-providers` success body."],
   },
   {
     schema: apiErrorSchema,

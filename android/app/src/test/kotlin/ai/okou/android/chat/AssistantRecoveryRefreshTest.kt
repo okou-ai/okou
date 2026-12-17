@@ -6,6 +6,8 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -64,6 +66,7 @@ class AssistantRecoveryRefreshTest {
     private suspend fun TestScope.withRecovery(
         directory: File = temporary.newFolder(),
         retryWhenActive: Flow<Boolean> = flowOf(true),
+        waitForRecovery: Boolean = true,
         before: suspend (ChatListApiFixture, RecoveryApiFixture) -> Unit = { _, _ -> },
         block: suspend TestScope.(Fixture) -> Unit,
     ) {
@@ -146,8 +149,10 @@ class AssistantRecoveryRefreshTest {
                     history.uiState.first {
                         it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
                     }
-                    recovery.uiState.first {
-                        it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
+                    if (waitForRecovery) {
+                        recovery.uiState.first {
+                            it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
+                        }
                     }
                     composer.open(target)
                     composer.uiState.first { it.persistence != ComposerPersistence.Loading }
@@ -165,6 +170,58 @@ class AssistantRecoveryRefreshTest {
         }
     }
 
+    private fun antigravitySubscription(
+        id: String,
+        email: String = "$id@example.test",
+        resetAt: String,
+        isActive: Boolean = true,
+        needsReconnect: Boolean = false,
+        refreshError: String? = null,
+    ): String {
+        val errorJson = refreshError?.let { "\"$it\"" } ?: "null"
+        return """{"id":"$id","type":"antigravity","framework":"codex","isActive":$isActive,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":$needsReconnect,"lastRefreshErrorCode":$errorJson,"accountEmail":"$email","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}"""
+    }
+
+    private fun antigravitySubscriptions(vararg entries: String): String =
+        """{"subscriptions":[${entries.joinToString(",")}]}"""
+
+    private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) {
+        val previous = api.commandResponse
+        api.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath.orEmpty()
+            if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+                counter.incrementAndGet()
+            }
+            previous(request)
+        }
+    }
+
+    private fun TestScope.revisitConversation(recovery: AssistantRecoveryModel) {
+        recovery.showConversation(false)
+        runCurrent()
+        recovery.showConversation(true)
+    }
+
+    private fun TestScope.cycleForeground(foreground: MutableStateFlow<Boolean>) {
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+    }
+
+    private suspend fun Fixture.invalidateAndAwaitHistory() {
+        val revision = history.uiState.value.confirmation!!.revision
+        history.invalidate(CHAT_PERSONAL)
+        history.uiState.first {
+            it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
+        }
+    }
+
+    private suspend fun Fixture.idle() {
+        composer.uiState.first {
+            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
+        }
+    }
+
     @Test
     fun returningToConversationRefreshesUsageLimitAccountInPlaceWithoutClearingDisplayedData() =
         runTest {
@@ -174,19 +231,10 @@ class AssistantRecoveryRefreshTest {
                 before = { _, remote ->
                     remote.provider = "antigravity"
                     remote.subscriptions =
-                        """
-                        {"subscriptions":[
-                            {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                             "accountEmail":"google-a@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetA","windowSeconds":604800}}},
-                            {"id":"google-b","type":"antigravity","framework":"codex","isActive":false,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                             "accountEmail":"google-b@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetB","windowSeconds":604800}}}
-                        ]}
-                        """
-                            .trimIndent()
+                        antigravitySubscriptions(
+                            antigravitySubscription("google-a", resetAt = resetA, isActive = true),
+                            antigravitySubscription("google-b", resetAt = resetB, isActive = false),
+                        )
                 },
             ) { f ->
                 assertEquals(
@@ -204,19 +252,10 @@ class AssistantRecoveryRefreshTest {
                 runCurrent()
 
                 f.remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-a","type":"antigravity","framework":"codex","isActive":false,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-a@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetA","windowSeconds":604800}}},
-                        {"id":"google-b","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-b@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetB","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", resetAt = resetA, isActive = false),
+                        antigravitySubscription("google-b", resetAt = resetB, isActive = true),
+                    )
                 f.recovery.showConversation(true)
                 val updated =
                     f.recovery.uiState.first {
@@ -235,20 +274,21 @@ class AssistantRecoveryRefreshTest {
         runTest {
             val foreground = MutableStateFlow(true)
             val resetAt = "2026-11-20T06:00:00.000Z"
+            val email = "google-reconnected@example.test"
             withRecovery(
                 retryWhenActive = foreground,
                 before = { _, remote ->
                     remote.provider = "antigravity"
                     remote.subscriptions =
-                        """
-                        {"subscriptions":[
-                            {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":true,"lastRefreshErrorCode":"TOKEN_REFRESH_FAILED",
-                             "accountEmail":"google-reconnected@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                        ]}
-                        """
-                            .trimIndent()
+                        antigravitySubscriptions(
+                            antigravitySubscription(
+                                "google-a",
+                                email = email,
+                                resetAt = resetAt,
+                                needsReconnect = true,
+                                refreshError = "TOKEN_REFRESH_FAILED",
+                            ),
+                        )
                 },
             ) { f ->
                 assertNull(f.recovery.uiState.value.data?.account)
@@ -256,39 +296,24 @@ class AssistantRecoveryRefreshTest {
                 foreground.value = false
                 runCurrent()
                 f.remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-reconnected@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", email = email, resetAt = resetAt),
+                    )
                 foreground.value = true
                 val reconnected =
-                    f.recovery.uiState.first {
-                        it.data?.account?.accountEmail == "google-reconnected@example.test"
-                    }
+                    f.recovery.uiState.first { it.data?.account?.accountEmail == email }
                 assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
 
                 // A transient 503 during in-place refresh preserves the previously displayed data.
                 f.remote.readStatus = 503
-                foreground.value = false
-                runCurrent()
-                foreground.value = true
+                cycleForeground(foreground)
                 advanceUntilIdle()
                 assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
-                assertEquals(
-                    "google-reconnected@example.test",
-                    f.recovery.uiState.value.data?.account?.accountEmail,
-                )
+                assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
 
                 // A 401 during in-place refresh still retires the workspace session.
                 f.remote.readStatus = 401
-                foreground.value = false
-                runCurrent()
-                foreground.value = true
+                cycleForeground(foreground)
                 f.retired.await()
                 assertFalse(f.auth.get())
             }
@@ -358,9 +383,7 @@ class AssistantRecoveryRefreshTest {
                 }
             }
             f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.composer.uiState.first {
-                target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-            }
+            f.idle()
             assertTrue(rejected.get())
             assertTrue(f.remote.inputs.isEmpty())
             assertTrue(f.remote.resets.isEmpty())
@@ -393,9 +416,7 @@ class AssistantRecoveryRefreshTest {
                 entered.await()
 
                 f.remote.credits = 1
-                f.recovery.showConversation(false)
-                runCurrent()
-                f.recovery.showConversation(true)
+                revisitConversation(f.recovery)
                 val refreshedMidRecover =
                     f.recovery.uiState.first {
                         it.data?.account?.subscriptionResetCredits == 1L
@@ -404,9 +425,7 @@ class AssistantRecoveryRefreshTest {
                 assertEquals(initialGeneration, f.recovery.generation)
 
                 release.countDown()
-                f.composer.uiState.first {
-                    target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-                }
+                f.idle()
                 assertEquals(1, f.remote.inputs.size)
                 assertEquals(1L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
             } finally {
@@ -426,26 +445,15 @@ class AssistantRecoveryRefreshTest {
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure("reconnect_required"),
                 )
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    val path = request.requestUrl?.encodedPath.orEmpty()
-                    if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
-                        recoveryReads.incrementAndGet()
-                    }
-                    previous(request)
-                }
+                countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
             assertEquals(FailureKind.Settings, f.recovery.uiState.value.data?.classification?.kind)
             assertEquals(0, recoveryReads.get())
 
-            f.recovery.showConversation(false)
-            runCurrent()
-            f.recovery.showConversation(true)
+            revisitConversation(f.recovery)
             advanceUntilIdle()
-            foreground.value = false
-            runCurrent()
-            foreground.value = true
+            cycleForeground(foreground)
             advanceUntilIdle()
             assertEquals(0, recoveryReads.get())
 
@@ -462,11 +470,7 @@ class AssistantRecoveryRefreshTest {
                     run = retryableRun,
                 ),
             )
-            val revision = f.history.uiState.value.confirmation!!.revision
-            f.history.invalidate(CHAT_PERSONAL)
-            f.history.uiState.first {
-                it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
-            }
+            f.invalidateAndAwaitHistory()
             f.recovery.uiState.first {
                 it.phase == ChatReadPhase.Ready &&
                     it.data?.classification?.kind == FailureKind.Retryable
@@ -474,11 +478,196 @@ class AssistantRecoveryRefreshTest {
             val readsAfterInitial = recoveryReads.get()
             assertTrue(readsAfterInitial > 0)
 
-            f.recovery.showConversation(false)
-            runCurrent()
-            f.recovery.showConversation(true)
+            revisitConversation(f.recovery)
             advanceUntilIdle()
             assertEquals(readsAfterInitial, recoveryReads.get())
+        }
+    }
+
+    @Test
+    fun hidingOrBackgroundingCancelsInFlightReadAndSkipsReadsUntilActiveAgain() = runTest {
+        val foreground = MutableStateFlow(true)
+        val recoveryReads = AtomicInteger()
+        withRecovery(
+            retryWhenActive = foreground,
+            before = { api, remote ->
+                remote.provider = "antigravity"
+                remote.subscriptions =
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", resetAt = "2026-11-18T00:00:00.000Z"),
+                    )
+                countRecoveryReads(api, recoveryReads)
+            },
+        ) { f ->
+            assertEquals(
+                "google-a@example.test",
+                f.recovery.uiState.value.data?.account?.accountEmail,
+            )
+            val initialReads = recoveryReads.get()
+
+            // Hide conversation, then swap the failure while hidden: zero recovery reads while
+            // hidden.
+            f.recovery.showConversation(false)
+            runCurrent()
+            val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+            f.remote.set(
+                RecoveryApiFixture.input(1),
+                RecoveryApiFixture.failure("usage_limit", seq = 2),
+                RecoveryApiFixture.input(3, run = secondRun),
+                RecoveryApiFixture.failure(
+                    "usage_limit",
+                    seq = 4,
+                    id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                    run = secondRun,
+                ),
+            )
+            f.invalidateAndAwaitHistory()
+            advanceUntilIdle()
+            assertEquals(initialReads, recoveryReads.get())
+            assertEquals(ChatReadPhase.Loading, f.recovery.uiState.value.phase)
+            assertNull(f.recovery.uiState.value.data)
+
+            // Showing the conversation again resumes loading the deferred selection.
+            f.recovery.showConversation(true)
+            f.recovery.uiState.first {
+                it.phase == ChatReadPhase.Ready &&
+                    it.selection?.failureId == "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+            }
+            assertTrue(recoveryReads.get() > initialReads)
+
+            // Backgrounding cancels an in-flight refresh read and skips updates until foreground.
+            val refreshEntered = CompletableDeferred<Unit>()
+            val releaseRefresh = CountDownLatch(1)
+            val previous = f.api.commandResponse
+            f.api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions") {
+                    refreshEntered.complete(Unit)
+                    releaseRefresh.await(5, TimeUnit.SECONDS)
+                }
+                previous(request)
+            }
+            try {
+                f.remote.subscriptions =
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-b", resetAt = "2026-11-19T00:00:00.000Z"),
+                    )
+                revisitConversation(f.recovery)
+                refreshEntered.await()
+
+                foreground.value = false
+                runCurrent()
+                releaseRefresh.countDown()
+                advanceUntilIdle()
+                // Cancelled refresh must not publish google-b while backgrounded.
+                assertEquals(
+                    "google-a@example.test",
+                    f.recovery.uiState.value.data?.account?.accountEmail,
+                )
+
+                // Returning to foreground refreshes cleanly.
+                f.api.commandResponse = previous
+                foreground.value = true
+                val updated =
+                    f.recovery.uiState.first {
+                        it.data?.account?.accountEmail == "google-b@example.test"
+                    }
+                assertEquals(ChatReadPhase.Ready, updated.phase)
+            } finally {
+                releaseRefresh.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun startingBackgroundedDefersRecoveryReadsUntilForegroundAndAllowsValidation() = runTest {
+        val foreground = MutableStateFlow(false)
+        val recoveryReads = AtomicInteger()
+        withRecovery(
+            retryWhenActive = foreground,
+            waitForRecovery = false,
+            before = { api, _ -> countRecoveryReads(api, recoveryReads) },
+        ) { f ->
+            advanceUntilIdle()
+            assertEquals(0, recoveryReads.get())
+            assertEquals(ChatReadPhase.Loading, f.recovery.uiState.value.phase)
+            assertNull(f.recovery.uiState.value.data)
+
+            // Write-time validation remains unaffected by background gating.
+            val validated = f.recovery.validate(checkNotNull(f.recovery.selection()))
+            assertEquals(RecoveryApiFixture.FAILURE, validated.failure.id)
+            assertTrue(recoveryReads.get() > 0)
+
+            // Foregrounding completes the deferred read cleanly.
+            foreground.value = true
+            val ready = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+            assertEquals(RecoveryApiFixture.FAILURE, ready.selection?.failureId)
+        }
+    }
+
+    @Test
+    fun confirmedResetSkipsContinuationWhenAQueuedAutomationExists() = runTest {
+        withRecovery(
+            before = { _, remote ->
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    historyEventWire(
+                        "33333333-3333-4333-8333-333333333333",
+                        3,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+                        run = null,
+                    ),
+                )
+            },
+        ) { f ->
+            val selection = checkNotNull(f.recovery.selection())
+            assertTrue(checkNotNull(f.recovery.uiState.value.data).hasQueuedMessage)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.idle()
+            assertEquals(1, f.remote.resets.size)
+            assertTrue(f.remote.inputs.isEmpty())
+            assertEquals(
+                ResetSubscriptionResultOutcome.RESET,
+                f.composer.uiState.value.entry(target).recovery!!.outcome,
+            )
+            assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
+            assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
+        }
+    }
+
+    @Test
+    fun confirmedResetDetectsNewerServerPromptBeforeForegroundHistoryRefresh() = runTest {
+        withRecovery { f ->
+            val selection = checkNotNull(f.recovery.selection())
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            f.remote.reset = {
+                entered.complete(Unit)
+                release.await()
+                jsonResponse("""{"outcome":"reset"}""")
+            }
+            try {
+                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                entered.await()
+                f.remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    RecoveryApiFixture.input(3),
+                )
+                release.countDown()
+                f.idle()
+                assertEquals(1, f.remote.resets.size)
+                assertTrue(f.remote.inputs.isEmpty())
+                assertEquals(
+                    selection,
+                    f.composer.uiState.value.recoveryResetNewerMessage[target.key],
+                )
+                assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
+            } finally {
+                release.countDown()
+            }
         }
     }
 }

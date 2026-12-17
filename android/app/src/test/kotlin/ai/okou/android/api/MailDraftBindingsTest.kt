@@ -3,9 +3,15 @@ package ai.okou.android.api
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
 import ai.okou.android.chat.CanonicalMailDraftService
+import ai.okou.android.chat.MailDraftBatchSendOutcome
 import ai.okou.android.chat.MailDraftProvider
 import ai.okou.android.chat.MailDraftStatus
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -32,7 +38,12 @@ class MailDraftBindingsTest {
                     """"provider":"outlook","outlookMessageId":"message","outlookConversationId":"conversation"""",
             )
         MockWebServer().use { server ->
-            ApiClient(server.url("/"), WorkspaceTokenProvider { "test-token" }, version = "0.1.0")
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
                 .use { api ->
                     val service = CanonicalMailDraftService(api)
                     for ((provider, providerJson) in providerFields) {
@@ -59,6 +70,100 @@ class MailDraftBindingsTest {
                         assertEquals(MailDraftStatus.SENT, bounced.status)
                         assertEquals(listOf(bounce), bounced.bounces)
                     }
+                }
+        }
+    }
+
+    @Test
+    fun batchSendSerializesMailDraftIdsAndDecodesAllOutcomes() = runTest {
+        val ids =
+            listOf(
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23101",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23102",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23103",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23104",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23105",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23106",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23107",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23108",
+            )
+        val timestamp = "2026-12-10T12:00:00.000Z"
+        val gmailSent =
+            """{"from":"sender@example.com","to":["a@example.com"],"cc":[],"bcc":[],
+                "subject":"Gmail sent","body":"Hello","references":[],
+                "status":"sent","detailAvailable":true,"attachments":[],
+                "createdAt":"$timestamp","updatedAt":"$timestamp","version":2,
+                "provider":"gmail","gmailDraftId":"d1","gmailMessageId":"m1","gmailThreadId":"t1"}"""
+                .trimIndent()
+        val outlookSending =
+            """{"from":"sender@example.com","to":["b@example.com"],"cc":[],"bcc":[],
+                "subject":"Outlook sending","body":"Hi","references":[],
+                "status":"sending","detailAvailable":true,"attachments":[],
+                "createdAt":"$timestamp","updatedAt":"$timestamp","version":2,
+                "provider":"outlook","outlookMessageId":"om1","outlookConversationId":"oc1"}"""
+                .trimIndent()
+        val deletedDraft =
+            """{"from":"sender@example.com","to":["c@example.com"],"cc":[],"bcc":[],
+                "subject":"Already deleted","body":"","references":[],
+                "status":"deleted","detailAvailable":false,"attachments":[],
+                "createdAt":"$timestamp","updatedAt":"$timestamp","version":2,
+                "provider":"gmail","gmailDraftId":"d4","gmailMessageId":"m4","gmailThreadId":"t4"}"""
+                .trimIndent()
+        val body =
+            """
+            {"results":[
+              {"mailDraftId":"${ids[0]}","outcome":"sent","mailDraft":$gmailSent},
+              {"mailDraftId":"${ids[1]}","outcome":"queued"},
+              {"mailDraftId":"${ids[2]}","outcome":"sending","mailDraft":$outlookSending},
+              {"mailDraftId":"${ids[3]}","outcome":"deleted","mailDraft":$deletedDraft},
+              {"mailDraftId":"${ids[4]}","outcome":"failed","message":"Provider error"},
+              {"mailDraftId":"${ids[5]}","outcome":"rate_limited","message":"Too many requests"},
+              {"mailDraftId":"${ids[6]}","outcome":"not_started"},
+              {"mailDraftId":"${ids[7]}","outcome":"skipped","message":"Already sent"}
+            ]}
+            """
+                .trimIndent()
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(body))
+            ApiClient(
+                    server.url("/"),
+                    WorkspaceTokenProvider { "test-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
+                    val response = CanonicalMailDraftService(api).sendBatch(ids)
+                    val request = server.requireRequest()
+                    assertEquals("POST", request.method)
+                    assertEquals("/api/mail/drafts/send", request.path)
+                    val sentIds =
+                        Json.parseToJsonElement(request.body.readUtf8())
+                            .jsonObject
+                            .getValue("mailDraftIds")
+                            .jsonArray
+                            .map { it.jsonPrimitive.content }
+                    assertEquals(ids, sentIds)
+
+                    assertEquals(
+                        listOf(
+                            MailDraftBatchSendOutcome.SENT,
+                            MailDraftBatchSendOutcome.QUEUED,
+                            MailDraftBatchSendOutcome.SENDING,
+                            MailDraftBatchSendOutcome.DELETED,
+                            MailDraftBatchSendOutcome.FAILED,
+                            MailDraftBatchSendOutcome.RATE_LIMITED,
+                            MailDraftBatchSendOutcome.NOT_STARTED,
+                            MailDraftBatchSendOutcome.SKIPPED,
+                        ),
+                        response.results.map { it.outcome },
+                    )
+                    assertEquals(MailDraftProvider.GMAIL, response.results[0].mailDraft?.provider)
+                    assertEquals(MailDraftStatus.SENT, response.results[0].mailDraft?.status)
+                    assertNull(response.results[1].mailDraft)
+                    assertEquals(MailDraftProvider.OUTLOOK, response.results[2].mailDraft?.provider)
+                    assertEquals(MailDraftStatus.SENDING, response.results[2].mailDraft?.status)
+                    assertEquals(MailDraftStatus.DELETED, response.results[3].mailDraft?.status)
+                    assertNull(response.results[4].mailDraft)
                 }
         }
     }

@@ -1,8 +1,4 @@
-import {
-  priceUsageEvents,
-  type PricedUsageEvent,
-  type UsageEventRecord,
-} from "./credit-usage-pricing";
+import type { PricedUsageEvent } from "./credit-usage-pricing";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
@@ -52,16 +48,6 @@ export function requireCompleteUsageClaim(expected: number, actual: number) {
       "Usage batch changed during settlement preparation",
     );
   }
-}
-
-export function reportCommittedSettlementPricing(
-  orgId: string,
-  batch: {
-    readonly records: UsageEventRecord[];
-    readonly prices: (typeof usagePricing.$inferSelect)[];
-  },
-) {
-  priceUsageEvents(batch.records, batch.prices, orgId);
 }
 
 export interface PreparedUsageBatch {

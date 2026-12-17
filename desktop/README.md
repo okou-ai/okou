@@ -5,6 +5,14 @@ later. The app hosts Computer Use and account/permission settings. Authenticatio
 uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
 PWA, MCP, filesystem sharing, or plugin runtime.
 
+## Native remote desktop
+
+When the signed Mac app is online and has both Screen Recording and
+Accessibility permissions, you and authorized sharing recipients can view and
+control the main display through ScreenCaptureKit. Go offline or revoke either
+system permission to stop native access.
+The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
+
 ## Development
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
@@ -52,7 +60,7 @@ process below.
 
 ### Error diagnostics
 
-Host heartbeat failures upload a correlated episode to the Desktop Sentry project.
+Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
 or rejection of its authority emits an info summary with the same `episodeId`.
 Transient HTTP 408/429/5xx, ordinary network failures (including TLS connection
@@ -64,9 +72,9 @@ that threshold, even if it ultimately recovers. Further retries do not repeat
 the error. System suspension does not count toward this threshold, and the
 threshold does not establish lease loss or command impact. Server-side errors
 remain independently reported by the API.
-Filter by `heartbeatOutcome` (`failed`, `recovered`, `stopped`, or
-`authority_rejected`) or `heartbeatEpisodeId` and inspect `contexts.heartbeat`.
-Normal heartbeats do not emit events, and the SDK's automatic heartbeat
+Filter by `hostRequestOutcome` (`failed`, `recovered`, `stopped`, or
+`authority_rejected`) or `hostRequestEpisodeId` and inspect `contexts.hostRequest`.
+Successful state updates outside a failure episode do not emit events. The SDK's automatic state update
 `HTTPClientError` is suppressed to avoid duplicate reports. Automatic HTTP error
 capture for other routes is unchanged.
 
@@ -93,7 +101,7 @@ timings, and `operation.budgetScope` identifies the expired `operation` or
 The full operation (including token reads and a forced refresh), each token-read
 phase, and each wire request report `durationMs`, `awakeElapsedMs`, and
 `systemSuspendedMs` from continuous and suspending clocks. Operation timing starts
-when the API call begins, excluding heartbeat interval/backoff waits, and ends
+when the API call begins, excluding retry delays, and ends
 on success or failure before its snapshot is read. An inner cancellation after a
 total deadline is not evidence of a user cancellation. A native HTTP timeout observed
 with the total budget exhausted records the owning budget scope even if the total
@@ -141,6 +149,21 @@ retain Foundation's termination reason and status. Deadline enforcement and
 sleep-interrupted permission handling belong to the transport; telemetry only
 formats the resulting summary.
 
+A launch that cannot start emits one `Desktop startup failed` error with a fixed
+`startupPhase` (`configuration`, `profile`, `instance_lock`, or `updater`) and a
+`startupFailureCode`: the `DesktopFailure` code, or `domain#code` for other errors.
+Error descriptions are not sent because they can contain local paths. Every event
+carries `readOnlyVolume`, which is `true` when the running bundle is on a read-only
+volume, such as its mounted DMG, where Sparkle cannot update it.
+
+One copy runs per profile. A launch that finds another live copy holding the
+profile lock emits an info event, `Desktop startup found another running copy`,
+with `otherCopyReadOnlyVolume` and a numeric `otherCopyVersion`, instead of the
+startup error, then offers to replace that copy or switches to it. A launch from
+a read-only volume offers to move into `/Applications`, or to open an Applications
+copy that is at least as new. The moved copy drops its quarantine attribute so
+Gatekeeper does not translocate it back to a read-only location.
+
 `--auth-smoke-test` separately initializes the real Clerk SDK and reports its
 Keychain namespace and whether a session was restored, without opening a login
 window or registering a host. On the first Electron-to-native upgrade it must
@@ -158,6 +181,20 @@ CI uses the existing atomic notarization API-key environment variables instead.
 The builder signs all nested native code, submits the app ZIP, staples the app,
 and creates, signs, notarizes, and staples a DMG. Archives retain the names
 `Okou-darwin-arm64-VERSION.zip` and `.dmg`.
+
+### Native passkey signing
+
+Clerk issues `okou.ai` as the passkey relying party ID to the web app and the native
+apps alike, so a passkey created on the web also works in Desktop. Confirm that
+`https://okou.ai/.well-known/apple-app-site-association` lists the production Mac
+App ID `C5UWSXYB67.ai.okou.desktop` under `webcredentials.apps`. Enable
+Associated Domains on the Apple App ID, then supply the base64-encoded Developer ID
+provisioning profile for the release signing certificate as the production
+environment secret `MACOS_PROVISIONING_PROFILE_BASE64`. The signer embeds the
+profile and requests only `webcredentials:okou.ai`. A missing profile
+leaves the existing signing path in place without native passkeys. A supplied
+profile that fails validation stops signing. Development and ad hoc builds
+never embed this production profile.
 
 ## Generated bindings
 
@@ -177,9 +214,7 @@ The Crates workflow regenerates the bindings and fails when the committed output
 drifts, so a contract change that touches a bound schema must ship its regenerated
 Swift and compile against the app. String enums render as `RawRepresentable`
 structs with constants for the known values, so an unknown wire value decodes with
-its raw string instead of failing. Request bodies, command results, and the realtime
-token stay `JSONValue`: the native helper and Ably author or consume them, not the
-app.
+its raw string instead of failing. The app passes rendezvous credentials to the bundled Node as `JSONValue`.
 
 ## Existing installations
 
@@ -213,9 +248,10 @@ Unsigned development and CI apps keep production updates disabled.
 
 Stopping, changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
-input is never replayed after a timeout. Background updates also wait until the
-host has been idle for 30 minutes. Required upgrades bypass that grace while
-still waiting for claimed commands, completion reports, and host cleanup.
+input is never replayed after a timeout. Ordinary releases require a local check or an
+explicit remote request from the owner. Remote installs wait for active
+sessions to finish. Required upgrades start automatically and wait for
+claimed commands, completion reports, and host cleanup.
 
 The current admission floor is owned by
 [the API policy](../turbo/apps/api/src/lib/desktop-compatibility.json).
@@ -261,7 +297,7 @@ UUID-matched symbols; rebuilding an old commit does not establish that match.
 ## Session authentication
 
 Native Desktop uses the Clerk SDK's current session token for registration,
-heartbeats, command claims, completion, and stop. The API binds each host to the
+rendezvous credentials, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
 The host ID and generation are ordinary identifiers, not bearer credentials.

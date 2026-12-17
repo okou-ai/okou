@@ -83,8 +83,14 @@ durations for the top-level class and its nested classes. Review groups over
 Each JVM shard checks case counts in its JUnit XML and fails if any group exceeds
 the limit.
 
-Debug device CI assigns individual cases to shards. Give each case its own setup and
-cleanup, and keep all steps needed to prove one end-to-end outcome together.
+Debug device CI assigns individual cases through `DeviceShardFilter`. It uses
+AndroidJUnitRunner's description hash by default and can move an expensive case
+in the three-shard layout. Use the filter alone in CI. Passing the runner's
+`numShards` and `shardIndex` as well would filter out moved cases. Local runs
+use the standard runner without this filter.
+
+Give each device case its own setup and cleanup, and keep all steps needed to
+prove one end-to-end outcome together.
 Split independent outcomes that can run without sharing test order or state.
 
 For a timing change, compare JUnit reports on equivalent CI runs. Check the
@@ -92,12 +98,88 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Choosing a Test Wait
+
+- **Compose lifecycle.** `runOnIdle`, `waitForIdle` and `awaitIdle` expect a
+  registered Compose root. Before content is mounted or while the Activity is
+  paused, use `runOnUiThread` for synchronous fixture updates and state reads.
+  It does not wait for asynchronous work. Deliver any required frame explicitly
+  and check the UI after resume. Keep idle synchronization for mounted UI.
+  A `waitUntil` condition runs immediately, so an idle wait inside it still
+  needs a root. For a paused Robolectric Activity, drain the main looper in
+  the condition if it must deliver the result.
+- **Retries.** If a test needs the result after retries, a fixture can return
+  `Retry-After: 0` when the client supports it. Keep the failure, attempt limit
+  and write-count checks. To exercise backoff itself, advance the clock that
+  schedules the retry. In Robolectric, `waitThroughRetries` advances the main
+  looper in steps while polling a bounded condition. Observe intermediate
+  states before advancing past them. Keep real socket deadlines and intentional
+  throttling when they define the behavior under test.
+- **External work.** Use a completion signal or a bounded wait for an observable
+  result. The Compose frame clock cannot complete a network request. Avoid
+  blocking sleeps in local, shared and device tests.
+- **MockWebServer.** Use `server.requireRequest()` in app and core API JVM tests
+  to consume an expected request. It fails after five seconds if the request
+  never arrives. For a different deadline or an expected absence, use
+  `takeRequest(timeout, unit)` and check the nullable result explicitly.
+
+The [test wait lint check](../../android/README.md#test-wait-check) catches
+direct blocking sleeps, zero-argument `takeRequest()` calls and idle waits
+before an explicit mount or during a known pause. Review helper calls,
+lifecycle transitions and clock ownership in context.
+
+### Local Sandbox Verification
+
+If no Android SDK is installed locally (neither an existing `ANDROID_HOME` or
+default `${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk` directory nor a
+configured `android/local.properties` `sdk.dir`), do not bootstrap the SDK or
+run Android SDK-dependent verification locally—including
+`android/scripts/check.sh`, Android Gradle verification tasks through
+`android/scripts/gradle.sh`, `android/scripts/release-signing.test.py`, and
+ADB, emulator, or `apkanalyzer` helpers. Run applicable SDK-free local checks
+instead (such as non-SDK Python policy or script tests in `android/scripts/`,
+`.github/scripts/checks/android_launcher.py`, or theme verification when
+relevant), let CI (`ci-gate-android`) run the Android SDK and Gradle checks,
+and report clearly which checks ran locally and which were deferred to CI.
+
+When a local Android SDK is installed in a memory-constrained sandbox
+(~4 GiB RAM, no swap), scope iterative verification to the affected surface:
+formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+`:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
+daemon heap adapts to available host/cgroup memory and warm runs reuse the local
+Gradle daemon instead of paying a cold JVM/classpath startup on every command.
+
+A `--tests` filter runs only after Gradle compiles the targeted module's
+complete main and unit-test source sets (`:core:api` for `:core:api:test`,
+`:core:auth` for `:core:auth:testDebugUnitTest`, `:core:markdown` for
+`:core:markdown:testDebugUnitTest`, `:core:media` for `:core:media:testDebugUnitTest`,
+`:core:network` for `:core:network:test`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:ui`
+for `:core:ui:testDebugUnitTest`, `:feature:artifacts` for
+`:feature:artifacts:testDebugUnitTest`, `:feature:connectors` for
+`:feature:connectors:testDebugUnitTest`, `:feature:settings` for
+`:feature:settings:testDebugUnitTest`, `:feature:workflows` for
+`:feature:workflows:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
+for `:app:testDebugUnitTest`). It
+shortens test execution, not Kotlin compilation memory or cold build time within
+that module. Stop the idle Gradle daemon
+(`bash android/scripts/gradle.sh --stop`) before switching to unrelated
+memory-heavy toolchains (such as Rust or TypeScript checks) in the same sandbox.
+A narrower local check—or skipping local SDK-dependent checks when no SDK is
+installed—does not replace full verification or required CI
+(`ci-gate-android`); report only the checks actually run.
+
 ## Saved-State Boundaries
 
 Exercise the actual Activity save path. Debug saves use the shared
-`SavedStatePolicy` budget after Jetpack provider collection, so long-editor and
-navigation/recreation tests exercise the same check. Do not add independent
-per-feature byte thresholds or treat a supported Saver type as proof of size.
+`SavedStatePolicy` budget after Jetpack provider collection across `:app`, `:core:media`,
+`:core:ui`, and `:feature:*` modules, so long-editor and navigation/recreation tests exercise the same
+check. Keep raw saveable APIs inside the explicit per-module boundary files listed in
+`android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
+`:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
+`:feature:artifacts`, `ConnectorsSavedState.kt` in
+`:feature:connectors`, `SettingsSavedState.kt` in `:feature:settings`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested
 Jetpack payloads reach the checker, and verify a small provider restores normally.
@@ -110,6 +192,16 @@ state and restore recent entries. `StateRestorationTester` is appropriate for
 the native UI adapter; it does not establish disk durability or OS process death.
 Journal hydration must not consume restored selection against an empty body.
 Keep diagnostics to sizes and approved structural metadata, never saved content.
+
+## Multi-Module Localized Resources
+
+Keep each translatable string present across all 12 supported `values*` locale directories in
+its owning module (`:core:ui` for shared UI chrome, `:core:media` for shared media viewer/export
+copy, `:core:push` for push notification copy, `:app` or the owning `:feature:*` module for
+feature copy) with zero duplicate keys across modules. Run `:core:media:lintDebug` /
+`:core:ui:lintDebug` / `:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:connectors:lintDebug` /
+`:feature:settings:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+`LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 ## First Display With Pending API Requests
 
@@ -223,9 +315,9 @@ native acceptance, CI completion and store publication. A sandbox without KVM
 does not provide accelerated emulator acceptance. ViewModel retention does not
 prove process-death restoration; persistent drafts need their actual data owner.
 
-### Feature Screenshots
+### Feature Captures
 
-Prefer capturing feature screenshots with ADB on an authorized development
+Prefer capturing screenshots and recordings with ADB on an authorized development
 host when a suitable device or emulator and a build from the revision under
 review are available. Reuse the verified Debug APK when possible. Check its
 application ID before installation and use an ID that can coexist with the
@@ -234,11 +326,16 @@ installed release.
 Drive the actual app to the state being reviewed and confirm the visible
 outcome before capturing. Use isolated fixture data when a test account is
 unavailable or the review concerns presentation and interaction. Record the
-build revision and relevant display conditions with the images. Evidence from
+build revision and relevant display conditions with the captures. Evidence from
 fixtures covers the exercised UI, while backend integration and release
 acceptance have their own checks.
 
-Use the [managed screenshot workflow](../../android/screenshots/README.md)
+Use the [managed capture workflow](../../android/capture/README.md)
 when local access, a suitable configuration or a trustworthy build is
 unavailable, or when the review requires reproducible CI evidence. Required
 Android tests and CI gates still apply to either capture path.
+
+When motion matters, record the interaction from a verified starting state
+through the visible outcome. Use controlled data for the whole clip. Recipes
+that declare a video keep animations enabled, so check the settled UI before
+taking any accompanying screenshots.

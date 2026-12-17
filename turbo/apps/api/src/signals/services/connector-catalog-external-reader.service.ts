@@ -1,3 +1,7 @@
+import {
+  serviceResource,
+  onlyServiceRoutes,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -16,29 +20,24 @@ import {
   type PublicConnectorCatalogStatusResponse,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { BuiltinConnectorBrief } from "@okouai/api-contracts/contracts/connected-connectors";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
-import { command } from "ccstate";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
+import { command, computed } from "ccstate";
 
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
+import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
   connectorCatalogPermissionSummary,
+  type CatalogEntry,
+  type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
+import { withToolPermissions } from "./connector-tool-policy";
 import {
-  acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
-  materializeConnectorCatalogDisplayRow,
-  materializeConnectorCatalogSearchRow,
-  materializeConnectorCatalogRuntimeMetadataRow,
   type ConnectorCatalogDisplayConnector,
+  type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
 } from "./connector-catalog-columns";
 import { isConnectorCatalogIconKey } from "@okouai/connectors/connector-catalog/artifacts/icon";
@@ -49,8 +48,6 @@ import {
   type ExecutableCapabilityState,
 } from "./connector-catalog-compatibility.service";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
-import type { ConnectorCatalogLoadTiming } from "./connector-catalog-load-timing.service";
-import type { ApiDispatchTimingActionType } from "./api-dispatch-timing.service";
 import { connectorAuthMethodFeatureSwitch } from "./connector-auth-method-feature-switches";
 import {
   CONNECTOR_DISCOVERY_PER_CATEGORY,
@@ -62,12 +59,10 @@ import {
 } from "./connector-popularity";
 import {
   catalogIdentityFromCapture,
-  type ConnectorCatalogRuntimeView,
+  type ConnectorCatalogView,
   type ExternalCatalogIdentity,
 } from "./connector-catalog-view";
 const CONNECTOR_CATALOG_ICON_BASE_URL = "https://static.vm0.io/";
-
-export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
 
 /**
  * A subset of accepted connectors, together with the compatibility filter that
@@ -75,18 +70,17 @@ export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
  * immutable entries; catalog-wide reads build it from the accepted snapshot.
  */
 type CompatibleCatalogConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
 
 type CatalogPermissionConnector = Pick<
-  ConnectorCatalogArtifactConnector,
-  "slug" | "authMethods" | "mcp" | "label" | "icon" | "firewall"
->;
+  CatalogEntry,
+  "slug" | "authMethods" | "mcp" | "label" | "icon"
+> & { readonly firewall: CatalogFirewall };
 
 export interface ConnectorCatalogSlugSource<
-  Connector extends CompatibleCatalogConnector =
-    ConnectorCatalogArtifactConnector,
+  Connector extends CompatibleCatalogConnector = CatalogEntry,
 > {
   readonly connectors: readonly Connector[];
   readonly filteredMethodKeys: ReadonlySet<string>;
@@ -152,30 +146,10 @@ interface CatalogSearchSnapshotArgs {
   readonly keyword: string | undefined;
 }
 
-interface CatalogStatusSnapshotArgs extends ExternalCatalogSnapshotArgs {
-  readonly referenceConnectorSlugs: readonly string[];
-}
-
-interface CatalogDiscoverySnapshotArgs extends CatalogStatusSnapshotArgs {
+interface CatalogDiscoverySnapshotArgs extends ExternalCatalogSnapshotArgs {
   readonly savedConnectorSlugs: readonly string[];
   readonly keyword: string | undefined;
   readonly category: string | undefined;
-}
-
-interface ConnectorCatalogReferenceMetadata {
-  readonly connectorSlug: string;
-  readonly label: string;
-  readonly icon: PublicConnectorCatalogIcon;
-}
-
-interface ConnectorCatalogStatusRead {
-  readonly status: PublicConnectorCatalogStatusResponse;
-  readonly referenceMetadata: readonly ConnectorCatalogReferenceMetadata[];
-}
-
-interface ConnectorCatalogDiscoveryRead {
-  readonly status: PublicConnectorCatalogDiscoveryResponse;
-  readonly referenceMetadata: readonly ConnectorCatalogReferenceMetadata[];
 }
 
 type ExternalConnectorCatalogUnavailableReason =
@@ -195,7 +169,7 @@ export class ExternalConnectorCatalogUnavailableError extends Error {
 }
 
 const preparedCatalogCache = singleton(
-  (): PreparedExternalCatalogCache<AcceptedConnectorCatalogSnapshot> => {
+  (): PreparedExternalCatalogCache<ConnectorCatalogView> => {
     return {
       completed: undefined,
     };
@@ -231,55 +205,33 @@ function identityKey(identity: ExternalCatalogIdentity): string {
   ].join("\0");
 }
 
-function measureCatalogLoadSync<T>(
-  timing: ConnectorCatalogLoadTiming | undefined,
-  actionType: ApiDispatchTimingActionType,
-  operation: () => T,
-): T {
-  return timing ? timing.measureSync(actionType, operation) : operation();
-}
-
 function materializeAcceptedConnectorCatalog<
   Connector extends CompatibleCatalogConnector,
 >(args: {
   readonly identity: ExternalCatalogIdentity;
   readonly capability: ExecutableCapabilityState;
-  readonly timing?: ConnectorCatalogLoadTiming;
   readonly connectors: readonly Connector[];
 }): AcceptedCatalogSnapshot<Connector> {
   const artifact = { connectors: [...args.connectors] };
-  args.timing?.recordValidationResult({ outcome: "not_run" });
-  const filteredAuthMethods = measureCatalogLoadSync(
-    args.timing,
-    "api_dispatch_connector_catalog_validate_compatibility",
-    () => {
-      return evaluateConnectorCatalogCompatibility({
-        artifact,
-        capability: args.capability,
-      });
-    },
-  );
+  const filteredAuthMethods = evaluateConnectorCatalogCompatibility({
+    artifact,
+    capability: args.capability,
+  });
 
-  return measureCatalogLoadSync(
-    args.timing,
-    "api_dispatch_connector_catalog_materialize_accepted_snapshot",
-    () => {
-      return {
-        identity: args.identity,
-        artifact,
-        connectorBySlug: new Map(
-          artifact.connectors.map((connector) => {
-            return [connector.slug, connector];
-          }),
-        ),
-        filteredMethodKeys: new Set(
-          filteredAuthMethods.map((filtered) => {
-            return authMethodKey(filtered.connectorSlug, filtered.authMethodId);
-          }),
-        ),
-      };
-    },
-  );
+  return {
+    identity: args.identity,
+    artifact,
+    connectorBySlug: new Map(
+      artifact.connectors.map((connector) => {
+        return [connector.slug, connector];
+      }),
+    ),
+    filteredMethodKeys: new Set(
+      filteredAuthMethods.map((filtered) => {
+        return authMethodKey(filtered.connectorSlug, filtered.authMethodId);
+      }),
+    ),
+  };
 }
 
 function readCachedConnectorCatalogSnapshot<
@@ -287,98 +239,73 @@ function readCachedConnectorCatalogSnapshot<
 >(args: {
   readonly cache: PreparedExternalCatalogCache<Catalog>;
   readonly identity: ExternalCatalogIdentity;
-  readonly timing: ConnectorCatalogLoadTiming | undefined;
 }): { readonly key: string; readonly catalog: Catalog | undefined } {
-  const { identity: currentIdentity, timing, cache } = args;
+  const { identity: currentIdentity, cache } = args;
   const currentKey = identityKey(currentIdentity);
   if (cache.completed?.key === currentKey) {
-    timing?.recordAcceptedCacheOutcome("hit");
-    timing?.recordValidationResult({ outcome: "not_run" });
     return { key: currentKey, catalog: cache.completed.catalog };
   }
-
-  const completedIdentity = cache.completed?.catalog.identity;
-  timing?.recordAcceptedCacheMissReason(
-    completedIdentity === undefined
-      ? "process_empty"
-      : completedIdentity.sourceId !== currentIdentity.sourceId ||
-          completedIdentity.schemaVersion !== currentIdentity.schemaVersion ||
-          completedIdentity.catalogDigest !== currentIdentity.catalogDigest
-        ? "catalog_identity_changed"
-        : "capability_identity_changed",
-  );
-  timing?.recordAcceptedCacheOutcome("miss");
   return { key: currentKey, catalog: undefined };
 }
 
-const readAcceptedConnectorCatalogIdentity$ = command(async ({ get }) => {
-  const capability = connectorCatalogExecutableCapabilityState();
-  const capabilityDigest = capability.digest;
-  const plan = acceptedCatalogIdentityReadPlan();
-  const [row] = await get(db$)
-    .select(plan.columns)
-    .from(connectorCatalog)
-    .where(plan.condition)
-    .limit(1);
-  const identity = row
-    ? catalogIdentityFromCapture(row, capabilityDigest)
-    : undefined;
-  if (!identity) {
+const acceptedConnectorCatalogIdentity$ = computed(async (get) => {
+  const release = await get(acceptedConnectorCatalogRelease$);
+  if (!release) {
     throw new ExternalConnectorCatalogUnavailableError(
       "missing_current_identity",
     );
   }
-  return { identity, capability };
+  const capability = connectorCatalogExecutableCapabilityState();
+  return {
+    identity: catalogIdentityFromCapture(release, capability.digest),
+    capability,
+  };
 });
 
 export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedDisplayCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<AcceptedDisplayCatalogSnapshot> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     const cache = preparedDisplayCatalogCache();
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;
     }
     // Entries are immutable and retained by hash. A later pointer switch cannot
     // strand this capture. Display reads never materialize runtime entries.
-    const catalog = await (async () => {
-      const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
-      const rows = await get(db$)
-        .select(plan.displayColumns)
-        .from(connectorCatalogEntries)
-        .where(plan.condition)
-        .orderBy(plan.orderBy);
-      if (rows.length === 0) {
-        throw new ExternalConnectorCatalogUnavailableError("missing_entries");
-      }
-      return materializeAcceptedConnectorCatalog({
-        identity,
-        capability,
-        connectors: rows.map(materializeConnectorCatalogDisplayRow),
-      });
-    })();
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.displayColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const catalog = materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows,
+    });
     cache.completed = { key, catalog };
     return catalog;
   },
 );
 
 export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedSearchCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<AcceptedSearchCatalogSnapshot> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     // Display entries already contain every search field. Reuse that generation
     // when loaded, while keeping search-only reads on their narrow projection.
     const { catalog: displayCatalog } = readCachedConnectorCatalogSnapshot({
       cache: preparedDisplayCatalogCache(),
       identity,
-      timing: undefined,
     });
     if (displayCatalog) {
       return displayCatalog;
@@ -387,7 +314,6 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;
@@ -404,7 +330,7 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogSearchRow),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -412,37 +338,34 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
 );
 
 export const loadAcceptedConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedConnectorCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<ConnectorCatalogView> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     const cache = preparedCatalogCache();
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;
     }
-    const catalog = await (async () => {
-      const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
-      const rows = await get(db$)
-        .select(plan.runtimeColumns)
-        .from(connectorCatalogEntries)
-        .where(plan.condition)
-        .orderBy(plan.orderBy);
-      // A whole-catalog read must not turn an unavailable generation into a
-      // successful empty list.
-      if (rows.length === 0) {
-        throw new ExternalConnectorCatalogUnavailableError("missing_entries");
-      }
-      return materializeAcceptedConnectorCatalog({
-        identity,
-        capability,
-        connectors: rows.map(materializeConnectorCatalogRuntimeMetadataRow),
-      });
-    })();
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.runtimeColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    // A whole-catalog read must not turn an unavailable generation into a
+    // successful empty list.
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    const catalog = materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows,
+    });
     cache.completed = { key, catalog };
     return catalog;
   },
@@ -507,7 +430,7 @@ function effectiveConnectors<
 }
 
 export function iconForCatalog(
-  connector: Pick<ConnectorCatalogArtifactConnector, "icon">,
+  connector: Pick<CatalogEntry, "icon">,
 ): PublicConnectorCatalogIcon {
   const key = connector.icon.key;
   if (!isConnectorCatalogIconKey(key)) {
@@ -520,24 +443,6 @@ export function iconForCatalog(
       ? {}
       : { scale: connector.icon.scale }),
   };
-}
-
-function referenceMetadataForCatalog(
-  catalog: AcceptedDisplayCatalogSnapshot,
-  connectorSlugs: readonly string[],
-): readonly ConnectorCatalogReferenceMetadata[] {
-  const requestedSlugs = new Set(connectorSlugs);
-  return catalog.artifact.connectors.flatMap((connector) => {
-    return requestedSlugs.has(connector.slug)
-      ? [
-          {
-            connectorSlug: connector.slug,
-            label: connector.label,
-            icon: iconForCatalog(connector),
-          },
-        ]
-      : [];
-  });
 }
 
 function authMethodSummaryForCatalog(
@@ -598,6 +503,8 @@ function connectorCatalogItem(
     popularityIndex,
     effective.connector.slug,
   );
+  const { hasToolPolicy: _hasToolPolicy, ...permissionSummary } =
+    effective.connector.permissionSummary;
   return {
     slug: effective.connector.slug,
     label: effective.connector.label,
@@ -607,11 +514,9 @@ function connectorCatalogItem(
     ...(rank === Number.MAX_SAFE_INTEGER ? {} : { popularityRank: rank }),
     generation: [...effective.connector.generation],
     tags: [...effective.connector.tags],
-    ...(effective.connector.mcp === undefined
-      ? {}
-      : { mcp: { ...effective.connector.mcp } }),
+    mcp: serviceResource(effective.connector.mcp),
     authMethods: effective.authMethods.map(authMethodSummaryForCatalog),
-    permissionSummary: effective.connector.permissionSummary,
+    permissionSummary,
   };
 }
 
@@ -626,7 +531,7 @@ function connectorCatalogDetail(
 }
 
 export function getConnectorCatalogResolutionDetail(
-  connector: Omit<ConnectorCatalogArtifactConnector, "skill">,
+  connector: ConnectorCatalogResolutionConnector,
 ): PublicConnectorCatalogDetail {
   return connectorCatalogDetail({
     connector: {
@@ -638,7 +543,7 @@ export function getConnectorCatalogResolutionDetail(
 }
 
 export function listAcceptedConnectorCatalogAvailableSlugs(args: {
-  readonly snapshot: AcceptedConnectorCatalogSnapshot;
+  readonly snapshot: ConnectorCatalogView;
   readonly featureStates: ConnectorFeatureStates;
 }): readonly ConnectorSlug[] {
   return effectiveConnectors({
@@ -945,66 +850,48 @@ export function connectorBriefsFromSource(
 }
 
 export function connectorCatalogStatusFromSnapshot(
-  args: CatalogStatusSnapshotArgs,
-): ConnectorCatalogStatusRead {
-  const catalog = args.catalog;
+  args: ExternalCatalogSnapshotArgs,
+): PublicConnectorCatalogStatusResponse {
   const effective = effectiveConnectors({
-    catalog: catalogSource(catalog),
+    catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
-  return connectorCatalogStatusRead({
-    catalog,
-    effective,
-    referenceConnectorSlugs: args.referenceConnectorSlugs,
-  });
+  return connectorCatalogStatusResponse(effective);
 }
 
 export function connectorCatalogDiscoveryFromSnapshot(
   args: CatalogDiscoverySnapshotArgs,
-): ConnectorCatalogDiscoveryRead {
-  const catalog = args.catalog;
+): PublicConnectorCatalogDiscoveryResponse {
   const effective = effectiveConnectors({
-    catalog: catalogSource(catalog),
+    catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
-  const read = connectorCatalogStatusRead({
-    catalog,
-    effective: discoveryEffectiveConnectors(effective, args),
-    referenceConnectorSlugs: args.referenceConnectorSlugs,
-  });
   return {
-    ...read,
-    status: {
-      ...read.status,
-      totalConnectorCount: effective.length,
-      categoryConnectorCounts: categoryConnectorCounts(effective),
-    },
+    ...connectorCatalogStatusResponse(
+      discoveryEffectiveConnectors(effective, args),
+    ),
+    totalConnectorCount: effective.length,
+    categoryConnectorCounts: categoryConnectorCounts(effective),
   };
 }
 
-function connectorCatalogStatusRead(args: {
-  readonly catalog: AcceptedDisplayCatalogSnapshot;
-  readonly effective: readonly EffectiveConnector[];
-  readonly referenceConnectorSlugs: readonly string[];
-}): ConnectorCatalogStatusRead {
+function connectorCatalogStatusResponse(
+  effective: readonly EffectiveConnector[],
+): PublicConnectorCatalogStatusResponse {
   const popularityIndex = createConnectorPopularityIndex();
-  const connectors = args.effective.map((entry) => {
+  const connectors = effective.map((entry) => {
     return connectorCatalogStatusItem({
       effective: entry,
       popularityIndex,
     });
   });
-  return {
-    status: { connectors },
-    referenceMetadata: referenceMetadataForCatalog(
-      args.catalog,
-      args.referenceConnectorSlugs,
-    ),
-  };
+  return { connectors };
 }
 
 export function publicConnectorCatalogPermissionDetailFromSource(
-  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector>,
+  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector> & {
+    readonly grantsByName: readonly { name: string }[];
+  },
 ): PublicConnectorCatalogPermissionDetail | null {
   const effective = effectiveConnectors(args);
   const entry = effective.find((connector) => {
@@ -1012,19 +899,33 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   });
   if (
     !entry ||
-    entry.connector.mcp !== undefined ||
-    entry.connector.firewall.kind === "none"
+    (onlyServiceRoutes(entry.connector.mcp) &&
+      entry.connector.firewall.kind !== "mcp")
   ) {
     return null;
   }
+  const identity = {
+    connectorSlug: entry.connector.slug,
+    label: entry.connector.label,
+    icon: iconForCatalog(entry.connector),
+  };
   const firewall = entry.connector.firewall;
+  if (firewall.kind === "none") {
+    return null;
+  }
+  if (firewall.kind === "mcp") {
+    return withToolPermissions(
+      identity,
+      firewall,
+      args.grantsByName,
+      !onlyServiceRoutes(entry.connector.mcp),
+    );
+  }
   const permissions = deriveConnectorCatalogFirewallPermissions(
     firewall.config.apis,
   );
   return {
-    connectorSlug: entry.connector.slug,
-    label: entry.connector.label,
-    icon: iconForCatalog(entry.connector),
+    ...identity,
     permissionCount: permissions.length,
     permissions: permissions.map((permission) => {
       return { ...permission };
@@ -1036,6 +937,6 @@ export function publicConnectorCatalogPermissionDetailFromSource(
             categories: { ...firewall.categories.byPermission },
             displayOrder: [...firewall.categories.displayOrder],
           },
-    defaultPolicy: compactConnectorCatalogDefaultPolicy(entry.connector),
+    defaultPolicy: compactConnectorCatalogDefaultPolicy({ firewall }),
   };
 }

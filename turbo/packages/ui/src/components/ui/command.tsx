@@ -41,7 +41,6 @@ interface CommandDialogProps extends Omit<
   readonly children?: React.ReactNode;
   readonly closeLabel?: string | undefined;
   readonly contentClassName?: string | undefined;
-  readonly maxWidth?: React.ComponentProps<typeof DialogContent>["maxWidth"];
   readonly smMaxWidth?: React.ComponentProps<
     typeof DialogContent
   >["smMaxWidth"];
@@ -50,10 +49,6 @@ interface CommandDialogProps extends Omit<
   readonly scrollable?: React.ComponentProps<
     typeof DialogContent
   >["scrollable"];
-  /** Where focus goes when the dialog closes; `false` leaves it for a hand-off. */
-  readonly finalFocus?: React.ComponentProps<
-    typeof DialogContent
-  >["finalFocus"];
   readonly commandClassName?: string | undefined;
   readonly commandProps?:
     React.ComponentPropsWithoutRef<typeof Command> | undefined;
@@ -63,12 +58,10 @@ function CommandDialog({
   children,
   contentClassName,
   closeLabel,
-  maxWidth,
   smMaxWidth,
   showCloseButton,
   position,
   scrollable,
-  finalFocus,
   commandClassName,
   commandProps,
   ...props
@@ -77,12 +70,10 @@ function CommandDialog({
     <Dialog {...props}>
       <DialogContent
         closeLabel={closeLabel}
-        maxWidth={maxWidth}
         smMaxWidth={smMaxWidth}
         showCloseButton={showCloseButton}
         position={position}
         scrollable={scrollable}
-        finalFocus={finalFocus}
         contentClassName={cn("overflow-hidden p-0", contentClassName)}
       >
         <Command
@@ -194,21 +185,6 @@ const CommandGroup = React.forwardRef<HTMLDivElement, CommandGroupProps>(
 );
 CommandGroup.displayName = "CommandGroup";
 
-const CommandSeparator = React.forwardRef<
-  HTMLDivElement,
-  Autocomplete.Separator.Props
->(({ className, ...props }, ref) => {
-  return (
-    <Autocomplete.Separator
-      ref={ref}
-      data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-divider", className)}
-      {...props}
-    />
-  );
-});
-CommandSeparator.displayName = "CommandSeparator";
-
 const CommandItem = React.forwardRef<HTMLDivElement, Autocomplete.Item.Props>(
   ({ className, ...props }, ref) => {
     return (
@@ -226,22 +202,6 @@ const CommandItem = React.forwardRef<HTMLDivElement, Autocomplete.Item.Props>(
 );
 CommandItem.displayName = "CommandItem";
 
-const CommandShortcut = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLSpanElement>) => {
-  return (
-    <span
-      className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground",
-        className,
-      )}
-      {...props}
-    />
-  );
-};
-CommandShortcut.displayName = "CommandShortcut";
-
 export {
   Command,
   CommandDialog,
@@ -250,6 +210,4 @@ export {
   CommandEmpty,
   CommandGroup,
   CommandItem,
-  CommandSeparator,
-  CommandShortcut,
 };

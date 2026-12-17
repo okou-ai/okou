@@ -13,8 +13,13 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-export const auditTypeSchema = zenum(["connector", "remote_device"]);
+export const auditTypeSchema = zenum([
+  "connector",
+  "remote_device",
+  "security",
+]);
 export const auditActionSchema = zenum([
+  "verification.checked",
   "account.connected",
   "account.reconnected",
   "account.credentials_refreshed",
@@ -32,7 +37,11 @@ export const auditActionSchema = zenum([
   "device.created",
   "device.renamed",
   "device.access_changed",
+  "device.access_limit_changed",
   "device.deleted",
+  "connection.node_added",
+  "connection.node_removed",
+  "connection.node_shared",
   "connection.created",
   "connection.updated",
   "connection.deleted",
@@ -103,6 +112,7 @@ export const auditEventSchema = object({
   runId: uuid().nullable(),
   sessionId: string().nullable(),
   requestId: uuid().nullable(),
+  relatedEventIds: array(uuid()).optional(),
   source: string(),
   details: auditDetailsSchema,
   occurredAt: string(),
@@ -130,7 +140,6 @@ export const auditEventsContract = c.router({
       runId: uuid().optional(),
       since: iso.datetime().optional(),
       until: iso.datetime().optional(),
-      q: string().trim().min(1).max(200).optional(),
       before: uuid().optional(),
       limit: coerce.number().int().min(1).max(100).default(50),
     }),

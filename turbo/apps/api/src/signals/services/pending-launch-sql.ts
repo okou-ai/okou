@@ -40,7 +40,6 @@ export function pendingLaunchInsertSql<T extends PgTable>(
   values: PgInsertValue<T>,
   returning: readonly (keyof T["$inferInsert"] & string)[],
   eligibility: SQL,
-  onConflict?: SQL,
 ): SQL {
   const columns = getTableColumns(table);
   const fields = pendingLaunchInsertFields(table, values);
@@ -62,7 +61,6 @@ export function pendingLaunchInsertSql<T extends PgTable>(
   });
   return sql`INSERT INTO ${table} (${sql.join(names, sql`, `)})
     SELECT ${sql.join(selected, sql`, `)} WHERE ${eligibility}
-    ${onConflict ? sql`ON CONFLICT ${onConflict}` : sql.empty()}
     RETURNING ${sql.join(returned, sql`, `)}`;
 }
 

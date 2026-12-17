@@ -9,7 +9,6 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
@@ -67,113 +66,92 @@ interface ToolToggleRowProps {
   readonly grouped?: boolean;
 }
 
-function ToolToggleRow(props: ToolToggleRowProps) {
-  return useToolsSettingsCards() ? (
-    <ToolToggleCard {...props} />
-  ) : (
-    <ToolTogglePreferenceRow {...props} />
-  );
-}
-
-function ToolTogglePreferenceRow({
-  tool,
-  icon,
-  title,
-  description,
-  grouped = false,
-}: ToolToggleRowProps) {
+function ToolSaveStatus({
+  pending,
+  failed,
+  errorText,
+  compact = false,
+}: {
+  readonly pending: boolean;
+  readonly failed: boolean;
+  readonly errorText?: string;
+  readonly compact?: boolean;
+}) {
   const { t } = useTranslation();
-  const toggle = useToolToggle(tool);
+  const textSize = compact ? "text-xs" : "text-sm";
+  if (pending) {
+    return (
+      <p role="status" className={`${textSize} text-muted-foreground`}>
+        {t(($) => {
+          return $.settings.paidTools.saving;
+        })}
+      </p>
+    );
+  }
+  if (!failed) {
+    return null;
+  }
   return (
-    <PreferenceCardRow
-      icon={icon}
-      grouped={grouped}
-      title={title}
-      description={description}
-      status={
-        toggle.pending ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.settings.paidTools.saving;
-            })}
-          </p>
-        ) : toggle.failed ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.settings.paidTools.saveError;
-              })}
-            </p>
-          </div>
-        ) : null
-      }
-    >
-      <Switch
-        aria-label={title}
-        checked={toggle.checked}
-        disabled={toggle.disabled}
-        onCheckedChange={toggle.toggle}
-      />
-    </PreferenceCardRow>
+    <p role="alert" className={`${textSize} text-destructive`}>
+      {errorText ??
+        t(($) => {
+          return $.settings.paidTools.saveError;
+        })}
+    </p>
   );
 }
 
-/** Cards layout: save and error states shown in the card footer. */
-function useToolCardFooter(
-  toggle: ReturnType<typeof useToolToggle>,
-  extraStatus?: ReactNode,
-): ReactNode {
-  const { t } = useTranslation();
-  const status = toggle.pending ? (
-    <p role="status" className="text-xs text-muted-foreground">
-      {t(($) => {
-        return $.settings.paidTools.saving;
-      })}
-    </p>
-  ) : toggle.failed ? (
-    <p role="alert" className="text-xs text-destructive">
-      {t(($) => {
-        return $.settings.paidTools.saveError;
-      })}
-    </p>
-  ) : null;
-  return status || extraStatus ? (
-    <div className="flex flex-col gap-2">
-      {status}
-      {extraStatus}
-    </div>
-  ) : undefined;
-}
-
-function ToolToggleCard({
+function ToolToggleRow({
   tool,
   icon: Icon,
   title,
   description,
+  grouped = false,
 }: ToolToggleRowProps) {
+  const cards = useToolsSettingsCards();
   const toggle = useToolToggle(tool);
-  const footer = useToolCardFooter(toggle);
-  // Same card as the connector directory; the switch takes the indicator slot.
-  return (
-    <ConnectorEntryCard
-      icon={<Icon size={18} className="text-muted-foreground" />}
-      label={title}
-      description={description}
-      showDescription
-      insetDescription
-      interactive={false}
-      action={null}
-      indicator={
-        <Switch
-          size="compact"
-          aria-label={title}
-          checked={toggle.checked}
-          disabled={toggle.disabled}
-          onCheckedChange={toggle.toggle}
-        />
-      }
-      footer={footer}
+  const switchControl = (
+    <Switch
+      size={cards ? "compact" : undefined}
+      aria-label={title}
+      checked={toggle.checked}
+      disabled={toggle.disabled}
+      onCheckedChange={toggle.toggle}
     />
+  );
+  const status = (
+    <ToolSaveStatus
+      pending={toggle.pending}
+      failed={toggle.failed}
+      compact={cards}
+    />
+  );
+  if (cards) {
+    // Same card as the connector directory; the switch takes the indicator slot.
+    return (
+      <ConnectorEntryCard
+        icon={<Icon size={18} className="text-muted-foreground" />}
+        label={title}
+        description={description}
+        showDescription
+        insetDescription
+        interactive={false}
+        action={null}
+        indicator={switchControl}
+        footer={toggle.pending || toggle.failed ? status : undefined}
+      />
+    );
+  }
+  return (
+    <PreferenceCardRow
+      icon={Icon}
+      grouped={grouped}
+      title={title}
+      description={description}
+      status={status}
+    >
+      {switchControl}
+    </PreferenceCardRow>
   );
 }
 
@@ -262,22 +240,27 @@ function useImageModelPicker(
   };
   const toolOn = enabled.state === "hasData" && enabled.data;
   const disabled = !toolOn || pending || !signal || signal.aborted;
-  const status = pending ? (
-    <p role="status" className="text-sm text-muted-foreground">
-      {t(($) => {
-        return $.settings.paidTools.saving;
-      })}
-    </p>
-  ) : save.state === "hasError" && draft ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <p role="alert" className="text-sm text-destructive">
-        {t(($) => {
+  const failed = save.state === "hasError" && Boolean(draft);
+  const status =
+    pending || failed ? (
+      <ToolSaveStatus
+        pending={pending}
+        failed={failed}
+        errorText={t(($) => {
           return $.settings.paidTools.imageModel.saveError;
         })}
-      </p>
-    </div>
-  ) : null;
-  return { label, preferred, onSelect: submit, disabled, status };
+      />
+    ) : null;
+  const control = (
+    <ImageModelPicker
+      preferred={preferred}
+      label={label}
+      disabled={disabled}
+      onSelect={submit}
+      upgrade={imageModel.upgrade}
+    />
+  );
+  return { label, control, status };
 }
 
 function ImageModelRow({
@@ -302,15 +285,7 @@ function ImageModelRow({
         </div>
         {picker.status}
       </div>
-      <div className="w-full shrink-0 sm:w-56">
-        <ImageModelPicker
-          preferred={picker.preferred}
-          label={picker.label}
-          disabled={picker.disabled}
-          onSelect={picker.onSelect}
-          upgrade={imageModel.upgrade}
-        />
-      </div>
+      <div className="w-full shrink-0 sm:w-56">{picker.control}</div>
     </div>
   );
 }
@@ -346,7 +321,7 @@ function ImageGenerationCard({
   const { t } = useTranslation();
   const toggle = useToolToggle(tool);
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  const footer = useToolCardFooter(toggle, picker.status);
+  const hasToggleStatus = toggle.pending || toggle.failed;
   const Icon = getToolCapabilityIcon(tool.toolId);
   const title = t(($) => {
     return $.settings.paidTools.tools[tool.toolId].name;
@@ -375,13 +350,7 @@ function ImageGenerationCard({
           </div>
         </div>
         <div className="order-last w-full sm:order-none sm:w-56">
-          <ImageModelPicker
-            preferred={picker.preferred}
-            label={picker.label}
-            disabled={picker.disabled}
-            onSelect={picker.onSelect}
-            upgrade={imageModel.upgrade}
-          />
+          {picker.control}
         </div>
         <Switch
           size="compact"
@@ -391,9 +360,18 @@ function ImageGenerationCard({
           onCheckedChange={toggle.toggle}
         />
       </div>
-      {footer ? (
-        <div className="border-t border-border/50 px-5 py-3">{footer}</div>
-      ) : null}
+      {(hasToggleStatus || picker.status) && (
+        <div className="flex flex-col gap-2 border-t border-border/50 px-5 py-3">
+          {hasToggleStatus && (
+            <ToolSaveStatus
+              pending={toggle.pending}
+              failed={toggle.failed}
+              compact
+            />
+          )}
+          {picker.status}
+        </div>
+      )}
     </div>
   );
 }

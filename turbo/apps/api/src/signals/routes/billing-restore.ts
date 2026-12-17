@@ -1,36 +1,17 @@
 import { command } from "ccstate";
 import { billingRestoreContract } from "@okouai/api-contracts/contracts/billing";
 
-import { env, optionalEnv } from "../../lib/env";
+import { env } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
-import {
-  badRequestMessage,
-  conflict,
-  providerUnavailable,
-} from "../../lib/error";
+import { badRequestMessage, conflict } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { restoreSubscription$ } from "../services/billing-restore.service";
 import type { RouteEntry } from "../route-entry";
-
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can manage billing",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
+import { stripeBillingAdminRoute } from "./billing-clerk-rate-limit";
 
 const restoreAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired;
-  }
-  signal.throwIfAborted();
-
   const bodyResult = await get(bodyResultOf(billingRestoreContract.create));
   signal.throwIfAborted();
   if (!bodyResult.ok) {
@@ -49,9 +30,6 @@ const restoreAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   if (!result.ok) {
-    if (result.reason === "billing_changed") {
-      return conflict("Billing changed while restoring; refresh and try again");
-    }
     if (result.reason === "no_subscription") {
       return conflict("Org has no active subscription");
     }
@@ -70,22 +48,9 @@ const restoreAuthed$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const restoreAuth$ = authRoute(
-  { requireOrganization: true, missingOrganizationStatus: 401 },
-  restoreAuthed$,
-);
-
-const restore$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(restoreAuth$, signal);
-});
-
 export const billingRestoreRoutes: readonly RouteEntry[] = [
   {
     route: billingRestoreContract.create,
-    handler: restore$,
+    handler: stripeBillingAdminRoute(restoreAuthed$),
   },
 ];

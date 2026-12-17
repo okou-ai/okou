@@ -102,16 +102,7 @@ export function workflowWebhookSummaryFields(
 export const buildWorkflowWebhookSummaryFields$ = command(
   async (
     { get },
-    args: { readonly automation: AutomationRow } & (
-      | {
-          readonly webhookToken: string;
-          readonly webhookSecret: string;
-        }
-      | {
-          readonly webhookToken?: undefined;
-          readonly webhookSecret?: undefined;
-        }
-    ),
+    automationId: string,
     signal: AbortSignal,
   ): Promise<{
     readonly webhookUrl?: string;
@@ -120,42 +111,35 @@ export const buildWorkflowWebhookSummaryFields$ = command(
     readonly lastReceivedAt: string | null;
     readonly webhookSecret?: string;
   }> => {
-    const db = get(db$);
-    const [webhook] = await db
+    const [webhook] = await get(db$)
       .select()
       .from(workflowWebhookAutomations)
-      .where(eq(workflowWebhookAutomations.automationId, args.automation.id))
+      .where(eq(workflowWebhookAutomations.automationId, automationId))
       .limit(1);
     signal.throwIfAborted();
     if (!webhook) {
       throw new Error(
-        `Workflow webhook automation config missing: ${args.automation.id}`,
+        `Workflow webhook automation config missing: ${automationId}`,
       );
     }
 
-    return workflowWebhookSummaryFields(webhook, args);
+    return workflowWebhookSummaryFields(webhook, {});
   },
 );
 
 export const revealWorkflowWebhookSecretFields$ = command(
   async (
-    { get },
+    _ctx,
     args: {
       readonly automation: AutomationRow;
+      readonly webhook: WebhookAutomationRow | null;
     },
     signal: AbortSignal,
   ): Promise<{
     readonly webhookUrl: string;
     readonly webhookSecret: string;
   }> => {
-    const db = get(db$);
-    const [webhook] = await db
-      .select()
-      .from(workflowWebhookAutomations)
-      .where(eq(workflowWebhookAutomations.automationId, args.automation.id))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!webhook) {
+    if (!args.webhook) {
       throw new Error(
         `Workflow webhook automation config missing: ${args.automation.id}`,
       );
@@ -165,8 +149,8 @@ export const revealWorkflowWebhookSecretFields$ = command(
       userId: args.automation.ownerUserId,
     };
     const [token, secret] = await Promise.all([
-      decryptWorkflowWebhookToken(webhook.encryptedToken, context),
-      decryptWorkflowWebhookSecret(webhook.encryptedSecret, context),
+      decryptWorkflowWebhookToken(args.webhook.encryptedToken, context),
+      decryptWorkflowWebhookSecret(args.webhook.encryptedSecret, context),
     ]);
     signal.throwIfAborted();
     return {

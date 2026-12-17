@@ -1,10 +1,14 @@
 import { nodeTunnelRoutes } from "../../node-tunnel";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeTunnelContract,
+  type IrohHostTransport,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { randomUUID } from "node:crypto";
 
 import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
+  type ComputerUseHost,
   type ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
 
@@ -32,6 +36,7 @@ export interface ComputerUseTestConnection {
 }
 
 interface ComputerUseHostStartOptions {
+  readonly rendezvous?: boolean;
   readonly permissions?: {
     readonly accessibility: boolean;
     readonly screenRecording: boolean;
@@ -42,6 +47,7 @@ interface ComputerUseHostStartOptions {
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
   readonly localPort?: number;
+  readonly irohTransport?: IrohHostTransport | null;
 }
 
 const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
@@ -50,6 +56,13 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
+    ...(options.rendezvous
+      ? {
+          rendezvous: true,
+          presenceOnly: true,
+          livenessMode: "presence" as const,
+        }
+      : {}),
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
@@ -65,6 +78,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     ...(options.localPort === undefined
       ? {}
       : { localPort: options.localPort }),
+    ...(options.irohTransport === undefined
+      ? {}
+      : { irohTransport: options.irohTransport }),
   };
 }
 
@@ -153,6 +169,28 @@ export function createComputerUseBddApi(
       });
     },
 
+    rendezvous(connection: ComputerUseTestConnection) {
+      return run(() => {
+        return accept(
+          sessionHostsClient().rendezvous(hostRequest(connection)),
+          [200],
+        );
+      });
+    },
+    async registerComputerUseHostRejected(
+      actor: ApiTestUser,
+      options: ComputerUseHostStartOptions = {},
+    ) {
+      return await run(async () => {
+        return await accept(
+          sessionHostsClient().register({
+            headers: authenticateHost(actor),
+            body: hostRuntimeBody(options),
+          }),
+          [403],
+        );
+      });
+    },
     async startComputerUseHost(
       actor: ApiTestUser,
       options: ComputerUseHostStartOptions = {},
@@ -222,6 +260,38 @@ export function createComputerUseBddApi(
       });
     },
 
+    async requestReadComputerUseHost<S extends 200 | 401 | 403 | 404 | 503>(
+      actor: ComputerUseAuth,
+      hostId: string,
+      statuses: readonly S[],
+    ) {
+      return await run(async () => {
+        return await accept(
+          hostsClient().get({
+            headers: authenticate(actor),
+            params: { hostId },
+          }),
+          statuses,
+        );
+      });
+    },
+
+    async readComputerUseHost(
+      actor: ComputerUseAuth,
+      hostId: string,
+    ): Promise<ComputerUseHost> {
+      return await run(async () => {
+        const response = await accept(
+          hostsClient().get({
+            headers: authenticate(actor),
+            params: { hostId },
+          }),
+          [200],
+        );
+        return response.body;
+      });
+    },
+
     async heartbeatComputerUseHost(
       connection: ComputerUseTestConnection,
       options: ComputerUseHostStartOptions = {},
@@ -229,6 +299,8 @@ export function createComputerUseBddApi(
       readonly ok: true;
       readonly hostId: string;
       readonly hasPendingCommands: boolean;
+      readonly irohRelays?: readonly string[];
+      readonly irohRelayToken?: string;
     }> {
       return await run(async () => {
         const response = await accept(

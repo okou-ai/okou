@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
@@ -9,6 +9,8 @@ import { inspectPiSessionJsonl } from "./api";
 import { runPiOfficialRpcMode } from "./rpc";
 import { MemoryPiSession } from "./session-memory";
 import { UnsupportedPiSessionVersionError } from "./errors";
+import { parseValidatedPiSessionJsonl } from "./session-validation";
+import retainedHistories from "./test/fixtures/retained-pi-history.json";
 
 const SESSION_ID = "synthetic-session";
 const header = {
@@ -48,6 +50,21 @@ const cycles = [
 ];
 
 describe("native Pi history structural boundaries", () => {
+  it.each(retainedHistories)(
+    "agrees with Guest resume admission for $name",
+    ({ lines, valid }) => {
+      const history = lines.join("\n").replaceAll("SESSION_ID", SESSION_ID);
+      if (valid) {
+        expect(parseValidatedPiSessionJsonl(history).header.id).toBe(
+          SESSION_ID,
+        );
+      } else {
+        expect(() => {
+          return parseValidatedPiSessionJsonl(history);
+        }).toThrow();
+      }
+    },
+  );
   it("rejects cycles in every component before API inspection", async () => {
     if (await runInIsolatedProcess(import.meta.url)) {
       return;
@@ -323,6 +340,210 @@ describe("native Pi history structural boundaries", () => {
         expect(await readFile(sessionFile, "utf8")).toBe(valid);
       } finally {
         spy.mockRestore();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 150_000);
+
+  it("rejects cyclic and malformed local continuation histories before SDK traversal", async () => {
+    if (await runInIsolatedProcess(import.meta.url)) {
+      return;
+    }
+    const directory = await mkdtemp(join(tmpdir(), "pi-continue-sentinel-"));
+    const cwd = join(directory, "workspace-sentinel");
+    const sessionFile = join(directory, "session-sentinel.jsonl");
+    const sentinelSessionId = "sentinel-session-id-57124";
+    const sentinelHistory = "sentinel-private-history-payload";
+    const sentinelIds = [
+      "sentinel-entry-a",
+      "sentinel-entry-b",
+      "sentinel-entry-c",
+      "sentinel-leaf",
+    ] as const;
+    const [entryA, entryB, entryC, entryLeaf] = sentinelIds;
+    const messageEntry = (id: string, parentId: string | null) => {
+      return {
+        type: "message",
+        id,
+        parentId,
+        timestamp: header.timestamp,
+        message: {
+          role: "user",
+          content: sentinelHistory,
+          timestamp: 1,
+        },
+      };
+    };
+    const continueJsonl = (entries: readonly unknown[]): string => {
+      return (
+        [
+          {
+            ...header,
+            id: sentinelSessionId,
+            cwd,
+          },
+          ...entries,
+        ]
+          .map((record) => {
+            return JSON.stringify(record);
+          })
+          .join("\n") + "\n"
+      );
+    };
+    const selfParentFixture = retainedHistories.find((fixture) => {
+      return fixture.name === "self-parent";
+    });
+    if (!selfParentFixture) {
+      throw new Error("Expected self-parent fixture");
+    }
+    const [fixtureHeaderLine, ...fixtureEntryLines] = selfParentFixture.lines;
+    if (!fixtureHeaderLine) {
+      throw new Error("Expected self-parent fixture header");
+    }
+    const fixtureHeader = JSON.parse(
+      fixtureHeaderLine.replaceAll("SESSION_ID", sentinelSessionId),
+    ) as Record<string, unknown>;
+    const selfParentFixtureHistory =
+      [JSON.stringify({ ...fixtureHeader, cwd }), ...fixtureEntryLines].join(
+        "\n",
+      ) + "\n";
+
+    const args = {
+      sessionId: sentinelSessionId,
+      sessionDir: directory,
+      cwd,
+      agentDir: join(directory, "agent"),
+      appendSystemPrompt: null,
+      continueSession: true,
+      model: {
+        provider: "openrouter",
+        model: "openai/gpt-6-luna",
+        dialect: "openai-responses" as const,
+        transport: "sse" as const,
+        apiKey: "synthetic-key",
+        baseUrl: "http://127.0.0.1:1",
+      },
+    };
+    const forbiddenSubstrings = [
+      sentinelHistory,
+      sentinelSessionId,
+      directory,
+      cwd,
+      sessionFile,
+      ...sentinelIds,
+    ];
+    const continueCases = [
+      {
+        name: "retained-pi-history self-parent fixture",
+        history: selfParentFixtureHistory,
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "self-parent with sentinel payload",
+        history: continueJsonl([messageEntry(entryA, entryA)]),
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "two-entry cycle",
+        history: continueJsonl([
+          messageEntry(entryA, entryB),
+          messageEntry(entryB, entryA),
+        ]),
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "three-entry cycle",
+        history: continueJsonl([
+          messageEntry(entryA, entryB),
+          messageEntry(entryB, entryC),
+          messageEntry(entryC, entryA),
+        ]),
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "lollipop cycle leading from leaf into cycle",
+        history: continueJsonl([
+          messageEntry(entryA, entryB),
+          messageEntry(entryB, entryA),
+          messageEntry(entryLeaf, entryA),
+        ]),
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "cycle outside active branch",
+        history: continueJsonl([
+          messageEntry(entryB, entryC),
+          messageEntry(entryC, entryB),
+          messageEntry(entryA, null),
+        ]),
+        expectedError: "Pi session parent graph contains a cycle",
+      },
+      {
+        name: "duplicate entry ids forming overwrite cycle",
+        history: continueJsonl([
+          messageEntry(entryA, null),
+          messageEntry(entryB, entryA),
+          messageEntry(entryA, entryB),
+        ]),
+        expectedError: "Pi session contains duplicate entry ids",
+      },
+      {
+        name: "missing parentId",
+        history: continueJsonl([{ type: "custom", id: entryA }]),
+        expectedError: "Pi session entry parentId must be null or a string",
+      },
+      {
+        name: "non-object record",
+        history: continueJsonl([messageEntry(entryA, null), []]),
+        expectedError: "Pi session entry id must be a nonempty string",
+      },
+    ];
+
+    try {
+      await mkdir(cwd, { recursive: true });
+      const buildContextSpy = vi.spyOn(
+        SessionManager.prototype,
+        "buildSessionContext",
+      );
+      const getBranchSpy = vi.spyOn(SessionManager.prototype, "getBranch");
+      const continueRecentSpy = vi.spyOn(SessionManager, "continueRecent");
+      const openSpy = vi.spyOn(SessionManager, "open");
+      try {
+        for (const testCase of continueCases) {
+          buildContextSpy.mockClear();
+          getBranchSpy.mockClear();
+          continueRecentSpy.mockClear();
+          openSpy.mockClear();
+          await writeFile(sessionFile, testCase.history);
+
+          const caught = await runPiOfficialRpcMode(args).then(
+            () => {
+              return undefined;
+            },
+            (error: unknown) => {
+              return error;
+            },
+          );
+          expect(caught, testCase.name).toBeInstanceOf(Error);
+          const message = (caught as Error).message;
+          expect(message, testCase.name).toBe(testCase.expectedError);
+          for (const forbidden of forbiddenSubstrings) {
+            expect(
+              message,
+              `${testCase.name} leaked ${forbidden}`,
+            ).not.toContain(forbidden);
+          }
+          expect(continueRecentSpy, testCase.name).toHaveBeenCalledOnce();
+          expect(openSpy, testCase.name).not.toHaveBeenCalled();
+          expect(buildContextSpy, testCase.name).not.toHaveBeenCalled();
+          expect(getBranchSpy, testCase.name).not.toHaveBeenCalled();
+        }
+      } finally {
+        buildContextSpy.mockRestore();
+        getBranchSpy.mockRestore();
+        continueRecentSpy.mockRestore();
+        openSpy.mockRestore();
       }
     } finally {
       await rm(directory, { recursive: true, force: true });

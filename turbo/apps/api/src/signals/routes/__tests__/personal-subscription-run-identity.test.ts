@@ -414,11 +414,7 @@ describe("personal subscription run identity", () => {
         {
           runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "codex",
-            cliAgentSessionId: `bdd-codex-${runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
@@ -864,16 +860,11 @@ describe("personal subscription run identity", () => {
         },
       });
 
-      const nativeSessionId = `subscription-${first.runId}`;
       await webhooks.requestAgentComplete(
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "codex",
-            cliAgentSessionId: nativeSessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${firstExecution.sandboxToken}` },
         [200],
@@ -900,9 +891,7 @@ describe("personal subscription run identity", () => {
           ?.sourceId,
       ).toBe(accountB.providerId);
       expect(promotedExecution.cliAgentType).toBe("codex");
-      expect(promotedExecution.nativeContinuation.sessionId).toBe(
-        nativeSessionId,
-      );
+      expect(promotedExecution.continueSession).toBeTruthy();
 
       firewall.seedClerkDirectory(actor);
       const authResult = await firewall.requestFirewallAuth(

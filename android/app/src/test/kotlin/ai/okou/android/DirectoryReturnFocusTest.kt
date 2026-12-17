@@ -270,11 +270,9 @@ class DirectoryReturnFocusTest {
     @Test
     fun conversationFindHostRestoresMetadataWithoutReplayingConsumedFocus() {
         val restoration = StateRestorationTester(compose)
-        val event = HistoryEvent.decode(historyEventWire(id = HISTORY_LAST_EVENT, seq = 1))
-        val rows = listOf(event)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
+        val (rows, transcript) =
+            singleEventTranscript(
+                HistoryEvent.decode(historyEventWire(id = HISTORY_LAST_EVENT, seq = 1)),
             )
         var observed: ConversationFindVisit? = null
         var hostRef: ConversationFindHost? = null
@@ -287,22 +285,21 @@ class DirectoryReturnFocusTest {
             OkouTheme(false) {
                 Button(
                     onClick = {
-                        val visit =
+                        host.visit =
                             ConversationFindVisit(
-                                transcript = transcript,
-                                rows = rows,
-                                artifactCards = true,
-                                restoreActionsFocus = true,
-                                threadId = CHAT_PERSONAL,
-                                initialQuery = "release note",
-                                initialSelection = TextRange(0, 7),
-                                initialFirstVisibleItemIndex = 3,
-                                initialFirstVisibleItemScrollOffset = 24,
-                                initialFocusedResult = HISTORY_LAST_EVENT,
-                                initialFocusOnEntry = false,
-                            )
-                        visit.returnToResults(InputMode.Keyboard)
-                        host.visit = visit
+                                    transcript = transcript,
+                                    rows = rows,
+                                    artifactCards = true,
+                                    restoreActionsFocus = true,
+                                    threadId = CHAT_PERSONAL,
+                                    initialQuery = "release note",
+                                    initialSelection = TextRange(0, 7),
+                                    initialFirstVisibleItemIndex = 3,
+                                    initialFirstVisibleItemScrollOffset = 24,
+                                    initialFocusedResult = HISTORY_LAST_EVENT,
+                                    initialFocusOnEntry = false,
+                                )
+                                .apply { returnToResults(InputMode.Keyboard) }
                     },
                 ) {
                     Text("Save Find")
@@ -357,19 +354,7 @@ class DirectoryReturnFocusTest {
 
     @Test
     fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() = withKeyboard {
-        val visit =
-            ConversationFindVisit(
-                    transcript = null,
-                    rows = emptyList(),
-                    artifactCards = false,
-                    restoreActionsFocus = false,
-                    threadId = CHAT_PERSONAL,
-                    initialQuery = "Launch marker",
-                    initialFocusedResult = HISTORY_LAST_EVENT,
-                    initialFocusOnEntry = false,
-                    awaitingSnapshot = true,
-                )
-                .apply { returnToResults(InputMode.Keyboard) }
+        val visit = awaitingFindVisit("Launch marker", HISTORY_LAST_EVENT)
         compose.setContent { OkouTheme(false) { ConversationFind(visit, onClose = {}) } }
         compose.runOnIdle { assertNotNull(visit.returnFocus.pending) }
         compose
@@ -381,39 +366,21 @@ class DirectoryReturnFocusTest {
 
     @Test
     fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() = withKeyboard {
-        val surviving =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "11111111-1111-4111-8111-111111111111",
-                    seq = 1L,
-                    type = "output.message",
-                    payload = """{"content":"Launch marker 02"}""",
+        val (rows, transcript) =
+            singleEventTranscript(
+                HistoryEvent.decode(
+                    historyEventWire(
+                        id = "11111111-1111-4111-8111-111111111111",
+                        seq = 1L,
+                        type = "output.message",
+                        payload = """{"content":"Launch marker 02"}""",
+                    ),
                 ),
             )
-        val rows = listOf(surviving)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    surviving.threadId,
-                    rows,
-                    HistoryCursor(surviving.id, surviving.seqId),
-                ),
-            )
+        val missingHitId = "00000000-0000-4000-8000-000000000099"
         var visit by
             mutableStateOf(
-                ConversationFindVisit(
-                        transcript = null,
-                        rows = emptyList(),
-                        artifactCards = false,
-                        restoreActionsFocus = false,
-                        threadId = CHAT_PERSONAL,
-                        initialQuery = "Launch marker",
-                        initialFocusedResult = "00000000-0000-4000-8000-000000000099",
-                        initialOpeningRow = DirectoryOpeningRow(1, 0),
-                        initialFocusOnEntry = false,
-                        awaitingSnapshot = true,
-                    )
-                    .apply { returnToResults(InputMode.Keyboard) },
+                awaitingFindVisit("Launch marker", missingHitId, DirectoryOpeningRow(1, 0)),
             )
         var showingFind by mutableStateOf(true)
         var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
@@ -441,27 +408,42 @@ class DirectoryReturnFocusTest {
         compose.waitForIdle()
         compose.runOnIdle {
             visit =
-                ConversationFindVisit(
-                        transcript = null,
-                        rows = emptyList(),
-                        artifactCards = false,
-                        restoreActionsFocus = false,
-                        threadId = CHAT_PERSONAL,
-                        initialQuery = "Unmatched keyword",
-                        initialFocusedResult = "00000000-0000-4000-8000-000000000099",
-                        initialOpeningRow = DirectoryOpeningRow(1, 0),
-                        initialFocusOnEntry = false,
-                        awaitingSnapshot = true,
-                    )
-                    .apply {
-                        returnToResults(InputMode.Keyboard)
-                        hydrateSnapshot(transcript, rows, false, null)
-                    }
+                awaitingFindVisit("Unmatched keyword", missingHitId, DirectoryOpeningRow(1, 0))
+                    .apply { hydrateSnapshot(transcript, rows, false, null) }
             showingFind = true
         }
         compose.waitUntil(5_000) { compose.runOnIdle { visit.results?.isEmpty() == true } }
         compose.onNodeWithTag("conversation_find_query").assertIsFocused()
     }
+
+    private fun singleEventTranscript(event: HistoryEvent) =
+        listOf(event) to
+            projectHistory(
+                HistoryCheckpoint(
+                    event.threadId,
+                    listOf(event),
+                    HistoryCursor(event.id, event.seqId),
+                ),
+            )
+
+    private fun awaitingFindVisit(
+        query: String,
+        focusedResult: String,
+        openingRow: DirectoryOpeningRow? = null,
+    ) =
+        ConversationFindVisit(
+                transcript = null,
+                rows = emptyList(),
+                artifactCards = false,
+                restoreActionsFocus = false,
+                threadId = CHAT_PERSONAL,
+                initialQuery = query,
+                initialFocusedResult = focusedResult,
+                initialOpeningRow = openingRow,
+                initialFocusOnEntry = false,
+                awaitingSnapshot = true,
+            )
+            .apply { returnToResults(InputMode.Keyboard) }
 
     private fun withKeyboard(test: () -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

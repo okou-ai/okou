@@ -153,3 +153,47 @@ def test_malformed_policy_is_rejected_by_every_validation_stage(
         )
 
     assert error.value.reason == "invalid_host_policy"
+
+
+@pytest.mark.parametrize("raw", [None, {"kind": "publicDestination"}])
+def test_runtime_rejects_uncompiled_state_even_inside_a_token(raw):
+    for state in (raw, builtin_host_policy.CompiledBuiltinHostPolicy(raw)):
+        with pytest.raises(builtin_host_policy.BuiltinRuntimeHostPolicyError) as error:
+            builtin_host_policy.validate_credentialed_builtin_request_destination(
+                firewall_name="contract-test",
+                trusted_host="api.example.com",
+                trusted_port=443,
+                auth_config=_AUTH_CONFIG,
+                host_policy=state,
+                upstream_endpoint=("8.8.8.8", 443),
+            )
+        assert error.value.reason == "invalid_host_policy"
+
+
+@pytest.mark.parametrize(
+    ("host", "expected_reason"),
+    [
+        ("", "trusted_authority_unavailable"),
+        ("10.0.0.1", "public_host_non_public_ip"),
+        ("api.example.com", "public_endpoint_non_public_ip"),
+    ],
+)
+def test_compiled_public_policy_checks_current_authority_and_endpoint(
+    host: str, expected_reason: str
+) -> None:
+    compiled = builtin_host_policy.validate_credentialed_builtin_base(
+        firewall_name="contract-test",
+        base="https://api.example.com",
+        auth_config=_AUTH_CONFIG,
+        host_policy={"kind": "publicDestination"},
+    )
+    with pytest.raises(builtin_host_policy.BuiltinRuntimeHostPolicyError) as error:
+        builtin_host_policy.validate_credentialed_builtin_request_destination(
+            firewall_name="contract-test",
+            trusted_host=host,
+            trusted_port=443,
+            auth_config=_AUTH_CONFIG,
+            host_policy=compiled,
+            upstream_endpoint=("10.0.0.1", 443),
+        )
+    assert error.value.reason == expected_reason

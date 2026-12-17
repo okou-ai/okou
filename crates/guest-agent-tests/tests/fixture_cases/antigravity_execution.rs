@@ -7,7 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use api_contracts::generated::constants::paid_tools::ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR;
+use api_contracts::generated::constants::paid_tools::{
+    ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
+};
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::cli::{
@@ -18,14 +20,17 @@ use guest_agent::http::HttpClient;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
+use guest_contracts::antigravity_failure::{
+    AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
+    AntigravityRpcMethod,
+};
 use guest_contracts::diagnostics::{
     AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, FailureReason,
 };
 #[cfg(target_os = "linux")]
-use guest_contracts::env::CliFramework;
 use guest_contracts::env::RunArtifact;
 #[cfg(target_os = "linux")]
-use guest_contracts::storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount};
+use guest_contracts::storage_manifest::{MEMBER_MEMORY_DIR, MEMORY_STORAGE_NAME};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -80,19 +85,7 @@ fn runtime_with_timeout(
                 .map(|artifact| serde_json::to_string(&[artifact]))
                 .transpose()?
                 .unwrap_or_default(),
-            native_continuation: if retained || mode == "recovery" {
-                serde_json::to_string(&guest_contracts::env::NativeContinuation {
-                    session_id: Some(RESUMED_SESSION.into()),
-                    generation_run_id: Some(THREAD.into()),
-                    recovery_prompt: match mode {
-                        "resume-missing-no-recovery" => None,
-                        "resume-missing-empty-recovery" => Some(String::new()),
-                        _ => Some("Previous chat messages go here.".into()),
-                    },
-                })?
-            } else {
-                String::new()
-            },
+            continue_session: retained || mode == "recovery",
             disallowed_tools: if mode == "web-search-enabled" {
                 "CronCreate,WebFetch,NotebookEdit,TodoWrite".into()
             } else {
@@ -151,6 +144,12 @@ fn runtime_with_timeout(
             .user_env
             .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
     }
+    if mode == "image-generation-enabled" {
+        config.user_env.insert(
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.into(),
+            "true".into(),
+        );
+    }
     Ok(GuestRuntime {
         http: match shared_http {
             Some(client) => client.clone(),
@@ -177,11 +176,14 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "success",
         "terminal-tool-call",
         "web-search-enabled",
+        "image-generation-enabled",
         "empty-append",
         "close-eof",
         "auth",
+        "unknown-model",
         "quota",
         "quota-1525",
+        "verification-required",
         "ai-credits-low",
         "rpc-rate-limit",
         "multiline-403",
@@ -189,6 +191,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "executor-construct-split",
         "executor-overloaded",
         "executor-stream-error",
+        "executor-not-found",
         "missing",
         "malformed",
         "malformed-disk-stderr",
@@ -201,8 +204,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "resume",
         "resume-missing",
         "resume-mismatch",
-        "resume-missing-no-recovery",
-        "resume-missing-empty-recovery",
     ] {
         let runtime = runtime_with_timeout(
             root.path(),
@@ -239,12 +240,15 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             "success"
                 | "terminal-tool-call"
                 | "web-search-enabled"
+                | "image-generation-enabled"
                 | "empty-append"
                 | "close-eof"
                 | "resume"
                 | "cancel"
+                | "unknown-model"
                 | "quota"
                 | "quota-1525"
+                | "verification-required"
                 | "ai-credits-low"
                 | "rpc-rate-limit"
                 | "multiline-403"
@@ -252,6 +256,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "executor-construct-split"
                 | "executor-overloaded"
                 | "executor-stream-error"
+                | "executor-not-found"
         ) {
             assert!(dir.join("checkpointed-session").exists(), "{mode}");
         }
@@ -278,9 +283,20 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 "rpc-disk-stderr" => {
                     assert_eq!(result.exit_code, 1);
                     assert!(result.disk_full_signal);
+                    let diagnostic = result.failure_diagnostic.unwrap();
                     assert_eq!(
-                        result.failure_diagnostic.unwrap().message,
+                        diagnostic.message,
                         "Antigravity reported an execution error"
+                    );
+                    assert_eq!(
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::RpcError,
+                            rpc_method: Some(AntigravityRpcMethod::SessionPrompt),
+                            rpc_code: Some(-32603),
+                            notice_kind: None,
+                            http_status: None,
+                        })
                     );
                     assert!(debug_payloads.iter().all(|event| {
                         !String::from_utf8_lossy(event).contains("private disk diagnostic")
@@ -375,12 +391,69 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         result.jsonl_result.unwrap().status,
                         JsonlResultStatus::Error
                     );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert!(diagnostic.message.contains("signed-in Google account"));
+                    assert_eq!(
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::RpcError,
+                            rpc_method: Some(AntigravityRpcMethod::SessionNew),
+                            rpc_code: Some(-32000),
+                            notice_kind: None,
+                            http_status: None,
+                        })
+                    );
+                }
+                "unknown-model" => {
+                    assert!(!result.disk_full_signal);
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let expected_evidence = AntigravityFailureEvidence {
+                        source_kind: AntigravityFailureSourceKind::RpcError,
+                        rpc_method: Some(AntigravityRpcMethod::SessionSetConfigOption),
+                        rpc_code: Some(-32602),
+                        notice_kind: None,
+                        http_status: None,
+                    };
+                    let nonzero = guest_agent::failure_diagnostics::cli_nonzero_failure_for_config(
+                        &runtime.config,
+                        None,
+                        &result,
+                    );
+                    assert_eq!(
+                        nonzero.diagnostic.failure_reason,
+                        Some(FailureReason::UnsupportedModel)
+                    );
+                    assert_eq!(
+                        nonzero.diagnostic.antigravity_failure,
+                        Some(expected_evidence)
+                    );
+                    assert_eq!(
+                        nonzero.message,
+                        "Antigravity reported that the selected model is unavailable"
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::UnsupportedModel)
+                    );
+                    assert_eq!(diagnostic.antigravity_failure, Some(expected_evidence));
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["subtype"], "error");
+                    assert_eq!(terminal["failureReason"], "unsupported_model");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("Unknown model ID")
+                    }));
                     assert!(
-                        result
-                            .failure_diagnostic
-                            .unwrap()
-                            .message
-                            .contains("signed-in Google account")
+                        server
+                            .requests()?
+                            .iter()
+                            .all(|request| { !request.body.contains("Unknown model ID") })
                     );
                 }
                 "quota" => {
@@ -389,9 +462,17 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         result.jsonl_result.unwrap().status,
                         JsonlResultStatus::Error
                     );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(diagnostic.failure_reason, Some(FailureReason::UsageLimit));
                     assert_eq!(
-                        result.failure_diagnostic.unwrap().failure_reason,
-                        Some(FailureReason::UsageLimit)
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::FramedNotice,
+                            rpc_method: None,
+                            rpc_code: None,
+                            notice_kind: Some(AntigravityNoticeKind::QuotaOrCredit),
+                            http_status: None,
+                        })
                     );
                 }
                 "quota-1525" => {
@@ -408,6 +489,28 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert!(debug_payloads.iter().all(|payload| {
                         !String::from_utf8_lossy(payload).contains("5-hour usage limit reached")
                     }));
+                }
+                "verification-required" => {
+                    assert_eq!(result.exit_code, 1);
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["subtype"], "error");
+                    assert_eq!(
+                        terminal["failureReason"],
+                        "google_account_verification_required"
+                    );
+                    let failure = guest_agent::failure_diagnostics::cli_nonzero_failure_for_config(
+                        &runtime.config,
+                        None,
+                        &result,
+                    );
+                    assert_eq!(
+                        failure.diagnostic.failure_reason,
+                        Some(FailureReason::GoogleAccountVerificationRequired)
+                    );
+                    assert_eq!(
+                        failure.message,
+                        "Google requires account verification in Antigravity"
+                    );
                 }
                 "ai-credits-low" => {
                     assert_eq!(result.exit_code, 1);
@@ -457,6 +560,16 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert_eq!(
                         diagnostic.message,
                         "Antigravity reported an execution error"
+                    );
+                    assert_eq!(
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::FramedNotice,
+                            rpc_method: None,
+                            rpc_code: None,
+                            notice_kind: Some(AntigravityNoticeKind::HttpError),
+                            http_status: Some(403),
+                        })
                     );
                     assert!(debug_payloads.iter().any(|payload| {
                         String::from_utf8_lossy(payload).contains("Partial answer.")
@@ -508,6 +621,16 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert_eq!(
                         diagnostic.message,
                         "Antigravity reported an execution error"
+                    );
+                    assert_eq!(
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::FramedNotice,
+                            rpc_method: None,
+                            rpc_code: None,
+                            notice_kind: Some(AntigravityNoticeKind::FailedTo),
+                            http_status: None,
+                        })
                     );
                     let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
                     assert_eq!(terminal["type"], "result");
@@ -584,23 +707,62 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .all(|request| !request.body.contains("provider-private-marker"))
                     );
                 }
-                "web-search-enabled" | "empty-append" | "close-eof" | "recovery" | "resume"
-                | "resume-missing" => {
-                    assert_eq!(result.exit_code, 0)
-                }
-                "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
+                "executor-not-found" => {
+                    assert!(!result.disk_full_signal);
                     assert_eq!(result.exit_code, 1);
                     assert_eq!(
                         result.jsonl_result.unwrap().status,
                         JsonlResultStatus::Error
                     );
-                    assert!(
-                        result
-                            .failure_diagnostic
-                            .unwrap()
-                            .message
-                            .contains("Antigravity reported an execution error")
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::ProviderBadRequest)
                     );
+                    assert_eq!(
+                        diagnostic.source,
+                        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+                    );
+                    assert_eq!(
+                        diagnostic.message,
+                        "Antigravity's model provider rejected the request"
+                    );
+                    assert_eq!(
+                        diagnostic.antigravity_failure,
+                        Some(AntigravityFailureEvidence {
+                            source_kind: AntigravityFailureSourceKind::FramedNotice,
+                            rpc_method: None,
+                            rpc_code: None,
+                            notice_kind: Some(AntigravityNoticeKind::HttpError),
+                            http_status: Some(404),
+                        })
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["subtype"], "error");
+                    assert_eq!(terminal["failureReason"], "provider_bad_request");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial answer.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        let text = String::from_utf8_lossy(payload);
+                        !text.contains("NOT_FOUND (code 404)")
+                            && !text.contains("Requested entity was not found")
+                    }));
+                    assert!(server.requests()?.iter().all(|request| {
+                        !request.body.contains("NOT_FOUND (code 404)")
+                            && !request.body.contains("Requested entity was not found")
+                    }));
+                }
+                "web-search-enabled"
+                | "image-generation-enabled"
+                | "empty-append"
+                | "close-eof"
+                | "recovery"
+                | "resume"
+                | "resume-missing" => {
+                    assert_eq!(result.exit_code, 0)
                 }
                 "missing" => {
                     assert_eq!(result.exit_code, 1);
@@ -675,8 +837,8 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
-        .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
+    let relative_mount =
+        Path::new(MEMBER_MEMORY_DIR).strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
     let mount = root.path().join("resume-memory/home").join(relative_mount);
     fs::create_dir_all(&mount)?;
     fs::write(mount.join("MEMORY.md"), "Detailed fixture data on demand.")?;
@@ -712,10 +874,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
         )
         .await??;
         assert_eq!(result.exit_code, 0);
-        assert_eq!(
-            fs::read_to_string(runtime.paths.session_id_file())?,
-            RESUMED_SESSION
-        );
 
         let append = fs::read_to_string(root.path().join(mode).join("startup-append"))?;
         assert!(append.starts_with(RULE));
@@ -941,6 +1099,27 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             true,
         ),
         (
+            "steer-split-verification",
+            vec![(STEER_EVENT_ID, "Verification during tool handoff.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-verification-combined",
+            vec![(STEER_EVENT_ID, "Continue the answer.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
+            "steer-verification-separate",
+            vec![(STEER_EVENT_ID, "Continue the answer.")],
+            vec![],
+            Some(1),
+            true,
+        ),
+        (
             "steer-multi-handoff-then-error",
             vec![
                 (STEER_EVENT_ID, "First steer handed off into bundled turn."),
@@ -1016,7 +1195,8 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             })
             .await?;
         steered?;
-        let delivered = serde_json::to_string(&common::debug_payload_events(&debug_payloads)?)?;
+        let events = common::debug_payload_events(&debug_payloads)?;
+        let delivered = serde_json::to_string(&events)?;
 
         match expected_exit_code {
             Some(code) => {
@@ -1033,6 +1213,26 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         Some(FailureReason::UsageLimit),
                         "{mode}"
                     );
+                } else if matches!(
+                    mode,
+                    "steer-split-verification"
+                        | "steer-verification-combined"
+                        | "steer-verification-separate"
+                ) {
+                    assert_eq!(
+                        result.failure_diagnostic.as_ref().unwrap().failure_reason,
+                        Some(FailureReason::GoogleAccountVerificationRequired)
+                    );
+                    if mode == "steer-split-verification" {
+                        assert!(delivered.contains("pre-steer-tool-done"));
+                    } else {
+                        let replies = events
+                            .iter()
+                            .filter_map(|e| e.pointer("/message/content/0/text")?.as_str())
+                            .collect::<Vec<_>>();
+                        assert_eq!(replies, ["Partial answer."], "{mode}");
+                    }
+                    assert!(!delivered.contains("⚠ Verifi"));
                 } else if mode == "steer-inherited-tool-then-error" {
                     assert_eq!(
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,

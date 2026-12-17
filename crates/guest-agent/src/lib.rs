@@ -23,15 +23,6 @@
 //! JSON shapes, stable argument spellings, and exit-code constants linked from
 //! this section.
 //!
-//! ## `verify-home-cache-history`
-//!
-//! A fixed typed helper consumes bounded JSON stdin and returns a hit/miss report.
-//! It verifies a generation/digest-bound surviving proof, the current request,
-//! current launch source, and no-follow live raw/zstd bytes. No body is exported.
-//! Missing, corrupt, or stale evidence produces a miss. Cancellation aborts the
-//! verification. Unexpected arguments or invalid stdin return
-//! [status 2](guest_contracts::home_cache_history::HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST).
-//!
 //! ## `prepare-for-reuse`
 //!
 //! ### Invocation and stdin
@@ -86,7 +77,7 @@
 //! ```
 //!
 //! This terminal helper accepts a generation-owned terminal request and returns
-//! cleanup plus optional surviving proof, with the existing exit-code categories.
+//! a cleanup and capacity report with the existing exit-code categories.
 //! It accepts only the canonical managed runtime parent
 //! `/home/user/.vm0/guest-agent/runs`. Both requested anchors must pass the existing
 //! containment, no-follow, mount and identity checks before mutation. Once required
@@ -94,10 +85,11 @@
 //! children (including current/retained anchors) and the managed Codex and Antigravity
 //! login files. Ordinary user files and framework histories/catalogs survive. After
 //! managed cleanup, a below-reserve home gets one fixed npm/pip cache reclamation attempt,
-//! shared with idle preparation. Healthy homes retain package caches. History
-//! facts are captured in memory before runtime deletion and their proof is
-//! persisted only when reclaimed home capacity permits publication; final
-//! capacity includes proof writes. The existing helper deadline bounds cleanup.
+//! shared with idle preparation. Healthy homes retain package caches. If either
+//! reserve still fails, the terminal owner can invoke `stage-home-session`
+//! and `install-home-session` on opposite sides of a fixed drive replacement.
+//! These Linux helpers use the Run ID on stdin and the observed native source
+//! in Guest memory. Session content stays inside the Guest.
 //! Unlike idle preparation, Runner does not apply a rootfs-reserve gate to its
 //! report. Failure rejects optional publication; successful deletion is not a
 //! forensic block-erasure guarantee. Runner invokes it from
@@ -128,29 +120,6 @@
 //! recovery; host/cache-image GC has separate ownership.
 //! Idle and terminal reuse preparation also invoke the same home-cache deletion
 //! primitive once under home pressure, within their final fenced helper exec.
-//!
-//! ## `subscription-usage`
-//!
-//! ```text
-//! guest-agent subscription-usage codex [--account-id <id>] [--exclude-reset-credit-details] [--timeout-ms <ms>]
-//! ```
-//!
-//! Runs before ordinary guest-agent initialization without a Run environment or
-//! payload script. Spawns an independent official Codex `app-server` process
-//! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
-//! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
-//! omitting `chatgpt_plan_type`. Reads `account/rateLimits/read` without
-//! inference or credit consumption and writes one bounded
-//! [`SubscriptionUsageResult`](guest_contracts::subscription_usage::SubscriptionUsageResult)
-//! JSON line to stdout.
-//!
-//! Exit codes:
-//! - [`SUBSCRIPTION_USAGE_EXIT_SUCCESS`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_SUCCESS)
-//!   (`0`) when `status` is `ok`.
-//! - [`SUBSCRIPTION_USAGE_EXIT_FAILED`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_FAILED)
-//!   (`1`) when `status` is `error` (classified failure without raw CLI output).
-//! - [`SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
-//!   (`2`) when CLI arguments are invalid.
 
 pub mod active_input;
 pub mod activity_snapshot;
@@ -164,8 +133,6 @@ mod content_hash;
 pub mod control;
 pub mod disk_cleanup;
 pub mod env;
-#[cfg(target_os = "linux")]
-pub mod ephemeral_exec;
 pub mod error;
 pub mod events;
 pub mod failure_diagnostics;
@@ -173,20 +140,19 @@ mod failure_patterns;
 mod filesystem;
 pub mod finalization;
 pub mod heartbeat;
-pub mod home_cache_history;
 pub mod http;
 pub mod metrics;
-mod native_continuation;
 mod nofollow_fs;
 pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;
 pub mod run_context;
-pub mod session_history;
-mod session_history_identity;
+#[cfg(target_os = "linux")]
+pub mod session_files;
 pub mod session_metadata;
+#[cfg(target_os = "linux")]
+pub mod session_recovery;
 mod steered_inputs;
-pub mod subscription_usage;
 pub mod telemetry;
 pub mod timing;
 mod upstream_error_text;

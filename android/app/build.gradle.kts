@@ -7,6 +7,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.ArtifactCollection
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
@@ -20,8 +21,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
     alias(libs.plugins.sentry.android)
 }
 
@@ -36,7 +35,9 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
-val screenshotScenarioDir = providers.gradleProperty("okou.screenshotScenarioDir").orNull
+val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
+val captureScenarioAnimationsEnabled =
+    providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
 val debugUnitTestForks = providers.gradleProperty("okou.debugUnitTestForks").map(String::toInt)
 val debugUnitTestShardIndex =
     providers.gradleProperty("okou.debugUnitTestShardIndex").map(String::toInt)
@@ -105,6 +106,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
         minSdk = 28
@@ -113,9 +115,35 @@ android {
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
     }
+    androidResources {
+        // Keep the 12 app locales ("in" matches values-in; "id" drops it) plus matching
+        // third-party library region configs for Chinese and Brazilian Portuguese.
+        localeFilters +=
+            listOf(
+                "en",
+                "de",
+                "es",
+                "fr",
+                "hi",
+                "in",
+                "it",
+                "ja",
+                "ko",
+                "pt",
+                "pt-rBR",
+                "b+zh+Hans",
+                "b+zh+Hant",
+                "zh-rCN",
+                "zh-rTW",
+                "zh-rHK",
+            )
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
-        release { optimization { enable = true } }
+        release {
+            optimization { enable = true }
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
     }
     testBuildType = "debug"
     buildFeatures {
@@ -123,18 +151,14 @@ android {
         buildConfig = false
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
-    sourceSets["test"]
-        .resources
-        .directories
-        .add("../../turbo/packages/api-contracts/src/validators/fixtures")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
-    screenshotScenarioDir?.let { value ->
+    captureScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
-        val allowed = rootProject.file("screenshots").canonicalFile.toPath()
+        val allowed = rootProject.file("capture").canonicalFile.toPath()
         require(directory.toPath().startsWith(allowed) && directory.toPath() != allowed) {
-            "Screenshot scenario must be inside android/screenshots/"
+            "Capture scenario must be inside android/capture/"
         }
-        require(directory.resolve("src").isDirectory) { "Screenshot scenario has no src directory" }
+        require(directory.resolve("src").isDirectory) { "Capture scenario has no src directory" }
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
     compileOptions {
@@ -143,6 +167,8 @@ android {
     }
     lint {
         warningsAsErrors = true
+        // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
+        informational += "ChromeOsAbiSupport"
         // Upstream releases can change version suggestions without a source change.
         informational += "NewerVersionAvailable"
         informational += "GradleDependency"
@@ -150,7 +176,7 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        animationsDisabled = true
+        animationsDisabled = captureScenarioDir == null || !captureScenarioAnimationsEnabled
         managedDevices {
             localDevices.create("pixel2Api35") {
                 device = "Pixel 2"
@@ -175,11 +201,13 @@ tasks.withType<Test>().configureEach {
             }
             val shardOverrides =
                 if (shardCount == 3) {
-                    // CI reports show these two Compose suites together add about 135 seconds
-                    // of test work to shard 1, the busiest shard under the class-name hash.
+                    // Spread the slow Compose suites that hash to shard 1 across the other runners.
                     mapOf(
-                        "ai.okou.android.OkouAppTest" to 0,
-                        "ai.okou.android.chat.ConversationRouteTest" to 0,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
+                        "ai.okou.android.ConversationShareRootTest" to 0,
+                        "ai.okou.android.ArtifactLinkRootTest" to 2,
+                        "ai.okou.android.ChatListRootTest" to 2,
+                        "ai.okou.android.WorkflowRuleRootTest" to 2,
                     )
                 } else {
                     emptyMap()
@@ -196,14 +224,11 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-room { schemaDirectory("$projectDir/schemas") }
-
-// Stable variant configuration lets compilation outputs be reused across Git revisions.
+// Keep version and Git metadata out of Kotlin sources so compilation survives release bumps.
 @CacheableTask
 abstract class GenerateAppBuildConfig : DefaultTask() {
     @get:Input abstract val debuggable: Property<Boolean>
     @get:Input abstract val applicationId: Property<String>
-    @get:Input abstract val versionName: Property<String>
     @get:Input abstract val apiOrigin: Property<String>
     @get:Input abstract val webOrigin: Property<String>
     @get:Input abstract val clerkPublishableKey: Property<String>
@@ -221,7 +246,6 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
             public object BuildConfig {
                 public const val DEBUG: Boolean = ${debuggable.get()}
                 public const val APPLICATION_ID: String = "${applicationId.get()}"
-                public const val VERSION_NAME: String = "${versionName.get()}"
                 public const val API_ORIGIN: String = "${apiOrigin.get()}"
                 public const val WEB_ORIGIN: String = "${webOrigin.get()}"
                 public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
@@ -245,30 +269,6 @@ abstract class GenerateBuildCommitSha : DefaultTask() {
         asset.writeText("${commitSha.get()}\n")
     }
 }
-
-abstract class PrepareBrandFonts : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:Inject abstract val fileSystem: FileSystemOperations
-
-    @TaskAction
-    fun prepare() {
-        fileSystem.sync {
-            from(sourceFiles)
-            into(outputDirectory.dir("font"))
-            rename { if (it == "Geist.ttf") "geist.ttf" else it }
-        }
-    }
-}
-
-val generateBrandFonts =
-    tasks.register<PrepareBrandFonts>("generateBrandFonts") {
-        sourceFiles.from("../../ios/Okou/Resources/Fonts/Geist.ttf")
-        outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
-    }
 
 @CacheableTask
 abstract class GenerateOpenSourceLicenses : DefaultTask() {
@@ -341,12 +341,15 @@ fun Project.mavenLicenseMetadata(
     val dependencyHandler = dependencies
     val configurationContainer = configurations
     return root.zip(artifacts.resolvedArtifacts) { component, resolved ->
-        val archives = resolved.groupBy { artifact ->
-            artifact.id.componentIdentifier as? ModuleComponentIdentifier
-                ?: throw GradleException(
-                    "No Maven license metadata for runtime artifact ${artifact.id}",
-                )
-        }
+        val archives =
+            resolved
+                .filterNot { it.id.componentIdentifier is ProjectComponentIdentifier }
+                .groupBy { artifact ->
+                    artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                        ?: throw GradleException(
+                            "No Maven license metadata for runtime artifact ${artifact.id}",
+                        )
+                }
         val components = resolveLicenseComponents(component, archives.keys)
         val query =
             dependencyHandler
@@ -473,13 +476,16 @@ androidComponents.onVariants { variant ->
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
+        // Compress DEX and native libraries for direct-distribution APKs; leaves Debug
+        // uncompressed and keeps useLegacyPackagingFromBundle false for future AAB builds.
+        variant.packaging.dex.useLegacyPackaging.set(true)
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
     val variantName = variant.name.replaceFirstChar { it.uppercaseChar() }
     val generateAppBuildConfig =
         tasks.register<GenerateAppBuildConfig>("generate${variantName}AppBuildConfig") {
             debuggable.set(variant.debuggable)
             applicationId.set(variant.applicationId)
-            versionName.set(appVersion)
             // Public client configuration, matching iOS. Keep secrets out of the APK.
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
@@ -496,9 +502,9 @@ androidComponents.onVariants { variant ->
     checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(generateBuildCommitSha) {
         it.outputDirectory
     }
-    variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
-    val licenseArtifacts = runtime.artifactView {}.artifacts
+    val licenseArtifacts =
+        runtime.artifactView { componentFilter { it !is ProjectComponentIdentifier } }.artifacts
     val licenseMetadata =
         mavenLicenseMetadata(runtime.resolutionResult.rootComponent, licenseArtifacts)
     val generateOpenSourceLicenses =
@@ -551,49 +557,46 @@ androidComponents.onVariants { variant ->
 dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
-    implementation(libs.browser)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
     implementation(libs.coil.video)
-    implementation(libs.media3.database)
-    implementation(libs.media3.datasource.okhttp)
-    implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui.compose)
-    implementation(libs.media3.ui.compose.material3)
-    implementation(libs.exifinterface)
-    implementation(libs.zoomimage.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
     implementation(libs.coroutines.android)
-    implementation(libs.coroutines.play.services)
-    implementation(libs.firebase.messaging)
-    implementation(libs.play.services.base)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
-    implementation(libs.commonmark)
-    implementation(libs.commonmarkTables)
-    implementation(libs.commonmarkStrikethrough)
-    implementation(libs.commonmarkTaskListItems)
     implementation(libs.jsoup)
-    implementation(libs.mermaid.compose)
-    implementation(libs.mermaid.layout)
-    implementation(libs.ratex.android)
     implementation(libs.ably.device) {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
-    implementation(libs.room.runtime)
+    implementation(project(":core:api"))
+    implementation(project(":core:auth"))
+    implementation(project(":core:database"))
+    implementation(project(":core:markdown"))
+    implementation(project(":core:media"))
+    implementation(project(":core:push"))
+    implementation(project(":core:ui"))
+    implementation(project(":feature:artifacts"))
+    implementation(project(":feature:connectors"))
+    implementation(project(":feature:settings"))
+    implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
-    implementation(libs.sqlite.bundled)
-    ksp(libs.room.compiler)
+    testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":feature:artifacts")))
+    testImplementation(testFixtures(project(":feature:connectors")))
+    testImplementation(libs.browser)
+    testImplementation(libs.play.services.base)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)
@@ -604,6 +607,7 @@ dependencies {
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.lifecycle.runtime.testing)
     debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(testFixtures(project(":core:network")))
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.runner)

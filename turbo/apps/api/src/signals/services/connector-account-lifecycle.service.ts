@@ -1,3 +1,5 @@
+import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
 import { command, computed, type Computed } from "ccstate";
@@ -8,6 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   connectorSlugSchema,
+  connectorAuthMethodIdSchema,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import {
@@ -88,13 +91,14 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogCurrentWhere,
+  type CatalogCompatibilityEntry,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "./connector-catalog-slug-source.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogCompatibilityColumns,
-  materializeConnectorCatalogCompatibilityRow,
 } from "./connector-catalog-columns";
 
 const oauthScopesSchema = array(string());
@@ -198,6 +202,7 @@ function accountSource(
       and(
         eq(connectors.orgId, owner.orgId),
         eq(connectors.userId, owner.userId),
+        customConnectorVisibleTo(owner.userId),
         condition,
       ),
     )
@@ -273,10 +278,10 @@ function builtinConnection(
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
   includeScopeMismatch = false,
-): ConnectorAccountConnection {
+): ConnectorAccountConnection | null {
   const parsedSlug = connectorSlugSchema.safeParse(row.connectorSlug);
   if (!parsedSlug.success) {
-    throw new Error("Stored connector account has an invalid builtin identity");
+    return null;
   }
   if (!snapshot) {
     throw new Error("Builtin connector account metadata is unavailable");
@@ -390,6 +395,9 @@ function projectConnection(
   now: Date,
   includeBuiltinScopeMismatch = false,
 ): ConnectorAccountConnection | null {
+  if (!connectorAuthMethodIdSchema.safeParse(row.authMethod).success) {
+    return null;
+  }
   if (row.connectorSlug !== null) {
     return builtinConnection(row, snapshot, now, includeBuiltinScopeMismatch);
   }
@@ -404,24 +412,12 @@ function projectConnection(
 function accountAuthLookupFromCatalogRows(
   rows: readonly {
     readonly current: { readonly schemaVersion: number; readonly hash: string };
-    readonly entry:
-      Parameters<typeof materializeConnectorCatalogCompatibilityRow>[0] | null;
+    readonly entry: CatalogCompatibilityEntry | null;
   }[],
   connectorSlugs: readonly ConnectorSlug[],
 ): ConnectorRuntimeAuthLookup {
   // Missing runtime metadata must not erase the saved account's identity.
-  const source = connectorCatalogSlugSourceFromRows(
-    rows.map((row) => {
-      return {
-        ...row,
-        entry:
-          row.entry === null
-            ? null
-            : materializeConnectorCatalogCompatibilityRow(row.entry),
-      };
-    }),
-    connectorSlugs,
-  );
+  const source = connectorCatalogSlugSourceFromRows(rows, connectorSlugs);
   return materializeConnectorRuntimeAuthLookup(source);
 }
 
@@ -438,10 +434,7 @@ function accountCatalogPlan(
   return {
     connectorSlugs,
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: connectorCatalogCompatibilityColumns,
     },
     join: connectorCatalogSlugJoin(connectorSlugs),
@@ -462,7 +455,7 @@ function connectorAccountAuthLookup(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return accountAuthLookupFromCatalogRows(rows, plan.connectorSlugs);
   });
 }
@@ -489,8 +482,9 @@ export function builtinConnectorAccountSlugs(
           isNotNull(connectors.connectorSlug),
         ),
       );
-    return rows.map((row) => {
-      return connectorSlugSchema.parse(row.connectorSlug);
+    return rows.flatMap((row) => {
+      const slug = connectorSlugSchema.safeParse(row.connectorSlug);
+      return slug.success ? [slug.data] : [];
     });
   });
 }
@@ -599,6 +593,7 @@ function connectorAccountCustomTargetIsVisible(
         and(
           eq(orgCustomConnectors.id, args.target.customConnectorId),
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
         ),
       )
       .limit(1);
@@ -772,7 +767,7 @@ export const readConnectorAccountsByIds$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return projectAccounts(
       rows,
@@ -816,6 +811,7 @@ export const renameConnectorAccount$ = command(
                 and(
                   eq(orgCustomConnectors.id, args.target.customConnectorId),
                   eq(orgCustomConnectors.orgId, args.orgId),
+                  customConnectorVisibleTo(args.userId),
                   or(
                     isNull(orgCustomConnectorOauthConfigs.providerAdapter),
                     notInArray(orgCustomConnectorOauthConfigs.providerAdapter, [
@@ -846,6 +842,12 @@ export const renameConnectorAccount$ = command(
         auditEventId:
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
+    if (updated && args.target.kind === "custom") {
+      await publishCustomConnectorChanged(
+        args.userId,
+        args.target.customConnectorId,
+      );
+    }
     return updated?.updatedAt ?? null;
   },
 );
@@ -886,7 +888,7 @@ export function isConnectorAccountDefaultConflict(error: unknown): boolean {
 }
 
 function defaultCustomConnectorDefinition(
-  args: { readonly orgId: string },
+  args: { readonly orgId: string; readonly userId: string },
   customConnectorId: string,
 ) {
   return new QueryBuilder()
@@ -905,6 +907,7 @@ function defaultCustomConnectorDefinition(
       and(
         eq(orgCustomConnectors.id, customConnectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
       ),
     )
     .limit(1)
@@ -980,12 +983,6 @@ const prepareConnectorDefaultProjections$ = command(
     return projections;
   },
 );
-
-function defaultAccountAudit() {
-  return connectorAccountAuditSql("account.default_changed").as(
-    "audit_event_id",
-  );
-}
 
 function defaultProjectionCtes(
   db: Db,
@@ -1070,7 +1067,6 @@ const publishConnectorDefault$ = command(
     { set },
     args: ConnectorDefaultChangeInput,
     projections: readonly PreparedDefaultAccountProjection[],
-    signal: AbortSignal,
   ): Promise<Date | "conflict" | null> => {
     const db = set(writeDb$);
     const owner = connectorAccountOwnerCondition(args);
@@ -1095,7 +1091,12 @@ const publishConnectorDefault$ = command(
         .returning({
           id: connectors.id,
           updatedAt: connectors.updatedAt,
-          auditEventId: defaultAccountAudit(),
+          // A retry still refreshes projections but does not change the default.
+          auditEventId:
+            sql`CASE WHEN ${exists(db.select({ id: cleared.id }).from(cleared))}
+            THEN ${connectorAccountAuditSql("account.default_changed")} END`
+              .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+              .as("audit_event_id"),
         }),
     );
     const chosenIds = db.select({ id: chosen.id }).from(chosen);
@@ -1106,7 +1107,6 @@ const publishConnectorDefault$ = command(
       exists(chosenIds),
       projections,
     );
-    signal.throwIfAborted();
     const changed = await settle(
       db
         .with(cleared, chosen, ...projection.ctes)
@@ -1118,7 +1118,6 @@ const publishConnectorDefault$ = command(
         .from(chosen)
         .where(projection.completed),
     );
-    signal.throwIfAborted();
     if (!changed.ok) {
       if (safeSqlStateCode(changed.error) === "22012") {
         return null;
@@ -1131,6 +1130,12 @@ const publishConnectorDefault$ = command(
     const [updated] = changed.value;
     if (!updated?.updatedAt) {
       throw new Error("Connector default update returned no timestamp");
+    }
+    if (args.target.kind === "custom") {
+      await publishCustomConnectorChanged(
+        args.userId,
+        args.target.customConnectorId,
+      );
     }
     return updated.updatedAt;
   },
@@ -1162,7 +1167,10 @@ export const setDefaultConnectorAccount$ = command(
     if (projections === null) {
       return null;
     }
-    return await set(publishConnectorDefault$, args, projections, signal);
+    // Complete the admitted write and its notification even on request cancellation.
+    const result = await set(publishConnectorDefault$, args, projections);
+    signal.throwIfAborted();
+    return result;
   },
 );
 
@@ -1220,11 +1228,3 @@ export function connectorAccountDeletionImpact(
     },
   );
 }
-
-export type PreparedConnectorAccountDeletion =
-  | { readonly kind: "missing" }
-  | {
-      readonly kind: "ready";
-      readonly resolvedSelectionCount: number;
-      readonly promotedDefaultConnectionId: string | null;
-    };

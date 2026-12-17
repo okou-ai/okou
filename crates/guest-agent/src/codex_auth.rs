@@ -118,32 +118,6 @@ fn build_id_token_claims(now: DateTime<Utc>, account_id: &str) -> Value {
     })
 }
 
-/// Build placeholder `id_token` claims for isolated subscription-usage probes.
-///
-/// Unlike ordinary Run sessions, the probe intentionally omits
-/// `chatgpt_plan_type` so Codex can never infer or echo a synthetic plan from
-/// the placeholder JWT when upstream omits or clears `plan_type`.
-fn build_usage_probe_id_token_claims(now: DateTime<Utc>, account_id: Option<&str>) -> Value {
-    let exp = now.timestamp() + ID_PLACEHOLDER_EXPIRY_OFFSET_SECS;
-    let mut auth_claims = serde_json::Map::new();
-    if let Some(account_id) = account_id {
-        auth_claims.insert(
-            "chatgpt_account_id".to_string(),
-            Value::String(account_id.to_string()),
-        );
-    }
-    auth_claims.insert(
-        "chatgpt_user_id".to_string(),
-        Value::String("placeholder".to_string()),
-    );
-    auth_claims.insert("chatgpt_account_is_fedramp".to_string(), Value::Bool(false));
-    json!({
-        "https://api.openai.com/auth": Value::Object(auth_claims),
-        "iat": now.timestamp(),
-        "exp": exp,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // auth.json builder
 //
@@ -156,59 +130,30 @@ fn build_usage_probe_id_token_claims(now: DateTime<Utc>, account_id: Option<&str
 // ---------------------------------------------------------------------------
 
 fn build_chatgpt_auth_json(now: DateTime<Utc>, account_id: &str) -> Result<Value, AgentError> {
-    build_chatgpt_auth_json_with_claims(
-        now,
-        Some(account_id),
-        &build_id_token_claims(now, account_id),
-    )
-}
-
-fn build_chatgpt_usage_probe_auth_json(
-    now: DateTime<Utc>,
-    account_id: Option<&str>,
-) -> Result<Value, AgentError> {
-    build_chatgpt_auth_json_with_claims(
-        now,
-        account_id,
-        &build_usage_probe_id_token_claims(now, account_id),
-    )
-}
-
-fn build_chatgpt_auth_json_with_claims(
-    now: DateTime<Utc>,
-    account_id: Option<&str>,
-    id_token_claims: &Value,
-) -> Result<Value, AgentError> {
     // Codex sends the access JWT on the wire and obtains its selected
     // workspace from tokens.account_id and the matching ID token.
     let access_jwt = make_placeholder_jwt(
         &json!({ "exp": ACCESS_PLACEHOLDER_EXPIRY_TIMESTAMP }),
         PLACEHOLDER_CHATGPT_ACCESS_TOKEN,
     )?;
-    let id_jwt = make_placeholder_jwt(id_token_claims, "OkouModelProviderCodexOauthIdToken")?;
-
-    let mut tokens = serde_json::Map::new();
-    tokens.insert("id_token".to_string(), Value::String(id_jwt));
-    tokens.insert("access_token".to_string(), Value::String(access_jwt));
-    // Non-empty placeholder per #12077 — an empty refresh_token caused
-    // Codex to exit at boot before any HTTP egress. It only satisfies
-    // local auth/bootstrap; guest refresh is blocked, and the API
-    // refreshes real credentials (see the module documentation).
-    tokens.insert(
-        "refresh_token".to_string(),
-        Value::String(PLACEHOLDER_CHATGPT_REFRESH_TOKEN.to_string()),
-    );
-    if let Some(account_id) = account_id {
-        tokens.insert(
-            "account_id".to_string(),
-            Value::String(account_id.to_string()),
-        );
-    }
+    let id_jwt = make_placeholder_jwt(
+        &build_id_token_claims(now, account_id),
+        "OkouModelProviderCodexOauthIdToken",
+    )?;
 
     Ok(json!({
         "auth_mode": "chatgpt",
         "OPENAI_API_KEY": Value::Null,
-        "tokens": Value::Object(tokens),
+        "tokens": {
+            "id_token": id_jwt,
+            "access_token": access_jwt,
+            // Non-empty placeholder per #12077 — an empty refresh_token caused
+            // Codex to exit at boot before any HTTP egress. It only satisfies
+            // local auth/bootstrap; guest refresh is blocked, and the API
+            // refreshes real credentials (see the module documentation).
+            "refresh_token": PLACEHOLDER_CHATGPT_REFRESH_TOKEN,
+            "account_id": account_id,
+        },
         "last_refresh": now.to_rfc3339(),
     }))
 }
@@ -305,19 +250,6 @@ pub(crate) fn reconcile_codex_auth_state(
         }
         DesiredCodexAuth::None => remove_auth_json(codex_home),
     }
-}
-
-/// Write isolated placeholder ChatGPT auth for a standalone subscription-usage
-/// probe, omitting any synthetic `chatgpt_plan_type` claim.
-pub(crate) fn reconcile_codex_usage_probe_auth(
-    codex_home: &Path,
-    now: DateTime<Utc>,
-    account_id: Option<&str>,
-) -> Result<(), AgentError> {
-    prepare_codex_home(codex_home)?;
-    let auth_json = build_chatgpt_usage_probe_auth_json(now, account_id)?;
-    let serialized = serde_json::to_string(&auth_json)?;
-    write_auth_json_atomic(codex_home, &serialized)
 }
 
 #[cfg(test)]

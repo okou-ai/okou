@@ -59,7 +59,7 @@ fn execution_context_deserializes_pi_sandbox_resources() {
                 "secretName": "OPENROUTER_API_KEY"
             }]
         },
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": []
     });
 
@@ -71,10 +71,6 @@ fn execution_context_deserializes_pi_sandbox_resources() {
 
     assert_eq!(
         context.pi_session_id.as_deref(),
-        Some("22222222-2222-4222-8222-222222222222")
-    );
-    assert_eq!(
-        context.cli_agent_session_id(),
         Some("22222222-2222-4222-8222-222222222222")
     );
     assert_eq!(
@@ -103,7 +99,7 @@ fn execution_context_preserves_optional_first_run_context() {
             "firewallToken": "host-firewall",
             "cliAgentType": "claude-code",
             "debugRun": false,
-            "platformEnvironment": {},
+            "continueSession": false, "platformEnvironment": {},
             "connectorRuntimeTargets": []
         });
         if let Some(label) = label {
@@ -123,7 +119,7 @@ fn execution_context_rejects_legacy_expanded_firewall_entry() {
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
         "debugRun": false,
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "name": "github",
@@ -151,7 +147,7 @@ fn execution_context_rejects_unknown_firewall_kind() {
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
         "debugRun": false,
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "kind": "unknown",
@@ -168,6 +164,29 @@ fn execution_context_rejects_unknown_firewall_kind() {
 }
 
 #[test]
+fn builtin_catalog_keeps_mcp_operation_binding_on_the_matching_api() {
+    let endpoint = "https://mcp.example.org/server?workspace=one";
+    let mut firewall: BuiltinFirewall = serde_json::from_value(json!({
+        "name": "workspace",
+        "apis": [{
+            "base": "https://mcp.example.org/server",
+            "mcpEndpoint": endpoint,
+            "auth": {"headers": {"Authorization": "Bearer {{ token }}"}},
+            "permissions": []
+        }]
+    }))
+    .unwrap();
+    firewall.validate_for_cache().unwrap();
+    assert_eq!(
+        serde_json::to_value(&firewall).unwrap()["apis"][0]["mcpEndpoint"],
+        endpoint
+    );
+
+    firewall.apis[0].base = "https://mcp.example.org/other".into();
+    assert!(firewall.validate_for_cache().is_err());
+}
+
+#[test]
 fn firewall_round_trip() {
     let fw = Firewall {
         name: "github".into(),
@@ -176,6 +195,7 @@ fn firewall_round_trip() {
             "fixture-token-placeholder".into(),
         )])),
         apis: vec![FirewallApi {
+            mcp_endpoint: None,
             network_intent: None,
             id: "api-1".into(),
             base: "https://api.github.com".into(),
@@ -391,6 +411,7 @@ fn complete_request_camel_case() {
         failure_reason: None,
         error: None,
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("runId").is_some());
@@ -411,6 +432,7 @@ fn complete_request_with_pre_sandbox_error_omits_sandbox_fields() {
         failure_reason: Some(RequestFailureReason::ProviderRateLimited),
         error: Some("timeout".into()),
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("error").is_none());
@@ -432,6 +454,7 @@ fn complete_request_serializes_input_too_large_failure_reason() {
                     .into(),
             ),
             sandbox_id: None,
+            guest: None,
         };
 
     let json = serde_json::to_value(&req).unwrap();
@@ -450,6 +473,7 @@ fn complete_request_with_sandbox_identity() {
         failure_reason: None,
         error: None,
         sandbox_id: Some(sid),
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert_eq!(json["sandboxId"], "11111111-2222-3333-4444-555555555555");
@@ -516,23 +540,6 @@ fn as_wire_matches_serde_serialization() {
 }
 
 #[test]
-fn cli_agent_session_id_returns_none_without_supplied_id() {
-    let json = json!({
-        "runId": "550e8400-e29b-41d4-a716-446655440000",
-        "prompt": "hello",
-        "sandboxToken": "tok",
-        "firewallToken": "host-firewall",
-        "cliAgentType": "claude_code",
-        "debugRun": false,
-        "billableFirewalls": [],
-        "platformEnvironment": {},
-        "connectorRuntimeTargets": []
-    });
-    let ctx: ExecutionContext = serde_json::from_value(json).unwrap();
-    assert!(ctx.cli_agent_session_id().is_none());
-}
-
-#[test]
 fn execution_context_requires_custom_connector_routing_values() {
     let execution_context = |target: serde_json::Value| {
         json!({
@@ -543,7 +550,7 @@ fn execution_context_requires_custom_connector_routing_values() {
             "cliAgentType": "claude_code",
             "debugRun": false,
             "billableFirewalls": [],
-            "platformEnvironment": {},
+            "continueSession": false, "platformEnvironment": {},
             "connectorRuntimeTargets": [target]
         })
     };
@@ -586,19 +593,6 @@ fn execution_context_requires_custom_connector_routing_values() {
             source_id: Some(source_id.to_string()),
         }]
     );
-}
-
-#[test]
-fn cli_agent_session_identity_uses_native_intent_and_local_submission() {
-    let mut context: ExecutionContext = serde_json::from_value(json!({
-            "runId": "550e8400-e29b-41d4-a716-446655440000", "prompt": "hello", "sandboxToken": "tok", "firewallToken": "host-firewall", "debugRun": false, "cliAgentType": "claude-code", "platformEnvironment": {},
-            "connectorRuntimeTargets": [],
-            "nativeContinuation": { "sessionId": "native-session", "generationRunId": "550e8400-e29b-41d4-a716-446655440001", "recoveryPrompt": null }
-        })).unwrap();
-    assert_eq!(context.cli_agent_session_id(), Some("native-session"));
-    context.native_continuation = None;
-    context.local_resume_session_id = Some("local-session".into());
-    assert_eq!(context.cli_agent_session_id(), Some("local-session"));
 }
 
 #[test]

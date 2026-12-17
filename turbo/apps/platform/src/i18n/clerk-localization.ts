@@ -18,8 +18,22 @@ type ClerkLocalization = typeof enUS;
 type ClerkLocalizationCache = ReadonlyMap<SupportedLocale, ClerkLocalization>;
 type NonDefaultLocale = Exclude<SupportedLocale, typeof DEFAULT_LOCALE>;
 
+// Reverification can follow a device or app name, such as a Mac access
+// approval, so the password step names the account it belongs to. The bundled
+// non-default localizations carry the same wording.
+const defaultClerkLocalization: ClerkLocalization = Object.freeze({
+  ...enUS,
+  reverification: {
+    ...enUS.reverification,
+    password: {
+      ...enUS.reverification?.password,
+      subtitle: "Enter your Okou account password to continue",
+    },
+  },
+});
+
 const internalClerkLocalizations$ = state<ClerkLocalizationCache>(
-  new Map([[DEFAULT_LOCALE, enUS]]),
+  new Map([[DEFAULT_LOCALE, defaultClerkLocalization]]),
 );
 
 export const clerkLocalizations$ = computed((get) => {
@@ -118,7 +132,7 @@ export const loadClerkLocalization$ = command(
   ): Promise<ClerkLocalization> => {
     signal.throwIfAborted();
     if (locale === DEFAULT_LOCALE) {
-      return enUS;
+      return defaultClerkLocalization;
     }
     const loaded = get(internalClerkLocalizations$).get(locale);
     if (loaded) {

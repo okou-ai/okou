@@ -7,11 +7,29 @@ import {
   permissionGrantsToFirewallPolicies,
   resolveFirewallMetadataPolicies,
 } from "@okouai/connectors/firewall-metadata/policy";
+import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { now } from "../lib/time.ts";
 import type {
   PlatformConnectorPermissionMetadata,
   PlatformUserPermissionGrant,
 } from "./connector-domain.ts";
+
+export function supportsUnknownEndpoints(
+  metadata: PlatformConnectorPermissionMetadata,
+): boolean {
+  return metadata.supportsUnknownEndpoints !== false;
+}
+
+export function permissionChangeRequiresVerification(
+  changes: Pick<ApplyConnectorPermissions, "mode" | "grants">,
+): boolean {
+  return (
+    changes.mode === "replace" ||
+    changes.grants.some((grant) => {
+      return grant.action === "allow";
+    })
+  );
+}
 
 export function isActiveUserPermissionGrant(
   grant: Pick<PlatformUserPermissionGrant, "expiresAt">,
@@ -35,21 +53,19 @@ function activeUserPermissionGrants(
 
 function userPermissionGrantsToActiveFirewallPolicies(
   grants: readonly PlatformUserPermissionGrant[],
-  checkedAtMs = now(),
 ): FirewallPolicies | null {
   return permissionGrantsToFirewallPolicies(
-    activeUserPermissionGrants(grants, checkedAtMs),
+    activeUserPermissionGrants(grants, now()),
   );
 }
 
 export function activeUserPermissionGrantSnapshot(
   grants: readonly PlatformUserPermissionGrant[],
-  checkedAtMs = now(),
 ): {
   readonly grants: readonly PlatformUserPermissionGrant[];
   readonly policies: FirewallPolicies | null;
 } {
-  const activeGrants = activeUserPermissionGrants(grants, checkedAtMs);
+  const activeGrants = activeUserPermissionGrants(grants, now());
   return {
     grants: activeGrants,
     policies: permissionGrantsToFirewallPolicies(activeGrants),
@@ -60,10 +76,9 @@ export function resolveActiveUserPermissionGrantPolicy(
   grants: readonly PlatformUserPermissionGrant[],
   metadata: PlatformConnectorPermissionMetadata,
   permission: string,
-  checkedAtMs = now(),
 ): FirewallPolicyValue | undefined {
   const policies = resolveFirewallMetadataPolicies(
-    userPermissionGrantsToActiveFirewallPolicies(grants, checkedAtMs),
+    userPermissionGrantsToActiveFirewallPolicies(grants),
     [metadata],
   )?.[metadata.connectorSlug];
   return permission === UNKNOWN_PERMISSION_GRANT

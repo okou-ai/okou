@@ -160,8 +160,7 @@ Dir.mktmpdir("runner-index-") do |fixture|
     '. .github/scripts/runner/runner-binary-build/contract.env; printf %s "$RUNNER_BINARY_TOOLCHAIN_IMAGE"')
   matrix = targets.each_with_index.map do |target, i|
     {id: i.zero? ? "arm64" : "x86_64", label: i.zero? ? "arm64" : "x86_64", target: target,
-     unameM: i.zero? ? "aarch64" : "x86_64", cacheSuffix: i.zero? ? "arm64" : "x86_64",
-     assetSuffix: i.zero? ? "arm64" : "x86_64"}
+     unameM: i.zero? ? "aarch64" : "x86_64", assetSuffix: i.zero? ? "arm64" : "x86_64"}
   end
   make_producer = lambda do |run, target, bytes = "fresh #{target}\n"|
     cwd = "#{fixture}/producer-#{run}-#{target}"

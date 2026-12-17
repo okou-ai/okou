@@ -11,7 +11,7 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  MEMBER_MEMORY_DIR,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
@@ -47,7 +47,6 @@ import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-healt
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
@@ -64,15 +63,11 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
-import {
-  generatedStripeSubscriptionId,
-  postSubscriptionInvoicePaid,
-} from "./helpers/stripe-billing-webhook";
-import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
+const integrations = createBddIntegrationApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const LOAD_CODE_ASSIST_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
@@ -185,7 +180,10 @@ async function connectGoogleAccount(
 }
 
 function prepareAntigravityMember(
-  options: { readonly afterRuns?: () => Promise<void> } = {},
+  options: {
+    readonly restoreEnvironment?: () => void;
+    readonly afterRuns?: () => Promise<void>;
+  } = {},
 ) {
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
@@ -200,6 +198,7 @@ function prepareAntigravityMember(
   });
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor, {
+    restoreEnvironment: options.restoreEnvironment,
     afterRuns: async () => {
       await options.afterRuns?.();
       await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
@@ -207,28 +206,16 @@ function prepareAntigravityMember(
   });
   let connectedAccountId = "";
   const provision = async () => {
-    const periodEnd = nowDate();
-    periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
     const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
-      deliverOrganizationCreated(context, actor),
-      postSubscriptionInvoicePaid(context.signal, {
-        orgId,
-        userId: actor.userId,
-        tier: "pro",
-        customerId: apiTestStripeCustomerId(orgId),
-        subscriptionId: generatedStripeSubscriptionId(),
-        currentPeriodEnd: periodEnd,
-      }),
-      (async () => {
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.GeminiAntigravity]: true },
-        );
-        connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
-      })(),
+      fixture.api.grantProEntitlement(actor, { stripeTransport: "http" }),
     ]);
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      { [FeatureSwitchKey.GeminiAntigravity]: true },
+    );
+    connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
     return runnerGroup;
   };
   return {
@@ -280,7 +267,9 @@ describe("Antigravity execution", () => {
         expect(execution.cliAgentType).toBe("antigravity");
         expect(execution.piModelConfig).toBeUndefined();
         const systemPrompt = execution.appendSystemPrompt ?? "";
-        expect(systemPrompt).toContain(CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH);
+        expect(systemPrompt).toContain(
+          `Consult ${MEMBER_MEMORY_DIR}/notes/user-profile.md`,
+        );
         expect(systemPrompt).toContain("# Antigravity Runtime Overrides");
         expect(systemPrompt).toContain("<appDataDir>/brain/");
         expect(systemPrompt).toContain("ArtifactMetadata");
@@ -401,9 +390,6 @@ describe("Antigravity execution", () => {
               runId: run.runId,
               exitCode: 0,
               completion: {
-                cliAgentType: "antigravity",
-                cliAgentSessionId: `antigravity-memory-${run.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
                 storageOutputs: [
                   {
                     name: "memory",
@@ -628,6 +614,7 @@ describe("Antigravity execution", () => {
       const slack = createPublicSlackOrgApi(context);
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision } = prepareAntigravityMember({
+        restoreEnvironment: integrations.configureSlackAppMocks,
         afterRuns: async () => {
           for (const workspaceId of installedWorkspaceIds) {
             await slack.uninstallWorkspace(workspaceId);
@@ -672,10 +659,7 @@ describe("Antigravity execution", () => {
             body,
             extraHeaders: {
               "content-type": "application/json",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                body,
-                timestamp,
-              ),
+              ...integrations.signedSlackIngressHeaders(body, timestamp),
             },
           }),
           [200],
@@ -702,7 +686,9 @@ describe("Antigravity execution", () => {
           "active integration's `upload-file`",
         );
         expect(overridesSection).not.toContain("okou web upload-file");
-        expect(slackPrompt).toContain("okou slack upload-file");
+        expect(slackExecution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+          "okou slack upload-file",
+        );
         expect(slackPrompt).not.toContain(
           CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
         );
@@ -1232,11 +1218,7 @@ describe("Antigravity execution", () => {
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-retained-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${secondExec.sandboxToken}` },
           [200],
@@ -1613,6 +1595,7 @@ describe("Antigravity execution", () => {
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision, accountId } =
         prepareAntigravityMember({
+          restoreEnvironment: integrations.configureSlackAppMocks,
           afterRuns: async () => {
             for (const workspaceId of installedWorkspaceIds) {
               await slack.uninstallWorkspace(workspaceId);
@@ -1704,10 +1687,7 @@ describe("Antigravity execution", () => {
               body,
               extraHeaders: {
                 "content-type": "application/json",
-                ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                  body,
-                  timestamp,
-                ),
+                ...integrations.signedSlackIngressHeaders(body, timestamp),
               },
             }),
             [200],
@@ -1808,7 +1788,7 @@ describe("Antigravity execution", () => {
             body: interactiveBody,
             extraHeaders: {
               "content-type": "application/x-www-form-urlencoded",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+              ...integrations.signedSlackIngressHeaders(
                 interactiveBody,
                 timestamp,
               ),
@@ -1827,7 +1807,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "sets OKOU_ENABLE_FRAMEWORK_WEB_SEARCH on Antigravity runs only while paid web-search is disabled",
+    "sets OKOU_ENABLE_FRAMEWORK_WEB_SEARCH and OKOU_ENABLE_FRAMEWORK_IMAGE_GENERATION on Antigravity runs only while those paid tools are disabled",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, provision } = prepareAntigravityMember();
@@ -1840,7 +1820,8 @@ describe("Antigravity execution", () => {
 
         const firstRun = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
-          prompt: "Run Antigravity with paid web-search disabled",
+          prompt:
+            "Run Antigravity with paid web-search and image-generation disabled",
         });
         const { execution: firstExec, sandboxHeaders: firstSandboxHeaders } =
           await fixture.runExecution(firstRun.runId);
@@ -1849,6 +1830,9 @@ describe("Antigravity execution", () => {
         expect(firstExec.cliAgentType).toBe("antigravity");
         expect(firstExec.appendSystemPrompt ?? "").not.toContain(
           "okou data tools --family web-search",
+        );
+        expect(firstExec.appendSystemPrompt ?? "").not.toContain(
+          "# Built-in image model",
         );
         expect(
           JSON.parse(
@@ -1862,7 +1846,7 @@ describe("Antigravity execution", () => {
           firstExec.platformEnvironment[
             ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
           ],
-        ).toBeUndefined();
+        ).toBe("true");
         expect(firstExec.environment ?? {}).not.toHaveProperty(
           ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
         );
@@ -1874,11 +1858,7 @@ describe("Antigravity execution", () => {
           {
             runId: firstRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-${firstRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           firstSandboxHeaders,
           [200],
@@ -1898,21 +1878,58 @@ describe("Antigravity execution", () => {
         expect(secondExec.appendSystemPrompt ?? "").toContain(
           "okou data tools --family web-search",
         );
+        expect(secondExec.appendSystemPrompt ?? "").not.toContain(
+          "# Built-in image model",
+        );
         expect(
           secondExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
         ).toBeUndefined();
+        expect(
+          secondExec.platformEnvironment[
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
+          ],
+        ).toBe("true");
 
         await fixture.webhooks.requestAgentComplete(
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-reenabled-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           secondSandboxHeaders,
+          [200],
+        );
+        await flushWaitUntilForTest();
+
+        await setPaidToolDisabled(context, actor, "image-generation", false);
+        const thirdRun = await fixture.sendChatRun(actor, {
+          threadId: firstRun.threadId,
+          prompt: "Run Antigravity after re-enabling paid image-generation",
+        });
+        const { execution: thirdExec, sandboxHeaders: thirdSandboxHeaders } =
+          await fixture.runExecution(thirdRun.runId);
+        owner.rememberExecution(thirdRun.runId, thirdExec.sandboxToken);
+
+        expect(thirdExec.cliAgentType).toBe("antigravity");
+        expect(thirdExec.appendSystemPrompt ?? "").toContain(
+          "# Built-in image model",
+        );
+        expect(
+          thirdExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+        ).toBeUndefined();
+        expect(
+          thirdExec.platformEnvironment[
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
+          ],
+        ).toBeUndefined();
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: thirdRun.runId,
+            exitCode: 0,
+            completion: {},
+          },
+          thirdSandboxHeaders,
           [200],
         );
         await flushWaitUntilForTest();
@@ -1965,11 +1982,7 @@ describe("Antigravity execution", () => {
           {
             runId: initial.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-disconnect-${initial.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           sandboxHeaders,
           [200],

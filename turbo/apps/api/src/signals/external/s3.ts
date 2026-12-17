@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -28,8 +31,12 @@ import {
   artifactDeliveryRecordSchema,
 } from "@okouai/api-contracts/contracts/artifact-delivery";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
-import { compileContentBundleUrlSigner } from "../../lib/content-bundle-url-signing";
-import { env } from "../../lib/env";
+import {
+  createContentBundleUrlSigner,
+  matchContentBundleUrlSigner,
+} from "../../lib/content-bundle-url-signing";
+import { env, envSingleton, optionalEnv } from "../../lib/env";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
@@ -203,12 +210,11 @@ function createS3ClientGetter(
 ): () => S3Client {
   const getClient = createLazyS3Client((requestHandler) => {
     return new S3Client({
-      region: env("S3_REGION") ?? "auto",
+      ...s3Settings(),
       endpoint: usePublicEndpoint
         ? env("S3_PUBLIC_ENDPOINT")
-        : (env("S3_ENDPOINT") ?? defaultS3Endpoint()),
+        : internalS3Endpoint(),
       credentials: credentials(),
-      forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
       requestChecksumCalculation: "WHEN_REQUIRED",
       requestHandler,
     });
@@ -220,8 +226,18 @@ function createS3ClientGetter(
   };
 }
 
-function defaultS3Endpoint(): string {
-  return `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
+function s3Settings() {
+  return {
+    region: env("S3_REGION") ?? "auto",
+    forcePathStyle: env("S3_FORCE_PATH_STYLE") === "true",
+  };
+}
+
+function internalS3Endpoint(): string {
+  return (
+    env("S3_ENDPOINT") ??
+    `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`
+  );
 }
 
 function defaultS3Credentials(): S3Credentials {
@@ -605,26 +621,6 @@ export function deleteArtifactSnapshotObjects(
   );
 }
 
-/** Delete request-owned keys without constructing a request-scoped graph. */
-export const deleteS3Objects$ = command(
-  async (
-    { get },
-    bucket: string,
-    keys: readonly string[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (keys.length === 0) {
-      return;
-    }
-    await deleteS3ObjectBatches(
-      get(s3ClientForBucket(bucket)),
-      bucket,
-      keys,
-      signal,
-    );
-  },
-);
-
 function deleteS3ObjectsWithClient(
   client$: Computed<S3Client>,
   bucket: string,
@@ -996,16 +992,8 @@ async function readS3ObjectBody(
 export function downloadHostedSitesS3Buffer(
   bucket: string,
   key: string,
-  options?: { readonly maxBytes?: number },
-  signal?: AbortSignal,
 ): Computed<Promise<Buffer>> {
-  return downloadS3BufferWithClient(
-    hostedSitesS3Client$,
-    bucket,
-    key,
-    { maxBytes: options?.maxBytes },
-    signal,
-  );
+  return downloadS3BufferWithClient(hostedSitesS3Client$, bucket, key, {});
 }
 
 export const readArtifactPreviewBytes$ = command(
@@ -1045,18 +1033,17 @@ export function generatePresignedPutUrl(
   key: string,
   contentType: string,
   options: {
-    readonly usePublicEndpoint?: boolean;
     readonly metadata?: Readonly<Record<string, string>>;
     /** Bind a browser File PUT to the declared byte length as well. */
     readonly contentLength?: number;
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
-  },
+  } = {},
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(
-    s3ClientForBucket(bucket, options.usePublicEndpoint ?? false),
+    s3ClientForBucket(bucket, true),
     { bucket, key, contentType, ...options },
     signal,
   );
@@ -1317,38 +1304,27 @@ export function generateHostedSitesPresignedPutUrl(
   bucket: string,
   key: string,
   contentType: string,
-  usePublicEndpoint = false,
   immutable?: {
     readonly contentLength: number;
     readonly immutableChecksum: string;
   },
 ): Computed<Promise<string>> {
-  return generatePresignedPutUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
-    {
-      bucket,
-      key,
-      contentType,
-      ...immutable,
-    },
-  );
+  return generatePresignedPutUrlWithClient(hostedSitesPublicS3Client$, {
+    bucket,
+    key,
+    contentType,
+    ...immutable,
+  });
 }
 
 export function generateHostedSitesPresignedGetUrl(
   bucket: string,
   key: string,
-  usePublicEndpoint = false,
-  options?: {
-    readonly filename?: string;
-    readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
-  },
 ): Computed<Promise<string>> {
   return generatePresignedGetUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
+    hostedSitesPublicS3Client$,
     bucket,
     key,
-    options,
   );
 }
 
@@ -1380,17 +1356,14 @@ export const generateArtifactPreviewUrl$ = command(
     key: string,
     options: {
       readonly signingDate: Date;
-      readonly filename?: string;
     },
     signal: AbortSignal,
   ): Promise<{ url: string; expiresAt: string }> => {
-    const { filename } = options;
     const signingDate = new Date(
       Math.floor(options.signingDate.getTime() / 1000) * 1000,
     );
     const sign = get(presignedGetUrlSignerForBucket(bucket, true));
     const url = await sign(bucket, key, {
-      filename,
       signingDate,
       responseCacheControl:
         bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
@@ -1414,7 +1387,6 @@ function generatePresignedGetUrlWithClient(
   options?: {
     readonly filename?: string;
     readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
   },
 ): Computed<Promise<string>> {
   return computed((get): Promise<string> => {
@@ -1456,54 +1428,100 @@ function signPresignedGetUrl(
   });
 }
 
+// The Node SDK merges both default profile files even with explicit R2 keys.
+// Check their presence once per environment and leave parsing to the SDK.
+function needsDefaultAwsProfileLookup() {
+  if (currentRequestRuntime()) {
+    return false;
+  }
+  const home = optionalEnv("HOME") ?? optionalEnv("USERPROFILE");
+  // The SDK resolves HOMEDRIVE + HOMEPATH before consulting os.homedir().
+  if (!home && optionalEnv("HOMEPATH")) {
+    return true;
+  }
+  const directory = join(home ?? homedir(), ".aws");
+  return (
+    existsSync(join(directory, "config")) ||
+    existsSync(join(directory, "credentials"))
+  );
+}
+
+// Each environment fixes the storage bucket, credential identity and cache policy.
+// Keep only the current UTC signing window, with no request or client attached.
+const contentBundleSigning = envSingleton(() => {
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
+  const responseCacheControl = privateBucket
+    ? PRIVATE_ARTIFACT_CACHE_CONTROL
+    : undefined;
+  const credentials = privateBucket
+    ? privateArtifactsS3Credentials()
+    : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
+      ? userArtifactsS3Credentials()
+      : defaultS3Credentials();
+  // SDK overrides can change the endpoint or the signed checksum query field.
+  const checksum = optionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION");
+  const sdkOverrides =
+    (checksum !== undefined && checksum !== "WHEN_SUPPORTED") ||
+    optionalEnv("AWS_PROFILE") ||
+    optionalEnv("AWS_CONFIG_FILE") ||
+    optionalEnv("AWS_SHARED_CREDENTIALS_FILE") ||
+    optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
+    optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true" ||
+    needsDefaultAwsProfileLookup();
+  const config = {
+    ...s3Settings(),
+    endpoint: internalS3Endpoint(),
+    bucket,
+    credentials,
+    responseCacheControl,
+    expiresIn: PRESIGNED_URL_TTL_SECONDS,
+  };
+  return {
+    config,
+    sign: sdkOverrides ? undefined : createContentBundleUrlSigner(config),
+  };
+});
+
 export const signContentBundleGetUrls$ = command(
   async (
     { get },
-    bucket: string,
     keys: readonly string[],
     signingDate: Date,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const [firstKey, ...remaining] = keys;
+    const firstKey = keys[0];
     if (firstKey === undefined) {
       return [];
     }
-    const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
-    const client = get(
-      privateBucket
-        ? privateArtifactsS3Client$
-        : bucket === env("R2_USER_ARTIFACTS_BUCKET_NAME")
-          ? userArtifactsS3Client$
-          : s3Client$,
-    );
-    const sign = (key: string) => {
-      return signPresignedGetUrl(client, bucket, key, {
-        signingDate,
-        responseCacheControl: privateBucket
-          ? PRIVATE_ARTIFACT_CACHE_CONTROL
-          : undefined,
-      });
+    const { config, sign } = contentBundleSigning();
+    if (sign) {
+      return sign(keys, signingDate);
+    }
+
+    const { bucket, responseCacheControl } = config;
+    const sdkSign = get(presignedGetUrlSignerForBucket(bucket));
+    const signKey = (key: string) => {
+      return sdkSign(bucket, key, { signingDate, responseCacheControl });
     };
-    const firstUrl = await sign(firstKey);
+    const firstUrl = await signKey(firstKey);
     signal.throwIfAborted();
-    if (remaining.length === 0) {
+    if (keys.length === 1) {
       return [firstUrl];
     }
-    const batchSign = await compileContentBundleUrlSigner(
-      firstUrl,
+    const matched = matchContentBundleUrlSigner(
+      config,
+      signingDate,
       firstKey,
-      async () => {
-        return (await client.config.credentials()).secretAccessKey;
-      },
-    );
-    signal.throwIfAborted();
-    return [
       firstUrl,
-      ...(batchSign
-        ? remaining.map(batchSign)
-        : await joinAll(remaining.map(sign))),
-    ];
+    );
+    const remaining = keys.slice(1);
+    const urls = matched
+      ? remaining.map(matched)
+      : await joinAll(remaining.map(signKey));
+    signal.throwIfAborted();
+    return [firstUrl, ...urls];
   },
 );
 
@@ -1562,7 +1580,6 @@ interface PutS3ObjectArgs {
   readonly body: string | Buffer;
   readonly contentType: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly ifMatch?: string;
   readonly ifNoneMatch?: "*";
 }
 
@@ -1573,7 +1590,6 @@ function createPutS3ObjectCommand(args: PutS3ObjectArgs): PutObjectCommand {
     Body: args.body,
     ContentType: args.contentType,
     Metadata: args.metadata,
-    ...(args.ifMatch === undefined ? {} : { IfMatch: args.ifMatch }),
     ...(args.ifNoneMatch === undefined
       ? {}
       : { IfNoneMatch: args.ifNoneMatch }),
@@ -1653,22 +1669,16 @@ export function putS3ObjectReturningEtag(
   contentType: string,
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
-  return putS3ObjectReturningEtagWithClient(
-    s3ClientForBucket(bucket),
-    { bucket, key, body, contentType },
-    signal,
-  );
-}
-
-function putS3ObjectReturningEtagWithClient(
-  client$: Computed<S3Client>,
-  args: PutS3ObjectArgs,
-  signal?: AbortSignal,
-): Computed<Promise<string>> {
   return computed(async (get): Promise<string> => {
-    const stored = await get(sendPutS3Object(client$, args, signal));
+    const stored = await get(
+      sendPutS3Object(
+        s3ClientForBucket(bucket),
+        { bucket, key, body, contentType },
+        signal,
+      ),
+    );
     if (!stored.ETag) {
-      throw new Error(`S3 put returned no revision for ${args.key}`);
+      throw new Error(`S3 put returned no revision for ${key}`);
     }
     return stored.ETag;
   });
@@ -1769,11 +1779,10 @@ export function copyArtifactShareObject(
     readonly sourceKey: string;
     readonly targetKey: string;
     readonly hosted: boolean;
-    readonly sourceEtag?: string;
   },
   signal: AbortSignal,
 ): Computed<Promise<void>> {
-  const { bucket, sourceKey, targetKey, hosted, sourceEtag } = args;
+  const { bucket, sourceKey, targetKey, hosted } = args;
   return computed(async (get) => {
     const client = get(
       hosted ? hostedSitesS3Client$ : s3ClientForBucket(bucket),
@@ -1783,7 +1792,6 @@ export function copyArtifactShareObject(
         Bucket: bucket,
         Key: targetKey,
         CopySource: `${bucket}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
-        CopySourceIfMatch: sourceEtag,
       }),
       { abortSignal: signal },
     );
@@ -1795,11 +1803,10 @@ export function readHostedSiteSnapshotSource(
   bucket: string,
   key: string,
   signal: AbortSignal,
-  etag?: string,
 ) {
   return computed(async (get) => {
     const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key, IfMatch: etag }),
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
       { abortSignal: signal },
     );
     const buffer = await readS3ObjectBody(

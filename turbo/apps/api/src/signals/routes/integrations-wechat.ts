@@ -41,16 +41,47 @@ import { verifyWechatConnectToken } from "../services/wechat-connect-token";
 
 const log = logger("api:wechat:connect");
 
-const checkAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  return await set(wechatEnabled$, auth.orgId, auth.userId, signal);
-});
-const status$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(checkAccess$, signal))) {
-    return createErrorResponse(
-      "FORBIDDEN",
-      "WeChat integration is not enabled.",
+const requireWechatAccess$ = command(
+  async ({ get, set }, requireConfigured: boolean, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    if (!(await set(wechatEnabled$, auth.orgId, auth.userId, signal))) {
+      return createErrorResponse(
+        "FORBIDDEN",
+        "WeChat integration is not enabled.",
+      );
+    }
+    if (requireConfigured && !wechatConfigured()) {
+      return createErrorResponse(
+        "PROVIDER_UNAVAILABLE",
+        "WeChat connection is not configured.",
+      );
+    }
+    return null;
+  },
+);
+const activateWechatConnection$ = command(
+  async (
+    { set },
+    connectionId: string,
+    generation: string,
+    signal: AbortSignal,
+  ) => {
+    await startWechatPoller(connectionId, generation, signal);
+    // The binding succeeds independently of this one best-effort delivery.
+    waitUntil(
+      tapError(
+        set(sendWechatWelcome$, connectionId, generation, signal),
+        (error) => {
+          log.warn("WeChat welcome failed", { error });
+        },
+      ),
     );
+  },
+);
+const status$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const denied = await set(requireWechatAccess$, false, signal);
+  if (denied) {
+    return denied;
   }
   const auth = get(organizationAuthContext$);
   const [row] = await set(writeDb$)
@@ -100,17 +131,9 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(checkAccess$, signal))) {
-    return createErrorResponse(
-      "FORBIDDEN",
-      "WeChat integration is not enabled.",
-    );
-  }
-  if (!wechatConfigured()) {
-    return createErrorResponse(
-      "PROVIDER_UNAVAILABLE",
-      "WeChat connection is not configured.",
-    );
+  const denied = await set(requireWechatAccess$, true, signal);
+  if (denied) {
+    return denied;
   }
   const auth = get(organizationAuthContext$);
   const qr = await createWechatQr(signal);
@@ -141,11 +164,9 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 const poll$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(checkAccess$, signal))) {
-    return createErrorResponse(
-      "FORBIDDEN",
-      "WeChat integration is not enabled.",
-    );
+  const denied = await set(requireWechatAccess$, false, signal);
+  if (denied) {
+    return denied;
   }
   const parsed = await get(bodyResultOf(contract.poll));
   signal.throwIfAborted();
@@ -253,21 +274,13 @@ const poll$ = command(async ({ get, set }, signal: AbortSignal) => {
       "This connection attempt is no longer available. Disconnect the existing WeChat binding before connecting a different account.",
     );
   }
-  await startWechatPoller(row.id, generation, signal);
-  // The binding succeeds independently of this one best-effort delivery.
-  waitUntil(
-    tapError(set(sendWechatWelcome$, row.id, generation, signal), (error) => {
-      log.warn("WeChat welcome failed", { error });
-    }),
-  );
+  await set(activateWechatConnection$, row.id, generation, signal);
   return { status: 200 as const, body: { status: "connected" as const } };
 });
 const reconnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(checkAccess$, signal))) {
-    return createErrorResponse(
-      "FORBIDDEN",
-      "WeChat integration is not enabled.",
-    );
+  const denied = await set(requireWechatAccess$, false, signal);
+  if (denied) {
+    return denied;
   }
   const token = verifyWechatConnectToken(
     get(queryOf(contract.reconnectStatus)).token,
@@ -293,17 +306,9 @@ const reconnectStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { available: Boolean(row) } };
 });
 const reconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(checkAccess$, signal))) {
-    return createErrorResponse(
-      "FORBIDDEN",
-      "WeChat integration is not enabled.",
-    );
-  }
-  if (!wechatConfigured()) {
-    return createErrorResponse(
-      "PROVIDER_UNAVAILABLE",
-      "WeChat connection is not configured.",
-    );
+  const denied = await set(requireWechatAccess$, true, signal);
+  if (denied) {
+    return denied;
   }
   const body = await get(bodyResultOf(contract.reconnect));
   signal.throwIfAborted();
@@ -348,12 +353,7 @@ const reconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
       "This reconnect link is unavailable for the current account and workspace. Send another WeChat message for a new link or scan a new QR code.",
     );
   }
-  await startWechatPoller(row.id, generation, signal);
-  waitUntil(
-    tapError(set(sendWechatWelcome$, row.id, generation, signal), (error) => {
-      log.warn("WeChat welcome failed", { error });
-    }),
-  );
+  await set(activateWechatConnection$, row.id, generation, signal);
   return { status: 204 as const, body: undefined };
 });
 const cancel$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -379,31 +379,27 @@ const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   // Retain only the transport for reconnect notices. Old runs, routes and
   // private message history lose their binding in the same statement.
-  await set(writeDb$).execute(sql`WITH cancelled AS (
-    DELETE FROM wechat_connect_attempts WHERE org_id=${auth.orgId} AND user_id=${auth.userId}
-  ), disconnected AS (
-    UPDATE wechat_connections SET status='disconnected',generation=gen_random_uuid(),pending_batch_ciphertext=NULL,updated_at=now()
-    WHERE org_id=${auth.orgId} AND user_id=${auth.userId} AND status<>'disconnected'
-    RETURNING id
-  ), contexts AS (
-    DELETE FROM chat_wechat_context WHERE connection_id IN (SELECT id FROM disconnected)
-  ), messages AS (
-    DELETE FROM wechat_messages WHERE connection_id IN (SELECT id FROM disconnected)
-  ) DELETE FROM wechat_chat_thread_routes WHERE connection_id IN (SELECT id FROM disconnected)`);
-  signal.throwIfAborted();
-  const [connection] = await set(writeDb$)
-    .select({
-      id: wechatConnections.id,
-      generation: wechatConnections.generation,
-    })
-    .from(wechatConnections)
-    .where(
-      and(
-        eq(wechatConnections.orgId, auth.orgId),
-        eq(wechatConnections.userId, auth.userId),
-      ),
+  const [connection] = parseRawRows(
+    object({ id: uuid(), generation: uuid() }),
+    await set(writeDb$).execute(sql`WITH cancelled AS (
+      DELETE FROM wechat_connect_attempts WHERE org_id=${auth.orgId} AND user_id=${auth.userId}
+    ), disconnected AS (
+      UPDATE wechat_connections SET status='disconnected',generation=gen_random_uuid(),pending_batch_ciphertext=NULL,updated_at=now()
+      WHERE org_id=${auth.orgId} AND user_id=${auth.userId} AND status<>'disconnected'
+      RETURNING id, generation
+    ), contexts AS (
+      DELETE FROM chat_wechat_context WHERE connection_id IN (SELECT id FROM disconnected)
+    ), messages AS (
+      DELETE FROM wechat_messages WHERE connection_id IN (SELECT id FROM disconnected)
+    ), routes AS (
+      DELETE FROM wechat_chat_thread_routes WHERE connection_id IN (SELECT id FROM disconnected)
     )
-    .limit(1);
+    SELECT id, generation FROM disconnected
+    UNION ALL
+    SELECT id, generation FROM wechat_connections
+    WHERE org_id=${auth.orgId} AND user_id=${auth.userId} AND status='disconnected'
+    LIMIT 1`),
+  );
   signal.throwIfAborted();
   if (connection && wechatConfigured()) {
     const refreshed = await settle(

@@ -83,17 +83,26 @@ function groupBytes(events: readonly ShareableChatEvent[]): number {
   }, 0);
 }
 
-export function chatGroupForSharing(group: ChatEventGroup): ChatEventGroup {
-  return group.role === "assistant"
-    ? {
-        ...group,
-        events: group.events
-          .filter((event) => {
-            return event.eventType === "output.message";
-          })
-          .slice(-1),
-      }
-    : group;
+// Only the share picker separates a saved card from its confirmation.
+// Use the same groups for on-screen checkboxes and transcript-wide selection.
+export function chatGroupsForSharing(
+  group: ChatEventGroup,
+  resultCount?: number,
+): ChatEventGroup[] {
+  if (group.role === "user") {
+    return [group];
+  }
+  if (resultCount !== undefined) {
+    return group.events.slice(0, resultCount).map((event) => {
+      return { ...group, beginEventId: event.id, events: [event] };
+    });
+  }
+  const events = group.events
+    .filter((event) => {
+      return event.eventType === "output.message";
+    })
+    .slice(-1);
+  return [{ ...group, events }];
 }
 
 export function shareableEventFromChatEvent(
@@ -137,8 +146,16 @@ function shareableGroups(
     return group.events.length > 0 && !group.events[0]!.isQueued;
   });
   const shareable = new Map<string, SelectedGroup>();
-  for (const group of buildRunWorkFolding(activeGroups).visibleGroups) {
-    const events = chatGroupForSharing(group).events.flatMap((event) => {
+  const { visibleGroups, sectionsByAnchorEventId } =
+    buildRunWorkFolding(activeGroups);
+  const selectionGroups = visibleGroups.flatMap((group) => {
+    return chatGroupsForSharing(
+      group,
+      sectionsByAnchorEventId.get(group.beginEventId)?.resultCount,
+    );
+  });
+  for (const group of selectionGroups) {
+    const events = group.events.flatMap((event) => {
       const shareableEvent = shareableEventFromChatEvent(event);
       return shareableEvent ? [shareableEvent] : [];
     });
@@ -149,26 +166,37 @@ function shareableGroups(
   return shareable;
 }
 
+function selectedEventIds(
+  selected: ReadonlyMap<string, SelectedGroup>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const group of selected.values()) {
+    for (const event of group.events) {
+      ids.add(event.id);
+    }
+  }
+  return ids;
+}
+
+// Completion can move a reply below a follow-up, merging two user groups.
+// Keep only the selected events, under the keys of the groups now on screen.
 function filterSelectedGroups(
   selected: ReadonlyMap<string, SelectedGroup>,
-  sharingEventIds: ReadonlySet<string>,
+  shareable: ReadonlyMap<string, SelectedGroup>,
 ): ReadonlyMap<string, SelectedGroup> {
+  const ids = selectedEventIds(selected);
   const next = new Map<string, SelectedGroup>();
-  let changed = false;
-  for (const [key, group] of selected) {
+  for (const [key, group] of shareable) {
     const events = group.events.filter((event) => {
-      return sharingEventIds.has(event.id);
+      return ids.has(event.id);
     });
     if (events.length === group.events.length) {
       next.set(key, group);
-      continue;
-    }
-    changed = true;
-    if (events.length > 0) {
+    } else if (events.length > 0) {
       next.set(key, { events, bytes: groupBytes(events) });
     }
   }
-  return changed ? next : selected;
+  return next;
 }
 
 function isPersistedPrompt(event: ChatEventGroup["events"][number]): boolean {
@@ -480,21 +508,12 @@ export function createChatThreadSharingSignals(
   const shareableGroups$ = computed((get) => {
     return shareableGroups(get(allChatGroups$));
   });
-  const sharingEventIds$ = computed((get) => {
-    return new Set(
-      [...get(shareableGroups$).values()].flatMap((group) => {
-        return group.events.map((event) => {
-          return event.id;
-        });
-      }),
-    );
-  });
   const selectedGroups$ = computed((get) => {
     const selected = get(internalSelectedGroups$);
     if (selected.size === 0) {
       return selected;
     }
-    return filterSelectedGroups(selected, get(sharingEventIds$));
+    return filterSelectedGroups(selected, get(shareableGroups$));
   });
 
   const bulkSelection = createBulkSelectionSignals(
@@ -556,13 +575,7 @@ export function createChatThreadSharingSignals(
       return get(internalPhase$);
     }),
     selectedEventIds$: computed((get) => {
-      const ids = new Set<string>();
-      for (const group of get(selectedGroups$).values()) {
-        for (const event of group.events) {
-          ids.add(event.id);
-        }
-      }
-      return ids;
+      return selectedEventIds(get(selectedGroups$));
     }),
     ...bulkSelection,
     selectedCount$: computed((get) => {

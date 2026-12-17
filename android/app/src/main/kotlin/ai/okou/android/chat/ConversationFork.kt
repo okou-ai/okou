@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -7,7 +8,10 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.showFeedbackAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,15 +54,24 @@ internal fun ConversationForkHost(
 ) {
     var result by remember(model, thread?.id) { mutableStateOf<String?>(null) }
     val openLatest by rememberUpdatedState(open)
-    result?.let { id ->
-        val message = stringResource(R.string.conversation_fork_created)
-        val action = stringResource(R.string.conversation_fork_open)
-        LaunchedEffect(id, snackbar) {
-            if (snackbar.showSnackbar(message, action) == SnackbarResult.ActionPerformed)
-                openLatest(id)
-            result = null
+    val active = LocalDestinationInteractive.current && rememberDestinationActivated()
+    result
+        ?.takeIf { active }
+        ?.let { id ->
+            val message = stringResource(R.string.conversation_fork_created)
+            val action = stringResource(R.string.conversation_fork_open)
+            LaunchedEffect(id, snackbar) {
+                try {
+                    if (
+                        snackbar.showFeedbackAction(message, action) ==
+                            SnackbarResult.ActionPerformed
+                    )
+                        openLatest(id)
+                } finally {
+                    result = null
+                }
+            }
         }
-    }
     val target = model.replyFork ?: return
     if (thread == null || thread.id != target.fork?.threadId) {
         LaunchedEffect(target) { model.closeFork(target) }
@@ -75,13 +88,13 @@ internal fun ConversationForkHost(
         return
     }
     val sending = entry.pending != null
-    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_untitled)
+    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val destination =
         target.projectId?.let { id ->
             ComposerDestination(
                 projects.firstOrNull { it.id == id }?.name
                     ?: stringResource(R.string.chat_project_name),
-                R.drawable.ic_folder,
+                UiR.drawable.okou_ic_folder,
             )
         }
     val forkSnackbar = remember(target.key) { SnackbarHostState() }

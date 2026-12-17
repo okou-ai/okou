@@ -11,6 +11,7 @@
 //! - `provider_event_normalization`: provider semantic arrays before sequencing.
 //! - `claude`: Claude Code tool tracking.
 //! - `claude_input`: Claude stream-json stdin and replay-aware input delivery.
+//! - `claude_live_progress`: Claude Code subagent snapshots for live diagnostics.
 //! - `jsonl_result`: shared terminal result parsing for JSONL CLI backends.
 //! - `termination`: process-group termination FSM.
 //!
@@ -23,9 +24,10 @@
 mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
-pub(crate) mod child_exit_notifier;
+mod child_exit_notifier;
 mod claude;
 mod claude_input;
+mod claude_live_progress;
 mod claude_stream_preview;
 #[doc(hidden)]
 pub mod codex_app_server;
@@ -45,7 +47,7 @@ mod event_delivery_budget_tests;
 mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
-pub(crate) mod line_reader;
+mod line_reader;
 mod live_context;
 mod message_event_delivery;
 mod native_child;
@@ -55,7 +57,7 @@ mod native_stdio;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
-pub(crate) mod process_group;
+mod process_group;
 mod provider_event_normalization;
 mod reasoning_effort;
 mod record_labels;
@@ -84,7 +86,7 @@ use crate::failure_patterns;
 use crate::heartbeat::HeartbeatFailure;
 use crate::http::HttpClient;
 use crate::paths;
-use crate::session_metadata::{SessionHistoryLaunchSource, SessionMetadataStore};
+use crate::session_metadata::SessionMetadataStore;
 use crate::timing;
 use api_contracts::generated::constants::paid_tools::{
     ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
@@ -155,6 +157,9 @@ pub struct CliFailureDiagnostic {
     pub failure_reason: Option<FailureReason>,
     /// Content-free native evidence belonging to the selected Codex error.
     pub codex_failure: Option<guest_contracts::codex_failure::CodexFailureEvidence>,
+    /// Content-free evidence belonging to the selected Antigravity failure.
+    pub antigravity_failure:
+        Option<guest_contracts::antigravity_failure::AntigravityFailureEvidence>,
 }
 
 /// Result returned after the configured CLI process exits.
@@ -165,9 +170,9 @@ pub struct CliFailureDiagnostic {
 pub struct CliExecutionResult {
     /// Terminal outcome code for the configured CLI backend.
     ///
-    /// For Claude Code execution, this is the CLI process exit code. On Unix,
-    /// signal termination is mapped to `128 + signal`, matching shell
-    /// convention, so SIGKILL is reported as `137`.
+    /// For Claude Code, a failed user command maps a clean process exit to
+    /// `1`. Nonzero process exits are preserved, including Unix signals mapped
+    /// to `128 + signal`. The raw exit remains in `cli_observed_exit`.
     ///
     /// For Pi RPC execution, this starts with the mapped CLI process exit code.
     /// A terminal JSONL `Error` result overrides it to `1`, even when the child
@@ -310,7 +315,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     voice: Option<&'a guest_contracts::env::VoiceInput>,
     resume_session_id: Cow<'a, str>,
     append_system_prompt: Cow<'a, str>,
-    native_continuation: Option<&'a guest_contracts::env::NativeContinuation>,
+    continue_session: bool,
     disallowed_tools: Cow<'a, str>,
     use_mock_claude: bool,
     mock_claude_path: Cow<'a, str>,
@@ -325,6 +330,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
+    claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
     reasoning_effort: Option<&'a str>,
@@ -332,10 +338,8 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_execution_deadline: Option<AgentExecutionDeadline>,
     stuck_tool_timeout_secs: u64,
     post_result_cleanup_policy: PostResultCleanupPolicy,
-    session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
-    session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
     pi_launch_config: Cow<'a, str>,
@@ -349,15 +353,6 @@ pub(super) struct CliRuntimeConfig<'a> {
 }
 
 impl<'a> CliRuntimeConfig<'a> {
-    fn enable_native_recovery(&mut self) {
-        if let Some(prompt) = self
-            .native_continuation
-            .and_then(|native| native.recovery_prompt.as_deref())
-        {
-            self.append_system_prompt(prompt);
-        }
-    }
-
     fn append_system_prompt(&mut self, prompt: &str) {
         self.append_system_prompt = Cow::Owned(if self.append_system_prompt.is_empty() {
             prompt.to_owned()
@@ -406,7 +401,7 @@ impl<'a> CliRuntimeConfig<'a> {
             voice: config.voice.as_ref(),
             resume_session_id: Cow::Borrowed(&config.resume_session_id),
             append_system_prompt: Cow::Borrowed(&config.append_system_prompt),
-            native_continuation: config.native_continuation.as_ref(),
+            continue_session: config.continue_session,
             disallowed_tools,
             use_mock_claude: config.use_mock_claude,
             mock_claude_path: Cow::Borrowed(&config.mock_claude_path),
@@ -421,6 +416,12 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
+            claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
+                && config
+                    .feature_flags
+                    .get(claude_live_progress::LIVE_PROGRESS_FEATURE_FLAG)
+                    .copied()
+                    == Some(true),
             codex_fast_mode: matches!(config.framework, env::Framework::Codex)
                 && user_env_value(&config.user_env, CODEX_SERVICE_TIER_CANONICAL_ENV) == "fast",
             codex_ultrafast_mode: matches!(config.framework, env::Framework::Codex)
@@ -435,10 +436,8 @@ impl<'a> CliRuntimeConfig<'a> {
                 config.post_result_total_cap,
                 config.post_result_sigkill_grace,
             ),
-            session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
-            session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
             ),
@@ -458,6 +457,10 @@ impl<'a> CliRuntimeConfig<'a> {
         self.codex_home_dir.as_ref()
     }
 
+    pub(super) fn framework_image_generation_enabled(&self) -> bool {
+        user_env_value(self.user_env, ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR) == "true"
+    }
+
     fn codex_startup_config_overrides(&self) -> Vec<String> {
         let codex_home = self.codex_home();
         let mut overrides = codex_runtime_config::startup_config_overrides(
@@ -470,7 +473,7 @@ impl<'a> CliRuntimeConfig<'a> {
         overrides.extend(CODEX_FIXED_STARTUP_CONFIGS.map(str::to_string));
         overrides.push(format!(
             "features.image_generation={}",
-            user_env_value(self.user_env, ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR) == "true"
+            self.framework_image_generation_enabled()
         ));
         if self.codex_fast_mode {
             overrides.extend(CODEX_FAST_MODE_STARTUP_CONFIGS.map(str::to_string));
@@ -578,8 +581,12 @@ fn write_claude_append_system_prompt_file(
     Ok(())
 }
 
-fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 5] {
+fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 6] {
     [
+        (
+            "OKOU_PI_CONTINUE".into(),
+            runtime.continue_session.to_string(),
+        ),
         (
             guest_contracts::env::RUN_ID_ENV.to_string(),
             runtime.run_id.to_string(),
@@ -646,7 +653,7 @@ struct CliEventIngestor<'a> {
     api_start_time: String,
     last_read_event_at: Option<Instant>,
     first_event_seen: bool,
-    session_metadata_capture: events::SessionMetadataCapture,
+    session_metadata: SessionMetadataStore,
     failure_diagnostic: Option<CliFailureDiagnostic>,
     startup: CliStartupTiming<'a>,
 }
@@ -664,11 +671,7 @@ impl<'a> CliEventIngestor<'a> {
             api_start_time: runtime.api_start_time.to_string(),
             last_read_event_at: None,
             first_event_seen: false,
-            session_metadata_capture: events::SessionMetadataCapture::new(
-                runtime.session_history_launch_source.clone(),
-                session_metadata,
-                runtime.session_id_file.as_ref(),
-            ),
+            session_metadata,
             failure_diagnostic: None,
             startup,
         }
@@ -708,7 +711,7 @@ impl<'a> CliEventIngestor<'a> {
             timing::record_e2e_from_api_start("api_to_cli_init", &self.api_start_time);
             self.first_event_seen = true;
         }
-        self.session_metadata_capture.capture_event(event);
+        events::capture_session(&self.session_metadata, framework, event);
 
         if matches!(framework, env::Framework::Codex)
             && let Some(diagnostic) = events::codex_failure_diagnostic(event)
@@ -718,6 +721,7 @@ impl<'a> CliEventIngestor<'a> {
                 source: FailureDetailSource::CodexJsonl,
                 failure_reason: diagnostic.failure_reason,
                 codex_failure: diagnostic.evidence,
+                antigravity_failure: None,
             };
             log_warn!(
                 LOG_TAG,
@@ -939,46 +943,22 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     {
         runtime.append_system_prompt(&recall);
     }
-    if let Some(native) = runtime.native_continuation {
-        if native.session_id.is_some() != native.generation_run_id.is_some() {
-            return Err(AgentError::Execution(
-                "native continuation provenance is incomplete".into(),
-            ));
-        }
-        let requested = native.session_id.clone();
-        let framework = runtime.framework;
-        let pi_session_id = runtime.pi_session_id.to_string();
-        let claude_dir = runtime.claude_config_dir.to_string();
-        let codex_home = runtime.codex_home_dir.to_string();
-        let home_dir = runtime.home_dir.to_string();
-        let retained = tokio::task::spawn_blocking(move || {
-            let Some(id) = requested else { return Ok(None) };
-            if framework == env::Framework::Pi && id != pi_session_id {
-                return Ok(None);
-            }
-            crate::native_continuation::retained_session_is_usable(
-                framework,
-                &id,
-                &claude_dir,
-                &codex_home,
-                &home_dir,
-            )
-            .map(|usable| usable.then_some(id))
-        })
-        .await
-        .map_err(|error| {
-            AgentError::Execution(format!("native continuation preparation failed: {error}"))
-        })??;
-        let resumed = retained.is_some();
-        runtime.resume_session_id = Cow::Owned(retained.unwrap_or_default());
-        if !resumed {
-            if framework == env::Framework::Pi {
-                crate::native_continuation::prepare_fresh_pi_session(
-                    runtime.pi_session_id.as_ref(),
-                    runtime.run_id.as_ref(),
-                )?;
-            }
-            runtime.enable_native_recovery();
+    #[cfg(target_os = "linux")]
+    if matches!(
+        runtime.framework,
+        env::Framework::Codex | env::Framework::ClaudeCode
+    ) && let Some(memory) = config
+        .artifacts
+        .iter()
+        .find(|entry| entry.name == guest_contracts::storage_manifest::MEMORY_STORAGE_NAME)
+    {
+        let root = Path::new(&memory.mount_path);
+        crate::nofollow_fs::Dir::open_absolute(root)?;
+        if runtime.framework == env::Framework::Codex {
+            let home =
+                crate::nofollow_fs::Dir::open_absolute(Path::new(runtime.home_dir.as_ref()))?;
+            let codex = home.create_child_dir(".codex".as_ref())?;
+            codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
@@ -1077,10 +1057,20 @@ async fn execute_cli_inner(
     }
     let mut child_env_values = child_env::values_for_runtime(runtime);
     match runtime.framework {
-        env::Framework::ClaudeCode => child_env_values.push((
-            "CLAUDE_CONFIG_DIR".to_string(),
-            runtime.claude_config_dir.to_string(),
-        )),
+        env::Framework::ClaudeCode => {
+            child_env_values.push((
+                "CLAUDE_CONFIG_DIR".to_string(),
+                runtime.claude_config_dir.to_string(),
+            ));
+            // Print mode loads no todo tool. TodoWrite sends the whole list on
+            // every call, which the live plan replaces as a single snapshot.
+            if runtime.claude_todo_list {
+                child_env_values.extend([
+                    ("CLAUDE_CODE_ENABLE_TODO_TOOLS".to_string(), "1".to_string()),
+                    ("CLAUDE_CODE_ENABLE_TASKS".to_string(), "0".to_string()),
+                ]);
+            }
+        }
         env::Framework::Pi => {
             child_env_values.extend(pi_child_env_values(runtime));
         }
@@ -1088,10 +1078,10 @@ async fn execute_cli_inner(
     }
     // Suppress Claude CLI features that are unnecessary or harmful in a
     // sandbox: startup network calls (statsig, Datadog, Segment, GCS update
-    // check, GitHub) add ~2s latency, background tasks can keep a one-shot run
-    // alive after its final result, telemetry has no receiver, and the CLI
+    // check, GitHub) add ~2s latency, telemetry has no receiver, and the CLI
     // version is baked into the rootfs image.
     child_env_values.extend([
+        // Run cleanup can interrupt background work after the parent replies.
         (
             "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS".to_string(),
             "1".to_string(),
@@ -1209,6 +1199,7 @@ async fn execute_cli_inner(
     let mut pi_rpc_projection = pi_execution.then(|| {
         let projection =
             pi_rpc::PiRpcProjection::new(runtime.run_id.as_ref(), runtime.pi_session_id.as_ref())
+                .with_session_metadata(session_metadata.clone())
                 .with_active_input(active_input_controller.clone());
         match pi_session_output {
             Some(output) => projection.with_session_output(output),
@@ -1552,8 +1543,12 @@ async fn execute_cli_inner(
                                     runtime,
                                     workload_containment,
                                     &["publish-context", runtime.claude_config_dir.as_ref(), id, "--claude"],
-                                    Stdio::null(),
-                                );
+                                    Stdio::piped(),
+                                )
+                                .and_then(claude_live_progress::ClaudeLiveProgress::new);
+                            }
+                            if let Some(progress) = claude_publisher.as_mut() {
+                                progress.observe(&event);
                             }
                             if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {
@@ -1651,6 +1646,7 @@ async fn execute_cli_inner(
                                             .flatten()
                                             .and_then(|reason| serde_json::from_value(reason.clone()).ok()),
                                         codex_failure: None,
+                                        antigravity_failure: None,
                                     };
                                     log_warn!(
                                         LOG_TAG,
@@ -1946,7 +1942,6 @@ async fn execute_cli_inner(
             }
         }
     };
-
     drop(pi_rpc_response_tx);
     drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();
@@ -2083,8 +2078,9 @@ async fn execute_cli_inner(
         );
     }
     let (mut exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
-    if pi_execution && jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error)
-    {
+    let result_failed =
+        jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error);
+    if pi_execution && result_failed {
         exit_code = 1;
     }
 
@@ -2124,6 +2120,11 @@ async fn execute_cli_inner(
         return Err(err);
     }
 
+    // A successful task notification can make Claude exit zero after a
+    // failed user command. Keep the observed process exit in diagnostics.
+    if exit_code == 0 && result_failed && control_error.is_none() {
+        exit_code = 1;
+    }
     Ok(CliExecutionResult {
         exit_code,
         cli_observed_exit,

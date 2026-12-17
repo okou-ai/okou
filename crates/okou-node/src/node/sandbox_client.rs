@@ -1,16 +1,119 @@
 //! A CLI client owns one control socket. Every connection to its private
 //! listener is a distinct Yamux stream, including the first (control) stream.
-use super::{frame::write_json, link_relay, link_ws, session::MAX_STREAMS};
+use std::str::FromStr;
+use std::time::Duration;
+
+use iroh::EndpointId;
+
+use super::{
+    frame::write_json,
+    iroh::{
+        TUNNEL_V3_ALPN,
+        endpoint::{
+            IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
+            wait_relay_online,
+        },
+        identity::IrohIdentity,
+        stream::IrohBiStream,
+    },
+    link_relay, link_ws,
+    mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
+    session::MAX_STREAMS,
+};
 use crate::config::validate_wss_or_loopback;
-use std::{future::poll_fn, time::Duration};
 use tokio::{
     io::{AsyncReadExt, DuplexStream},
     net::{UnixListener, UnixStream},
     task::JoinSet,
-    time::timeout,
 };
-use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
-use yamux::{Config, Connection, Mode};
+
+pub(super) struct DialV3Target {
+    pub endpoint_id: String,
+    pub relay_urls: Vec<String>,
+    pub relay_token: Option<String>,
+    pub direct_addrs: Vec<String>,
+}
+
+/// Dials a target node over native `iroh` QUIC (Okou Tunnel v3) and maps every
+/// accepted connection on the private `streams.sock` directly to a native QUIC
+/// bidirectional stream (zero Yamux, zero WebRTC).
+pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Result<(), String> {
+    let target_id = EndpointId::from_str(&target.endpoint_id)
+        .map_err(|err| format!("Invalid target endpoint ID '{}': {err}", target.endpoint_id))?;
+    let identity = IrohIdentity::ephemeral();
+    let endpoint = build_endpoint(
+        &identity,
+        &IrohEndpointConfig {
+            relay_urls: target.relay_urls.clone(),
+            relay_auth_token: target.relay_token.clone(),
+            relay_only: false,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await?;
+
+    if !target.relay_urls.is_empty() {
+        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
+    }
+
+    let addr = build_endpoint_addr(target_id, &target.relay_urls, &target.direct_addrs)?;
+    let conn = tokio::select! {
+        _ = control.read_u8() => {
+            let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
+            return Ok(());
+        }
+        res = tokio::time::timeout(Duration::from_secs(15), endpoint.connect(addr, TUNNEL_V3_ALPN)) => {
+            match res {
+                Ok(Ok(conn)) => conn,
+                Ok(Err(err)) => {
+                    let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
+                    return Err(format!("Failed dialing iroh v3 endpoint: {err}"));
+                }
+                Err(_) => {
+                    let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;
+                    return Err("Timed out dialing iroh v3 endpoint".into());
+                }
+            }
+        }
+    };
+
+    let dir = tempfile::tempdir().map_err(|_| "Cannot create stream directory")?;
+    let path = dir.path().join("streams.sock");
+    let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind stream socket")?;
+    let path_info = describe_connection_path(&conn);
+    write_json(
+        &mut control,
+        &serde_json::json!({
+            "path": path,
+            "transportPath": path_info.transport_path,
+            "remoteAddr": path_info.remote_addr,
+        }),
+    )
+    .await
+    .map_err(|_| "Client closed")?;
+
+    let mut streams = JoinSet::new();
+    loop {
+        tokio::select! {
+            _ = control.read_u8() => break,
+            Some(_) = streams.join_next() => {},
+            _ = conn.closed() => break,
+            result = listener.accept(), if streams.len() <= MAX_STREAMS => {
+                let Ok((mut socket, _)) = result else { break; };
+                let Ok((send, recv)) = conn.open_bi().await else { break; };
+                let mut remote = IrohBiStream::new(send, recv);
+                streams.spawn(async move {
+                    let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
+                });
+            }
+        }
+    }
+    streams.shutdown().await;
+    conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
+    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    Ok(())
+}
 
 pub(super) async fn dial(mut control: UnixStream, relay: &str) -> Result<(), String> {
     let url = validate_wss_or_loopback(relay)?;
@@ -30,27 +133,96 @@ pub(super) async fn dial(mut control: UnixStream, relay: &str) -> Result<(), Str
     write_json(&mut control, &serde_json::json!({"path":path}))
         .await
         .map_err(|_| "Client closed")?;
-    link_ws::pump(ws, true, |io| multiplex(io, control, listener)).await;
+    link_ws::pump(ws, |io| multiplex(io, control, listener)).await;
     Ok(())
 }
 
 async fn multiplex(io: DuplexStream, mut control: UnixStream, listener: UnixListener) -> String {
-    let mut config = Config::default();
-    config.set_max_num_streams(MAX_STREAMS + 1);
-    let mut connection = Connection::new(io.compat(), config, Mode::Client);
+    let mux = MuxClient::new(io, MAX_STREAMS + 1);
     let mut streams = JoinSet::new();
     loop {
         tokio::select! {
             _=control.read_u8()=>return "Client closed".into(),
             Some(_)=streams.join_next()=>{},
-            _=poll_fn(|cx|connection.poll_next_inbound(cx))=>return "Relay closed".into(),
+            _=mux.closed()=>return "Relay closed".into(),
             result=listener.accept(),if streams.len()<=MAX_STREAMS=>{
                 let Ok((mut socket,_))=result else {return "Client listener closed".into();};
-                let Ok(Ok(stream))=timeout(Duration::from_secs(10),poll_fn(|cx|connection.poll_new_outbound(cx))).await else {return "Cannot open stream".into();};
+                let mut stream = match mux.open_stream(OPEN_STREAM_TIMEOUT).await {
+                    Ok(stream) => stream,
+                    Err(MuxError::Closed) => return "Relay closed".into(),
+                    Err(MuxError::TooManyStreams | MuxError::TimedOut) => {
+                        return "Cannot open stream".into();
+                    }
+                };
                 streams.spawn(async move {
-                    tokio::io::copy_bidirectional(&mut socket,&mut stream.compat()).await
+                    tokio::io::copy_bidirectional(&mut socket,&mut stream).await
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{future::poll_fn, time::Duration};
+    use tokio::{io::AsyncWriteExt, sync::oneshot};
+    use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
+    use yamux::{Config, Connection, Mode};
+
+    #[tokio::test]
+    async fn multiplex_forwards_streams_and_reports_relay_close_promptly() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock_path = dir.path().join("streams.sock");
+        let listener = UnixListener::bind(&sock_path).unwrap();
+        let (control_server, _control_client) = UnixStream::pair().unwrap();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let (close_server_tx, mut close_server_rx) = oneshot::channel::<()>();
+
+        let mux_task = tokio::spawn(multiplex(client_io, control_server, listener));
+
+        let server_task = tokio::spawn(async move {
+            let mut config = Config::default();
+            config.set_max_num_streams(MAX_STREAMS + 1);
+            let mut conn = Connection::new(server_io.compat(), config, Mode::Server);
+            let mut echo_tasks = JoinSet::new();
+            loop {
+                tokio::select! {
+                    _ = &mut close_server_rx => break,
+                    Some(_) = echo_tasks.join_next() => {}
+                    next = poll_fn(|cx| conn.poll_next_inbound(cx)) => {
+                        let Some(Ok(stream)) = next else { break };
+                        let mut stream = stream.compat();
+                        echo_tasks.spawn(async move {
+                            let mut buf = [0u8; 4];
+                            if stream.read_exact(&mut buf).await.is_ok() {
+                                let _ = stream.write_all(&buf).await;
+                                let _ = stream.shutdown().await;
+                            }
+                        });
+                    }
+                }
+            }
+        });
+
+        for payload in [b"one!", b"two!"] {
+            let mut local = UnixStream::connect(&sock_path).await.unwrap();
+            local.write_all(payload).await.unwrap();
+            let mut reply = [0u8; 4];
+            tokio::time::timeout(Duration::from_secs(2), local.read_exact(&mut reply))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(&reply, payload);
+        }
+
+        // Server exits and drops its Yamux connection; multiplex must return "Relay closed".
+        let _ = close_server_tx.send(());
+        server_task.await.unwrap();
+        let reason = tokio::time::timeout(Duration::from_secs(2), mux_task)
+            .await
+            .expect("multiplex should exit promptly when relay disconnects")
+            .unwrap();
+        assert_eq!(reason, "Relay closed");
     }
 }

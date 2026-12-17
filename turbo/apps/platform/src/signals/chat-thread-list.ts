@@ -3,7 +3,11 @@ import { activeRoute$ } from "./active-route.ts";
 import { chatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { chatThreadFilter$ } from "./okou-page/chat-thread-filter.ts";
 import { eventDrivenChatThreads$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { deletedProjectIds$, projects$ } from "./projects/projects.ts";
+import {
+  deletedProjectIds$,
+  projects$,
+  unarchivedProjects$,
+} from "./projects/projects.ts";
 import { expandedProjectIds$ } from "./projects/project-expansion.ts";
 import { computed, type Computed } from "ccstate";
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
@@ -32,7 +36,6 @@ export interface ChatThreadListSignals {
   readonly threads$: Computed<Promise<EventDrivenChatThread[]>>;
   /** Listed chats inside Projects, including the ones a fold hides. */
   readonly projectThreads$: Computed<Promise<readonly EventDrivenChatThread[]>>;
-  readonly threadIds$: Computed<Promise<readonly string[]>>;
   readonly rows$: Computed<Promise<readonly ChatThreadListRow[]>>;
   readonly navigation$: Computed<Promise<ChatThreadNavigationList>>;
   readonly count$: Computed<Promise<number>>;
@@ -108,15 +111,13 @@ function createChatThreadListView({
       projectIdsWithHiddenArchivedThreads,
       threadIds,
     ] = await Promise.all([
-      get(projects$),
+      get(includeArchivedProjects ? projects$ : unarchivedProjects$),
       get(projectThreads$),
       get(projectIdsWithHiddenArchivedThreads$),
       get(threadIds$),
     ]);
     return buildChatThreadListRows({
-      projects: projects.filter((project) => {
-        return includeArchivedProjects || !project.archived;
-      }),
+      projects,
       expandedProjectIds,
       projectThreads,
       projectIdsWithHiddenArchivedThreads,
@@ -145,7 +146,6 @@ function createChatThreadListView({
   return {
     threads$,
     projectThreads$,
-    threadIds$,
     rows$,
     navigation$,
     count$: computed(async (get): Promise<number> => {

@@ -1,5 +1,7 @@
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import {
   customConnectorAccount,
   mcpCustomConnector,
@@ -146,6 +148,59 @@ test("chat-composer-connector-overview-003 targeted connector notifications upda
   await waitFor(() => {
     expect(queryFastControl("button", /^Probe 1\b/)).toBeNull();
     expect(queryFastControl("button", /^Probe 2\b/)).toBeVisible();
+  });
+});
+
+test("a custom account notice adds the connector to the open chat menu and removes it after disconnect", async () => {
+  const [first] = twoProbeConnectors();
+  const target = {
+    kind: "custom",
+    customConnectorId: ACME_CONNECTOR_ID,
+  } as const;
+  const entry = chatConnectorOverviewFixture({
+    target,
+    label: "Remote account",
+    accounts: [
+      connectorAccount({
+        target,
+        id: crypto.randomUUID(),
+        displayName: "Work",
+        isDefault: true,
+      }),
+    ],
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [first]);
+    },
+  );
+  let connected = true;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ query, respond }) => {
+      return respond(
+        200,
+        connected &&
+          query.kind === "custom" &&
+          query.customConnectorId === ACME_CONNECTOR_ID
+          ? [entry]
+          : [],
+      );
+    },
+  );
+  await openChatMenu(context);
+  await findFastControl("button", /^Probe 1\b/);
+  const change = { customConnectorId: ACME_CONNECTOR_ID };
+  context.mocks.ably.trigger("connector:changed", change);
+  await expect(
+    findFastControl("button", /Remote account$/),
+  ).resolves.toBeInTheDocument();
+  connected = false;
+  context.mocks.ably.trigger("connector:changed", change);
+  await waitFor(() => {
+    expect(queryFastControl("button", /Remote account$/)).toBeNull();
+    expect(queryFastControl("button", /^Probe 1\b/)).toBeInTheDocument();
   });
 });
 
@@ -463,20 +518,31 @@ test("chat-composer-connector-status-003 The saved custom search account remains
 });
 test("chat-composer-connector-status-004 Saving a credential changes the status on a fresh directory visit", async () => {
   directoryData(false);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  const verification = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(() => {
+    return verification.promise;
+  });
   await directory();
   await customTab();
   const card = await acme();
   expect(card).toHaveTextContent("No accounts");
   click(card);
-  await fill(await screen.findByLabelText("Secret"), "local-search-token");
+  const secret = await screen.findByLabelText("Secret");
+  await fill(secret, "local-search-token");
   click(await findFastControl("button", "Save"));
+  await waitFor(() => {
+    expect(secret).not.toBeVisible();
+  });
+  verification.resolve();
   const trigger = await findFastControl("button", "Connectors");
   click(trigger);
   click(await findFastControl("button", "Add connectors"));
   await customTab();
   const refreshed = await acme();
   expect(refreshed).toHaveTextContent("Connected");
-  expect(refreshed).not.toHaveTextContent("No accounts");
 });
 test("chat-composer-connector-status-005 Waiting for account inventory withholds the ordinary custom card", async () => {
   directoryData(false);

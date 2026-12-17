@@ -132,8 +132,11 @@ fn controlled_agent_spawn_failure_returns_start_failed_and_releases_registration
             env: &[],
             sudo: false,
             label: "controlled-agent-start-failure",
-            stdout: ExecOutputPolicy::Discard,
-            stderr: ExecOutputPolicy::Capture { limit_bytes: 1024 },
+            stdout: ExecOutputPolicy::Stream {
+                limit_bytes: 1024,
+                chunk_limit_bytes: 1024,
+            },
+            stderr: ExecOutputPolicy::Discard,
             expected_exit_codes: &[],
             control: ExecControlPolicy::Enabled {
                 control_nonce,
@@ -152,13 +155,7 @@ fn controlled_agent_spawn_failure_returns_start_failed_and_releases_registration
         result.diagnostic,
         "Failed to execute controlled Agent: agent bootstrap failed: guest-agent is missing"
     );
-    assert_eq!(
-        result.stderr,
-        ExecCapturedOutput::Captured {
-            bytes: b"",
-            truncated: false,
-        }
-    );
+    assert_eq!(result.stderr, ExecCapturedOutput::Discarded);
     assert!(!result.diagnostic.contains(agent_path.as_str()));
 
     send_exec_control(
@@ -303,7 +300,7 @@ sleep 60
                 stream_limit_bytes: 1024,
                 chunk_limit_bytes,
             },
-            stderr: ExecOutputPolicy::Capture { limit_bytes: 1024 },
+            stderr: ExecOutputPolicy::Discard,
             expected_exit_codes: &[],
             control: ExecControlPolicy::Enabled {
                 control_nonce,
@@ -353,6 +350,7 @@ sleep 60
     assert_eq!(result.termination, ExecTermination::Cancelled);
     assert_eq!(result.stdout, Some(endpoint.into_bytes()));
     assert!(!result.stdout_truncated);
+    assert_eq!(result.stderr, None);
     wait_for_pid_exit(pid, "supervised exec bootstrap sink cleanup");
     child_guard.disarm();
 

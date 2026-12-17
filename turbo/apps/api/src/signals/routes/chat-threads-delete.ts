@@ -11,7 +11,7 @@ import {
   publishChatIndicatorsChangedSafely,
   publishThreadListChanged,
 } from "../external/realtime";
-import { notFound } from "../../lib/error";
+import { notFound, badRequestMessage } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { deleteChatThread$ } from "../services/chat-thread.service";
 import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
@@ -49,6 +49,9 @@ const deleteAndCleanUp$ = command(
     );
     signal.throwIfAborted();
 
+    if (result === "conflict") {
+      return badRequestMessage("Thread event ID is already in use");
+    }
     if (!result.deleted) {
       return chatThreadNotFound();
     }
@@ -87,11 +90,7 @@ const deleteAndCleanUp$ = command(
     );
     await set(reconcileBrowsers$, args, signal);
     signal.throwIfAborted();
-    await set(
-      cleanupBrowserScreenshots$,
-      { limit: 20, chatThreadId: args.threadId },
-      signal,
-    );
+    await set(cleanupBrowserScreenshots$, args.threadId, signal);
 
     await publishThreadListChanged({ userId: args.userId, orgId: args.orgId });
     signal.throwIfAborted();

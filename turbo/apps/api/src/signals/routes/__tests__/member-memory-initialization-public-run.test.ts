@@ -82,11 +82,7 @@ async function emptyMemory(owner: Owner, prompt: string) {
     {
       runId: started.run.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: "memory-reader-" + started.run.runId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     started.headers,
     [200],

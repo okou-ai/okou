@@ -355,7 +355,6 @@ export const runOnboardingRequest$ = command(
         input: prompt,
         editorDocument: null,
         restoredUserMessage: null,
-        generationTemplate: undefined,
         attachments,
         voiceClipIds: [],
       });
@@ -447,7 +446,6 @@ export const sendOnboardingPrefillRequest$ = command(
         draft,
         preserveWorkspaceDraft: true,
         modelSelection: promptModelSelectionFromParam(model),
-        generationTemplate: undefined,
         routeSearchParams: new URLSearchParams(),
       },
       get(rootSignal$),

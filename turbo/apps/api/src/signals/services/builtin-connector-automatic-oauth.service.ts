@@ -26,7 +26,10 @@ import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import { secrets } from "@okouai/db/schema/secret";
 import { command } from "ccstate";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
+  array,
   boolean,
   literal,
   object,
@@ -66,8 +69,8 @@ import {
   type ConnectorRuntimeMethod,
   type ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
@@ -212,7 +215,7 @@ const currentBuiltinAutomaticContract$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     const snapshot = connectorRuntimeSlugSelectionFromRows(
       plan.selection,
@@ -309,6 +312,61 @@ async function encryptAutomaticTokens(
     signal.throwIfAborted();
   }
   return encrypted;
+}
+
+const publishAutomaticConnectionSignals$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly connectorSlug: string;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await Promise.all([
+      publishUserSignal([args.userId], "connector:changed", {
+        connectorSlug: args.connectorSlug,
+      }),
+      set(
+        publishConnectorRuntimeSyncWakeups$,
+        {
+          scope: { orgId: args.orgId, userId: args.userId },
+          targets: [{ kind: "builtin", connectorSlug: args.connectorSlug }],
+        },
+        signal,
+      ),
+    ]);
+    signal.throwIfAborted();
+  },
+);
+
+const automaticTokenSecretListDecoder = zodDriverValueDecoder(
+  array(object({ name: string(), encryptedValue: string() })),
+);
+
+function automaticBindingFromJoinRow(
+  binding: typeof builtinConnectorAccountOauthBindings.$inferSelect | null,
+  storedRegistration:
+    typeof builtinConnectorDcrRegistrations.$inferSelect | null,
+): BuiltinAutomaticOAuthBinding | null {
+  if (!binding) {
+    return null;
+  }
+  if (binding.registrationMethod === "cimd") {
+    return { ...binding, registrationMethod: "cimd", dcrRegistration: null };
+  }
+  if (binding.dcrRegistrationId === null || !storedRegistration) {
+    return null;
+  }
+  return {
+    ...binding,
+    registrationMethod: "dcr",
+    dcrRegistration: {
+      ...storedRegistration,
+      hasClientSecret: storedRegistration.encryptedClientSecret !== null,
+    },
+  };
 }
 
 const prepareBuiltinAutomaticAuthorization$ = command(
@@ -473,21 +531,15 @@ export const startBuiltinConnectorAutomatic$ = command(
       if (connected) {
         // Both notifications belong to the committed account, even if the
         // runtime wakeup observes cancellation or later authorization fails.
-        await Promise.all([
-          publishUserSignal([args.userId], "connector:changed", {
+        await set(
+          publishAutomaticConnectionSignals$,
+          {
+            orgId: args.orgId,
+            userId: args.userId,
             connectorSlug: contract.connectorSlug,
-          }),
-          set(
-            publishConnectorRuntimeSyncWakeups$,
-            {
-              scope: { orgId: args.orgId, userId: args.userId },
-              targets: [
-                { kind: "builtin", connectorSlug: contract.connectorSlug },
-              ],
-            },
-            signal,
-          ),
-        ]);
+          },
+          signal,
+        );
       }
       signal.throwIfAborted();
       return connected
@@ -541,18 +593,7 @@ async function prepareAutomaticCallbackPublication(
   signal: AbortSignal,
 ): Promise<AutomaticConnectionPublication> {
   const { stored, context, contract, token } = args;
-  const credentials = [];
-  for (const key of ["accessToken", "refreshToken", "idToken"] as const) {
-    const name = tokenStorageName(contract, key);
-    const value = token[key];
-    if (name && value) {
-      credentials.push({
-        name,
-        encryptedValue: await encryptStoredSecretValue(value),
-      });
-      signal.throwIfAborted();
-    }
-  }
+  const credentials = await encryptAutomaticTokens({ contract, token }, signal);
   return {
     orgId: stored.orgId,
     userId: stored.userId,
@@ -654,20 +695,15 @@ const finishAutomaticOAuth$ = command(
     if (!published) {
       return { kind: "error", reason: "invalid-account" } as const;
     }
-    await Promise.all([
-      publishUserSignal([stored.userId], "connector:changed", {
+    await set(
+      publishAutomaticConnectionSignals$,
+      {
+        orgId: stored.orgId,
+        userId: stored.userId,
         connectorSlug: stored.connectorSlug,
-      }),
-      set(
-        publishConnectorRuntimeSyncWakeups$,
-        {
-          scope: { orgId: stored.orgId, userId: stored.userId },
-          targets: [{ kind: "builtin", connectorSlug: stored.connectorSlug }],
-        },
-        signal,
-      ),
-    ]);
-    signal.throwIfAborted();
+      },
+      signal,
+    );
     return {
       kind: "connected",
       connectorSlug: stored.connectorSlug,
@@ -698,7 +734,6 @@ export const completeBuiltinConnectorAutomatic$ = command(
       readonly state: string;
       readonly code?: string;
       readonly error?: string;
-      readonly errorDescription?: string;
       readonly issuer?: string;
       readonly redirectUri: string;
     },
@@ -816,79 +851,6 @@ export const completeBuiltinConnectorAutomatic$ = command(
       };
     }
     return { ...operation.value, nativeAppReturn };
-  },
-);
-
-const readBuiltinConnectorAutomaticOAuthBinding$ = command(
-  async (
-    { set },
-    connectorId: string,
-    signal: AbortSignal,
-  ): Promise<BuiltinAutomaticOAuthBinding | null> => {
-    const db = set(writeDb$);
-    const [row] = await db
-      .select({
-        binding: builtinConnectorAccountOauthBindings,
-      })
-      .from(builtinConnectorAccountOauthBindings)
-      .innerJoin(
-        connectors,
-        and(
-          eq(
-            connectors.id,
-            builtinConnectorAccountOauthBindings.connectorAccountId,
-          ),
-          eq(
-            connectors.connectorSlug,
-            builtinConnectorAccountOauthBindings.connectorSlug,
-          ),
-          eq(connectors.orgId, builtinConnectorAccountOauthBindings.orgId),
-          eq(connectors.userId, builtinConnectorAccountOauthBindings.userId),
-        ),
-      )
-      .where(eq(connectors.id, connectorId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!row) {
-      return null;
-    }
-    const binding = row.binding;
-    if (binding.registrationMethod === "cimd") {
-      return { ...binding, registrationMethod: "cimd", dcrRegistration: null };
-    }
-    if (binding.dcrRegistrationId === null) {
-      return null;
-    }
-    const [storedRegistration] = await db
-      .select()
-      .from(builtinConnectorDcrRegistrations)
-      .where(
-        and(
-          eq(builtinConnectorDcrRegistrations.id, binding.dcrRegistrationId),
-          eq(builtinConnectorDcrRegistrations.orgId, binding.orgId),
-          eq(
-            builtinConnectorDcrRegistrations.connectorSlug,
-            binding.connectorSlug,
-          ),
-          eq(builtinConnectorDcrRegistrations.authMethod, binding.authMethod),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    const registration = storedRegistration
-      ? {
-          ...storedRegistration,
-          hasClientSecret: storedRegistration.encryptedClientSecret !== null,
-        }
-      : null;
-    if (!registration) {
-      return null;
-    }
-    return {
-      ...binding,
-      registrationMethod: "dcr",
-      dcrRegistration: registration,
-    };
   },
 );
 
@@ -1128,53 +1090,71 @@ function accessTokenRemainsValid(
   );
 }
 
-const acceptedCredentialContract$ = command(
+const loadAutomaticMcpCredentialRow$ = command(
   async (
     { set },
     args: ResolveAutomaticCredentialArgs,
     signal: AbortSignal,
-  ): Promise<{
-    readonly contract: BuiltinAutomaticContract;
-    readonly accessName: string;
-  } | null> => {
+  ) => {
     const db = set(writeDb$);
-    const plan = connectorRuntimeSlugSelectionReadPlan({
-      connectorSlugs: [args.connectorSlug],
-    });
-    const rows = await db
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
-    signal.throwIfAborted();
-    const snapshot = connectorRuntimeSlugSelectionFromRows(
-      plan.selection,
-      rows,
-    );
-    const contract = currentContractFromSnapshot(
-      snapshot,
-      args.connectorSlug,
-      args.authMethodId,
-    );
-    const accessName = contract && tokenStorageName(contract, "accessToken");
-    signal.throwIfAborted();
-    if (!contract || !accessName) {
-      return null;
-    }
-    return { contract, accessName };
-  },
-);
-
-export const resolveBuiltinConnectorAutomaticMcpCredential = command(
-  async (
-    { set },
-    args: ResolveAutomaticCredentialArgs,
-    signal: AbortSignal,
-  ): Promise<CredentialResult> => {
-    const db = set(writeDb$);
-    const [account] = await db
-      .select()
+    const tokenSubquery = new QueryBuilder()
+      .select({
+        tokens: sql`jsonb_agg(jsonb_build_object('name', ${secrets.name}, 'encryptedValue', ${secrets.encryptedValue}))`,
+      })
+      .from(secrets)
+      .where(
+        and(
+          eq(secrets.connectorId, connectors.id),
+          eq(secrets.orgId, connectors.orgId),
+          eq(secrets.userId, connectors.userId),
+        ),
+      );
+    const [row] = await db
+      .select({
+        account: connectors,
+        binding: builtinConnectorAccountOauthBindings,
+        dcrRegistration: builtinConnectorDcrRegistrations,
+        tokens: sql`COALESCE((${tokenSubquery}), '[]'::jsonb)`.mapWith(
+          automaticTokenSecretListDecoder,
+        ),
+      })
       .from(connectors)
+      .leftJoin(
+        builtinConnectorAccountOauthBindings,
+        and(
+          eq(
+            builtinConnectorAccountOauthBindings.connectorAccountId,
+            connectors.id,
+          ),
+          eq(
+            builtinConnectorAccountOauthBindings.connectorSlug,
+            connectors.connectorSlug,
+          ),
+          eq(builtinConnectorAccountOauthBindings.orgId, connectors.orgId),
+          eq(builtinConnectorAccountOauthBindings.userId, connectors.userId),
+        ),
+      )
+      .leftJoin(
+        builtinConnectorDcrRegistrations,
+        and(
+          eq(
+            builtinConnectorDcrRegistrations.id,
+            builtinConnectorAccountOauthBindings.dcrRegistrationId,
+          ),
+          eq(
+            builtinConnectorDcrRegistrations.orgId,
+            builtinConnectorAccountOauthBindings.orgId,
+          ),
+          eq(
+            builtinConnectorDcrRegistrations.connectorSlug,
+            builtinConnectorAccountOauthBindings.connectorSlug,
+          ),
+          eq(
+            builtinConnectorDcrRegistrations.authMethod,
+            builtinConnectorAccountOauthBindings.authMethod,
+          ),
+        ),
+      )
       .where(
         and(
           eq(connectors.id, args.connectorId),
@@ -1186,27 +1166,42 @@ export const resolveBuiltinConnectorAutomaticMcpCredential = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!account) {
+    return row ?? null;
+  },
+);
+
+export const resolveBuiltinConnectorAutomaticMcpCredential = command(
+  async (
+    { set },
+    args: ResolveAutomaticCredentialArgs,
+    signal: AbortSignal,
+  ): Promise<CredentialResult> => {
+    const db = set(writeDb$);
+    const row = await set(loadAutomaticMcpCredentialRow$, args, signal);
+    if (!row) {
       return { kind: "unavailable", reason: "reconnect" };
     }
+    const { account } = row;
     // A public MCP has no credential contract to validate or refresh.
     if (account.automaticAuthType === "none") {
       return { kind: "none" };
     }
-    const accepted = await set(acceptedCredentialContract$, args, signal);
-    if (!accepted) {
+    const contract = await set(
+      currentBuiltinAutomaticContract$,
+      { connectorSlug: args.connectorSlug, authMethodId: args.authMethodId },
+      signal,
+    );
+    const accessName = contract && tokenStorageName(contract, "accessToken");
+    if (!contract || !accessName) {
       return { kind: "unavailable", reason: "stale-contract" };
     }
-    const { contract, accessName } = accepted;
     if (account.automaticAuthType !== "oauth" || account.needsReconnect) {
       return { kind: "unavailable", reason: "reconnect" };
     }
-    const binding = await set(
-      readBuiltinConnectorAutomaticOAuthBinding$,
-      account.id,
-      signal,
+    const binding = automaticBindingFromJoinRow(
+      row.binding,
+      row.dcrRegistration,
     );
-    signal.throwIfAborted();
     if (!binding) {
       return await set(markReconnect$, account.id, signal);
     }
@@ -1224,21 +1219,10 @@ export const resolveBuiltinConnectorAutomaticMcpCredential = command(
       signal.throwIfAborted();
       return { kind: "unavailable", reason: "reconnect" };
     }
-    const tokenRows = await db
-      .select({ name: secrets.name, encryptedValue: secrets.encryptedValue })
-      .from(secrets)
-      .where(
-        and(
-          eq(secrets.connectorId, account.id),
-          eq(secrets.orgId, args.orgId),
-          eq(secrets.userId, args.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    const access = tokenRows.find((token) => {
+    const access = row.tokens.find((token) => {
       return token.name === accessName;
     });
-    const refresh = tokenRows.find((token) => {
+    const refresh = row.tokens.find((token) => {
       return token.name === tokenStorageName(contract, "refreshToken");
     });
     if (!access) {

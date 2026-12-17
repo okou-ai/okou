@@ -450,7 +450,6 @@ test("Worker deployment binds certificate federation while preserving the shared
   fs.appendFileSync(
     envFile,
     "GCP_LLM_PROJECT_ID=test-project\n" +
-      "GCP_LLM_SERVICE_ACCOUNT_EMAIL=llm-dev@test-project.iam.gserviceaccount.com\n" +
       "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
       "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n",
   );
@@ -486,55 +485,10 @@ test("Worker deployment binds certificate federation while preserving the shared
   assert.equal(deployedRuntime.GCP_MTLS_CERTIFICATE_CHAIN, certificateChain);
   assert.equal(deployedRuntime.GCP_LLM_PROJECT_ID, "test-project");
   assert.equal(
-    deployedRuntime.GCP_LLM_SERVICE_ACCOUNT_EMAIL,
-    "llm-dev@test-project.iam.gserviceaccount.com",
-  );
-  assert.equal(
     deployedRuntime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
     "fcm-dev@test-project.iam.gserviceaccount.com",
   );
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
-});
-
-test("Worker deployment binds certificate federation when only GCP_FCM_SERVICE_ACCOUNT_EMAIL is configured", async (t) => {
-  const provider =
-    "projects/123456789/locations/global/workloadIdentityPools/api-preview/providers/x509";
-  const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
-  const { envFile } = deploymentFixture(t, {
-    GCP_MTLS_CERTIFICATE_ID: "c".repeat(32),
-    GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
-    GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
-  });
-  fs.appendFileSync(
-    envFile,
-    "GCP_LLM_PROJECT_ID=test-project\n" +
-      "GCP_FCM_SERVICE_ACCOUNT_EMAIL=fcm-dev@test-project.iam.gserviceaccount.com\n" +
-      "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=projects/123456789/locations/global/workloadIdentityPools/vercel/providers/oidc\n",
-  );
-  let deployedRuntime;
-  t.mock.method(childProcess, "spawnSync", (_command, args) => {
-    if (args.includes("env:validate")) {
-      validateEnvironment(args);
-    } else if (args.includes("deploy")) {
-      const secrets = JSON.parse(
-        fs.readFileSync(args[args.indexOf("--secrets-file") + 1], "utf8"),
-      );
-      deployedRuntime = JSON.parse(
-        Array.from(
-          { length: Number(secrets.API_ENV_JSON_PARTS) },
-          (_, i) => secrets[`API_ENV_JSON_${i}`],
-        ).join(""),
-      );
-    }
-    return { status: 0 };
-  });
-  await main("deploy");
-  assert.equal(deployedRuntime.GCP_LLM_PROJECT_ID, "test-project");
-  assert.equal(
-    deployedRuntime.GCP_FCM_SERVICE_ACCOUNT_EMAIL,
-    "fcm-dev@test-project.iam.gserviceaccount.com",
-  );
-  assert.equal(deployedRuntime.GCP_LLM_WORKLOAD_IDENTITY_PROVIDER, provider);
 });
 
 for (const existing of [false, true]) {
@@ -570,8 +524,6 @@ for (const existing of [false, true]) {
         "postgresql://production:password@ep-production-pooler.example.neon.tech/neondb",
       AXIOM_DATASET_SUFFIX: "prod",
       GCP_LLM_PROJECT_ID: "test-project",
-      GCP_LLM_SERVICE_ACCOUNT_EMAIL:
-        "llm-production@test-project.iam.gserviceaccount.com",
       GCP_FCM_SERVICE_ACCOUNT_EMAIL:
         "fcm-production@test-project.iam.gserviceaccount.com",
       GCP_LLM_WORKLOAD_IDENTITY_PROVIDER:

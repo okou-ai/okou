@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
@@ -57,6 +59,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -68,6 +71,57 @@ class BareUrlMarkdownLayoutTest {
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
     private val actionContext =
         ConversationActionContext(threadId = threadId, orgId = "org_1", userId = "user_1")
+
+    private fun artifactActions(open: (String, String) -> Unit = { _, _ -> }) =
+        ChatArtifactActions(open = open, restoreKey = null, restored = {})
+
+    private fun linkActions(open: (ConversationLink, String) -> Unit = { _, _ -> }) =
+        ConversationLinkActions(open = open, restoreKey = null, restored = {})
+
+    private fun setMarkdown(
+        messageId: String,
+        source: () -> String,
+        artifacts: ChatArtifactActions? = artifactActions(),
+        links: ConversationLinkActions? = linkActions(),
+        requireUrlTerminator: () -> Boolean = { false },
+        context: ConversationActionContext? = actionContext,
+        dark: Boolean = false,
+        scrollable: Boolean = false,
+        width: Dp? = null,
+        fontScale: Float? = null,
+    ) {
+        compose.setContent {
+            val render: @Composable () -> Unit = {
+                OkouTheme(dark = dark) {
+                    val content: @Composable () -> Unit = {
+                        HistoryMarkdown(
+                            source = source(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = artifacts,
+                            messageId = messageId,
+                            artifactTurnKey = messageId,
+                            links = links,
+                            requireUrlTerminator = requireUrlTerminator(),
+                            actionContext = context,
+                        )
+                    }
+                    if (scrollable || width != null) {
+                        var modifier: Modifier = Modifier
+                        if (width != null) modifier = modifier.width(width)
+                        if (scrollable) modifier = modifier.verticalScroll(rememberScrollState())
+                        Column(modifier) { content() }
+                    } else {
+                        content()
+                    }
+                }
+            }
+            if (fontScale != null) {
+                CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) { render() }
+            } else {
+                render()
+            }
+        }
+    }
 
     @Test
     fun barePreviewableArtifactUrlsRenderArtifactCardsWithAccurateKindsAndOpenHandler() {
@@ -84,29 +138,11 @@ class BareUrlMarkdownLayoutTest {
             /artifacts/slidesdeck.html#slide-3
             """
                 .trimIndent()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "reply-1",
-                    artifactTurnKey = "reply-1",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "reply-1",
+            { source },
+            artifacts = artifactActions { link, _ -> opened += link },
+        )
         compose.onNodeWithText("j0cekeay38.png").assertIsDisplayed().performClick()
         compose.onNodeWithText("Image").assertIsDisplayed()
         compose.onNodeWithText("demo.mp4").assertIsDisplayed().performClick()
@@ -159,29 +195,12 @@ class BareUrlMarkdownLayoutTest {
             | This chat | [Connect from this chat]($allowedLink) |
             """
                 .trimIndent()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "reply-code",
-                    artifactTurnKey = "reply-code",
-                    links =
-                        ConversationLinkActions(
-                            open = { link, _ -> openedLinks += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "reply-code",
+            { source },
+            artifacts = artifactActions { link, _ -> opened += link },
+            links = linkActions { link, _ -> openedLinks += link },
+        )
         compose.onNodeWithText("abcd123456.pdf").performClick()
         assertEquals(listOf(afterCode), opened)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
@@ -209,30 +228,12 @@ class BareUrlMarkdownLayoutTest {
         var streaming by mutableStateOf(true)
         val opened = mutableListOf<String>()
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "stream-reply",
-                    artifactTurnKey = "stream-reply",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    requireUrlTerminator = streaming,
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "stream-reply",
+            { text },
+            artifacts = artifactActions { link, _ -> opened += link },
+            requireUrlTerminator = { streaming },
+        )
         compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
 
         // Complete URL still at tail while streaming -> must stay plain text
@@ -253,30 +254,12 @@ class BareUrlMarkdownLayoutTest {
         val url = "https://a.okou.io/j0cekeay38.png"
         val opened = mutableListOf<ConversationLink>()
         var text by mutableStateOf("($url")
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "stream-wrap",
-                    artifactTurnKey = "stream-wrap",
-                    links =
-                        ConversationLinkActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    requireUrlTerminator = true,
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "stream-wrap",
+            { text },
+            links = linkActions { link, _ -> opened += link },
+            requireUrlTerminator = { true },
+        )
         compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
 
         text = "($url)"
@@ -307,23 +290,14 @@ class BareUrlMarkdownLayoutTest {
     fun unicodeSpacesSeparateStreamingArtifactLinksFromProse() {
         val url = "https://a.okou.io/j0cekeay38.png"
         val opened = mutableListOf<String>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "Result\u00A0$url\u3000下一步",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "unicode-spaces",
-                    artifactTurnKey = "unicode-spaces",
-                    requireUrlTerminator = true,
-                )
-            }
-        }
+        setMarkdown(
+            "unicode-spaces",
+            { "Result\u00A0$url\u3000下一步" },
+            artifacts = artifactActions { link, _ -> opened += link },
+            links = null,
+            requireUrlTerminator = { true },
+            context = null,
+        )
         compose.onNodeWithText("Result", substring = true).assertIsDisplayed()
         compose.onNodeWithText("下一步", substring = true).assertIsDisplayed()
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).performClick()
@@ -335,46 +309,26 @@ class BareUrlMarkdownLayoutTest {
         val retired =
             "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val crossChat = "/connectors/github/connect?threadId=$otherThreadId&callbackPrompt=Continue"
-        val validAction =
-            "https://app.okou.ai/connectors/_example/connect?threadId=$threadId&callbackPrompt=Continue"
+        val validAction = "https://app.okou.ai/browsers/$threadId"
         val source = "Before\n\n$retired\n\n$crossChat\n\n$validAction"
         val opened = mutableListOf<ConversationLink>()
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(density = 1f, fontScale = 2.0f),
-            ) {
-                OkouTheme(dark = true) {
-                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        HistoryMarkdown(
-                            source = source,
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts =
-                                ChatArtifactActions(
-                                    open = { _, _ -> },
-                                    restoreKey = null,
-                                    restored = {},
-                                ),
-                            messageId = "action-narrow",
-                            artifactTurnKey = "action-narrow",
-                            links =
-                                ConversationLinkActions(
-                                    open = { link, _ -> opened += link },
-                                    restoreKey = null,
-                                    restored = {},
-                                ),
-                            actionContext = actionContext,
-                        )
-                    }
-                }
-            }
-        }
+        setMarkdown(
+            "action-narrow",
+            { source },
+            links = linkActions { link, _ -> opened += link },
+            dark = true,
+            scrollable = true,
+            width = 320.dp,
+            fontScale = 2.0f,
+        )
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
         compose
-            .onNode(hasText("Continue authorization") and hasClickAction())
+            .onNode(hasTestTag("browser-session-card") and hasClickAction())
             .performScrollTo()
             .performClick()
-        assertEquals(validAction, (opened.single() as ConversationLink.Web).url.toString())
+        assertTrue(opened.isEmpty())
+        assertEquals(validAction, shadowOf(compose.activity).nextStartedActivity.dataString)
     }
 
     @Test
@@ -430,168 +384,74 @@ class BareUrlMarkdownLayoutTest {
             Wallet link: $walletDotUnderscore
             """
                 .trimIndent()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    HistoryMarkdown(
-                        source = source,
-                        style = MaterialTheme.typography.bodyLarge,
-                        artifacts =
-                            ChatArtifactActions(
-                                open = { link, _ -> cardOpened += link },
-                                restoreKey = null,
-                                restored = {},
-                            ),
-                        messageId = "emphasis-url",
-                        artifactTurnKey = "emphasis-url",
-                        links =
-                            ConversationLinkActions(
-                                open = { link, _ -> inlineOpened += link },
-                                restoreKey = null,
-                                restored = {},
-                            ),
-                        actionContext = actionContext,
-                    )
-                }
-            }
-        }
+        setMarkdown(
+            "emphasis-url",
+            { source },
+            artifacts = artifactActions { link, _ -> cardOpened += link },
+            links = linkActions { link, _ -> inlineOpened += link },
+            scrollable = true,
+        )
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(3)
         compose
             .onAllNodes(hasText("threadId=$otherThreadId", substring = true))
             .assertCountEquals(0)
         compose.onNodeWithText("Check", substring = true).assertIsDisplayed()
         compose.onNodeWithText("please.", substring = true).assertIsDisplayed()
-        compose
-            .onNode(hasText("j0cekeay38.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("bbbbbbbbbb.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("cccccccccc.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("dddddddddd.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("eeeeeeeeee.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("gggggggggg.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("hhhhhhhhhh.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("iiiiiiiiii.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("kkkkkkkkkk.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("mmmmmmmmmm.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        compose
-            .onNode(hasText("ffffffffff.png") and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        assertEquals(
+        val expectedCards =
             listOf(
-                "https://a.okou.io/j0cekeay38.png",
-                "https://a.okou.io/bbbbbbbbbb.png",
-                "https://a.okou.io/cccccccccc.png",
-                "https://a.okou.io/dddddddddd.png",
-                "https://a.okou.io/eeeeeeeeee.png",
-                "https://a.okou.io/gggggggggg.png",
-                "https://a.okou.io/hhhhhhhhhh.png",
-                "https://a.okou.io/iiiiiiiiii.png",
-                "https://a.okou.io/kkkkkkkkkk.png",
-                "https://a.okou.io/mmmmmmmmmm.png",
-                "https://a.okou.io/ffffffffff.png",
-            ),
-            cardOpened,
-        )
-        compose
-            .onNodeWithText(". Important note and", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose
-            .onNodeWithText(". Summary and", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText("Tag】", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText(". Italic note and", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose
-            .onNodeWithText(". Bold note】", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText("重点说明 以及", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(". 注意事项", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText(". Notes and", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose
-            .onNodeWithText(". Summary—details", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText("ItalicTail", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText("Host emphasis link: $hostEmphasisUrl HostNote", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose.onNodeWithText(". Next", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("*ItalicTail*", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("*HostNote*", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("_Italic", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("_Summary", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("__Bold", substring = true)).assertCountEquals(0)
-        compose
-            .onNodeWithText(dunderUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(dotDunderUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(stemDotUnderscoreUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(intrawordStarPathUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(underscorePathUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText("Host emphasis link: $hostEmphasisUrl HostNote", substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(storedBatchUrl, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
-        compose
-            .onNodeWithText(walletDotUnderscore, substring = true)
-            .performScrollTo()
-            .performFirstLinkClick()
+                "j0cekeay38.png",
+                "bbbbbbbbbb.png",
+                "cccccccccc.png",
+                "dddddddddd.png",
+                "eeeeeeeeee.png",
+                "gggggggggg.png",
+                "hhhhhhhhhh.png",
+                "iiiiiiiiii.png",
+                "kkkkkkkkkk.png",
+                "mmmmmmmmmm.png",
+                "ffffffffff.png",
+            )
+        for (file in expectedCards) {
+            compose.onNode(hasText(file) and hasClickAction()).performScrollTo().performClick()
+        }
+        assertEquals(expectedCards.map { "https://a.okou.io/$it" }, cardOpened)
+        for (snippet in
+            listOf(
+                ". Important note and",
+                ". Summary and",
+                "Tag】",
+                ". Italic note and",
+                ". Bold note】",
+                "重点说明 以及",
+                ". 注意事项",
+                ". Notes and",
+                ". Summary—details",
+                "ItalicTail",
+                "Host emphasis link: $hostEmphasisUrl HostNote",
+                ". Next",
+            )) {
+            compose.onNodeWithText(snippet, substring = true).performScrollTo().assertIsDisplayed()
+        }
+        for (absent in
+            listOf("**", "*ItalicTail*", "*HostNote*", "_Italic", "_Summary", "__Bold")) {
+            compose.onAllNodes(hasText(absent, substring = true)).assertCountEquals(0)
+        }
+        for (linkText in
+            listOf(
+                dunderUrl,
+                dotDunderUrl,
+                stemDotUnderscoreUrl,
+                intrawordStarPathUrl,
+                underscorePathUrl,
+                "Host emphasis link: $hostEmphasisUrl HostNote",
+                storedBatchUrl,
+                walletDotUnderscore,
+            )) {
+            compose
+                .onNodeWithText(linkText, substring = true)
+                .performScrollTo()
+                .performFirstLinkClick()
+        }
         assertEquals(
             listOf(
                 dunderUrl,
@@ -626,12 +486,19 @@ class BareUrlMarkdownLayoutTest {
                 listOf(HistoryBlock(HistoryBlockKind.Text, "Updated $a1")),
             )
         val group =
-            earlierReplyArtifacts(listOf(first))
-                .afterLatestReply(latest.blocks, interactiveLinks = true)
+            ReplyMarkdown(
+                    latest.blocks,
+                    interactiveLinks = true,
+                    earlier = earlierReplyArtifacts(listOf(first)),
+                )
+                .footer
         assertEquals(listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf")), group.cards)
         assertTrue(group.followsCard)
 
-        val pages = first.replyPreviewPages(interactiveLinks = true, showCode = false)
+        val pages =
+            ReplyMarkdown(first.blocks, interactiveLinks = true).previewPages(first.id, first.id) {
+                true
+            }
         assertEquals(listOf(a1, a2), pages.map { it.second.source })
 
         // Copy reply preserves raw URL text without injecting card UI chrome
@@ -704,30 +571,7 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun boldWrappedStandaloneBareUrlPromotesCleanlyWithoutOrphanEmphasis() {
         val url = "https://a.okou.io/j0cekeay38.png"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "**$url**",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "bold-url",
-                    artifactTurnKey = "bold-url",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    requireUrlTerminator = true,
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown("bold-url", { "**$url**" }, requireUrlTerminator = { true })
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onAllNodes(hasText("**")).assertCountEquals(0)
     }
@@ -735,29 +579,10 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun escapedProseAndHtmlEntitiesNextToBareUrlDecodeCleanly() {
         val url = "https://a.okou.io/j0cekeay38.png"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $url &amp; done.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "escaped-prose",
-                    artifactTurnKey = "escaped-prose",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "escaped-prose",
+            { "Q&amp;A \\*note\\*: type \\<img src=\" then open $url &amp; done." },
+        )
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onNodeWithText("Q&A *note*:", substring = true).assertIsDisplayed()
         compose.onNodeWithText("& done.", substring = true).assertIsDisplayed()
@@ -768,30 +593,11 @@ class BareUrlMarkdownLayoutTest {
     fun nestedEmphasisWrappersRespectOuterUrlTokenBoundary() {
         val promoted = "https://a.okou.io/j0cekeay38.png"
         val embedded = "https://a.okou.io/bbbbbbbbbb.png"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "***$promoted***\n\nfoo***$embedded***",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "nested-emphasis",
-                    artifactTurnKey = "nested-emphasis",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    requireUrlTerminator = true,
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "nested-emphasis",
+            { "***$promoted***\n\nfoo***$embedded***" },
+            requireUrlTerminator = { true },
+        )
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onAllNodes(hasText("bbbbbbbbbb.png") and hasClickAction()).assertCountEquals(0)
     }
@@ -800,29 +606,7 @@ class BareUrlMarkdownLayoutTest {
     fun standaloneBlockquoteCardOmitsOrphanQuoteRailWhileProseQuoteKeepsIt() {
         val a1 = "https://a.okou.io/j0cekeay38.png"
         val a2 = "https://a.okou.io/bbbbbbbbbb.png"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "> $a1\n\n> Quoted prose $a2",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "quote-cards",
-                    artifactTurnKey = "quote-cards",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown("quote-cards", { "> $a1\n\n> Quoted prose $a2" })
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onNode(hasText("bbbbbbbbbb.png") and hasClickAction()).assertIsDisplayed()
         // Only the second quote (which has prose) renders the structured quote border container
@@ -838,30 +622,13 @@ class BareUrlMarkdownLayoutTest {
         val pageOne = "/f/reader/id/spec.pdf#page=1"
         val pageTwo = "/f/reader/id/spec.pdf#page=2"
         val inlineOpened = mutableListOf<ConversationLink>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source =
-                        "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo\n\n[Open spec again]($pageOne)",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "dedupe-identity",
-                    artifactTurnKey = "dedupe-identity",
-                    links =
-                        ConversationLinkActions(
-                            open = { link, _ -> inlineOpened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "dedupe-identity",
+            {
+                "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo\n\n[Open spec again]($pageOne)"
+            },
+            links = linkActions { link, _ -> inlineOpened += link },
+        )
         val isButtonCard = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         compose.onAllNodes(hasText("diagram.png") and isButtonCard).assertCountEquals(1)
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
@@ -918,27 +685,24 @@ class BareUrlMarkdownLayoutTest {
         val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val precedingImage = "https://a.okou.io/j0cekeay38.png"
         val galleryOpened = mutableListOf<Pair<String, String>>()
-        val source =
-            "$precedingImage\n\n[Approve GitHub]($retired) next.\n\n[Standalone label]($retired)"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            openInlineImage = { link, key -> galleryOpened += link to key },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "action-labels",
-                    artifactTurnKey = "action-labels",
-                    links = null,
-                    actionContext = actionContext,
-                )
-            }
-        }
+        var source by
+            mutableStateOf(
+                "$precedingImage\n\n[Approve GitHub]($retired) next.\n\n[Standalone label]($retired)",
+            )
+        var streaming by mutableStateOf(false)
+        setMarkdown(
+            "msg-mixed/0",
+            { source },
+            artifacts =
+                ChatArtifactActions(
+                    open = { _, _ -> },
+                    openInlineImage = { link, key -> galleryOpened += link to key },
+                    restoreKey = null,
+                    restored = {},
+                ),
+            links = null,
+            requireUrlTerminator = { streaming },
+        )
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         val precedingBottom =
             compose
@@ -965,8 +729,7 @@ class BareUrlMarkdownLayoutTest {
         assertTrue(secondActionTop > firstActionBottom)
         compose.onAllNodes(hasText("Standalone label")).assertCountEquals(0)
 
-        // Verify replyPreviewPages focus keys stay aligned when an action precedes a card with
-        // interactiveLinks = false, and while streaming holds an unterminated tail URL.
+        // An action and a pending bare link must not move focus away from the intervening card.
         val mixedMessage =
             HistoryMessage(
                 "msg-mixed",
@@ -981,13 +744,21 @@ class BareUrlMarkdownLayoutTest {
                 streaming = true,
             )
         val streamingPages =
-            mixedMessage.replyPreviewPages(
-                interactiveLinks = false,
-                showCode = false,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    mixedMessage.blocks,
+                    interactiveLinks = false,
+                    requireUrlTerminator = mixedMessage.streaming,
+                    actionContext = actionContext,
+                )
+                .previewPages(mixedMessage.id, mixedMessage.id) { false }
         assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
-        assertTrue(streamingPages.single().first.contains("/card/19/"))
+        compose.runOnIdle {
+            source = mixedMessage.blocks.single().text
+            streaming = mixedMessage.streaming
+        }
+        compose.waitUntilExactlyOneExists(hasText("bbbbbbbbbb.png", substring = true), 5_000)
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).performClick()
+        assertEquals(listOf(precedingImage to streamingPages.single().first), galleryOpened)
 
         val earlier =
             earlierReplyArtifacts(
@@ -1006,20 +777,24 @@ class BareUrlMarkdownLayoutTest {
                 ),
             )
         val streamingGroup =
-            earlier.afterLatestReply(
-                mixedMessage.blocks,
-                interactiveLinks = true,
-                requireUrlTerminator = true,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    mixedMessage.blocks,
+                    earlier = earlier,
+                    interactiveLinks = true,
+                    requireUrlTerminator = true,
+                    actionContext = actionContext,
+                )
+                .footer
         assertEquals(1, streamingGroup.cards.size)
 
         val actionTailGroup =
-            earlier.afterLatestReply(
-                listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
-                interactiveLinks = true,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
+                    earlier = earlier,
+                    interactiveLinks = true,
+                    actionContext = actionContext,
+                )
+                .footer
         assertTrue(actionTailGroup.followsCard)
     }
 
@@ -1045,24 +820,12 @@ class BareUrlMarkdownLayoutTest {
             | --- |
             | X \| Y $tailPipeUrl"""
                 .trimIndent()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "table-pipe",
-                    artifactTurnKey = "table-pipe",
-                    links =
-                        ConversationLinkActions(
-                            open = { link, _ -> opened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "table-pipe",
+            { source },
+            artifacts = null,
+            links = linkActions { link, _ -> opened += link },
+        )
         compose.onNodeWithText("A | B $url").assertIsDisplayed().performFirstLinkClick()
         compose.onNodeWithText(quotedUrl, substring = true).performFirstLinkClick()
         compose.onNodeWithText("X | Y $tailPipeUrl").assertIsDisplayed().performFirstLinkClick()
@@ -1093,29 +856,11 @@ class BareUrlMarkdownLayoutTest {
             $invalidPermission
             """
                 .trimIndent()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "welcome-and-lt",
-                    artifactTurnKey = "welcome-and-lt",
-                    links =
-                        ConversationLinkActions(
-                            open = { link, _ -> inlineOpened += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
-            }
-        }
+        setMarkdown(
+            "welcome-and-lt",
+            { source },
+            links = linkActions { link, _ -> inlineOpened += link },
+        )
         val isButtonCard = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         compose.onNode(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
         compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
@@ -1178,6 +923,7 @@ class BareUrlMarkdownLayoutTest {
             var replyText by
                 mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
             var linkRestoreKey by mutableStateOf<String?>(null)
+            var clickedLinkKey: String? = null
             compose.setContent {
                 OkouTheme(dark = false) {
                     Box(Modifier.width(360.dp)) {
@@ -1199,7 +945,7 @@ class BareUrlMarkdownLayoutTest {
                                 ),
                             links =
                                 ConversationLinkActions(
-                                    open = { _, _ -> },
+                                    open = { _, key -> clickedLinkKey = key },
                                     restoreKey = linkRestoreKey,
                                     restored = { linkRestoreKey = null },
                                 ),
@@ -1208,9 +954,11 @@ class BareUrlMarkdownLayoutTest {
                     }
                 }
             }
+            compose.onNodeWithText("Open again").performFirstLinkClick()
+            val savedKey = checkNotNull(clickedLinkKey)
             compose.runOnIdle {
                 replyText = "Updated reply without inline links."
-                linkRestoreKey = "msg_focus_keyboard/0/1/0"
+                linkRestoreKey = savedKey
             }
             compose.waitUntilExactlyOneExists(
                 hasText("Updated reply without inline links."),
@@ -1279,34 +1027,21 @@ class BareUrlMarkdownLayoutTest {
                     InlineArtifactImages(api.service.artifacts, scope) {
                         ArtifactProblem.Temporary
                     }
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            HistoryMarkdown(
-                                source = source,
-                                style = MaterialTheme.typography.bodyLarge,
-                                artifacts =
-                                    ChatArtifactActions(
-                                        threadId = threadId,
-                                        open = { _, _ -> },
-                                        openInlineImage = { link, _ -> openedImages += link },
-                                        restoreKey = null,
-                                        restored = {},
-                                        images = images,
-                                    ),
-                                messageId = "img-action",
-                                artifactTurnKey = "img-action",
-                                links =
-                                    ConversationLinkActions(
-                                        open = { link, _ -> openedLinks += link },
-                                        restoreKey = null,
-                                        restored = {},
-                                    ),
-                                actionContext = actionContext,
-                            )
-                        }
-                    }
-                }
+                setMarkdown(
+                    "img-action",
+                    { source },
+                    artifacts =
+                        ChatArtifactActions(
+                            threadId = threadId,
+                            open = { _, _ -> },
+                            openInlineImage = { link, _ -> openedImages += link },
+                            restoreKey = null,
+                            restored = {},
+                            images = images,
+                        ),
+                    links = linkActions { link, _ -> openedLinks += link },
+                    scrollable = true,
+                )
                 compose
                     .onAllNodesWithTag("conversation_unavailable_action_card")
                     .assertCountEquals(3)

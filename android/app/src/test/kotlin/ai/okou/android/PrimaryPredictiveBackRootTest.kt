@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -169,7 +170,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         startOnList()
         compose.openChatListSettings()
         compose.onNodeWithText("Open source licenses").performScrollTo().performClick()
-        val searchLabel = compose.activity.getString(R.string.settings_licenses_search)
+        val searchLabel = compose.activity.getString(SettingsR.string.settings_licenses_search)
         val search = compose.onNodeWithContentDescription(searchLabel)
         waitUntilMainIdle(10_000) {
             compose.onAllNodesWithContentDescription(searchLabel).fetchSemanticsNodes().isNotEmpty()
@@ -193,7 +194,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun findMatchReturnsToResultsAndAFadeCancellationKeepsTheQuery() {
+    fun findMatchReturnsToResultsAndSlidingBackCancellationKeepsTheQuery() {
         val input = openFindMatch()
         val find = compose.onNodeWithTag("conversation_find")
         val query = compose.onNodeWithTag("conversation_find_query")
@@ -206,10 +207,23 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         val before = find.getUnclippedBoundsInRoot()
         drag(input)
-        assertEquals(before, find.getUnclippedBoundsInRoot())
+        val dragged = find.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find results to slide right from $before, saw $dragged",
+            dragged.left > before.left + 5.dp,
+        )
+        assertEquals(before.width.value, dragged.width.value, 0.5f)
+        val revealedUnderlay =
+            compose.onNodeWithTag("conversation", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay",
+            revealedUnderlay.left < before.left,
+        )
+        conversation.assertDoesNotExist()
         compose.runOnIdle { input.backCancelled() }
         query.assertTextContains("checklist")
         assertEquals(before, find.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertDoesNotExist()
         drag(input)
         compose.runOnIdle { input.backCompleted() }
         conversation.assertIsDisplayed()
@@ -273,9 +287,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         compose.runOnIdle { input.backCompleted() }
         resources.assertIsDisplayed()
 
-        val initial = resources.fetchSemanticsNode().boundsInRoot
+        val initial = resources.getUnclippedBoundsInRoot()
         drag(input)
-        assertTrue(resources.fetchSemanticsNode().boundsInRoot.width < initial.width)
+        val dragged = resources.getUnclippedBoundsInRoot()
+        assertTrue(dragged.left > initial.left)
+        assertEquals(initial.width.value, dragged.width.value, 0.5f)
         compose.runOnIdle { input.backCompleted() }
         assertBackFromMatchReturnsToResults(input)
     }

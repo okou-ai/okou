@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.13.32](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.31...codex-mock-v0.13.32) (2026-12-17)
+
+## [0.13.31](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.30...codex-mock-v0.13.31) (2026-12-17)
+
+
+### Bug Fixes
+
+* **guest-agent:** remind codex to upload native images on web ([#57335](https://github.com/okou-ai/okou/issues/57335)) ([80aa78e](https://github.com/okou-ai/okou/commit/80aa78e4a8d1a6e4c0d1fefed220b1d689b986fe))
+
+## [0.13.30](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.29...codex-mock-v0.13.30) (2026-12-17)
+
+## [0.13.29](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.28...codex-mock-v0.13.29) (2026-12-16)
+
+## [0.13.28](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.27...codex-mock-v0.13.28) (2026-12-16)
+
+## [0.13.27](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.26...codex-mock-v0.13.27) (2026-12-16)
+
+## [0.13.26](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.25...codex-mock-v0.13.26) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.13.25](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.24...codex-mock-v0.13.25) (2026-12-16)
+
+## [0.13.24](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.23...codex-mock-v0.13.24) (2026-12-15)
+
+## [0.13.23](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.22...codex-mock-v0.13.23) (2026-12-15)
+
+## [0.13.22](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.21...codex-mock-v0.13.22) (2026-12-15)
+
+## [0.13.21](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.20...codex-mock-v0.13.21) (2026-12-15)
+
+## [0.13.20](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.19...codex-mock-v0.13.20) (2026-12-15)
+
+## [0.13.19](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.18...codex-mock-v0.13.19) (2026-12-14)
+
 ## [0.13.18](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.17...codex-mock-v0.13.18) (2026-12-13)
 
 ## [0.13.17](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.16...codex-mock-v0.13.17) (2026-12-13)

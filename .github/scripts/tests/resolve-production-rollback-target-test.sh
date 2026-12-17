@@ -41,6 +41,7 @@ chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-even
 ios_live_activities_floor=$(<"${repo_root}/.github/rollback-floors/ios-live-activities-independent-api")
 chat_thread_remote_toggles_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-remote-toggles-independent-api")
 chat_thread_legacy_columns_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-legacy-columns-independent-api")
+chat_thread_framework_session_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-framework-session-retired-api")
 billing_ledger_agent_runs_floor=$(<"${repo_root}/.github/rollback-floors/billing-ledger-agent-runs-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
@@ -62,6 +63,7 @@ template_guidance_bundle_reader_floor=$(<"${repo_root}/.github/rollback-floors/t
 template_guidance_bundle_writer_floor=$(<"${repo_root}/.github/rollback-floors/template-guidance-bundle-writer")
 content_bundle_reference_api_floor=$(<"${repo_root}/.github/rollback-floors/content-bundle-reference-only-api")
 home_cache_capacity_reader_floor=$(<"${repo_root}/.github/rollback-floors/home-cache-capacity-reader")
+home_cache_slim_metadata_reader_floor=$(<"${repo_root}/.github/rollback-floors/home-cache-slim-metadata-reader")
 member_memory_protocol_floor=$(<"${repo_root}/.github/rollback-floors/member-memory-dual-writer")
 later_feedback_floor=$(<"${repo_root}/.github/rollback-floors/suggestion-later-feedback")
 widget_push_columns_floor=$(<"${repo_root}/.github/rollback-floors/ios-widget-push-columns-independent-api")
@@ -72,6 +74,8 @@ member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-co
 optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
 artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
+campaign_tables_dropped_floor=$(<"${repo_root}/.github/rollback-floors/campaign-tables-dropped-api")
+phone_use_independent_floor=$(<"${repo_root}/.github/rollback-floors/phone-use-independent-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -86,6 +90,13 @@ case "${1:-}" in
     ;;
   merge-base)
     case "${3:-}" in
+      "facefeedfacefeedfacefeedfacefeedfacefeed")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
       "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
         ;;
@@ -292,6 +303,13 @@ case "${1:-}" in
           [ "${MOCK_DECODED_STORAGE_READER_RUNNER_VALID:-1}" = "1" ]
         fi
         ;;
+      "${MOCK_HOME_CACHE_SLIM_METADATA_READER_COMMIT-$MOCK_HOME_CACHE_SLIM_METADATA_READER_FLOOR}")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_HOME_CACHE_SLIM_METADATA_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_HOME_CACHE_SLIM_METADATA_READER_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
       "$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
@@ -390,6 +408,13 @@ case "${1:-}" in
           [ "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
+      "$MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
       "$MOCK_BILLING_LEDGER_AGENT_RUNS_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_BILLING_LEDGER_AGENT_RUNS_ON_MAIN:-1}" = "1" ]
@@ -480,6 +505,9 @@ case "${1:-}" in
         ;;
       "b610ff61043274157618e3925b13a66dc56ef84b")
         [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d")
+        [ "${MOCK_OPENAI_IMAGE_ACCOUNTING_VALID:-1}" = "1" ]
         ;;
       "5959595959595959595959595959595959595959")
         [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
@@ -611,6 +639,20 @@ case "${1:-}" in
           *) exit 1 ;;
         esac
         ;;
+      "$MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_CAMPAIGN_TABLES_DROPPED_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_CAMPAIGN_TABLES_DROPPED_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
+      "$MOCK_PHONE_USE_INDEPENDENT_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_PHONE_USE_INDEPENDENT_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_PHONE_USE_INDEPENDENT_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
@@ -651,6 +693,9 @@ case "${1:-}" in
         ;;
       "6666666666666666666666666666666666666666")
         [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56")
+        [ "${MOCK_STRIPE_REWARDS_FLOOR_VALID:-1}" = "1" ]
         ;;
       "7777777777777777777777777777777777777777")
         [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
@@ -818,11 +863,17 @@ case "${1:-}" in
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
         ;;
+      *rollback-floors/workflow-task-fact-reader-api*)
+        printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
+        ;;
       *rollback-floors/content-bundle-archive-reader*)
         printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
         ;;
       *rollback-floors/workflow-attachments-direct*)
         printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
+        ;;
+      *rollback-floors/openai-image-mainline-accounting-api*)
+        printf '%s\n' "${MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT-8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d}"
         ;;
       *rollback-floors/wechat-workflows-only*)
         printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
@@ -859,6 +910,9 @@ case "${1:-}" in
         ;;
       *stripe-portal-purpose-only*)
         printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *stripe-only-external-rewards*)
+        printf '%s\n' "${MOCK_STRIPE_REWARDS_COMMIT-ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56}"
         ;;
       *chat-event-schema-header-retired*)
         printf '%s\n' '7777777777777777777777777777777777777777'
@@ -1044,6 +1098,14 @@ case "${1:-}" in
         [ "${MOCK_ARTIFACT_URL_SCANNER_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_ARTIFACT_URL_SCANNER_COMMIT-$MOCK_ARTIFACT_URL_SCANNER_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/campaign-tables-dropped-api")
+        [ "${MOCK_CAMPAIGN_TABLES_DROPPED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CAMPAIGN_TABLES_DROPPED_COMMIT-$MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/phone-use-independent-api")
+        [ "${MOCK_PHONE_USE_INDEPENDENT_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_PHONE_USE_INDEPENDENT_COMMIT-$MOCK_PHONE_USE_INDEPENDENT_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1059,6 +1121,10 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/home-cache-capacity-reader")
         [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/home-cache-slim-metadata-reader")
+        [ "${MOCK_HOME_CACHE_SLIM_METADATA_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_HOME_CACHE_SLIM_METADATA_READER_COMMIT-$MOCK_HOME_CACHE_SLIM_METADATA_READER_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/run-events-columns-independent-api")
         printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
@@ -1162,6 +1228,10 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/chat-thread-legacy-columns-independent-api")
         [ "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_COMMIT-$MOCK_CHAT_THREAD_LEGACY_COLUMNS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/chat-thread-framework-session-retired-api")
+        [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_COMMIT-$MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/billing-ledger-agent-runs-independent-api")
         [ "${MOCK_BILLING_LEDGER_AGENT_RUNS_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1278,6 +1348,7 @@ run_resolver() {
     MOCK_IOS_LIVE_ACTIVITIES_FLOOR="$ios_live_activities_floor" \
     MOCK_CHAT_THREAD_REMOTE_TOGGLES_FLOOR="$chat_thread_remote_toggles_floor" \
     MOCK_CHAT_THREAD_LEGACY_COLUMNS_FLOOR="$chat_thread_legacy_columns_floor" \
+    MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR="$chat_thread_framework_session_floor" \
     MOCK_BILLING_LEDGER_AGENT_RUNS_FLOOR="$billing_ledger_agent_runs_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
@@ -1293,6 +1364,7 @@ run_resolver() {
     MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR="$desktop_manifest_r2_reader_floor" \
     MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR="$data_router_stateless_mcp_api_floor" \
     MOCK_HOME_CACHE_CAPACITY_READER_FLOOR="$home_cache_capacity_reader_floor" \
+    MOCK_HOME_CACHE_SLIM_METADATA_READER_FLOOR="$home_cache_slim_metadata_reader_floor" \
     MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR="$member_memory_protocol_floor" \
     MOCK_LATER_FEEDBACK_FLOOR="$later_feedback_floor" \
     MOCK_WIDGET_PUSH_COLUMNS_FLOOR="$widget_push_columns_floor" \
@@ -1303,6 +1375,8 @@ run_resolver() {
     MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
     MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
+    MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR="$campaign_tables_dropped_floor" \
+    MOCK_PHONE_USE_INDEPENDENT_FLOOR="$phone_use_independent_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1423,6 +1497,23 @@ for scanner_case in \
   queue_rejection "${scanner_case#*|}" '^(curl|ssh) ' '' '' "${scanner_case%%|*}"
 done
 
+# Reject rollback targets that still read or write the dropped campaign tables.
+for campaign_case in \
+  "MOCK_CAMPAIGN_TABLES_DROPPED_TARGET_VALID=0|Rollback API target predates the campaign table retirement" \
+  "MOCK_CAMPAIGN_TABLES_DROPPED_AVAILABLE=0|Cannot read the campaign tables dropped rollback floor from main" \
+  "MOCK_CAMPAIGN_TABLES_DROPPED_COMMIT=invalid|Missing or invalid campaign tables dropped rollback floor" \
+  "MOCK_CAMPAIGN_TABLES_DROPPED_ON_MAIN=0|Campaign tables dropped rollback floor is not on main"; do
+  queue_rejection "${campaign_case#*|}" '^(curl|ssh) ' '' '' "${campaign_case%%|*}"
+done
+
+for phone_use_case in \
+  "MOCK_PHONE_USE_INDEPENDENT_TARGET_VALID=0|Rollback API target predates Phone Use retirement" \
+  "MOCK_PHONE_USE_INDEPENDENT_AVAILABLE=0|Cannot read the Phone Use API rollback floor from main" \
+  "MOCK_PHONE_USE_INDEPENDENT_COMMIT=invalid|Missing or invalid Phone Use API rollback floor" \
+  "MOCK_PHONE_USE_INDEPENDENT_ON_MAIN=0|Phone Use API rollback floor is not on main"; do
+  queue_rejection "${phone_use_case#*|}" '^(curl|ssh) ' '' '' "${phone_use_case%%|*}"
+done
+
 # Identity constraints require the prepared writer, including during rollback.
 # Representative git-log loader error matrix: invalid history and old writers
 # must fail before any provider or host access.
@@ -1487,6 +1578,15 @@ queue_rejection "Rollback target cannot preserve sole Marketing reward ownership
 # Current Apps refresh chat indicators only from chatIndicatorsChanged.
 queue_rejection "Rollback target predates chat indicator change signals" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
+
+# Job-only API readers must be rejected before contacting providers or hosts.
+for workflow_task_reader_case in \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=invalid|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN=0|Workflow task-fact reader rollback floor is not on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID=0|Rollback target predates the Workflow task-fact reader"; do
+  queue_rejection "${workflow_task_reader_case#*|}" '^(curl|ssh) ' '' '' "${workflow_task_reader_case%%|*}"
+done
 
 # Representative git-show API floor loader error matrix (missing/malformed/off-main/old-target).
 # The template reader case below also covers an empty floor file.
@@ -1627,6 +1727,14 @@ queue_rejection "Cannot read the chat-thread legacy columns rollback floor from 
   MOCK_CHAT_THREAD_LEGACY_COLUMNS_AVAILABLE=0
 queue_rejection "Missing or invalid chat-thread legacy columns rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_THREAD_LEGACY_COLUMNS_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the chat-thread framework session retirement" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_TARGET_VALID=0
+queue_rejection "Chat-thread framework session rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_ON_MAIN=0
+queue_rejection "Cannot read the chat-thread framework session rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_AVAILABLE=0
+queue_rejection "Missing or invalid chat-thread framework session rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the billing-ledger agent_runs decoupling" '^(curl|ssh) ' '' '' \
   MOCK_BILLING_LEDGER_AGENT_RUNS_TARGET_VALID=0
 queue_rejection "Billing-ledger agent_runs-independent rollback floor is not on main" '^(curl|ssh) ' '' '' \
@@ -1648,6 +1756,28 @@ run_resolver "${tmp_dir}/decoded-reader-exact.output" \
   >"${tmp_dir}/decoded-reader-exact.log"
 [ -s "${tmp_dir}/decoded-reader-exact.output" ] || fail "exact prepared Runner must remain eligible"
 
+# Slim 8-field Home cache metadata.json files survive Runner rollback on disk.
+for home_cache_slim_case in \
+  "MOCK_HOME_CACHE_SLIM_METADATA_READER_AVAILABLE=0|Cannot read the home cache slim metadata reader rollback floor from main" \
+  "MOCK_HOME_CACHE_SLIM_METADATA_READER_COMMIT=|Missing or invalid home cache slim metadata reader rollback floor" \
+  "MOCK_HOME_CACHE_SLIM_METADATA_READER_COMMIT=not-a-commit|Missing or invalid home cache slim metadata reader rollback floor" \
+  "MOCK_HOME_CACHE_SLIM_METADATA_READER_ON_MAIN=0|Home cache slim metadata reader rollback floor is not on main"; do
+  queue_rejection "${home_cache_slim_case#*|}" '^(curl|ssh) ' '' '' "${home_cache_slim_case%%|*}"
+done
+
+for home_cache_slim_api_target in bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$target_commit"; do
+  queue_rejection "Runner release runner-rs-v0.272.11 predates the home cache slim metadata reader" \
+    '^ssh |releases/tags/' '' '' \
+    "TARGET_COMMIT=${home_cache_slim_api_target}" MOCK_RUNNER_VERSION=0.272.11 \
+    MOCK_HOME_CACHE_SLIM_METADATA_READER_RUNNER_VALID=0
+done
+
+run_resolver "${tmp_dir}/home-cache-slim-exact.output" \
+  MOCK_RUNNER_VERSION=0.272.12 \
+  MOCK_HOME_CACHE_SLIM_METADATA_READER_COMMIT=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+  >"${tmp_dir}/home-cache-slim-exact.log"
+grep -Fxq 'runner_version=0.272.12' "${tmp_dir}/home-cache-slim-exact.output" || fail "Release 1 slim metadata Runner must remain eligible"
+
 queue_rejection "Rollback target predates canonical Connector diagnostic targets" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID=0
 
@@ -1659,6 +1789,9 @@ grep -Fxq "git merge-base --is-ancestor c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3
 grep -Fxq "git show origin/main:.github/rollback-floors/home-cache-capacity-reader" "${tmp_dir}/boundaries.log" || fail "home cache floor must come from current main"
 grep -Fxq "git merge-base --is-ancestor ${home_cache_capacity_reader_floor} origin/main" "${tmp_dir}/boundaries.log" || fail "home cache floor must name a merged main commit"
 grep -Fxq "git merge-base --is-ancestor ${home_cache_capacity_reader_floor} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API must accept larger home cache inventories"
+grep -Fxq "git show origin/main:.github/rollback-floors/home-cache-slim-metadata-reader" "${tmp_dir}/boundaries.log" || fail "home cache slim metadata floor must come from current main"
+grep -Fxq "git merge-base --is-ancestor ${home_cache_slim_metadata_reader_floor} origin/main" "${tmp_dir}/boundaries.log" || fail "home cache slim metadata floor must name a merged main commit"
+grep -Fxq "git merge-base --is-ancestor ${home_cache_slim_metadata_reader_floor} bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "${tmp_dir}/boundaries.log" || fail "selected Runner tag must include the home cache slim metadata reader"
 grep -Fxq "git show origin/main:.github/rollback-floors/connector-diagnostic-targets" "${tmp_dir}/boundaries.log" || fail "diagnostic floor must come from current main"
 grep -Fxq "git merge-base --is-ancestor ${connector_diagnostic_targets_floor} origin/main" "${tmp_dir}/boundaries.log" || fail "diagnostic floor must name a merged main commit"
 grep -Fxq "git merge-base --is-ancestor ${connector_diagnostic_targets_floor} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API must return canonical diagnostic targets"
@@ -1685,6 +1818,7 @@ grep -Fxq "git merge-base --is-ancestor fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da
 grep -Fxq "git merge-base --is-ancestor 45b537a596a153a91b76c3bc7223187840f52775 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video generation retirement floor"
 grep -Fxq "git merge-base --is-ancestor 5555555555555555555555555555555555555555 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the chat thread snapshot JSONB drop floor"
 grep -Fxq "git merge-base --is-ancestor 6666666666666666666666666666666666666666 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe Portal purpose-only floor"
+grep -Fxq "git merge-base --is-ancestor ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe-only external reward floor"
 grep -Fxq "git merge-base --is-ancestor 8888888888888888888888888888888888888888 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired preference column drop floor"
 grep -Fxq "git merge-base --is-ancestor 1212121212121212121212121212121212121212 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired integration agent table drop floor"
 grep -Fxq "git merge-base --is-ancestor eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video model column drop floor"
@@ -1855,6 +1989,12 @@ queue_rejection "Rollback target predates the video generation retirement" \
 queue_rejection "Rollback target predates the Stripe Portal purpose-only cutover" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_STRIPE_PORTAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_FLOOR_VALID=0
+queue_rejection "Cannot resolve the merged Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_COMMIT=
 queue_rejection "Rollback target predates the Chat Event schema header retirement" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0
@@ -1965,6 +2105,20 @@ queue_rejection "Rollback target predates the VNC canonical metadata producer" \
   '^(curl|ssh|git (show|rev-list)) ' '5757575757575757575757575757575757575757' \
   'git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/vnc-native-networks-canonical-metadata' \
   MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID=0
+
+# Retained Luna image jobs require model-aware API billing on rollback.
+queue_rejection "Cannot resolve the merged OpenAI image accounting preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=
+queue_rejection "Cannot resolve the merged OpenAI image accounting preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=invalid
+queue_rejection "Rollback target predates model-aware OpenAI image accounting" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_VALID=0
+run_resolver "${tmp_dir}/openai-image-exact.output" \
+  "MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=${target_commit}" >"${tmp_dir}/openai-image-exact.log"
+[ -s "${tmp_dir}/openai-image-exact.output" ] || fail "exact OpenAI image preparation artifact must remain eligible"
 
 # WeChat retirement rejects incompatible artifacts before provider or host access.
 queue_rejection "Rollback target predates the WeChat Workflows-only receiver" \

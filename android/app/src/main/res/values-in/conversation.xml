@@ -56,13 +56,7 @@
     <string name="conversation_link_unavailable">Tautan percakapan ini tidak tersedia</string>
     <string name="chat_model_save_failed">Perubahan model untuk chat ini tidak dapat dikonfirmasi.</string>
     <string name="conversation_code_generic">Kode</string>
-    <string name="conversation_code_copy">Salin kode</string>
-    <string name="conversation_code_copied">Kode disalin</string>
-    <string name="conversation_code_copy_failed">Kode tidak dapat disalin</string>
     <string name="conversation_table">Tabel</string>
-    <string name="conversation_table_copy">Salin tabel</string>
-    <string name="conversation_table_copied">Tabel disalin</string>
-    <string name="conversation_table_copy_failed">Tabel tidak dapat disalin</string>
     <string name="conversation_mermaid_show_source">Lihat kode sumber</string>
     <string name="conversation_mermaid_hide_source">Sembunyikan kode sumber</string>
     <string name="conversation_mermaid_unavailable">Diagram ini tidak dapat ditampilkan</string>
@@ -73,6 +67,7 @@
     </plurals>
     <string name="conversation_code_view">Lihat kode lengkap</string>
     <string name="conversation_code_full">Kode lengkap</string>
+    <string name="conversation_code_loading">Memuat kode…</string>
     <string name="conversation_code_expand">Perluas tampilan kode</string>
     <string name="conversation_code_collapse">Perkecil tampilan kode</string>
     <string name="conversation_feedback_suggestion">Saran</string>
@@ -92,4 +87,11 @@
     </plurals>
     <string name="conversation_task_completed">Selesai</string>
     <string name="conversation_task_incomplete">Belum selesai</string>
+    <string name="conversation_selection_quote">Kutip</string>
+    <string name="conversation_selection_fork">Buat cabang</string>
+    <string name="composer_quote_note_hint">Tanya atau komentari kutipan ini</string>
+    <string name="composer_quote_remove">Hapus kutipan</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">%1$d kutipan</item>
+    </plurals>
 </resources>

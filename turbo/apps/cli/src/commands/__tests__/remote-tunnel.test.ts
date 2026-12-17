@@ -14,12 +14,14 @@ import {
   listen,
   pipe,
   tickets,
+  relayGrant,
 } from "./forwarding";
 
 const cli = testContext();
 
 function echoNode(resources = false) {
-  const link = ws.link("ws://127.0.0.1:43127/v2/tunnel");
+  const relayUrl = "wss://pipe.okou.test";
+  const link = ws.link(`${relayUrl}/*`);
   const nodeId = randomUUID();
   const threadId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
@@ -39,10 +41,12 @@ function echoNode(resources = false) {
         ticketExp,
         threadId,
         threadTitle: "Preview",
-        localPort: 43127,
+        localPort: null,
       });
     }),
+    relayGrant(relayUrl),
     link.addEventListener("connection", ({ client }) => {
+      client.send(JSON.stringify({ type: "paired" }));
       const node = new TestNode(
         (bytes) => {
           client.send(bytes.buffer);
@@ -85,6 +89,10 @@ function echoNode(resources = false) {
         events.emit("disconnected");
       });
       client.addEventListener("message", ({ data }) => {
+        if (typeof data === "string") {
+          if (data === "ping") client.send("pong");
+          return;
+        }
         if (!(data instanceof ArrayBuffer || data instanceof Uint8Array))
           throw new Error("Expected binary tunnel data");
         node.onData(new Uint8Array(data));
@@ -124,7 +132,7 @@ describe("remote resources", () => {
       "Check available memory",
     ]);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("resources is unavailable or denied");
+    expect(result.stderr).toContain("control access is denied");
   });
 });
 describe("node tunnel forwarding", () => {

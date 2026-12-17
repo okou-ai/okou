@@ -1,6 +1,15 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, MessageCircle, Package, Plug, User } from "lucide-react";
+import {
+  ArrowLeft,
+  MessageCircle,
+  Monitor,
+  Package,
+  Plug,
+  User,
+} from "lucide-react";
+import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { cn } from "@okouai/ui";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { isChatRoute } from "../../signals/okou-page/nav.ts";
@@ -17,17 +26,14 @@ type PwaParentPathname = typeof ROUTES.me | typeof ROUTES.workflows;
 
 function PwaBackLink({
   pathname,
-  options,
   label,
 }: {
   readonly pathname: Parameters<typeof Link>[0]["pathname"];
-  readonly options?: Parameters<typeof Link>[0]["options"];
   readonly label: string;
 }) {
   return (
     <Link
       pathname={pathname}
-      options={options}
       aria-label={label}
       className="flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-state-hover"
     >
@@ -52,7 +58,7 @@ export function PwaBackToChats() {
 // Workflows and Works are opened from Me, so each page steps back one
 // level toward it. Tab roots have no parent.
 function pwaParentPathname(route: RouteKey | null): PwaParentPathname | null {
-  if (route === "workflows" || route === "works" || route === "audit") {
+  if (route === "workflows" || route === "works") {
     return ROUTES.me;
   }
   if (isWorkflowDetailRouteKey(route)) {
@@ -94,6 +100,7 @@ export function PwaBottomNavigation() {
   const { t } = useTranslation();
   const route = useGet(activeRoute$);
 
+  const computers = useLastResolved(computersEnabled$);
   const tabs = [
     {
       pathname: ROUTES.home,
@@ -116,6 +123,20 @@ export function PwaBottomNavigation() {
       active: route === "connectors",
       unread: false,
     },
+    ...(computers
+      ? [
+          {
+            pathname: ROUTES.computers,
+            label: t(($) => {
+              return $.computers.title;
+            }),
+            Icon: Monitor,
+            filledPath: "M2 3h20v15h-9v2h4v2H7v-2h4v-2H2Z",
+            active: route === "computers",
+            unread: false,
+          },
+        ]
+      : []),
     {
       pathname: ROUTES.artifacts,
       label: t(($) => {
@@ -136,7 +157,10 @@ export function PwaBottomNavigation() {
       filledPath:
         "M17 7A5 5 0 1 1 7 7a5 5 0 0 1 10 0ZM10 14h4a7 7 0 0 1 7 7v1H3v-1a7 7 0 0 1 7-7Z",
       active:
-        !isChatRoute(route) && route !== "connectors" && route !== "artifacts",
+        !isChatRoute(route) &&
+        route !== "computers" &&
+        route !== "connectors" &&
+        route !== "artifacts",
       unread: false,
     },
   ];
@@ -145,7 +169,7 @@ export function PwaBottomNavigation() {
       aria-label={t(($) => {
         return $.appShell.pwaNavigation.navigation;
       })}
-      className="grid shrink-0 grid-cols-4 gap-1 border-t border-border/50 bg-background px-2 pt-1 pb-safe [view-transition-name:pwa-tab-bar] [[data-keyboard-open=true]_&]:hidden"
+      className="grid grid-flow-col auto-cols-fr shrink-0 gap-1 border-t border-border/50 bg-background px-2 pt-1 pb-safe [view-transition-name:pwa-tab-bar] [[data-keyboard-open=true]_&]:hidden"
     >
       {tabs.map(({ pathname, label, Icon, filledPath, active, unread }) => {
         return (
@@ -178,6 +202,7 @@ export function PwaBottomNavigation() {
           </Link>
         );
       })}
+      <EmbeddedGuide />
     </nav>
   );
 }

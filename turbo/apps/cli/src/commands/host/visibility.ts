@@ -48,7 +48,7 @@ Examples:
 Notes:
   - Requires OKOU_TOKEN with host:write; only the owner can change the audience
   - Email visibility keeps general access private and requires at least one full email
-  - Recipients must already belong to this workspace and sign in with their verified email
+  - External recipients can sign in or register with their verified invited email; workspace membership is not required
   - Changing the general audience preserves existing email invitations and grants
   - A processed invitation does not confirm email delivery or account registration
   - Concurrent audience edits are rejected; read the setting before retrying`,

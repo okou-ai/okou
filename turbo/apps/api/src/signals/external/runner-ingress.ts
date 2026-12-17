@@ -4,10 +4,7 @@ import { channel } from "node:diagnostics_channel";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { runnerDispatchResponseSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  OFFICIAL_RUNNER_TOKEN_PREFIX,
-  runnerVersionSchema,
-} from "@okouai/api-contracts/contracts/runner-primitives";
+import { runnerVersionSchema } from "@okouai/api-contracts/contracts/runner-primitives";
 import { number, object } from "zod";
 import { getBuildVersion, normalizeBuildCommitSha } from "../../lib/build-info";
 import { env } from "../../lib/env";
@@ -16,24 +13,26 @@ import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { safeJsonParse, safeSync, settleIncludingAbort } from "../utils";
 import type { DirectRunTarget } from "../services/direct-run-ownership.service";
+import type { DirectRunCandidate } from "../services/runner-reuse-preference";
 import { recordSandboxOperation } from "./sandbox-op-log";
 import {
   currentRunnerDispatchTransport,
   runnerDispatchHeaderTimings,
   runnerDispatchPath,
   runnerDispatchWarmSocketOutcomes,
-  type RunnerDispatchEncoding,
   type RunnerDispatchTiming,
   type RunnerDispatchTransport,
   type RunnerDispatchWarmOrigin,
-  type TakenRunnerDispatch,
 } from "./runner-dispatch-transport";
+
+type RunnerDispatchEncoding = "identity" | "gzip";
 
 type DispatchObservation =
   "accepted" | "rejected" | "busy" | "unknown" | "not-delivered";
 
 const dispatchTimingHeader = "x-okou-runner-dispatch-timing";
-const gzipMinBodyBytes = 160 * 1024;
+// Compress payloads exceeding a single 10-MSS TCP slow-start flight / 16 KiB TLS record.
+const gzipMinBodyBytes = 16 * 1024;
 // Fit typical compressed dispatches in one output chunk to avoid worker resubmissions.
 const gzipOutputChunkBytes = 128 * 1024;
 const gzipAsync = promisify(gzip);
@@ -196,49 +195,8 @@ export function warmRunnerDispatchOrigin(
   return "ok" in warmed ? warmed.ok : undefined;
 }
 
-export function reserveRunnerDispatch(
-  target: DirectRunTarget,
-  runId: string,
-  signal: AbortSignal,
-  encoding: RunnerDispatchEncoding = "identity",
-  warmCandidate?: RunnerDispatchWarmOrigin,
-): void {
-  const transport = currentRunnerDispatchTransport();
-  if (!transport) {
-    return;
-  }
-  const origin = `https://${target.hostname}`;
-  const path = runnerDispatchPath(target.runnerId, runId);
-  const serviceToken = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
-  transport.reserve(
-    runId,
-    origin + path,
-    (body, connectionSignal) => {
-      const timing: DispatchTransportObservation = {
-        origin,
-        path,
-        warmCandidate,
-        sendCount: 0,
-        preconnectStartedAt: monotonicNow(),
-      };
-      const options: RequestInit = {
-        ...dispatchRequestOptions(serviceToken, encoding),
-        body,
-        duplex: "half",
-        signal: connectionSignal,
-      };
-      timing.poolAtStart = observeDispatchPool(transport, origin);
-      return {
-        response: dispatchTransport().run(timing, () => {
-          return transport.request(origin + path, options);
-        }),
-        timing,
-      };
-    },
-    signal,
-    encoding,
-  );
-}
+export type RunnerDispatchOfferEncodeSource =
+  "pre_commit" | "post_commit_rebuilt" | "post_commit";
 
 export interface RunnerDispatchPreparationTiming {
   readonly candidateStartedAt: number;
@@ -246,6 +204,9 @@ export interface RunnerDispatchPreparationTiming {
   readonly contextStartedAt: number;
   readonly contextReadyAt: number;
   readonly ownerWriteMs: number;
+  readonly ownerFolded: boolean;
+  readonly offerEncodeSource: RunnerDispatchOfferEncodeSource;
+  readonly offerEncodeWaitMs: number;
   readonly early: boolean;
   readonly candidateRefreshed: boolean;
 }
@@ -265,13 +226,17 @@ function dispatchPreparationDimensions(
     execution_context_prepare_ms:
       timing.contextReadyAt - timing.contextStartedAt,
     first_owner_write_ms: timing.ownerWriteMs,
+    first_owner_folded: timing.ownerFolded,
+    first_offer_encode_source: timing.offerEncodeSource,
+    first_offer_encode_wait_ms: timing.offerEncodeWaitMs,
     early_runner_preparation: timing.early,
     early_runner_candidate_refreshed: timing.candidateRefreshed,
   };
 }
 
 interface RunnerDispatchPost {
-  readonly target: DirectRunTarget;
+  readonly target: DirectRunCandidate;
+  readonly homeWaitUntil: number | undefined;
   readonly runId: string;
   readonly body: string | Uint8Array<ArrayBuffer>;
   readonly bodyBytes: number;
@@ -308,6 +273,25 @@ function dispatchPoolDimensions(
   );
 }
 
+function dispatchPreferenceDimensions({
+  target: { reuse },
+  homeWaitUntil,
+}: RunnerDispatchPost) {
+  const preference = reuse.kind === "preference" ? reuse : undefined;
+  return {
+    runner_preference_decision_kind: reuse.kind,
+    runner_preference_no_preference_reason:
+      reuse.kind === "noPreference" ? reuse.reason : undefined,
+    runner_preference_tier: preference?.tier,
+    runner_preference_home_evidence:
+      preference?.tier === "predecessorHome"
+        ? preference.home.evidence
+        : undefined,
+    runner_preference_home_hint_sent: homeWaitUntil !== undefined,
+    runner_preference_home_wait_until: homeWaitUntil,
+  };
+}
+
 function dispatchSocketDimensions(timing: RunnerDispatchTiming) {
   if (timing.sendCount !== 1) {
     return { api_socket_use: "unknown" };
@@ -335,7 +319,6 @@ export async function postRunnerDispatch(
   const startedAt = monotonicNow();
   const origin = `https://${target.hostname}`;
   const path = runnerDispatchPath(target.runnerId, runId);
-  let reserved: TakenRunnerDispatch | undefined;
   const transport: DispatchTransportObservation = {
     origin,
     path,
@@ -349,7 +332,6 @@ export async function postRunnerDispatch(
       AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))),
     ]);
     const url = origin + path;
-    reserved = requestTransport?.take(url, body, deadline, encoding);
     const dispatch = () => {
       const request = requestTransport?.request ?? fetch;
       transport.poolAtStart = observeDispatchPool(requestTransport, origin);
@@ -360,11 +342,9 @@ export async function postRunnerDispatch(
       });
     };
     const fetched = await settleIncludingAbort(() => {
-      const response =
-        reserved?.response ??
-        (currentRequestRuntime()
-          ? dispatch()
-          : dispatchTransport().run(transport, dispatch));
+      const response = currentRequestRuntime()
+        ? dispatch()
+        : dispatchTransport().run(transport, dispatch);
       args.resolveFirstPostHandoff?.();
       return response;
     });
@@ -387,13 +367,11 @@ export async function postRunnerDispatch(
     }
     return observation;
   })().finally(() => {
-    reserved?.clearDeadline();
-    const timing = reserved?.timing ?? transport;
     const attemptElapsedMs = monotonicNow() - startedAt;
     // Telemetry is optional even after the Runner has taken custody.
     safeSync(() => {
       const timings = readRunnerDispatchTiming(response);
-      const poolAtStart = timing.poolAtStart;
+      const poolAtStart = transport.poolAtStart;
       recordSandboxOperation({
         sandboxType: "runner",
         actionType: "api_dispatch_runner_post",
@@ -413,11 +391,10 @@ export async function postRunnerDispatch(
           body_encoding: encoding,
           api_body_gzip_encode_ms: args.gzipEncodeMs,
           first_ranked_target: args.firstRankedTarget,
+          ...dispatchPreferenceDimensions(args),
           ...dispatchPreparationDimensions(args.preparationTiming, startedAt),
-          ...dispatchSocketDimensions(timing),
-          ...runnerDispatchHeaderTimings(timing, startedAt),
-          api_preconnect_used:
-            reserved === undefined ? undefined : timing.sendCount === 1,
+          ...dispatchSocketDimensions(transport),
+          ...runnerDispatchHeaderTimings(transport, startedAt),
           ...dispatchPoolDimensions(requestTransport, origin),
           ...(poolAtStart && {
             api_dispatch_process_id: dispatchProcessId(),

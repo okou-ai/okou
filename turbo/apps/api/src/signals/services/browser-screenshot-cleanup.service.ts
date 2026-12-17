@@ -59,10 +59,9 @@ const retireBrowserScreenshot$ = command(
               : eq(files.sizeBytes, file.sizeBytes),
             unreferenced,
           ),
-        )
-        .returning({ id: files.id });
+        );
       signal.throwIfAborted();
-      if (retired.length === 0) {
+      if ((retired.rowCount ?? 0) === 0) {
         return false;
       }
     } else if (item.objectKey.startsWith("artifacts/")) {
@@ -91,11 +90,7 @@ const retireBrowserScreenshot$ = command(
  * survives replacement, deletion and interrupted storage retirement.
  */
 export const cleanupBrowserScreenshots$ = command(
-  async (
-    { set },
-    selection: { readonly limit: number; readonly chatThreadId: string | null },
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, chatThreadId: string | null, signal: AbortSignal) => {
     signal.throwIfAborted();
     const db = set(writeDb$);
     const pending = await db
@@ -103,12 +98,9 @@ export const cleanupBrowserScreenshots$ = command(
       .from(browserSessionScreenshotDeletions)
       .where(
         and(
-          selection.chatThreadId === null
+          chatThreadId === null
             ? undefined
-            : eq(
-                browserSessionScreenshotDeletions.chatThreadId,
-                selection.chatThreadId,
-              ),
+            : eq(browserSessionScreenshotDeletions.chatThreadId, chatThreadId),
           notExists(
             db
               .select({ id: browserChatSessions.chatThreadId })
@@ -126,7 +118,7 @@ export const cleanupBrowserScreenshots$ = command(
         asc(browserSessionScreenshotDeletions.createdAt),
         asc(browserSessionScreenshotDeletions.objectKey),
       )
-      .limit(selection.limit);
+      .limit(20);
     signal.throwIfAborted();
 
     let cleaned = 0;

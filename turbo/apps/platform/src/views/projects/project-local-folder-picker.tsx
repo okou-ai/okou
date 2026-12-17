@@ -1,7 +1,13 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
+import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
+import { computers$ } from "../../signals/computer-signals.ts";
+import { formatDisplayPath } from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowUp,
+  CornerDownLeft,
   ChevronLeft,
   ChevronRight,
   Folder,
@@ -16,8 +22,19 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import { Button, Input, cn } from "@okouai/ui";
-import { now } from "../../lib/time.ts";
+import {
+  Button,
+  Input,
+  Combobox,
+  CommandInput,
+  CommandList,
+  CommandItem,
+  CommandEmpty,
+  MENU_ROW_HEIGHT_CLASS,
+  cn,
+  ScrollArea,
+  ScrollBar,
+} from "@okouai/ui";
 import type {
   WorkspaceDirectoryBrowseErrorCode,
   WorkspaceDirectoryBrowseState,
@@ -32,25 +49,19 @@ import {
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
-  composerRemoteDeviceClock$,
-  deviceAccessAllowed,
+  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
-  remoteDeviceAccessPending$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
-type DeviceAccessStatus = "allowed" | "needs-access";
-
 interface DesktopDeviceOption {
   readonly device: RemoteDeviceDirectoryItem;
   readonly connection: RemoteDeviceConnection;
-  readonly status: DeviceAccessStatus;
 }
 
 function desktopDeviceOptions(
   devices: readonly RemoteDeviceDirectoryItem[],
-  time: number,
 ): readonly DesktopDeviceOption[] {
   const options: DesktopDeviceOption[] = [];
   for (const device of devices) {
@@ -63,10 +74,6 @@ function desktopDeviceOptions(
     options.push({
       device,
       connection,
-      status:
-        device.ownerAccess || deviceAccessAllowed(device, time, "fs")
-          ? "allowed"
-          : "needs-access",
     });
   }
   return options;
@@ -76,26 +83,6 @@ function folderBasename(rawPath: string): string {
   const trimmed = rawPath.trim().replace(/\/+$/, "");
   const parts = trimmed.split("/").filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
-}
-
-function folderParent(rawPath: string): string {
-  const trimmed = rawPath.trim().replace(/\/+$/, "");
-  const parts = trimmed.split("/");
-  if (parts.length <= 1) {
-    return trimmed;
-  }
-  parts.pop();
-  return parts.join("/") || "/";
-}
-
-function formatDisplayPath(rawPath: string, homePath: string): string {
-  if (rawPath === homePath) {
-    return "~";
-  }
-  if (homePath !== "/" && rawPath.startsWith(`${homePath}/`)) {
-    return `~${rawPath.slice(homePath.length)}`;
-  }
-  return rawPath;
 }
 
 function activeBrowseListing(
@@ -111,33 +98,12 @@ function activeBrowseListing(
   return browse.previous;
 }
 
-function StatusDot({ status }: { readonly status: DeviceAccessStatus }) {
-  return (
-    <span
-      className={cn(
-        "inline-block size-1.5 shrink-0 rounded-full",
-        status === "allowed" ? "bg-emerald-600" : "bg-amber-500",
-      )}
-      aria-hidden
-    />
-  );
-}
-
 function BrowseErrorText({
   code,
 }: {
   readonly code: WorkspaceDirectoryBrowseErrorCode;
 }) {
   const { t } = useTranslation();
-  if (code === "access-required") {
-    return (
-      <>
-        {t(($) => {
-          return $.chat.workspace.allowAccessPrompt;
-        })}
-      </>
-    );
-  }
   if (code === "offline") {
     return (
       <>
@@ -210,6 +176,37 @@ function CancelFolderPicker() {
   );
 }
 
+function FolderNode({
+  option,
+  onSelect,
+}: {
+  readonly option: DesktopDeviceOption;
+  readonly onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const { connection } = option;
+  const offline = useDeviceHost(connection)?.status === "offline";
+  const computer = useLastResolved(computers$)?.get(connection.id);
+  return (
+    <CommandItem
+      value={option}
+      disabled={offline}
+      className={cn(MENU_ROW_HEIGHT_CLASS, "gap-2 px-3")}
+      onClick={onSelect}
+    >
+      {computer && (
+        <ComputerIdentity computer={computer} className="flex-1 min-w-0" />
+      )}
+      <span className="text-xs text-muted-foreground">
+        {t(($) => {
+          return offline ? $.remoteDevices.offline : $.projects.selectFolder;
+        })}
+      </span>
+      <ChevronRight size={14} />
+    </CommandItem>
+  );
+}
+
 function DeviceListStep({
   options,
   onSelectDevice,
@@ -218,45 +215,78 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
+  const sidebar = useLastResolved(computersEnabled$);
+  const monitor = useSet(mountRemoteHostStatus$);
+  const search = t(($) => {
+    return $.chat.workspace.searchComputers;
+  });
   return (
-    <>
-      {options.length === 0 ? (
-        <p className="px-1 py-2 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.workspace.noComputers;
-          })}
-        </p>
-      ) : (
-        <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-          {options.map((option) => {
-            return (
-              <Button
-                key={option.connection.id}
-                type="button"
-                variant="quiet"
-                className="w-full justify-start gap-2 text-left text-foreground"
-                onClick={() => {
-                  onSelectDevice(option);
-                }}
-              >
-                <Laptop size={15} className="shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">
-                  {option.device.displayName}
-                </span>
-                <StatusDot status={option.status} />
-                <ChevronRight
-                  size={14}
-                  className="shrink-0 text-muted-foreground"
+    <Combobox
+      inline
+      open
+      autoHighlight="always"
+      items={options}
+      itemToStringValue={(option) => {
+        return option.device.displayName;
+      }}
+    >
+      <CommandInput autoFocus aria-label={search} placeholder={search} />
+      <div
+        ref={sidebar ? monitor : undefined}
+        className="-mx-3 flex h-68 flex-col border-t border-divider pt-2"
+      >
+        <CommandEmpty className="empty:py-0">
+          {options.length === 0
+            ? t(($) => {
+                return $.chat.workspace.noComputers;
+              })
+            : t(($) => {
+                return $.remoteDevices.noMatches;
+              })}
+        </CommandEmpty>
+        <ScrollArea.Root className="min-h-0 flex-1">
+          <CommandList
+            render={<ScrollArea.Viewport focusable={false} />}
+            aria-label={search}
+            className="h-full max-h-full overscroll-contain"
+          >
+            {(option: DesktopDeviceOption) => {
+              return sidebar ? (
+                <FolderNode
+                  key={option.connection.id}
+                  option={option}
+                  onSelect={() => {
+                    onSelectDevice(option);
+                  }}
                 />
-              </Button>
-            );
-          })}
-        </div>
-      )}
-      <div className="flex justify-end">
-        <CancelFolderPicker />
+              ) : (
+                <CommandItem
+                  key={option.connection.id}
+                  value={option}
+                  className={cn(MENU_ROW_HEIGHT_CLASS, "group gap-3 px-3")}
+                  onClick={() => {
+                    onSelectDevice(option);
+                  }}
+                >
+                  <Laptop
+                    size={16}
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    {option.device.displayName}
+                  </span>
+                  <CornerDownLeft
+                    size={14}
+                    className="invisible shrink-0 text-muted-foreground group-data-highlighted:visible"
+                  />
+                </CommandItem>
+              );
+            }}
+          </CommandList>
+          <ScrollBar />
+        </ScrollArea.Root>
       </div>
-    </>
+    </Combobox>
   );
 }
 
@@ -281,44 +311,8 @@ function FolderListingBody({
   onConfirmFolder,
 }: FolderListingBodyProps) {
   const { t } = useTranslation();
-  const canGoUp = listing !== null && listing.path !== "/";
   return (
     <>
-      {listing && (
-        <div className="flex items-center gap-2 border-t border-border pt-3">
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            disabled={!canGoUp || loading}
-            aria-label={t(($) => {
-              return $.chat.workspace.upOneLevel;
-            })}
-            onClick={() => {
-              onOpenFolder(folderParent(listing.path));
-            }}
-          >
-            <ArrowUp size={14} />
-          </Button>
-          <div className="min-w-0 flex-1 wrap-anywhere">
-            <p className="text-sm font-medium">
-              {folderBasename(listing.path) || "/"}
-            </p>
-            <p
-              className="font-mono text-xs text-muted-foreground"
-              title={listing.path}
-            >
-              {formatDisplayPath(listing.path, listing.homePath)}
-            </p>
-          </div>
-          {loading && (
-            <Loader2
-              size={14}
-              className="shrink-0 animate-spin text-muted-foreground"
-            />
-          )}
-        </div>
-      )}
       {error && (
         <div className="flex items-center justify-between gap-2 px-1 py-1.5 text-sm text-destructive">
           <span>
@@ -342,53 +336,70 @@ function FolderListingBody({
         </div>
       )}
       {listing && (
-        <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
-          {listing.directories.length === 0 ? (
-            <p className="px-2 py-2 text-sm text-muted-foreground">
-              {t(($) => {
-                return $.chat.workspace.noSubfolders;
-              })}
-            </p>
-          ) : (
-            listing.directories.map((entry) => {
-              return (
-                <Button
-                  key={entry.path}
-                  type="button"
-                  variant="quiet"
-                  className="w-full justify-start gap-2 text-left text-foreground"
-                  onClick={() => {
-                    onOpenFolder(entry.path);
-                  }}
-                >
-                  <Folder
-                    size={14}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                  <ChevronRight
-                    size={14}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                </Button>
-              );
-            })
-          )}
-        </div>
+        <ScrollArea.Root
+          key={listing.path}
+          className="-mx-3 border-y border-divider"
+        >
+          <ScrollArea.Viewport
+            focusable={false}
+            className="h-58 overscroll-contain py-2"
+          >
+            {listing.directories.length === 0 ? (
+              <p className="px-2 py-2 text-sm text-muted-foreground">
+                {t(($) => {
+                  return $.chat.workspace.noSubfolders;
+                })}
+              </p>
+            ) : (
+              listing.directories.map((entry) => {
+                return (
+                  <Button
+                    key={entry.path}
+                    type="button"
+                    variant="quiet"
+                    className="w-full justify-start gap-3 px-3 text-left font-normal text-foreground"
+                    onClick={() => {
+                      onOpenFolder(entry.path);
+                    }}
+                  >
+                    <Folder
+                      size={14}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {entry.name}
+                    </span>
+                    <ChevronRight
+                      size={14}
+                      className="shrink-0 text-muted-foreground"
+                    />
+                  </Button>
+                );
+              })
+            )}
+          </ScrollArea.Viewport>
+          <ScrollBar />
+        </ScrollArea.Root>
       )}
-      <div className="flex flex-wrap justify-end gap-2 pt-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <CancelFolderPicker />
         {listing && (
           <Button
             type="button"
+            className="min-w-0 max-w-full"
             disabled={loading || !!error}
             onClick={() => {
               onConfirmFolder(listing.path);
             }}
           >
-            {t(($) => {
-              return $.projects.selectFolder;
-            })}
+            <span className="truncate">
+              {t(
+                ($) => {
+                  return $.projects.selectNamedFolder;
+                },
+                { name: folderBasename(listing.path) || "/" },
+              )}
+            </span>
           </Button>
         )}
       </div>
@@ -396,23 +407,92 @@ function FolderListingBody({
   );
 }
 
+function FolderBreadcrumbs({
+  listing,
+  loading,
+  onOpenFolder,
+}: {
+  readonly listing: WorkspaceDirectoryListing;
+  readonly loading: boolean;
+  readonly onOpenFolder: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const { path, homePath, parentPath } = listing;
+  const inHome =
+    homePath !== "/" && (path === homePath || path.startsWith(homePath + "/"));
+  const root = inHome ? homePath : "/";
+  const parts = path.slice(root.length).split("/").filter(Boolean);
+  return (
+    <div
+      className="order-last flex min-w-0 basis-full flex-wrap items-center text-sm sm:order-none sm:flex-1"
+      title={path}
+    >
+      {parentPath && (
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-xs"
+          disabled={loading}
+          aria-label={t(($) => {
+            return $.chat.workspace.upOneLevel;
+          })}
+          onClick={() => {
+            onOpenFolder(parentPath);
+          }}
+        >
+          <ArrowUp />
+        </Button>
+      )}
+      {[inHome ? "~" : "/", ...parts].map((name, index) => {
+        if (index === parts.length) {
+          return (
+            <span
+              key={path}
+              aria-current="location"
+              className="truncate px-1 font-medium"
+            >
+              {name}
+            </span>
+          );
+        }
+        const ancestor =
+          index === 0
+            ? root
+            : [inHome ? root : "", ...parts.slice(0, index)].join("/");
+        return (
+          <Button
+            key={ancestor}
+            type="button"
+            variant="quiet"
+            size="sm"
+            className="min-w-0 max-w-full gap-1 px-1 font-normal"
+            disabled={loading}
+            onClick={() => {
+              onOpenFolder(ancestor);
+            }}
+          >
+            <span className="truncate">{name}</span>
+            <ChevronRight />
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
 function FolderListStep({
   deviceOption,
   browse,
-  accessPending,
   onBack,
   onOpenFolder,
-  onAllowAccess,
   onRetry,
   onOpenPathInput,
   onConfirmFolder,
 }: {
   readonly deviceOption: DesktopDeviceOption;
   readonly browse: WorkspaceDirectoryBrowseState;
-  readonly accessPending: boolean;
   readonly onBack: () => void;
   readonly onOpenFolder: (path: string | null) => void;
-  readonly onAllowAccess: () => void;
   readonly onRetry: () => void;
   readonly onOpenPathInput: (initialPath: string) => void;
   readonly onConfirmFolder: (path: string) => void;
@@ -426,15 +506,13 @@ function FolderListStep({
     browse.status === "error" && browse.connectionId === connectionId
       ? browse
       : null;
-  const needsAccess =
-    deviceOption.status === "needs-access" || error?.code === "access-required";
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           type="button"
           variant="quiet"
-          size="sm"
+          size="icon-sm"
           aria-label={t(($) => {
             return $.chat.workspace.back;
           })}
@@ -442,73 +520,47 @@ function FolderListStep({
         >
           <ChevronLeft size={15} />
         </Button>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+        <span
+          className="max-w-1/2 truncate text-sm font-medium sm:max-w-1/3"
+          title={deviceOption.device.displayName}
+        >
           {deviceOption.device.displayName}
         </span>
-        {!needsAccess && (
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              onOpenPathInput(listing?.path ?? "");
-            }}
-          >
-            {t(($) => {
-              return $.chat.workspace.enterPath;
-            })}
-          </Button>
+        {listing && (
+          <FolderBreadcrumbs
+            listing={listing}
+            loading={loading}
+            onOpenFolder={onOpenFolder}
+          />
         )}
+        {loading && listing && (
+          <Loader2
+            size={14}
+            className="shrink-0 animate-spin text-muted-foreground"
+          />
+        )}
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          className="ml-auto px-1"
+          onClick={() => {
+            onOpenPathInput(listing?.path ?? "");
+          }}
+        >
+          {t(($) => {
+            return $.chat.workspace.enterPath;
+          })}
+        </Button>
       </div>
-      {needsAccess ? (
-        <div className="flex flex-col gap-2 px-1 py-2">
-          <p className="text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.workspace.allowAccessPrompt;
-            })}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={accessPending}
-              onClick={onAllowAccess}
-            >
-              {accessPending
-                ? t(($) => {
-                    return $.chat.workspace.allowingAccess;
-                  })
-                : t(($) => {
-                    return $.chat.workspace.allowForOneHour;
-                  })}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                onOpenPathInput("");
-              }}
-            >
-              {t(($) => {
-                return $.chat.workspace.enterPath;
-              })}
-            </Button>
-          </div>
-          <div className="flex justify-end">
-            <CancelFolderPicker />
-          </div>
-        </div>
-      ) : (
-        <FolderListingBody
-          listing={listing}
-          loading={loading}
-          error={error}
-          onOpenFolder={onOpenFolder}
-          onRetry={onRetry}
-          onConfirmFolder={onConfirmFolder}
-        />
-      )}
+      <FolderListingBody
+        listing={listing}
+        loading={loading}
+        error={error}
+        onOpenFolder={onOpenFolder}
+        onRetry={onRetry}
+        onConfirmFolder={onConfirmFolder}
+      />
     </div>
   );
 }
@@ -600,6 +652,7 @@ function SelectedLocalFolderCard({
   readonly onClear: () => void;
 }) {
   const { t } = useTranslation();
+  const displayPath = formatDisplayPath(folder.path, folder.homePath);
   return (
     <div className="flex min-w-0 items-start gap-1 rounded-lg border border-border px-2 py-2">
       <Folder size={15} className="mt-2 shrink-0 text-muted-foreground" />
@@ -608,11 +661,11 @@ function SelectedLocalFolderCard({
           {folderBasename(folder.path) || "/"}
         </p>
         <p className="text-xs text-muted-foreground">{deviceName}</p>
-        {folder.path.length > 45 ? (
+        {displayPath.length > 45 ? (
           <details className="group text-xs text-muted-foreground">
             <summary className="block py-1 hover:text-foreground">
               <span className="mb-1 line-clamp-2 font-mono group-open:hidden">
-                {folder.path}
+                {displayPath}
               </span>
               <span className="group-open:hidden">
                 {t(($) => {
@@ -625,11 +678,11 @@ function SelectedLocalFolderCard({
                 })}
               </span>
             </summary>
-            <p className="font-mono">{folder.path}</p>
+            <p className="font-mono">{displayPath}</p>
           </details>
         ) : (
           <p className="font-mono text-xs text-muted-foreground">
-            {folder.path}
+            {displayPath}
           </p>
         )}
       </div>
@@ -698,8 +751,7 @@ function DuplicateFolderAlert({
 
 function useDeviceOptions() {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  useGet(composerRemoteDeviceClock$);
-  return desktopDeviceOptions(devices ?? [], now());
+  return desktopDeviceOptions(devices ?? []);
 }
 
 export function ProjectFolderPicker() {
@@ -745,12 +797,8 @@ function ActiveFolderPickerStep({
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
   const selectDevice = useSet(projectEditorFolderBrowser.selectDevice$);
   const browseDirectory = useSet(projectEditorFolderBrowser.browseDirectory$);
-  const allowAccessAndBrowse = useSet(
-    projectEditorFolderBrowser.allowAccessAndBrowse$,
-  );
   const openPathInput = useSet(projectEditorFolderBrowser.openPathInput$);
   const setPathDraft = useSet(projectEditorFolderBrowser.setPathDraft$);
-  const pendingAccessDevices = useGet(remoteDeviceAccessPending$);
   const signal = useGet(pageSignal$);
 
   if (!selectedDeviceOption || step === "devices") {
@@ -759,24 +807,26 @@ function ActiveFolderPickerStep({
         options={options}
         onSelectDevice={(option) => {
           detach(
-            selectDevice(
-              option.connection.id,
-              null,
-              option.status === "allowed",
-              signal,
-            ),
+            selectDevice(option.connection.id, null, signal),
             Reason.DomCallback,
           );
         }}
       />
     );
   }
+  const connectionId = selectedDeviceOption.connection.id;
+  function confirmPath(path: string) {
+    onConfirm({
+      connectionId,
+      path,
+      homePath: activeBrowseListing(browse, connectionId)?.homePath,
+    });
+  }
   if (step === "folders") {
     return (
       <FolderListStep
         deviceOption={selectedDeviceOption}
         browse={browse}
-        accessPending={pendingAccessDevices.has(selectedDeviceOption.device.id)}
         onBack={() => {
           setStep("devices");
         }}
@@ -785,17 +835,6 @@ function ActiveFolderPickerStep({
             browseDirectory(
               selectedDeviceOption.connection.id,
               nextPath,
-              signal,
-            ),
-            Reason.DomCallback,
-          );
-        }}
-        onAllowAccess={() => {
-          detach(
-            allowAccessAndBrowse(
-              selectedDeviceOption.device,
-              selectedDeviceOption.connection.id,
-              null,
               signal,
             ),
             Reason.DomCallback,
@@ -814,12 +853,7 @@ function ActiveFolderPickerStep({
           );
         }}
         onOpenPathInput={openPathInput}
-        onConfirmFolder={(selectedPath) => {
-          onConfirm({
-            connectionId: selectedDeviceOption.connection.id,
-            path: selectedPath,
-          });
-        }}
+        onConfirmFolder={confirmPath}
       />
     );
   }
@@ -832,12 +866,7 @@ function ActiveFolderPickerStep({
         onBack={() => {
           setStep("folders");
         }}
-        onConfirm={(selectedPath) => {
-          onConfirm({
-            connectionId: selectedDeviceOption.connection.id,
-            path: selectedPath,
-          });
-        }}
+        onConfirm={confirmPath}
       />
     );
   }
@@ -874,12 +903,7 @@ export function ProjectLocalFolderSection({
               return;
             }
             detach(
-              selectDevice(
-                folder.connectionId,
-                folder.path,
-                boundDevice.status === "allowed",
-                signal,
-              ),
+              selectDevice(folder.connectionId, folder.path, signal),
               Reason.DomCallback,
             );
           }}

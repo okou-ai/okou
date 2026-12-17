@@ -168,65 +168,10 @@ export function buildAwsSigninAuthorizationUrl(args: {
   return `${awsSigninAuthorizeUrl(args.providerState.signinRegion)}?${params.toString()}`;
 }
 
-export async function exchangeAwsSigninAuthorizationCode(
-  args: {
-    readonly clientId: string;
-    readonly signinRegion: string;
-    readonly code: string;
-    readonly codeVerifier: string;
-    readonly dpopKey: string;
-    readonly redirectUri: string;
-  },
-  signal: AbortSignal,
-): Promise<AwsSigninTokenResult> {
-  return await fetchAwsSigninToken(
-    {
-      signinRegion: args.signinRegion,
-      operation: "exchange",
-      reconnectOnClientError: true,
-      dpopKey: args.dpopKey,
-      body: {
-        clientId: args.clientId,
-        grantType: "authorization_code",
-        code: args.code,
-        codeVerifier: args.codeVerifier,
-        redirectUri: args.redirectUri,
-      },
-    },
-    signal,
-  );
-}
-
-export async function refreshAwsSigninToken(
-  args: {
-    readonly clientId: string;
-    readonly signinRegion: string;
-    readonly refreshToken: string;
-    readonly dpopKey: string;
-  },
-  signal: AbortSignal,
-): Promise<AwsSigninTokenResult> {
-  return await fetchAwsSigninToken(
-    {
-      signinRegion: args.signinRegion,
-      operation: "refresh",
-      reconnectOnClientError: true,
-      dpopKey: args.dpopKey,
-      body: {
-        clientId: args.clientId,
-        grantType: "refresh_token",
-        refreshToken: args.refreshToken,
-      },
-    },
-    signal,
-  );
-}
-
-async function fetchAwsSigninToken(
+export async function fetchAwsSigninToken(
   args: {
     readonly signinRegion: string;
     readonly operation: "exchange" | "refresh";
-    readonly reconnectOnClientError: boolean;
     readonly dpopKey: string;
     readonly body: Readonly<Record<string, string>>;
   },
@@ -250,7 +195,6 @@ async function fetchAwsSigninToken(
     await throwAwsSigninHttpError({
       response,
       operation: args.operation,
-      reconnectOnClientError: args.reconnectOnClientError,
       body: args.body,
     });
   }
@@ -466,7 +410,6 @@ function base64UrlJson(value: AwsDpopJwtHeader | AwsDpopJwtPayload): string {
 async function throwAwsSigninHttpError(args: {
   readonly response: Response;
   readonly operation: "exchange" | "refresh";
-  readonly reconnectOnClientError: boolean;
   readonly body: Readonly<Record<string, string>>;
 }): Promise<never> {
   const details = await readAwsSigninErrorDetails(
@@ -474,7 +417,6 @@ async function throwAwsSigninHttpError(args: {
     awsSigninSensitiveRequestValues(args.body),
   );
   const oauthError =
-    args.reconnectOnClientError &&
     args.response.status >= 400 &&
     args.response.status < 500 &&
     args.response.status !== 429

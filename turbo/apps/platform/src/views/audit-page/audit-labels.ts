@@ -4,25 +4,28 @@ import type {
   AuditEvent,
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
+import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { computerDurationLabel } from "../computer-access-duration.ts";
 import { i18n } from "../../i18n/index.ts";
-import type {
-  AuditJourneyScopeKind,
-  AuditTimeRange,
-} from "../../signals/audit-page/audit-page-model.ts";
+import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
-function connectorActionLabel(
+function otherActionLabel(
   action: Exclude<
     AuditAction,
     | `device.${string}`
-    | `connection.${string}`
     | "operation.completed"
     | `session.${string}`
     | `credential.${string}`
   >,
 ): string {
   switch (action) {
+    case "verification.checked": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.verificationChecked;
+      });
+    }
     case "request.completed": {
       return i18n.t(($) => {
         return $.auditHistory.actions.requestCompleted;
@@ -93,29 +96,29 @@ function connectorActionLabel(
         return $.auditHistory.actions.connectorDeleted;
       });
     }
+    default: {
+      return connectionActionLabel(action);
+    }
   }
 }
 
-export function auditActionFilterLabel(action: AuditAction): string {
+function connectionActionLabel(
+  action: Extract<AuditAction, `connection.${string}`>,
+): string {
   switch (action) {
-    case "device.created": {
+    case "connection.node_added": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceCreated;
+        return $.auditHistory.actions.nodeAdded;
       });
     }
-    case "device.renamed": {
+    case "connection.node_removed": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceRenamed;
+        return $.auditHistory.actions.nodeRemoved;
       });
     }
-    case "device.access_changed": {
+    case "connection.node_shared": {
       return i18n.t(($) => {
-        return $.auditHistory.actions.deviceAccessChanged;
-      });
-    }
-    case "device.deleted": {
-      return i18n.t(($) => {
-        return $.auditHistory.actions.deviceDeleted;
+        return $.auditHistory.actions.nodeShared;
       });
     }
     case "connection.created": {
@@ -153,6 +156,36 @@ export function auditActionFilterLabel(action: AuditAction): string {
         return $.auditHistory.actions.connectionAccessChanged;
       });
     }
+  }
+}
+
+function auditActionFilterLabel(action: AuditAction): string {
+  switch (action) {
+    case "device.access_limit_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.computerLimitChanged;
+      });
+    }
+    case "device.created": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceCreated;
+      });
+    }
+    case "device.renamed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceRenamed;
+      });
+    }
+    case "device.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceAccessChanged;
+      });
+    }
+    case "device.deleted": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.deviceDeleted;
+      });
+    }
     case "operation.completed": {
       return i18n.t(($) => {
         return $.auditHistory.actions.operationCompleted;
@@ -184,12 +217,151 @@ export function auditActionFilterLabel(action: AuditAction): string {
       });
     }
     default: {
-      return connectorActionLabel(action);
+      return otherActionLabel(action);
     }
   }
 }
 
+/**
+ * History lists a permission or access change only when something was
+ * allowed, so the event filter uses the same words as the rows it selects.
+ */
+export function auditFilterActionLabel(action: AuditAction): string {
+  switch (action) {
+    case "permission.changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.permissionGranted;
+      });
+    }
+    case "account.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.accountAccessAllowed;
+      });
+    }
+    case "device.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.deviceAccessApproved;
+      });
+    }
+    case "connection.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.connectionAccessAllowed;
+      });
+    }
+    default: {
+      return auditActionFilterLabel(action);
+    }
+  }
+}
+
+export function verificationLabel(operation: string | undefined) {
+  switch (operation) {
+    case "accountAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.accountAccess;
+      });
+    }
+    case "bankingGrant": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.bankingGrant;
+      });
+    }
+    case "cliApproval": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.cliApproval;
+      });
+    }
+    case "computerAccessLimit": {
+      return i18n.t(($) => {
+        return $.settings.workspace.security.computerLimit;
+      });
+    }
+    case "connectionApproval": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectionApproval;
+      });
+    }
+    case "connectorAuthorization": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectorAuthorization;
+      });
+    }
+    case "connectorPermissions": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectorPermissions;
+      });
+    }
+    case "deviceAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.deviceAccess;
+      });
+    }
+    case "deviceSharing": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.deviceSharing;
+      });
+    }
+    case "disableVerification": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.disableVerification;
+      });
+    }
+    case "oauthConsent": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.oauthConsent;
+      });
+    }
+    case "remoteDesktop": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.remoteDesktop;
+      });
+    }
+    case "serviceAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.serviceAccess;
+      });
+    }
+    case "terminal": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.terminal;
+      });
+    }
+    default: {
+      return auditActionFilterLabel("verification.checked");
+    }
+  }
+}
+
+function verificationHeading(event: AuditEvent) {
+  return event.outcome === "success"
+    ? i18n.t(($) => {
+        return $.auditHistory.eventTitles.verified;
+      })
+    : i18n.t(($) => {
+        return $.auditHistory.eventTitles.verificationRequired;
+      });
+}
+
 export function auditEventHeading(event: AuditEvent): string {
+  if (event.action === "device.access_limit_changed") {
+    const limit = computerAccessDurationSchema.parse(event.details.operation);
+    return `${auditActionFilterLabel(event.action)} · ${computerDurationLabel(limit)}`;
+  }
+  if (event.action === "verification.checked") {
+    return verificationHeading(event);
+  }
+  if (event.action === "connection.accessed") {
+    if (event.details.operation === "terminal") {
+      return i18n.t(($) => {
+        return $.webTerminal.title;
+      });
+    }
+    if (event.details.operation === "remote_desktop") {
+      return i18n.t(($) => {
+        return $.remoteDevices.serviceLabels.desktop;
+      });
+    }
+  }
   if (event.action === "request.completed") {
     if (event.outcome === "denied") {
       return i18n.t(($) => {
@@ -214,6 +386,10 @@ export function auditEventHeading(event: AuditEvent): string {
       });
     }
   }
+  return accessChangeHeading(event);
+}
+
+function accessChangeHeading(event: AuditEvent): string {
   if (
     event.action === "device.access_changed" &&
     typeof event.details.allowed === "boolean"
@@ -341,26 +517,6 @@ export function auditConnectionKindText(
     case "ios": {
       return i18n.t(($) => {
         return $.auditHistory.connectionKinds.ios;
-      });
-    }
-  }
-}
-
-export function auditJourneyScopeText(scope: AuditJourneyScopeKind): string {
-  switch (scope) {
-    case "mixed": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.mixed;
-      });
-    }
-    case "connector": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.connector;
-      });
-    }
-    case "remote_device": {
-      return i18n.t(($) => {
-        return $.auditHistory.scopeBadges.remoteDevice;
       });
     }
   }

@@ -138,6 +138,16 @@ pub(crate) fn shared_guest_paths() -> guest_agent::paths::GuestPaths {
     guest_agent::paths::GuestPaths::from_runtime_dir(MOCK_RUNTIME_DIR.as_path())
 }
 
+pub(crate) fn finalization_runtime() -> Result<guest_agent::run_context::GuestRuntime, String> {
+    Ok(guest_agent::run_context::GuestRuntime {
+        config: shared_guest_config()?,
+        paths: shared_guest_paths(),
+        http: http_client!(),
+        workload_containment: None,
+        process_control_endpoint: None,
+    })
+}
+
 pub(crate) fn shared_guest_config() -> Result<guest_agent::env::GuestConfig, String> {
     let server = &*MOCK_SERVER;
     let run_payload_file = crate::common::write_run_payload_file_for_test(
@@ -269,8 +279,6 @@ impl MockCallObserver {
 
 fn cleanup_session_finalization_files() {
     let paths = shared_guest_paths();
-    let _ = std::fs::remove_file(paths.session_id_file());
-    let _ = std::fs::remove_file(paths.final_session_history_identity_file());
     let _ = std::fs::remove_file(paths.finalization_error_file());
     let _ = std::fs::remove_file(paths.failure_diagnostic_file());
 }

@@ -184,6 +184,29 @@ async def test_json_totals_survive_flush_and_deduplicate_across_flows(
     assert bool(webhook.usage_events()) is billable
 
 
+@pytest.mark.parametrize("diagnostics", [False, True])
+@pytest.mark.parametrize("input_tokens", [55, 60], ids=["same-total", "larger-total"])
+async def test_output_regression_preserves_last_coherent_usage(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, input_tokens, diagnostics
+):
+    path = write_registration(tmp_path, diagnostics=diagnostics)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        json_response(await admit(real_flow), payload())
+        first = read_usage(control)
+        json_response(await admit(real_flow), payload(input_tokens=input_tokens, output_tokens=15))
+        revised = read_usage(control)
+
+    if diagnostics:
+        assert first["timing"]["generated"] == 20
+        assert revised["timing"]["generated"] <= revised["totals"]["output"]
+        assert revised["timing"] == first["timing"]
+    assert revised["totals"] == first["totals"]
+    assert revised["observedResponses"] == 1
+    assert revised["outstandingResponses"] == 0
+    assert revised["complete"] is False
+    assert revised["reasons"] == ["ambiguous_response"]
+
+
 @pytest.mark.parametrize("zero", [False, True])
 async def test_provider_zero_is_distinct_from_absent_usage(
     tmp_path,
@@ -397,6 +420,65 @@ async def test_duplicate_prewarm_terminal_does_not_finish_active_inference(
     assert result["outstandingResponses"] == 0
     assert result["complete"] is True
     assert result["totals"]["total"] == 70
+
+
+@pytest.mark.parametrize("diagnostics", [False, True])
+@pytest.mark.parametrize("complete", [False, True], ids=["disconnect", "complete"])
+async def test_late_websocket_terminal_preserves_active_inference(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, diagnostics, complete
+):
+    path = write_registration(tmp_path, diagnostics=diagnostics)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = make_openai_responses_websocket_request_flow(real_flow)
+        await mitm_addon.request(flow)
+        flow.response = tutils.tresp(
+            status_code=101, headers=make_openai_responses_websocket_response_headers()
+        )
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+
+        async def start(response_id: str):
+            await deliver(flow, b'{"type":"response.create","generate":true}', from_client=True)
+            await deliver(
+                flow,
+                json.dumps({"type": "response.created", "response": {"id": response_id}}).encode(),
+            )
+
+        async def terminal(response_id: str, kind: str):
+            await deliver(
+                flow, json.dumps({"type": kind, "response": payload(response_id)}).encode()
+            )
+
+        await start("A")
+        await terminal("A", "response.completed")
+        await start("B")
+        assert read_usage(control)["outstandingResponses"] == 1
+
+        # The second replay arrives after prewarm correlation is already ambiguous.
+        for kind in ("response.completed", "response.done"):
+            await terminal("A", kind)
+            pending = read_usage(control)
+            assert pending["outstandingResponses"] == 1
+            assert pending["reasons"] == ["ambiguous_response", "in_flight"]
+            assert pending["totals"]["total"] == 70
+        await deliver(flow, b'{"type":"response.output_text.delta","response_id":"B","delta":"x"}')
+        assert read_usage(control)["outstandingResponses"] == 1
+        if complete:
+            await terminal("B", "response.completed")
+            assert read_usage(control)["outstandingResponses"] == 0
+        mitm_addon.websocket_end(flow)
+
+    result = read_usage(control)
+    assert result["outstandingResponses"] == 0
+    assert result["observedResponses"] == (2 if complete else 1)
+    assert result["totals"]["total"] == (140 if complete else 70)
+    assert result["reasons"] == (
+        ["ambiguous_response"]
+        if complete
+        else ["ambiguous_response", "interrupted", "missing_usage"]
+    )
+    if diagnostics:
+        assert result["timing"]["generated"] == (40 if complete else 20)
 
 
 async def test_response_capacity_never_forgets_duplicate_identity(
@@ -656,6 +738,48 @@ async def test_repeated_websocket_snapshots_keep_disjoint_input_when_details_dis
         "total": 70,
     }
     assert result["observedResponses"] == 1
+
+
+async def test_websocket_revisions_allow_cache_repartition_but_preserve_measured_output(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = make_openai_responses_websocket_request_flow(real_flow)
+        await mitm_addon.request(flow)
+        flow.response = tutils.tresp(
+            status_code=101, headers=make_openai_responses_websocket_response_headers()
+        )
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+        await deliver(flow, b'{"type":"response.create"}', from_client=True)
+        await deliver(flow, b'{"type":"response.created","response":{"id":"response-1"}}')
+        await deliver(
+            flow, b'{"type":"response.output_item.added","item":{"type":"function_call"}}'
+        )
+
+        async def complete(response):
+            event = {"type": "response.completed", "response": response}
+            await deliver(flow, json.dumps(event).encode())
+            return read_usage(control)
+
+        first = await complete(payload())
+        repartitioned = payload()
+        repartitioned["usage"]["input_tokens_details"]["cached_tokens"] = 15
+        valid = await complete(repartitioned)
+        assert valid["complete"] is True
+        assert valid["totals"] == {**first["totals"], "input": 20, "cacheRead": 15}
+        assert valid["timing"] == first["timing"]
+        revised = await complete(payload(input_tokens=55, output_tokens=15))
+        assert revised["timing"]["generated"] <= revised["totals"]["output"]
+        mitm_addon.websocket_end(flow)
+
+    result = read_usage(control)
+    assert result["totals"] == valid["totals"]
+    assert result["timing"] == first["timing"]
+    assert result["timing"]["generated"] == 20
+    assert result["timing"]["toolCalls"] == 1
+    assert result["reasons"] == ["ambiguous_response"]
 
 
 async def test_ambiguous_websocket_recovers_observable_idle_and_pending_boundaries(
@@ -1448,6 +1572,83 @@ async def test_generation_restarts_for_each_websocket_response(
         "firstTokenMs": 200,
         "toolCalls": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("output", "tool_calls"),
+    [
+        pytest.param(None, 0, id="empty-only"),
+        pytest.param({"content": "Hello"}, 0, id="text"),
+        pytest.param({"reasoning": " "}, 0, id="reasoning-space"),
+        pytest.param({"reasoning_content": "\n"}, 0, id="reasoning-newline"),
+        pytest.param({"tool_calls": [{"index": 0, "id": "call_1"}]}, 1, id="tool"),
+        pytest.param(
+            {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}, 0, id="arguments"
+        ),
+    ],
+)
+async def test_chat_timing_waits_for_real_output(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch, output, tool_calls
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow, path="/api/v1/chat/completions")
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+
+        def emit(delta):
+            event = {"id": "chat-1", "choices": [{"index": 0, "delta": delta}]}
+            stream(b"data: " + json.dumps(event).encode() + b"\n\n")
+
+        clock[0] += 50_000_000
+        for placeholder in (
+            {},
+            {"content": ""},
+            {"content": None},
+            {"reasoning": None},
+            {"reasoning_content": ""},
+            {"tool_calls": []},
+            {"tool_calls": [{"index": 0, "id": None, "function": {"arguments": ""}}]},
+        ):
+            emit({"role": "assistant", **placeholder})
+        waiting = read_usage(control)
+        assert waiting["liveRates"]["tps"][-1] == 0
+        assert "averageTtftMs" not in waiting["liveRates"]
+        assert "firstTokenMs" not in waiting["timing"]
+
+        clock[0] += 950_000_000
+        if output is not None:
+            emit(output)
+            rates = read_usage(control)["liveRates"]
+            assert rates["averageTtftMs"] == 1000
+            assert rates["tps"][-1] == (0 if tool_calls else 0.3)
+
+        clock[0] += 300_000_000
+        tokens = int(output is not None)
+        end = {
+            "id": "chat-1",
+            "usage": {
+                "prompt_tokens": 40,
+                "completion_tokens": tokens,
+                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            },
+        }
+        stream(b"data: " + json.dumps(end).encode() + b"\n\ndata: [DONE]\n\n")
+        mitm_addon.response(flow)
+
+    result = read_usage(control)
+    assert result["complete"] is True
+    assert result["totals"]["output"] == result["timing"]["generated"] == tokens
+    assert result["timing"]["toolCalls"] == tool_calls
+    if output is None:
+        assert "firstTokenMs" not in result["timing"]
+        assert "averageTtftMs" not in result["liveRates"]
+        assert result["liveRates"]["tps"][-1] == 0
+    else:
+        assert result["timing"]["firstTokenMs"] == 1000
 
 
 @pytest.mark.parametrize("protocol", ["messages", "chat", "gemini"])

@@ -1,5 +1,5 @@
 import { computed, type Computed } from "ccstate";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   AUTO_RUN_PRICING_PROVIDER,
@@ -18,7 +18,13 @@ import {
   contextJsonRows,
   contextProjectionSchema,
 } from "./context-rowset";
-import { validateModelCatalog } from "./model-catalog.service";
+import {
+  catalogModelOrderBy,
+  catalogModelProjection,
+  catalogRouteOrderBy,
+  catalogRouteProjection,
+  validateModelCatalog,
+} from "./model-catalog.service";
 import { usagePricingByKey } from "./built-in-route-pricing";
 
 export type ExecutionSnapshotTimingObserver = (
@@ -38,14 +44,6 @@ function selectAutoPricingProvider(builder: QueryBuilder) {
     );
 }
 
-const models = Object.freeze({
-  model: runModelCatalog.model,
-  displayName: runModelCatalog.displayName,
-  shortName: runModelCatalog.shortName,
-  replacedBy: runModelCatalog.replacedBy,
-  builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
-});
-
 const keys = Object.freeze({
   id: builtInModelKeys.id,
   vendor: builtInModelKeys.vendor,
@@ -55,28 +53,12 @@ const pricing = Object.freeze({
   provider: usagePricing.provider,
   category: usagePricing.category,
 });
-const routes = Object.freeze({
-  model: modelRoutes.model,
-  providerType: modelRoutes.providerType,
-  concreteProviderType: modelRoutes.concreteProviderType,
-  subscriptionType: modelRoutes.subscriptionType,
-  upstreamModel: modelRoutes.upstreamModel,
-  enabled: modelRoutes.enabled,
-  priority: modelRoutes.priority,
-  serviceTiers: modelRoutes.serviceTiers,
-  defaultServiceTier: modelRoutes.defaultServiceTier,
-  efforts: modelRoutes.efforts,
-  defaultEffort: modelRoutes.defaultEffort,
-  pricingKind: modelRoutes.pricingKind,
-  pricingProvider: modelRoutes.pricingProvider,
-  longContextMinTotalInputTokens: modelRoutes.longContextMinTotalInputTokens,
-});
 
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const keyRowsSchema = array(contextProjectionSchema(keys));
 const pricingRowsSchema = array(contextProjectionSchema(pricing));
-const modelRowsSchema = array(contextProjectionSchema(models));
-const routeRowsSchema = array(contextProjectionSchema(routes));
+const modelRowsSchema = array(contextProjectionSchema(catalogModelProjection));
+const routeRowsSchema = array(contextProjectionSchema(catalogRouteProjection));
 
 /** Scalar rowsets for the statement that first owns the global model configuration. */
 export function globalModelSnapshotFields() {
@@ -103,21 +85,20 @@ export function globalModelSnapshotFields() {
     );
   const modelRows = builder
     .select({
-      payload: contextJsonProjection(models).mapWith(rawDecoder).as("payload"),
+      payload: contextJsonProjection(catalogModelProjection)
+        .mapWith(rawDecoder)
+        .as("payload"),
     })
     .from(runModelCatalog)
-    .orderBy(asc(runModelCatalog.sortOrder), asc(runModelCatalog.model));
+    .orderBy(...catalogModelOrderBy());
   const routeRows = builder
     .select({
-      payload: contextJsonProjection(routes).mapWith(rawDecoder).as("payload"),
+      payload: contextJsonProjection(catalogRouteProjection)
+        .mapWith(rawDecoder)
+        .as("payload"),
     })
     .from(modelRoutes)
-    .orderBy(
-      asc(modelRoutes.model),
-      asc(modelRoutes.providerType),
-      sql`${modelRoutes.subscriptionType} asc nulls first`,
-      asc(modelRoutes.priority),
-    );
+    .orderBy(...catalogRouteOrderBy());
   return {
     keys: contextJsonRows(keyRows).mapWith(rawDecoder),
     pricing: contextJsonRows(prices).mapWith(rawDecoder),

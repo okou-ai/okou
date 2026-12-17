@@ -1,33 +1,16 @@
-import { connectorCatalogEntryColumns } from "@okouai/connectors/connector-catalog/entry-columns";
+import {
+  connectorCatalogEntryColumns,
+  type CatalogEntry,
+} from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
-  connectorCatalog,
   connectorCatalogEntries,
+  connectorCatalogVersions,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  type ConnectorCatalogArtifact,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import { db$, writeDb$ } from "../external/db";
+import { nowDate } from "../../lib/time";
+import { writeDb$ } from "../external/db";
 const IMMUTABLE_CATALOG_ENTRY_INSERT_BATCH_SIZE = 100;
-
-export const immutableCatalogHash$ = command(
-  async ({ get }, signal: AbortSignal): Promise<string | null> => {
-    signal.throwIfAborted();
-    const [current] = await get(db$)
-      .select({ hash: connectorCatalog.hash })
-      .from(connectorCatalog)
-      .where(
-        eq(
-          connectorCatalog.schemaVersion,
-          SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-        ),
-      );
-    signal.throwIfAborted();
-    return current?.hash ?? null;
-  },
-);
 
 // Bundle preparation fills additive metadata before pointer publication or on an unchanged
 // sync. Interrupted preparation leaves a partial generation that a retry at the
@@ -36,12 +19,26 @@ export const prepareImmutableCatalogEntries$ = command(
   async (
     { set },
     args: {
-      readonly artifact: ConnectorCatalogArtifact;
+      readonly entries: readonly CatalogEntry[];
       readonly hash: string;
     },
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
+    signal.throwIfAborted();
+    // Republish and pruning contend on this same business key. If pruning
+    // won, its entries are already gone before we look for reusable slugs.
+    const createdAt = nowDate();
+    await db
+      .insert(connectorCatalogVersions)
+      .values({ hash: args.hash, createdAt })
+      .onConflictDoUpdate({
+        target: connectorCatalogVersions.hash,
+        set: {
+          createdAt: sql`coalesce(${connectorCatalogVersions.createdAt}, excluded.created_at)`,
+          retiredAt: null,
+        },
+      });
     signal.throwIfAborted();
     const existing = await db
       .select({ slug: connectorCatalogEntries.slug })
@@ -53,13 +50,13 @@ export const prepareImmutableCatalogEntries$ = command(
         return entry.slug;
       }),
     );
-    const missing = args.artifact.connectors.filter((entry) => {
+    const missing = args.entries.filter((entry) => {
       return !existingSlugs.has(entry.slug);
     });
     if (missing.length === 0) {
       return;
     }
-    // Bounded multi-row statements keep a cold ~4,600-entry generation from
+    // Bounded multi-row statements keep a cold catalog from
     // paying one database round trip per entry. Each batch is independently
     // idempotent; batches follow publication order for every preparer.
     for (

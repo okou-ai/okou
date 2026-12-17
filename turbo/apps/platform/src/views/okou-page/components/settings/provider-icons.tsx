@@ -1,26 +1,17 @@
+import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ModelProviderType } from "@okouai/api-contracts/contracts/model-providers";
-import { cn } from "@okouai/ui";
 import { platformOkouMarkDarkImg } from "../../../../lib/static-assets.ts";
-import { settingsIconAssetUrl } from "./settings-icon-assets.ts";
+import { ConnectorIcon } from "./connector-icons.tsx";
+import { settingsIcon } from "./settings-icon-assets.ts";
 
-const PROVIDER_ICONS: Readonly<Partial<Record<ModelProviderType, string>>> =
-  Object.freeze({
-    "claude-code-oauth-token": settingsIconAssetUrl("anthropic"),
-    "codex-oauth-token": settingsIconAssetUrl("openai"),
-    antigravity: settingsIconAssetUrl("gemini"),
-    "built-in": platformOkouMarkDarkImg,
-  });
-
-const DARK_INVERT_PROVIDER_ICONS: Readonly<
-  Partial<Record<ModelProviderType, true>>
+const PROVIDER_ICONS: Readonly<
+  Partial<Record<ModelProviderType, PublicConnectorCatalogIcon>>
 > = Object.freeze({
-  "codex-oauth-token": true,
-  "built-in": true,
+  "claude-code-oauth-token": settingsIcon("anthropic"),
+  "codex-oauth-token": settingsIcon("openai"),
+  antigravity: settingsIcon("antigravity"),
+  "built-in": { url: platformOkouMarkDarkImg, invertInDarkMode: true },
 });
-
-function providerIconNeedsDarkInvert(type: ModelProviderType): boolean {
-  return DARK_INVERT_PROVIDER_ICONS[type] === true;
-}
 
 export function ProviderIcon({
   type,
@@ -33,18 +24,7 @@ export function ProviderIcon({
   if (!icon) {
     return <DefaultIcon size={size} />;
   }
-  return (
-    <img
-      src={icon}
-      width={size}
-      height={size}
-      alt=""
-      className={cn(
-        "shrink-0",
-        providerIconNeedsDarkInvert(type) && "dark:invert",
-      )}
-    />
-  );
+  return <ConnectorIcon icon={icon} size={size} />;
 }
 
 function DefaultIcon({ size }: { size: number }) {

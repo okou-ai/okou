@@ -204,4 +204,38 @@ describe("okou workflow edit command", () => {
       );
     });
   });
+  it("submits the recap with the workflow in one request", async () => {
+    const path = join(workflowDir, "recap.json");
+    const recap = {
+      icon: "mail",
+      steps: [{ title: "审核收件箱", connectors: ["gmail"] }],
+      outputs: ["草稿"],
+      mermaid: "flowchart LR\n  A[审核收件箱] --> B[草稿]",
+    };
+    writeFileSync(path, JSON.stringify(recap));
+    let payload: unknown;
+    server.use(
+      http.patch(
+        "http://localhost:3000/api/workflows" + "/" + WORKFLOW_ID,
+        async ({ request }) => {
+          payload = await request.json();
+          return HttpResponse.json(detailResponse());
+        },
+      ),
+    );
+    await editCommand.parseAsync([
+      "node",
+      "cli",
+      WORKFLOW_ID,
+      "--instruction",
+      "Review inbox",
+      "--recap-file",
+      path,
+    ]);
+    expect(payload).toMatchObject({
+      instruction: "Review inbox",
+      recapOperationId: expect.any(String),
+      recap,
+    });
+  });
 });

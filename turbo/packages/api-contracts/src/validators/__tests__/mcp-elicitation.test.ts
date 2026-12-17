@@ -75,6 +75,32 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(parsed?.payload).toEqual(GOOGLE_GMAIL_PAYLOAD);
   });
 
+  it("only allows the member confirmation marker on action links", () => {
+    const payload = {
+      ...GOOGLE_GMAIL_PAYLOAD,
+      confirmation: "member" as const,
+    };
+    expect(mcpElicitationPayloadSchema.safeParse(payload).success).toBe(false);
+    const url = new URL(
+      buildElicitationActionUrl({
+        origin: "https://app.okou.ai",
+        requestId: REQUEST_ID,
+        threadId: THREAD_ID,
+        payload,
+      }),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)?.payload).toEqual(
+      payload,
+    );
+    url.searchParams.set(
+      "payload",
+      encodeBase64UrlUtf8(
+        JSON.stringify({ ...payload, confirmation: "other" }),
+      ),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)).toBeNull();
+  });
+
   it("rejects tampered, oversized, extra-query, and hash-bearing URLs", () => {
     const valid = buildElicitationActionUrl({
       origin: "https://app.okou.ai",
@@ -425,7 +451,7 @@ describe("mcp-elicitation validators and URL codec", () => {
     });
   });
 
-  it("formats human-readable and machine-parseable accept and decline messages", () => {
+  it("formats human-readable and machine-parseable messages for all response actions", () => {
     const accepted = formatElicitationIntentMessage({
       elicitationId: REQUEST_ID,
       title: GOOGLE_GMAIL_PAYLOAD.title,
@@ -451,6 +477,17 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(declined).toContain('Declined "Use this data?".');
     expect(declined).toContain(
       `{"elicitationId":"${REQUEST_ID}","action":"decline"}`,
+    );
+
+    const canceled = formatElicitationIntentMessage({
+      elicitationId: REQUEST_ID,
+      title: GOOGLE_GMAIL_PAYLOAD.title,
+      action: "cancel",
+      requestedSchema: GOOGLE_GMAIL_PAYLOAD.requestedSchema,
+    });
+    expect(canceled).toContain('Canceled "Use this data?".');
+    expect(canceled).toContain(
+      `{"elicitationId":"${REQUEST_ID}","action":"cancel"}`,
     );
 
     const fenced = formatElicitationIntentMessage({

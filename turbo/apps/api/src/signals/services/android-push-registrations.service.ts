@@ -1,7 +1,8 @@
 import { command } from "ccstate";
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { androidPushRegistrations } from "@okouai/db/schema/android-push-registration";
 import { writeDb$ } from "../external/db";
+import { nativePushRegistrationConflictWhere } from "./ios-push-registrations.service";
 
 export const updateAndroidPushRegistration$ = command(
   async (
@@ -32,36 +33,16 @@ export const updateAndroidPushRegistration$ = command(
               revision: binding.revision,
               updatedAt: sql`now()`,
             },
-        // A disable from a previous account or session must never disable a rebound installation.
-        setWhere: and(
-          binding.enabled
-            ? undefined
-            : and(
-                eq(androidPushRegistrations.userId, binding.userId),
-                eq(androidPushRegistrations.sessionId, binding.sessionId),
-              ),
-          or(
-            lt(androidPushRegistrations.revision, binding.revision),
-            and(
-              eq(androidPushRegistrations.revision, binding.revision),
-              eq(androidPushRegistrations.userId, binding.userId),
-              eq(androidPushRegistrations.sessionId, binding.sessionId),
-              binding.enabled
-                ? eq(androidPushRegistrations.fcmToken, binding.fcmToken)
-                : undefined,
-              binding.enabled
-                ? eq(
-                    androidPushRegistrations.applicationId,
-                    binding.applicationId,
-                  )
-                : undefined,
-              eq(androidPushRegistrations.enabled, binding.enabled),
-            ),
-          ),
-        ),
-      })
-      .returning({ id: androidPushRegistrations.installationId });
+        setWhere: nativePushRegistrationConflictWhere({
+          columns: androidPushRegistrations,
+          binding,
+          enabledMatch: [
+            eq(androidPushRegistrations.fcmToken, binding.fcmToken),
+            eq(androidPushRegistrations.applicationId, binding.applicationId),
+          ],
+        }),
+      });
     signal.throwIfAborted();
-    return registrations.length > 0;
+    return (registrations.rowCount ?? 0) > 0;
   },
 );

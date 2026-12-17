@@ -48,6 +48,7 @@ jobs:
       mitm-addon-pricing-seed-changed: ${{ steps.detect.outputs.mitm-addon-pricing-seed-changed }}
       runner-firewall-contract-inputs-changed: ${{ steps.detect.outputs.runner-firewall-contract-inputs-changed }}
       api-contracts-rust-bindings-changed: ${{ steps.detect.outputs.api-contracts-rust-bindings-changed }}
+      tunnel-wasm-changed: ${{ steps.detect.outputs.tunnel-wasm-changed }}
       ably-subscriber-changed: ${{ steps.detect.outputs.ably-subscriber-changed }}
       api-contracts-changed: ${{ steps.detect.outputs.api-contracts-changed }}
       runner-changed: ${{ steps.detect.outputs.runner-changed }}
@@ -182,6 +183,24 @@ jobs:
           else
             echo "runner-firewall-contract-inputs-changed=false" >> "$GITHUB_OUTPUT"
           fi
+
+          # Pure-browser Tunnel v3 WASM artifacts live in turbo/packages/tunnel-wasm/dist/
+          # and must stay reproducibly built from crates/okou-tunnel-wasm.
+          tunnel_wasm_changed=false
+          while IFS= read -r changed_file; do
+            case "$changed_file" in
+              crates/okou-tunnel-wasm/* | \
+              crates/Cargo.toml | \
+              crates/Cargo.lock | \
+              rust-toolchain.toml | \
+              turbo/packages/tunnel-wasm/* | \
+              .github/workflows/crates.yml)
+                tunnel_wasm_changed=true
+                break
+                ;;
+            esac
+          done < "$changed_files"
+          echo "tunnel-wasm-changed=$tunnel_wasm_changed" >> "$GITHUB_OUTPUT"
           rm -f "$changed_files"
 
           # test_x_billing.py checks X connector usage buckets against the
@@ -320,7 +339,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
@@ -329,11 +348,19 @@ jobs:
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: check
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Check Rust module paths
         run: |
@@ -355,6 +382,10 @@ jobs:
           cd crates
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
+
       - name: Report peak memory
         if: always()
         continue-on-error: true
@@ -364,7 +395,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.workspace-checks-needed == 'true'
     steps:
@@ -373,11 +404,19 @@ jobs:
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: check
-          save-if: false
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Build documentation
         run: |
@@ -388,6 +427,88 @@ jobs:
         working-directory: crates
         run: cargo test --locked --workspace --all-features --doc
 
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
+
+      - name: Report peak memory
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/report-memory-peak
+
+  check-tunnel-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
+    needs: [detect]
+    if: needs.detect.outputs.tunnel-wasm-changed == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure Git safe directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
+        with:
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+
+      - name: Install wasm32 target and pinned WASM tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang
+          rm -rf /var/lib/apt/lists/*
+          rustup target add wasm32-unknown-unknown
+          WASM_BINDGEN_VERSION=0.2.130
+          WASM_BINDGEN_SHA256=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+          BINARYEN_VERSION=123
+          BINARYEN_SHA256=e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          bash .github/scripts/download-verified.sh \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            "$WASM_BINDGEN_SHA256" \
+            "$tmp_dir/wasm-bindgen.tar.gz"
+          tar -xzf "$tmp_dir/wasm-bindgen.tar.gz" -C "$tmp_dir"
+          install -m 0755 \
+            "$tmp_dir/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen" \
+            /usr/local/bin/wasm-bindgen
+
+          bash .github/scripts/download-verified.sh \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz" \
+            "$BINARYEN_SHA256" \
+            "$tmp_dir/binaryen.tar.gz"
+          tar -xzf "$tmp_dir/binaryen.tar.gz" -C "$tmp_dir"
+          install -m 0755 \
+            "$tmp_dir/binaryen-version_${BINARYEN_VERSION}/bin/wasm-opt" \
+            /usr/local/bin/wasm-opt
+
+      - name: Lint okou-tunnel-wasm for wasm32-unknown-unknown
+        run: |
+          cd crates
+          RUSTFLAGS='--cfg getrandom_backend="wasm_js"' \
+            cargo clippy --locked -p okou-tunnel-wasm --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Rebuild and verify committed tunnel-wasm artifacts
+        run: |
+          bash turbo/packages/tunnel-wasm/scripts/build-wasm.sh
+          git diff --exit-code -- turbo/packages/tunnel-wasm/dist/
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
+
       - name: Report peak memory
         if: always()
         continue-on-error: true
@@ -397,7 +518,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.any-changed == 'true' &&
@@ -408,11 +529,19 @@ jobs:
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: check
-          save-if: false
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Lint guest-control-server production configuration
         run: |
@@ -473,6 +602,10 @@ jobs:
               --test production_identity -- \
               --ignored --exact production_env_script_remains_until_operation_cleanup
 
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
+
       - name: Report peak memory
         if: always()
         continue-on-error: true
@@ -482,7 +615,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.any-changed == 'true' &&
@@ -493,11 +626,19 @@ jobs:
       - name: Configure Git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: check
-          save-if: false
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Run ably-subscriber smoke test
         env:
@@ -505,6 +646,10 @@ jobs:
         run: |
           cd crates
           cargo run -p ably-subscriber --example smoke_test
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
 
       - name: Report peak memory
         if: always()
@@ -521,7 +666,7 @@ jobs:
       # Merge concurrent cases into a bounded pool per executable build ID.
       LLVM_PROFILE_FILE_NAME: crates-%b-%8m.profraw
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: needs.detect.outputs.coverage-needed == 'true'
     steps:
@@ -540,24 +685,6 @@ jobs:
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
-        with:
-          workspaces: crates -> target
-          shared-key: coverage-line-tables-only
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Report coverage disk usage after cache restore
-        continue-on-error: true
-        run: |
-          df -h "$GITHUB_WORKSPACE"
-          for path in crates/target crates/target/llvm-cov-target; do
-            if [ -e "$path" ]; then
-              du -sh "$path"
-            else
-              echo "$path: not present"
-            fi
-          done
 
       - name: Install coverage tools
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
@@ -673,7 +800,7 @@ jobs:
     timeout-minutes: 10
     container:
       # Generation formats Rust output with the same toolchain as native checks.
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     if: |
       needs.detect.outputs.ci-changed == 'true' ||
@@ -696,7 +823,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect]
     # Full coverage already runs this assertion; keep only the fixture-only path.
     if: |
@@ -705,17 +832,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: runner-firewall-contract
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Check runner firewall contracts
         working-directory: crates
         run: |
           cargo test -p runner-types --test firewall_base_url_contract firewall_base_url_validation_matches_shared_contract -- --exact
           cargo test -p runner-types --test firewall_rule_contract firewall_rule_validation_matches_shared_contract -- --exact
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
 
       - name: Report peak memory
         if: always()
@@ -821,7 +960,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
       # Allow private tmpfs/user/mount namespaces for the constrained-home fixture.
       options: --cap-add=SYS_ADMIN --security-opt apparmor=unconfined
     needs: [detect]
@@ -830,11 +969,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: guest-home-cleanup-local
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
       - name: Verify preparation on exhausted private home filesystems
         shell: bash
         run: |
@@ -848,6 +995,9 @@ jobs:
             -p guest-agent --bin guest-agent \
             tests::disk_failure::first_completion_attributes_disk_full_without_writable_diagnostics \
             -- --ignored --exact --test-threads=1
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
       - name: Report peak memory
         if: always()
         continue-on-error: true
@@ -856,7 +1006,7 @@ jobs:
   nbd-cow-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: |
       needs.detect.outputs.metal-job-ref != '' && (
@@ -873,12 +1023,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          # Use a dedicated key to avoid cache reservation races (#9447).
-          shared-key: ${{ matrix.cacheSuffix }}-nbd
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          architecture: ${{ matrix.id }}
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Cross-compile nbd-cow tests for ${{ matrix.label }}
         shell: bash
@@ -929,6 +1082,10 @@ jobs:
           RUNNER_HOST_GROUP_ID: ${{ matrix.id }}
         run: bash crates/nbd-cow/tests/run-nbd-cow-tests.sh
 
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
+
       - name: Report peak memory
         if: always()
         continue-on-error: true
@@ -937,7 +1094,7 @@ jobs:
   runner-rootfs-process-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: |
       needs.detect.outputs.metal-job-ref != '' && (
@@ -966,12 +1123,6 @@ jobs:
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: crates -> target
-          shared-key: ${{ matrix.cacheSuffix }}-rootfs-process-local
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cross-compile rootfs process tests for ${{ matrix.label }}
         working-directory: crates
@@ -1244,7 +1395,7 @@ jobs:
   host-cpu-fairness-build:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs:
       - detect
       - runner-host-groups
@@ -1287,12 +1438,6 @@ jobs:
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
-        with:
-          workspaces: crates -> target
-          shared-key: ${{ needs.runner-host-groups.outputs.selected-target }}-host-cpu-fairness-release-${{ hashFiles('crates/Cargo.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - name: Cross-compile host CPU fairness test
         id: build
         run: bash .github/scripts/runner/runner-native-test-artifact.sh build
@@ -1321,7 +1466,7 @@ jobs:
   host-cpu-fairness-test:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs:
       - detect
       - runner-test-prepare
@@ -1381,7 +1526,7 @@ jobs:
   guest-rpc-firecracker-build:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
     needs: [detect, runner-host-groups]
     if: needs.detect.outputs.metal-job-ref != '' && needs.detect.outputs.crates-runner-consumer-needed == 'true'
     strategy:
@@ -1403,11 +1548,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
+      - name: Setup R2 sccache
+        id: sccache
+        uses: ./.github/actions/setup-r2-sccache
         with:
-          workspaces: crates -> target
-          shared-key: ${{ matrix.target }}-guest-rpc-release-${{ hashFiles('crates/Cargo.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          architecture: ${{ matrix.id }}
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
       - name: Cross-compile native Guest RPC and duplex test
         id: build
@@ -1438,6 +1587,10 @@ jobs:
         env:
           NATIVE_ARCH: ${{ matrix.id }}
         run: echo "producer-attempt-${NATIVE_ARCH}=${PRODUCER_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
 
       - name: Report peak memory
         if: always()
@@ -1541,6 +1694,7 @@ jobs:
       - detect
       - check
       - check-docs
+      - check-tunnel-wasm
       - check-guest-production
       - check-ably-smoke
       - coverage
@@ -1568,6 +1722,7 @@ jobs:
         env:
           IS_RELEASE: ${{ needs.detect-release.outputs.skip }}
           CHECKS_NEEDED: ${{ needs.detect.outputs.workspace-checks-needed }}
+          TUNNEL_WASM_CHANGED: ${{ needs.detect.outputs.tunnel-wasm-changed }}
           CI_CHANGED: ${{ needs.detect.outputs.ci-changed }}
           GUEST_CONTROL_CHANGED: ${{ needs.detect.outputs.guest-control-tests-changed }}
           ABLY_CHANGED: ${{ needs.detect.outputs.ably-subscriber-changed }}
@@ -1618,7 +1773,7 @@ jobs:
           CHECK_ALLOW_SKIP=""
           GUEST_CONTROL_ALLOW_SKIP=""
           ABLY_ALLOW_SKIP=""
-          for selection in "$CHECKS_NEEDED" "$CI_CHANGED" "$GUEST_CONTROL_CHANGED" "$ABLY_CHANGED" "$COVERAGE_NEEDED"; do
+          for selection in "$CHECKS_NEEDED" "$TUNNEL_WASM_CHANGED" "$CI_CHANGED" "$GUEST_CONTROL_CHANGED" "$ABLY_CHANGED" "$COVERAGE_NEEDED"; do
             if [ "$selection" != "true" ] && [ "$selection" != "false" ]; then
               echo "::error::Missing or invalid check selection"
               FAILED=1
@@ -1626,6 +1781,10 @@ jobs:
           done
           if [ "$CHECKS_NEEDED" = "false" ]; then
             CHECK_ALLOW_SKIP=true
+          fi
+          TUNNEL_WASM_ALLOW_SKIP=""
+          if [ "$TUNNEL_WASM_CHANGED" = "false" ]; then
+            TUNNEL_WASM_ALLOW_SKIP=true
           fi
           if [ "$CHECKS_NEEDED" = "false" ] || \
              { [ "$CI_CHANGED" = "false" ] && [ "$GUEST_CONTROL_CHANGED" = "false" ]; }; then
@@ -1663,6 +1822,7 @@ jobs:
           # May-skip only when the corresponding work was not selected.
           check_result "check" "${{ needs.check.result }}" "$CHECK_ALLOW_SKIP"
           check_result "check-docs" "${{ needs.check-docs.result }}" "$CHECK_ALLOW_SKIP"
+          check_result "check-tunnel-wasm" "${{ needs.check-tunnel-wasm.result }}" "$TUNNEL_WASM_ALLOW_SKIP"
           check_result "check-guest-production" "${{ needs.check-guest-production.result }}" "$GUEST_CONTROL_ALLOW_SKIP"
           check_result "check-ably-smoke" "${{ needs.check-ably-smoke.result }}" "$ABLY_ALLOW_SKIP"
           check_result "coverage" "${{ needs.coverage.result }}" "$COVERAGE_ALLOW_SKIP"

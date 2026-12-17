@@ -1,5 +1,4 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -8,37 +7,18 @@ import {
   authenticatedSessionGuard$,
   authenticatedSessionKey$,
 } from "../auth.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   confirmImageModelPreference$,
   effectiveImageModel$,
   invalidateUserModels$,
   reconcileConfirmedImageModel$,
 } from "../external/user-models.ts";
-import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
-import { createImageModelUpgradeDialogSignals } from "./image-model-picker.ts";
+import { composerTools$ } from "./composer-tools.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
 
-const composerImageModelPickerAvailable$ = computed(async (get) => {
-  if (
-    !(await get(featureSwitches$))[FeatureSwitchKey.ComposerImageModelPicker]
-  ) {
-    return false;
-  }
+export const imageGenerationEnabled$ = computed(async (get) => {
   return !(await get(disabledPaidTools$)).includes("image-generation");
 });
-
-export function createComposerImageModelPicker(
-  taskChips: ComposerTaskChipsSignals,
-) {
-  return {
-    visible$: computed((get) => {
-      const task = get(taskChips.home.task$) ?? get(taskChips.task$);
-      return task === "image" ? get(composerImageModelPickerAvailable$) : false;
-    }),
-    upgrade: createImageModelUpgradeDialogSignals(),
-  };
-}
 
 const imageModelChoice$ = state<{
   readonly sessionKey: string;
@@ -57,11 +37,25 @@ export const composerImageModelSelection$ = computed((get) => {
   return choice && !choice.saved ? choice.model : get(effectiveImageModel$);
 });
 
+const imageToolChange$ = state<{
+  readonly sessionKey: string;
+  readonly save: Promise<void>;
+} | null>(null);
+
+export const currentImageToolChange$ = computed((get) => {
+  const change = get(imageToolChange$);
+  return change?.sessionKey === get(authenticatedSessionKey$)
+    ? change.save
+    : undefined;
+});
+
 export const composerImageModelForRun$ = computed(async (get) => {
-  if (
-    !get(currentImageModelChoice$) ||
-    !(await get(composerImageModelPickerAvailable$))
-  ) {
+  // A send immediately after switching the tool must see the confirmed state.
+  const change = get(currentImageToolChange$);
+  if (change) {
+    await Promise.allSettled([change]);
+  }
+  if (!get(currentImageModelChoice$) || !(await get(imageGenerationEnabled$))) {
     return undefined;
   }
   return await get(composerImageModelSelection$);
@@ -72,6 +66,7 @@ const saveImageModel$ = command(
     { get, set },
     model: ImageModel,
     previous: Promise<void> | null,
+    enabling: boolean,
     signal: AbortSignal,
   ) => {
     const assertCurrent = await get(authenticatedSessionGuard$);
@@ -96,7 +91,7 @@ const saveImageModel$ = command(
       }),
       [200],
       signal,
-      { showErrorToast: false },
+      { showErrorToast: enabling },
     );
     signal.throwIfAborted();
     assertCurrent();
@@ -106,15 +101,58 @@ const saveImageModel$ = command(
   },
 );
 
+const changeImageTool$ = command(
+  async ({ get, set }, model: ImageModel | "off", signal: AbortSignal) => {
+    const tools = await get(composerTools$);
+    signal.throwIfAborted();
+    if (!tools) {
+      return;
+    }
+    tools.assertCurrent();
+    if (model !== "off") {
+      // Keep generation off if the chosen default cannot be persisted.
+      await set(
+        saveImageModel$,
+        model,
+        get(currentImageModelChoice$)?.save ?? null,
+        true,
+        signal,
+      );
+      signal.throwIfAborted();
+      tools.assertCurrent();
+      set(imageModelChoice$, {
+        sessionKey: tools.key,
+        model,
+        save: null,
+        saved: true,
+      });
+    }
+    await set(tools.imageGeneration.update$, model !== "off", signal);
+    if (model === "off") {
+      set(imageModelChoice$, null);
+    }
+  },
+);
+
 export const selectComposerImageModel$ = command(
-  async ({ get, set }, model: ImageModel, signal: AbortSignal) => {
+  async (
+    { get, set },
+    model: ImageModel | "off",
+    wasOff: boolean,
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
     const sessionKey = get(authenticatedSessionKey$);
     if (!sessionKey) {
       return;
     }
+    if (model === "off" || wasOff) {
+      const save = set(changeImageTool$, model, signal);
+      set(imageToolChange$, { sessionKey, save });
+      return save;
+    }
     const previous = get(currentImageModelChoice$)?.save ?? null;
-    const save = set(saveImageModel$, model, previous, signal);
+    const save = set(saveImageModel$, model, previous, false, signal);
     const pending = { sessionKey, model, save, saved: false };
     set(imageModelChoice$, pending);
     const [result] = await Promise.allSettled([save]);

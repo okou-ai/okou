@@ -1,6 +1,7 @@
 import {
   artifactAccessContract,
   type ArtifactUserShareEntry,
+  type ArtifactEmailInvitation,
   type ArtifactVisibilityResponse,
   type ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
@@ -172,11 +173,11 @@ test("an owner can paste an address, choose the invitation role and manage the r
     },
   );
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares });
+    return respond(200, { shares, invitations: [] });
   });
   context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
     expect(body).toStrictEqual({ userId: account.userId, role: "editor" });
-    const share = { ...account, role: body.role };
+    const share = { ...account, role: "editor" as const };
     shares = [share];
     return respond(200, { share });
   });
@@ -220,6 +221,7 @@ test("an owner can paste an address, choose the invitation role and manage the r
 test("public links have one role and switching back restores the invitation controls", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {
+      invitations: [],
       shares: [
         { userId: "invitee", email: "invitee@example.test", role: "editor" },
       ],
@@ -282,4 +284,69 @@ test("public links have one role and switching back restores the invitation cont
   await expect(
     screen.findByLabelText("invitee@example.test"),
   ).resolves.toHaveTextContent("Can edit");
+});
+
+test("an owner can invite an external email and manage its pending invitation", async () => {
+  const invitation: ArtifactEmailInvitation = {
+    invitationId: "55000000-0000-4000-8000-000000000778",
+    email: "external@example.test",
+    role: "viewer",
+  };
+  let invitations: ArtifactEmailInvitation[] = [];
+  context.mocks.api(
+    artifactAccessContract.searchShareAccounts,
+    ({ respond }) => {
+      return respond(200, { accounts: [] });
+    },
+  );
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [], invitations });
+  });
+  context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
+    expect(body).toStrictEqual({ email: invitation.email, role: "viewer" });
+    invitations = [invitation];
+    return respond(202, { invitation });
+  });
+  context.mocks.api(
+    artifactAccessContract.updateInvitationRole,
+    ({ params, body, respond }) => {
+      expect(params.invitationId).toBe(invitation.invitationId);
+      invitations = [{ ...invitation, role: body.role }];
+      return respond(200, { role: body.role });
+    },
+  );
+  context.mocks.api(
+    artifactAccessContract.removeInvitation,
+    ({ params, respond }) => {
+      invitations = [];
+      return respond(200, { removed: params.invitationId });
+    },
+  );
+  await openOwnerMenu("private");
+  const input = await screen.findByLabelText("Share with people");
+  const user = userEvent.setup();
+  input.focus();
+  await user.paste(invitation.email);
+  await user.keyboard("{Enter}");
+  const recipient = await screen.findByLabelText(invitation.email);
+  expect(recipient).toHaveTextContent("Can view");
+  expect(screen.getByText("Invitation pending")).toBeInTheDocument();
+  click(recipient);
+  click(
+    within(
+      await screen.findByRole("menu", { name: invitation.email }),
+    ).getByText("Can edit"),
+  );
+  await waitFor(() => {
+    return expect(recipient).toHaveTextContent("Can edit");
+  });
+  click(recipient);
+  click(
+    within(
+      await screen.findByRole("menu", { name: invitation.email }),
+    ).getByText("Remove access"),
+  );
+  await waitFor(() => {
+    return expect(screen.queryByText(invitation.email)).not.toBeInTheDocument();
+  });
 });

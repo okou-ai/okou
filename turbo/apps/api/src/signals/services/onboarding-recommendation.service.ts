@@ -1,3 +1,8 @@
+import {
+  workspaceMcpOnly,
+  isWorkspaceConnector,
+} from "./google-workspace-access";
+import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import {
   connectorCatalog,
@@ -28,11 +33,11 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateVertexText,
-  type VertexTextMessage,
-} from "../external/vertex-text";
+  generateOpenRouterText,
+  type OpenRouterTextMessage,
+} from "../external/openrouter-text";
 import { safeJsonParse, settle } from "../utils";
 import {
   claimBackgroundJob$,
@@ -53,8 +58,8 @@ import {
 } from "./builtin-connector-credential-runtime.service";
 
 import type { ConnectorRuntimeSelection } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -72,7 +77,7 @@ const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
 const JOB_ATTEMPT_TIMEOUT_MS = 45_000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const GENERATION_MODEL = VERTEX_TEXT_MODEL;
+const GENERATION_MODEL = OPENROUTER_TEXT_MODEL;
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
 const MAX_MODEL_CONTEXT_CHARACTERS = 30_000;
 
@@ -347,6 +352,13 @@ const collectOneSource$ = command(
     },
     signal: AbortSignal,
   ): Promise<OnboardingConnectorContext> => {
+    // Account connection alone does not authorize a background Workspace scan.
+    if (
+      isWorkspaceConnector(args.source.slug) &&
+      workspaceMcpOnly(args.featureSwitchContext)
+    ) {
+      return onboardingConnectorCapabilityContext(args.source.slug);
+    }
     const access = await set(loadCollectorAccess$, args, signal);
     signal.throwIfAborted();
     const collected = await ONBOARDING_CONTEXT_COLLECTORS[args.source.slug](
@@ -429,7 +441,7 @@ function generationMessages(args: {
   readonly locale: UserLocale;
   readonly contexts: readonly OnboardingConnectorContext[];
   readonly unavailableSourceSlugs: readonly OnboardingRecommendationConnectorSlug[];
-}): readonly VertexTextMessage[] {
+}): readonly OpenRouterTextMessage[] {
   return [
     {
       role: "system",
@@ -452,6 +464,7 @@ function generationMessages(args: {
 }
 
 async function generateRecommendation(
+  key: string | undefined,
   args: {
     readonly industry: OnboardingIndustry;
     readonly locale: UserLocale;
@@ -460,17 +473,17 @@ async function generateRecommendation(
   },
   signal: AbortSignal,
 ): Promise<OnboardingRecommendation> {
-  const content = await generateVertexText(
-    GENERATION_MODEL,
+  if (!key) {
+    throw new Error("Onboarding recommendation generation is not configured");
+  }
+  const content = await generateOpenRouterText(
+    { key, model: GENERATION_MODEL },
     generationMessages(args),
     2200,
     { temperature: 0, responseJsonSchema: RECOMMENDATION_JSON_SCHEMA },
     signal,
   );
   signal.throwIfAborted();
-  if (content === null) {
-    throw new Error("Onboarding recommendation generation is not configured");
-  }
   const parsed = onboardingRecommendationSchema.safeParse(
     safeJsonParse(content),
   );
@@ -612,7 +625,7 @@ const runJob$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     signal.throwIfAborted();
     const collected = await Promise.allSettled(
@@ -668,6 +681,7 @@ const runJob$ = command(
     }
     const generation = await settle(
       generateRecommendation(
+        await get(openRouterKey$),
         {
           industry: input.industry,
           locale: input.locale,
@@ -854,43 +868,33 @@ export function onboardingRecommendationStatus(args: {
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string; readonly maxJobs?: number },
+    args: { readonly jobId: string },
     signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
-    let processed = 0;
-    while (processed < (args.maxJobs ?? 10)) {
-      signal.throwIfAborted();
-      const job = await set(
-        claimBackgroundJob$,
-        {
-          jobId: args.jobId,
-          kind: JOB_KIND,
-          handlerVersion: JOB_HANDLER_VERSION,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!job) {
-        break;
-      }
-      await set(
-        settleJobAttempt$,
-        job,
-        AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
-      );
-      signal.throwIfAborted();
-      processed += 1;
+  ): Promise<void> => {
+    signal.throwIfAborted();
+    const job = await set(
+      claimBackgroundJob$,
+      {
+        jobId: args.jobId,
+        kind: JOB_KIND,
+        handlerVersion: JOB_HANDLER_VERSION,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!job) {
+      return;
     }
-    return { processed };
+    await set(
+      settleJobAttempt$,
+      job,
+      AbortSignal.any([signal, AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS)]),
+    );
   },
 );
 
 export const cleanupOnboardingRecommendationJobs$ = command(
-  async (
-    { set },
-    _args: Record<string, never>,
-    signal: AbortSignal,
-  ): Promise<{ readonly processed: number }> => {
+  async ({ set }, signal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const cutoff = new Date(nowDate().getTime() - TERMINAL_RETENTION_MS);
     const deleted = await db
@@ -902,14 +906,13 @@ export const cleanupOnboardingRecommendationJobs$ = command(
           inArray(backgroundJobs.status, ["completed", "failed"]),
           lt(backgroundJobs.updatedAt, cutoff),
         ),
-      )
-      .returning({ id: backgroundJobs.id });
+      );
     signal.throwIfAborted();
-    if (deleted.length > 0) {
+    if ((deleted.rowCount ?? 0) > 0) {
       L.debug("Cleaned onboarding recommendation jobs", {
-        count: deleted.length,
+        count: deleted.rowCount ?? 0,
       });
     }
-    return { processed: deleted.length };
+    return deleted.rowCount ?? 0;
   },
 );

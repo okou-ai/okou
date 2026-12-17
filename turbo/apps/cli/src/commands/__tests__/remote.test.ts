@@ -10,11 +10,12 @@ import {
   ensurePrivateDir,
 } from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
-const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
+const buildConnectionId = "c0000000-0000-4000-8000-000000000003";
 const connections = [
   {
     id: desktopConnectionId,
@@ -25,27 +26,25 @@ const connections = [
     accessExpiresAt: null,
   },
   {
-    id: iosConnectionId,
-    kind: "ios",
-    displayName: "Work iPhone",
+    id: buildConnectionId,
+    kind: "desktop",
+    displayName: "Build Mac",
     lastSeenAt: null,
-    accessAllowed: false,
-    accessExpiresAt: null,
+    services: [{ service: "control", action: "ask", expiresAt: null }],
   },
 ];
-const devices = connections.map(
-  ({ id, kind, displayName, lastSeenAt, accessAllowed, accessExpiresAt }) => {
-    return {
-      id,
-      displayName,
-      accessAllowed,
-      accessExpiresAt,
-      connections: [
-        { id, kind, displayName, lastSeenAt, sshDependencyIds: [] },
-      ],
-    };
-  },
-);
+const devices = connections.map(({ id, kind, displayName, lastSeenAt }) => {
+  return {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    ...(id === buildConnectionId
+      ? { services: [{ service: "exec", action: "ask", expiresAt: null }] }
+      : {}),
+    connections: [{ id, kind, displayName, lastSeenAt, sshDependencyIds: [] }],
+  };
+});
 afterEach(() => {
   remoteCommand.commands
     .find((cmd) => {
@@ -73,7 +72,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   await remoteCommand.parseAsync(
     [
       "request-access",
-      desktopConnectionId,
+      buildConnectionId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -89,12 +88,47 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname).toBe(`/chats/${chatThreadId}`);
   expect(url.searchParams.get("remoteConnectionApproval")).toBe(
-    desktopConnectionId,
+    buildConnectionId,
   );
+  expect(url.searchParams.get("remoteService")).toBe("control");
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
 });
+
+it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
+  "rejects a device approval without a real next step (%s)",
+  async (...flags) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({ chatThreadId, devices });
+      }),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process.exit called");
+    });
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "request-access",
+          buildConnectionId,
+          "--reason",
+          "Deploy the test page",
+          ...flags,
+          "--json",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join(" ")).toContain("--callback-prompt");
+    expect(log).not.toHaveBeenCalled();
+  },
+);
 
 it("exposes unified exec, upload, download, and pipe subcommands without shell", () => {
   vi.stubEnv("OKOU_TOKEN", "personal-access-token");
@@ -121,34 +155,58 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
   ]);
 });
 
-it("delegates only the selected services and streams the ticket to the client", async () => {
+it.each([
+  { args: ["--service", "control", "--operations", "fs"], scopes: ["svc:fs"] },
+  { args: ["--service", "network", "--operations", "tcp"], scopes: ["tcp"] },
+  { args: ["--services", "svc:fs"], scopes: ["svc:fs"] },
+])(
+  "delegates only the selected operations for $args",
+  async ({ args, scopes }) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    server.use(
+      http.post(
+        "http://localhost:3000/api/node-tunnel/delegate",
+        async ({ request }) => {
+          expect(await request.json()).toEqual({
+            connectionId: desktopConnectionId,
+            services: scopes,
+          });
+          return HttpResponse.json({
+            ticket: "test.jwt.value",
+            ticketExp: 123,
+          });
+        },
+      ),
+    );
+    const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    await createRemoteCommand().parseAsync(
+      ["delegate", "--connection-id", desktopConnectionId, ...args],
+      { from: "user" },
+    );
+    expect(output).toHaveBeenCalledWith("test.jwt.value\n");
+  },
+);
+
+it.each([
+  ["--service", "control", "--operations", "tcp"],
+  ["--service", "network", "--operations", "fs"],
+  ["--services", "tcp", "svc:fs"],
+])("rejects delegation across permissions with %s %s", async (...args) => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  server.use(
-    http.post(
-      "http://localhost:3000/api/node-tunnel/delegate",
-      async ({ request }) => {
-        expect(await request.json()).toEqual({
-          connectionId: desktopConnectionId,
-          services: ["tcp", "svc:fs"],
-        });
-        return HttpResponse.json({ ticket: "test.jwt.value", ticketExp: 123 });
-      },
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+  await expect(
+    createRemoteCommand().parseAsync(
+      ["delegate", "--connection-id", desktopConnectionId, ...args],
+      { from: "user" },
     ),
+  ).rejects.toThrow("exit");
+  expect(error.mock.calls.flat().join(" ")).toContain(
+    "Delegate Control and Network separately",
   );
-  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-  await createRemoteCommand().parseAsync(
-    [
-      "delegate",
-      "--connection-id",
-      desktopConnectionId,
-      "--services",
-      "tcp",
-      "svc:fs",
-    ],
-    { from: "user" },
-  );
-  expect(output).toHaveBeenCalledWith("test.jwt.value\n");
 });
 
 it("shows publish in remote help only for Runs with Sandbox publication", () => {
@@ -166,7 +224,124 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
-it("guides unapproved device access and rejects unsupported connection kinds", async () => {
+it("only claims an explicit peer loopback port without resolving a device", async () => {
+  const payload = Buffer.from(
+    JSON.stringify({
+      runId: chatThreadId,
+      scope: "okou",
+      capabilities: ["sandbox-node:publish"],
+    }),
+  ).toString("base64url");
+  vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const requests: unknown[] = [];
+  server.use(
+    http.post(
+      "http://localhost:3000/api/node-tunnel/sandbox/port",
+      async ({ request }) => {
+        requests.push(await request.json());
+        return HttpResponse.json(
+          {
+            error: {
+              code: "NOT_FOUND",
+              message: "No matching published Sandbox service",
+            },
+          },
+          { status: 404 },
+        );
+      },
+    ),
+  );
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+  const peer = "a0000000-0000-4000-8000-000000000002";
+  for (const [extra, message] of [
+    [["--connection-id", desktopConnectionId], "either"],
+    [["--remote-host", "example.com"], "127.0.0.1"],
+    [[], "No matching published Sandbox service"],
+  ] as const) {
+    error.mockClear();
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "pipe",
+          "38658",
+          "--run-id",
+          peer,
+          "--remote-port",
+          "38657",
+          "--reason",
+          "Test peer",
+          ...extra,
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(message);
+  }
+  expect(requests).toEqual([{ runId: peer, port: 38657 }]);
+});
+
+it("claims only the peer agent with chat-event:write and rejects ambiguous destinations", async () => {
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const requests: unknown[] = [];
+  server.use(
+    http.post(
+      "http://localhost:3000/api/node-tunnel/sandbox/context",
+      async ({ request }) => {
+        requests.push(await request.json());
+        return HttpResponse.json(
+          { error: { code: "NOT_FOUND", message: "Peer agent is offline" } },
+          { status: 404 },
+        );
+      },
+    ),
+  );
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+  const peer = "a0000000-0000-4000-8000-000000000002";
+  const service = ["--service", "svc:agent"];
+  const run = ["--run-id", peer];
+  for (const [capability, args, message] of [
+    ["sandbox-node:publish", [...run, ...service], "chat-event:write"],
+    ["chat-event:write", [...run, "--service", "svc:exec"], "svc:agent"],
+    [
+      "chat-event:write",
+      [...service, "--connection-id", desktopConnectionId],
+      "--run-id",
+    ],
+    [
+      "chat-event:write",
+      [...run, ...service, "--remote-port", "3000"],
+      "--remote-port",
+    ],
+    ["chat-event:write", [...run, ...service], "Peer agent is offline"],
+  ] as const) {
+    const payload = Buffer.from(
+      JSON.stringify({
+        runId: chatThreadId,
+        scope: "okou",
+        capabilities: [capability],
+      }),
+    ).toString("base64url");
+    vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
+    error.mockClear();
+    await expect(
+      createRemoteCommand().parseAsync(
+        ["pipe", "38658", "--reason", "Peer agent", ...args],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(message);
+  }
+  expect(requests).toEqual([{ runId: peer }]);
+});
+
+it("guides unapproved access and rejects unsupported computer services", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -176,7 +351,19 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
 
   server.use(
     http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({ chatThreadId, devices });
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[0],
+            services: [
+              { service: "exec", action: "ask", expiresAt: null },
+              { service: "forward", action: "allow", expiresAt: null },
+            ],
+            accessAllowed: true,
+          },
+        ],
+      });
     }),
   );
 
@@ -198,12 +385,12 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
   );
 
   error.mockClear();
-  const approvedDevices = devices.map((d) => {
-    return { ...d, accessAllowed: true };
-  });
   server.use(
     http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({ chatThreadId, devices: approvedDevices });
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [{ ...devices[1], services: [] }],
+      });
     }),
   );
 
@@ -212,7 +399,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "pipe",
         "--connection-id",
-        iosConnectionId,
+        buildConnectionId,
         "--reason",
         "Forward dev server",
         "3000",
@@ -221,7 +408,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "only supported for Desktop/Node connections",
+    "forward is unavailable on Build Mac",
   );
 
   error.mockClear();
@@ -230,7 +417,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "exec",
         "--connection-id",
-        iosConnectionId,
+        buildConnectionId,
         "--reason",
         "Echo greeting",
         "echo hi",
@@ -239,7 +426,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "supported for Desktop connections",
+    "exec is unavailable on Build Mac",
   );
 
   // Verify --reason is required on exec, upload, download, and pipe.
@@ -445,6 +632,136 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(process.exitCode).toBe(0);
 });
 
+it("shows the update command only for Runs with the update capability", () => {
+  for (const enabled of [false, true]) {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(
+        enabled
+          ? ["computer-use:write", "computer-use:update"]
+          : ["computer-use:write"],
+      ),
+    );
+    expect(
+      createRemoteCommand().helpInformation().includes("update [options]"),
+    ).toBe(enabled);
+  }
+});
+
+it("updates an owned computer without a grant and verifies the online version", async () => {
+  vi.stubEnv(
+    "OKOU_TOKEN",
+    capturedRunToken(["computer-use:write", "computer-use:update"]),
+  );
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const root = "http://localhost:3000/api";
+  const requests: unknown[] = [];
+  let version = "1.9.0";
+  server.use(
+    http.get(root + "/run/remote-devices/directory", ({ request }) => {
+      const id = new URL(request.url).searchParams.get("inspect");
+      return HttpResponse.json({
+        chatThreadId,
+        devices:
+          id === desktopConnectionId
+            ? [
+                {
+                  ...devices[0],
+                  status: "online",
+                  software: {
+                    product: "node",
+                    version,
+                    supportsRemoteUpdate: true,
+                  },
+                },
+              ]
+            : [],
+      });
+    }),
+    http.get(root + "/remote-devices/releases", () => {
+      return HttpResponse.json({ desktop: null, node: "1.10.0" });
+    }),
+    http.post(
+      root + "/remote-devices/" + desktopConnectionId + "/update",
+      async ({ request }) => {
+        requests.push(await request.json());
+        version = "1.10.1";
+        return new HttpResponse(null, { status: 202 });
+      },
+    ),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  const args = ["update", desktopConnectionId, "--json"];
+  await remote.parseAsync(args, { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    deviceId: desktopConnectionId,
+    status: "updated",
+    previousVersion: "1.9.0",
+    version: "1.10.1",
+  });
+  await remote.parseAsync(args, { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    deviceId: desktopConnectionId,
+    status: "current",
+    version: "1.10.1",
+  });
+  expect(requests).toEqual([{ currentVersion: "1.9.0" }]);
+});
+
+it.each([
+  [{ sharedWithMe: true }, "Only the owner"],
+  [{ status: "offline" }, "Reconnect"],
+  [
+    {
+      software: {
+        product: "node",
+        version: "1.24.2",
+        supportsRemoteUpdate: false,
+      },
+    },
+    "Update locally",
+  ],
+])(
+  "explains why a computer cannot be updated remotely (%j)",
+  async (fields, reason) => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(["computer-use:write", "computer-use:update"]),
+    );
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              status: "online",
+              software: {
+                product: "desktop",
+                version: "1.27.0",
+                supportsRemoteUpdate: true,
+              },
+              ...fields,
+            },
+          ],
+        });
+      }),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit");
+    });
+    await expect(
+      createRemoteCommand().parseAsync(["update", desktopConnectionId], {
+        from: "user",
+      }),
+    ).rejects.toThrow("exit");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(reason));
+  },
+);
+
 it("shows and manages one Node by its registration ID", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
@@ -485,42 +802,99 @@ it("shows and manages one Node by its registration ID", async () => {
 it("explains the desktop access and uncertain delivery checks before connecting", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   await remoteCommand.parseAsync(["guide"], { from: "user" });
-  expect(log).toHaveBeenCalledWith(expect.stringContaining("accessAllowed"));
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining("--service network"),
+  );
   expect(log).toHaveBeenCalledWith(
     expect.stringContaining("disposition.retry"),
   );
 });
 
-it("requests unified Mac access once, including when given a legacy service hint", async () => {
-  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
-  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
-  server.use(
-    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({
-        chatThreadId,
-        devices: [
-          {
-            ...devices[0],
-            unifiedAccess: true,
-            services: [
-              { service: "exec", action: "ask", expiresAt: null },
-              { service: "fs", action: "ask", expiresAt: null },
-            ],
-          },
+it.each([true, false])(
+  "requests Control on Mac or Node with batchAccess=%s",
+  async (batchAccess) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              unifiedAccess: batchAccess,
+              batchAccess,
+              services: [
+                { service: "exec", action: "ask", expiresAt: null },
+                { service: "fs", action: "ask", expiresAt: null },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const args of [[], ["--service", "control"], ["--service", "fs"]]) {
+      await createRemoteCommand().parseAsync(
+        [
+          "request-access",
+          desktopConnectionId,
+          ...args,
+          "--reason",
+          "Build",
+          "--callback-prompt",
+          "Build the app",
+          "--json",
         ],
-      });
-    }),
-  );
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  for (const args of [[], ["--service", "fs"]]) {
+        { from: "user" },
+      );
+      const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
+        authorizationUrl: string;
+      };
+      const params = new URL(action.authorizationUrl).searchParams;
+      expect(params.get("callbackPrompt")).toBe("Build the app");
+      expect(params.get("threadId")).toBe(chatThreadId);
+      expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
+      expect(params.get("remoteService")).toBe("control");
+    }
+  },
+);
+
+it.each(["network", "forward"])(
+  "binds %s to Network even when Control is allowed",
+  async (service) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              accessAllowed: true,
+              services: [
+                { service: "exec", action: "allow", expiresAt: null },
+                { service: "forward", action: "ask", expiresAt: null },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await createRemoteCommand().parseAsync(
       [
         "request-access",
         desktopConnectionId,
-        ...args,
+        "--service",
+        service,
         "--reason",
-        "Build",
+        "Preview",
+        "--callback-prompt",
+        "Check the preview",
         "--json",
       ],
       { from: "user" },
@@ -529,54 +903,101 @@ it("requests unified Mac access once, including when given a legacy service hint
       authorizationUrl: string;
     };
     const params = new URL(action.authorizationUrl).searchParams;
+    expect(params.get("remoteService")).toBe("network");
     expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
-    expect(params.get("remoteService")).toBeNull();
-  }
-});
+  },
+);
 
-it("binds a request to the exact service even when another service is allowed", async () => {
+it("never emits a whole-device approval for a computer with no scoped policies", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
   server.use(
     http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({
-        chatThreadId,
-        devices: [
-          {
-            ...devices[0],
-            accessAllowed: true,
-            services: [
-              { service: "exec", action: "allow", expiresAt: null },
-              { service: "forward", action: "ask", expiresAt: null },
-            ],
-          },
-        ],
-      });
+      return HttpResponse.json({ chatThreadId, devices });
     }),
   );
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  await createRemoteCommand().parseAsync(
-    [
-      "request-access",
-      desktopConnectionId,
-      "--service",
-      "forward",
-      "--reason",
-      "Preview",
-      "--json",
-    ],
-    { from: "user" },
-  );
-  const action = JSON.parse(String(log.mock.lastCall?.[0])) as {
-    authorizationUrl: string;
-  };
-  expect(
-    new URL(action.authorizationUrl).searchParams.get("remoteService"),
-  ).toBe("forward");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("exit");
+  });
+  await expect(
+    createRemoteCommand().parseAsync(
+      [
+        "request-access",
+        desktopConnectionId,
+        "--reason",
+        "Build",
+        "--callback-prompt",
+        "Continue build",
+      ],
+      { from: "user" },
+    ),
+  ).rejects.toThrow("exit");
+  expect(error.mock.calls.flat().join(" ")).toContain("device-wide approval");
 });
 
-it("reports the owner's audience and live Ably quality in list and show", async () => {
+it.each([
+  { service: "network", unified: true, expected: "device-wide approval" },
+  { service: "control", unified: false, expected: "unavailable or denied" },
+  { service: "network", unified: false, expected: "unavailable or denied" },
+])(
+  "refuses unsafe $service requests when unified=$unified",
+  async ({ service, unified, expected }) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({
+          chatThreadId,
+          devices: [
+            {
+              ...devices[0],
+              unifiedAccess: unified,
+              services: [
+                { service: "exec", action: "ask", expiresAt: null },
+                {
+                  service: "fs",
+                  action: unified ? "ask" : "deny",
+                  expiresAt: null,
+                },
+                {
+                  service: "forward",
+                  action: unified ? "ask" : "deny",
+                  expiresAt: null,
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit");
+    });
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "request-access",
+          desktopConnectionId,
+          "--service",
+          service,
+          "--reason",
+          "Build",
+          "--callback-prompt",
+          "Continue build",
+          "--json",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("exit");
+    expect(error.mock.calls.flat().join(" ")).toContain(expected);
+    expect(log).not.toHaveBeenCalled();
+  },
+);
+
+it("reports the owner's audience in list and show", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const sharing = { scope: "members", userIds: ["user_alice", "user_bob"] };
@@ -594,7 +1015,6 @@ it("reports the owner's audience and live Ably quality in list and show", async 
               ...devices[0],
               sharing,
               status: "online",
-              ablyLatencyMs: inspect === "all" ? 100 : 0,
             },
             devices[1],
           ],
@@ -611,15 +1031,13 @@ it("reports the owner's audience and live Ably quality in list and show", async 
         ...connections[0],
         sharing,
         status: "online",
-        ablyLatencyMs: 100,
-        networkQuality: "fair",
       },
       connections[1],
     ],
   });
   await remote.parseAsync(["show", desktopConnectionId], { from: "user" });
   expect(log.mock.lastCall?.[0]).toContain(
-    "online · Ably 0 ms (fast) · shared with: user_alice, user_bob",
+    "online · shared with: user_alice, user_bob",
   );
 });
 
@@ -638,9 +1056,8 @@ it("keeps incoming shares distinct from private and organization-wide hosts", as
       {
         sharing: { scope: "organization" },
         status: "online",
-        ablyLatencyMs: 200,
       },
-      "online · Ably 200 ms (slow) · sharing: organization",
+      "online · sharing: organization",
     ],
   ] as const) {
     server.use(
@@ -653,5 +1070,76 @@ it("keeps incoming shares distinct from private and organization-wide hosts", as
     );
     await remote.parseAsync(["list"], { from: "user" });
     expect(log.mock.calls.at(-2)?.[0]).toContain(label);
+  }
+});
+
+it("shows each service once and keeps partial, expired and denied grants distinct", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const until = "2099-02-01T00:00:00Z";
+  const earlier = "2099-01-01T00:00:00Z";
+  const expired = "2000-01-01T00:00:00Z";
+  const base = { ...devices[0], batchAccess: true, accessAllowed: true };
+  let state = "active";
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...base,
+            services: [
+              { service: "exec", action: "allow", expiresAt: null },
+              {
+                service: "fs",
+                action: state === "denied" ? "deny" : "allow",
+                expiresAt: state === "denied" ? null : until,
+              },
+              {
+                service: "forward",
+                action: "allow",
+                expiresAt: state === "active" ? expired : until,
+              },
+            ],
+            resourcePolicy: {
+              action: "allow",
+              expiresAt: state === "active" ? earlier : expired,
+            },
+          },
+        ],
+      });
+    }),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const remote = createRemoteCommand();
+  await remote.parseAsync(["list", "--json"], { from: "user" });
+  expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+    connections: [
+      {
+        id: desktopConnectionId,
+        kind: "desktop",
+        displayName: "Work Mac",
+        lastSeenAt: null,
+        services: [
+          { service: "control", action: "allow", expiresAt: earlier },
+          { service: "network", action: "ask", expiresAt: null },
+        ],
+      },
+    ],
+  });
+  for (const [next, action] of [
+    ["partial", "ask"],
+    ["denied", "deny"],
+  ] as const) {
+    state = next;
+    await remote.parseAsync(["show", desktopConnectionId, "--json"], {
+      from: "user",
+    });
+    expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
+      services: [
+        { service: "control", action, expiresAt: null },
+        { service: "network", action: "allow", expiresAt: until },
+      ],
+    });
   }
 });

@@ -1,26 +1,32 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { useStripeHttp } from "./helpers/stripe-http";
+import {
+  stripeGet,
+  stripePost,
+  stripeMetadata,
+} from "./helpers/stripe-requests";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 import {
   billingStatusContract,
   billingUsagePackCatalogContract,
   billingUsagePackCheckoutContract,
 } from "@okouai/api-contracts/contracts/billing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { mockEnv } from "../../../lib/env";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { createRouteMocks } from "./helpers/route-test";
 import { createBddApi } from "./helpers/api-bdd";
-import {
-  grantInvoice,
-  historicalPlanFixture,
-  historicalPlanInvoice,
-} from "./helpers/stripe-invoice-grants";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { grantInvoice } from "./helpers/stripe-invoice-grants";
+
 import {
   generatedStripeCustomerId,
   generatedStripeSubscriptionId,
@@ -49,38 +55,65 @@ const redirects = Object.freeze({
 type PackUsd = 0 | 20 | 50 | 100 | 200;
 
 /** Stripe serves the configured usage pack Prices with their bonus metadata. */
-function stripeUsagePackCatalog(): void {
-  context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
-    const entry = Object.entries(PACK_PRICE).find(([, priceId]) => {
-      return priceId === id;
-    });
-    if (!entry) {
-      return Promise.resolve({
-        id,
-        active: true,
-        currency: "usd",
-        type: "recurring",
-        unit_amount: 2000,
-        recurring: { interval: "month", interval_count: 1 },
-        product: "prod_usage_pack_plan",
-      });
-    }
-    const usd = Number(entry[0]) as keyof typeof PACK_BONUS;
-    return Promise.resolve({
+function usagePackPrice(id: string) {
+  const entry = Object.entries(PACK_PRICE).find(([, priceId]) => {
+    return priceId === id;
+  });
+  if (!entry) {
+    return {
       id,
       active: true,
       currency: "usd",
       type: "recurring",
+      unit_amount: id === PLAN_TEAM ? 40_000 : 2000,
       recurring: { interval: "month", interval_count: 1 },
-      unit_amount: usd * 100,
-      tax_behavior: "exclusive",
-      product: {
-        id: `prod_usage_${usd}`,
-        name: `Usage ${usd}`,
-        metadata: { bonusCredits: String(PACK_BONUS[usd]) },
-      },
-    });
+      product: "prod_usage_pack_plan",
+    };
+  }
+  const usd = Number(entry[0]) as keyof typeof PACK_BONUS;
+  return {
+    id,
+    active: true,
+    currency: "usd",
+    type: "recurring",
+    recurring: { interval: "month", interval_count: 1 },
+    unit_amount: usd * 100,
+    tax_behavior: "exclusive",
+    product: {
+      id: `prod_usage_${usd}`,
+      name: `Usage ${usd}`,
+      metadata: { bonusCredits: String(PACK_BONUS[usd]) },
+    },
+  };
+}
+
+function stripeUsagePackCatalog() {
+  context.mocks.stripe.prices.retrieve.mockImplementation((id) => {
+    return Promise.resolve(usagePackPrice(String(id)));
   });
+}
+
+async function checkoutProvider(customerId: string, orgId: string) {
+  await useStripeHttp(context.signal);
+  stripePost("customers", () => {
+    return { id: customerId };
+  });
+  stripeGet(`customers/${customerId}`, {
+    id: customerId,
+    metadata: { orgId },
+    invoice_settings: { default_payment_method: SAVED_CARD },
+    default_source: null,
+  });
+  stripeGet("subscriptions", { data: [], has_more: false });
+  server.use(
+    http.get("https://api.stripe.com/v1/prices/:price", ({ params }) => {
+      return HttpResponse.json(usagePackPrice(String(params.price)));
+    }),
+  );
+  const payments = stripePost("invoices/:id/pay", () => {
+    return { status: "open" };
+  });
+  return payments;
 }
 
 function setup(
@@ -191,6 +224,81 @@ function stripeQuote(next: number, recurring: number = next): void {
   );
 }
 
+function paidSubscription(customerId: string, discount: number) {
+  const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
+  const start = Math.floor(now() / 1000);
+  const period = { start, end: start + 30 * 86_400 };
+  stripePost("subscriptions", (form) => {
+    const metadata = stripeMetadata(form);
+    const invoice = {
+      id: `in_${subscriptionId}`,
+      status: "paid",
+      customer: customerId,
+      amount_due: 2000 - discount,
+      amount_paid: 2000 - discount,
+      paid: true,
+      paid_out_of_band: false,
+      total: 2000 - discount,
+      total_discount_amounts: [{ amount: discount }],
+      subtotal: 2000,
+      currency: "usd",
+      hosted_invoice_url: null,
+      metadata,
+      parent: {
+        subscription_details: { subscription: subscriptionId, metadata },
+      },
+      lines: {
+        has_more: false,
+        data: [
+          {
+            id: `il_${subscriptionId}`,
+            amount: 2000,
+            subtotal: 2000,
+            discount_amounts: [{ amount: discount, discount: "di_test" }],
+            quantity: 1,
+            price: { id: PACK_PRICE[20] },
+            period,
+            parent: {
+              type: "subscription_item_details",
+              subscription_item_details: { proration: false },
+            },
+          },
+        ],
+      },
+    };
+    const subscription = {
+      id: subscriptionId,
+      customer: customerId,
+      status: "active",
+      cancel_at: null,
+      cancel_at_period_end: false,
+      schedule: null,
+      trial_end: null,
+      default_payment_method: SAVED_CARD,
+      metadata,
+      latest_invoice: invoice,
+      items: {
+        data: [
+          {
+            price: { id: PLAN_PRO },
+            quantity: 1,
+            current_period_start: period.start,
+            current_period_end: period.end,
+          },
+          {
+            price: { id: PACK_PRICE[20] },
+            quantity: 1,
+            current_period_start: period.start,
+            current_period_end: period.end,
+          },
+        ],
+      },
+    };
+    stripeGet(`subscriptions/${subscriptionId}`, subscription);
+    return subscription;
+  });
+}
+
 function previewTokenOf(body: unknown): string {
   if (
     typeof body !== "object" ||
@@ -263,11 +371,13 @@ function trackedCheckoutSessions(): TrackedSession[] {
 
 describe("POST /api/billing/usage-pack-checkout", () => {
   it("billing-usage-pack-checkout-001 shows the Stripe-validated usage pack catalog", async () => {
-    const { catalog } = setup();
+    const { catalog, customerId, admin } = setup();
+    await checkoutProvider(customerId, admin.orgId);
 
     const response = await accept(catalog.get({ headers }), [200]);
 
     expect(response.body).toStrictEqual({
+      teamBasePriceUsd: 400,
       supportsFreeMembers: true,
       usagePacks: [
         {
@@ -352,73 +462,64 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     );
   });
 
-  it.each(["legacy", "current"] as const)(
-    "opens paid Pro Checkout for the holder of a %s one-time Pro plan",
-    async (format) => {
-      mockNow(historicalPlanFixture.line.period.start * 1000);
-      const { admin, customerId, checkout, status } = setup();
-      const bdd = createBddApi(context);
-      const actor = bdd.user(admin);
-      await bdd.bootstrapLimitedFreeOnboarding(actor);
-      const webhooks = createWebhookCallbackApi(context);
-      webhooks.configureStripeBillingEnv();
-      const price = "price_gift_to_purchase";
-      mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", price);
-      context.mocks.stripe.subscriptions.list.mockResolvedValue({
-        data: [],
-        has_more: false,
-      });
-      const start = Math.floor(now() / 1000);
-      const end = start + 7 * 86_400;
-      const expiresAt = new Date(end * 1000).toISOString();
-      const invoice =
-        format === "current"
-          ? grantInvoice(customerId, price, 1, {
-              orgId: admin.orgId,
-              planExpiresAt: expiresAt,
-            })
-          : historicalPlanInvoice(customerId, {
-              orgId: admin.orgId,
-              tier: "pro",
-            });
-      await webhooks.postStripeEvent(
-        {
-          id: `evt_${randomUUID()}`,
-          created: start,
-          type: "invoice.paid",
-          data: { object: invoice },
+  it("opens paid Pro Checkout for the holder of a one-time Pro plan", async () => {
+    mockNow(Date.parse("2026-06-01T12:00:00Z"));
+    const { admin, customerId, checkout, status } = setup();
+    await checkoutProvider(customerId, admin.orgId);
+    const bdd = createBddApi(context);
+    await bdd.bootstrapLimitedFreeOnboarding(bdd.user(admin));
+    const price = "price_gift_to_purchase";
+    stripeGet(`prices/${price}`, {
+      id: price,
+      type: "one_time",
+      product: { id: "prod_gift", metadata: {} },
+    });
+    mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", price);
+    const start = Math.floor(now() / 1000);
+    const end = start + 7 * 86_400;
+    const expiresAt = new Date(end * 1000).toISOString();
+    const invoice = grantInvoice(customerId, price, 1, {
+      orgId: admin.orgId,
+      planExpiresAt: expiresAt,
+    });
+    await deliverSignedStripeEvent(context.signal, {
+      type: "invoice.paid",
+      data: { object: invoice },
+    });
+    const before = (await accept(status.get({ headers }), [200])).body;
+    expect(before).toMatchObject({
+      tier: "pro",
+      hasSubscription: false,
+      currentPeriodEnd: expiresAt,
+    });
+    const id = `cs_${randomUUID()}`;
+    const url = `https://checkout.stripe.test/${id}`;
+    const sessions = stripePost("checkout/sessions", () => {
+      return { id, url };
+    });
+    const response = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
         },
-        [200],
-      );
-      const before = (await accept(status.get({ headers }), [200])).body;
-      expect(before).toMatchObject({
-        tier: "pro",
-        hasSubscription: false,
-        currentPeriodEnd: expiresAt,
-      });
-      const sessions = trackedCheckoutSessions();
-      const response = await accept(
-        checkout.create({
-          headers,
-          body: {
-            tier: "pro",
-            memberUsagePacks: packs([admin.userId, 20]),
-            ...redirects,
-          },
-        }),
-        [200],
-      );
-      expect(response.body).toStrictEqual({ url: sessions[0]?.url });
-      expect(sessions[0]?.params).toMatchObject({
-        mode: "subscription",
-        customer: customerId,
-        line_items: [
-          { price: PLAN_PRO, quantity: 1 },
-          { price: PACK_PRICE[20], quantity: 1 },
-        ],
-      });
-    },
-  );
+      }),
+      [200],
+    );
+    expect(response.body).toStrictEqual({ url });
+    expect(sessions).toHaveLength(1);
+    expect(Object.fromEntries(sessions[0] ?? [])).toMatchObject({
+      mode: "subscription",
+      customer: customerId,
+      "line_items[0][price]": PLAN_PRO,
+      "line_items[0][quantity]": "1",
+      "line_items[1][price]": PACK_PRICE[20],
+      "line_items[1][quantity]": "1",
+    });
+    expect(sessions[0]?.get("line_items[2][price]")).toBeNull();
+  });
 
   it("billing-usage-pack-checkout-006 checks out Team for 101 members and a pending invitation", async () => {
     const invitationId = `orginv_${randomUUID()}`;
@@ -490,84 +591,18 @@ describe("POST /api/billing/usage-pack-checkout", () => {
 
   it("billing-usage-pack-checkout-007 separates the immediate charge from the recurring amount", async () => {
     const { admin, customerId, checkout } = setup();
-    savedCard(customerId, admin.orgId);
-    stripeQuote(2000, 4000);
-    const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
-    const start = Math.floor(now() / 1000);
-    const period = { start, end: start + 30 * 86_400 };
-    context.mocks.stripe.subscriptions.create.mockImplementation(
-      (params: unknown) => {
-        const { metadata } = params as { metadata: Record<string, string> };
-        const invoice = {
-          id: `in_${subscriptionId}`,
-          status: "paid",
-          customer: customerId,
-          amount_due: 2000,
-          amount_paid: 2000,
-          paid: true,
-          paid_out_of_band: false,
-          total: 2000,
-          subtotal: 2000,
-          currency: "usd",
-          hosted_invoice_url: null,
-          metadata,
-          parent: {
-            subscription_details: { subscription: subscriptionId, metadata },
-          },
-          lines: {
-            has_more: false,
-            data: [
-              {
-                id: `il_${subscriptionId}`,
-                amount: 2000,
-                subtotal: 2000,
-                discount_amounts: [],
-                quantity: 1,
-                price: { id: PACK_PRICE[20] },
-                period,
-                parent: {
-                  type: "subscription_item_details",
-                  subscription_item_details: { proration: false },
-                },
-              },
-            ],
-          },
-        };
-        const subscription = {
-          id: subscriptionId,
-          customer: customerId,
-          status: "active",
-          cancel_at: null,
-          cancel_at_period_end: false,
-          schedule: null,
-          trial_end: null,
-          default_payment_method: SAVED_CARD,
-          metadata,
-          latest_invoice: invoice,
-          items: {
-            data: [
-              {
-                price: { id: PLAN_PRO },
-                quantity: 1,
-                current_period_start: period.start,
-                current_period_end: period.end,
-              },
-              {
-                price: { id: PACK_PRICE[20] },
-                quantity: 1,
-                current_period_start: period.start,
-                current_period_end: period.end,
-              },
-            ],
-          },
-        };
-        context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
-          subscription,
-        );
-        return Promise.resolve(subscription);
-      },
-    );
-
+    await checkoutProvider(customerId, admin.orgId);
+    const previews = stripePost("invoices/create_preview", (form) => {
+      const amount = form.get("preview_mode") === "recurring" ? 4000 : 2000;
+      return {
+        currency: "usd",
+        amount_due: amount,
+        subtotal: amount,
+        total: amount,
+        lines: { data: [], has_more: false },
+      };
+    });
+    paidSubscription(customerId, 0);
     const preview = await accept(
       checkout.create({
         headers,
@@ -591,6 +626,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     expect(preview.body).toStrictEqual({
       status: "preview",
       purchaseType: "usage_pack",
+      promotionCodesEnabled: true,
       tier: "pro",
       immediateAmountCents: 2000,
       nextRecurringAmountCents: 4000,
@@ -598,11 +634,9 @@ describe("POST /api/billing/usage-pack-checkout", () => {
       expiresAt: expect.any(String),
       previewToken: expect.any(String),
     });
-    const modes = context.mocks.stripe.invoices.createPreview.mock.calls.map(
-      (call) => {
-        return (call[0] as { preview_mode: string }).preview_mode;
-      },
-    );
+    const modes = previews.map((form) => {
+      return form.get("preview_mode");
+    });
     expect(modes).toContain("next");
     expect(modes).toContain("recurring");
     expect(confirmed.body).toStrictEqual({
@@ -779,6 +813,314 @@ describe("POST /api/billing/usage-pack-checkout", () => {
       context.mocks.stripe.checkout.sessions.create,
     ).not.toHaveBeenCalled();
   });
+
+  it.each(["once", "repeating", "forever"] as const)(
+    "billing-usage-pack-checkout-030 prices and confirms a %s promotion on the saved card",
+    async (duration) => {
+      const { admin, customerId, checkout } = setup();
+
+      const payments = await checkoutProvider(customerId, admin.orgId);
+      const months = duration === "repeating" ? 3 : null;
+      stripeGet("promotion_codes", {
+        data: [
+          {
+            id: "promo_one",
+            code: "SAVE",
+            customer: customerId,
+            promotion: {
+              coupon: { valid: true, duration, duration_in_months: months },
+            },
+          },
+        ],
+      });
+      const discounted = {
+        currency: "usd",
+        subtotal: 2000,
+        amount_due: 1600,
+        total_discount_amounts: [{ amount: 400 }],
+      };
+      const previews = stripePost("invoices/create_preview", (params) => {
+        const mode = params.get("preview_mode");
+        return mode === "recurring" && duration === "once"
+          ? { currency: "usd", amount_due: 2000 }
+          : discounted;
+      });
+      const url = "https://invoice.stripe.test/verification";
+      const invoice = {
+        ...discounted,
+        id: "in_saved",
+        status: "open",
+        hosted_invoice_url: url,
+      };
+      const subscriptions = stripePost("subscriptions", () => {
+        return {
+          id: `sub_${randomUUID()}`,
+          customer: customerId,
+          status: "incomplete",
+          metadata: { purchasePromotionId: "promo_one" },
+          latest_invoice: invoice,
+        };
+      });
+      const charges = stripePost("invoices/in_saved/pay", () => {
+        return invoice;
+      });
+      const body = {
+        tier: "pro" as const,
+        supportsInAppPreview: true,
+        memberUsagePacks: packs([admin.userId, 20]),
+        ...redirects,
+        promotionCode: " save ",
+      };
+      const preview = await accept(checkout.create({ headers, body }), [200]);
+      expect(preview.body).toMatchObject({
+        immediateAmountCents: 1600,
+        nextRecurringAmountCents: duration === "once" ? 2000 : 1600,
+        promotionCodesEnabled: true,
+        promotion: {
+          code: "SAVE",
+          subtotalCents: 2000,
+          discountCents: 400,
+          duration,
+          months,
+        },
+      });
+      const result = await accept(
+        checkout.create({
+          headers,
+          body: {
+            ...body,
+            promotionCode: undefined,
+            previewToken: previewTokenOf(preview.body),
+          },
+        }),
+        [200],
+      );
+      expect(result.body).toStrictEqual({
+        status: "pending_payment",
+        hostedInvoiceUrl: url,
+      });
+      expect(previews).toHaveLength(4);
+      for (const form of [...previews, ...subscriptions]) {
+        expect(form.getAll("discounts[0][promotion_code]")).toStrictEqual([
+          "promo_one",
+        ]);
+        expect(form.get("discounts[1][promotion_code]")).toBeNull();
+      }
+      expect(subscriptions).toHaveLength(1);
+      expect(charges).toHaveLength(1);
+      expect(payments).toHaveLength(0);
+    },
+  );
+
+  it("billing-usage-pack-checkout-032 activates a fully discounted first invoice without charging the card", async () => {
+    const { admin, customerId, checkout, status } = setup();
+
+    const payments = await checkoutProvider(customerId, admin.orgId);
+    paidSubscription(customerId, 2000);
+
+    stripeGet("promotion_codes", {
+      data: [
+        {
+          id: "promo_free",
+          code: "FREE",
+          customer: null,
+          promotion: {
+            coupon: { valid: true, duration: "once", duration_in_months: null },
+          },
+        },
+      ],
+    });
+    stripePost("invoices/create_preview", (params) => {
+      const mode = params.get("preview_mode");
+      return {
+        currency: "usd",
+        subtotal: 2000,
+        amount_due: mode === "next" ? 0 : 2000,
+        total_discount_amounts: mode === "next" ? [{ amount: 2000 }] : [],
+      };
+    });
+    const preview = await accept(
+      checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          supportsInAppPreview: true,
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+          promotionCode: "FREE",
+        },
+      }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      immediateAmountCents: 0,
+      nextRecurringAmountCents: 2000,
+    });
+    const result = await accept(
+      checkout.confirm({
+        headers,
+        body: { previewToken: previewTokenOf(preview.body) },
+      }),
+      [200],
+    );
+    expect(result.body).toMatchObject({ status: "completed" });
+    expect(payments).toHaveLength(0);
+    const active = await accept(status.get({ headers }), [200]);
+    expect(active.body.tier).toBe("pro");
+  });
+
+  it.each(["expired", "changed", "invoice"] as const)(
+    "billing-usage-pack-checkout-031 never charges a stale 100% discount (%s)",
+    async (reason) => {
+      const { admin, customerId, checkout } = setup();
+
+      const payments = await checkoutProvider(customerId, admin.orgId);
+      const body = {
+        tier: "pro" as const,
+        supportsInAppPreview: true,
+        memberUsagePacks: packs([admin.userId, 20]),
+        ...redirects,
+        promotionCode: "FREE",
+      };
+      stripeGet("promotion_codes", { data: [] });
+      await accept(checkout.create({ headers, body }), [400]);
+      stripeGet("promotion_codes", {
+        data: [
+          {
+            id: "promo_free",
+            code: "FREE",
+            customer: null,
+            promotion: {
+              coupon: {
+                valid: true,
+                duration: "forever",
+                duration_in_months: null,
+              },
+            },
+          },
+        ],
+      });
+      const invoice = {
+        currency: "usd",
+        subtotal: 2000,
+        amount_due: 0,
+        total_discount_amounts: [{ amount: 2000 }],
+      };
+      stripePost("invoices/create_preview", () => {
+        return invoice;
+      });
+      const preview = await accept(checkout.create({ headers, body }), [200]);
+      expect(preview.body).toMatchObject({
+        immediateAmountCents: 0,
+        nextRecurringAmountCents: 0,
+      });
+      if (reason === "expired") {
+        stripeGet("promotion_codes", { data: [] });
+      }
+      if (reason === "changed") {
+        let first = true;
+        stripePost("invoices/create_preview", () => {
+          if (first) {
+            first = false;
+            return invoice;
+          }
+          return { ...invoice, amount_due: 2000 };
+        });
+      }
+      const subscriptions = stripePost("subscriptions", () => {
+        return {
+          id: `sub_${randomUUID()}`,
+          customer: customerId,
+          status: "incomplete",
+          metadata: { purchasePromotionId: "promo_free" },
+          latest_invoice: { ...invoice, status: "open", amount_due: 2000 },
+        };
+      });
+      await accept(
+        checkout.confirm({
+          headers,
+          body: { previewToken: previewTokenOf(preview.body) },
+        }),
+        [409],
+      );
+      expect(subscriptions).toHaveLength(reason === "invoice" ? 1 : 0);
+      expect(payments).toHaveLength(0);
+    },
+  );
+
+  it.each(["existing discount", "another customer", "ineligible items"])(
+    "billing-usage-pack-checkout-033 rejects a promotion with %s without offering an undiscounted confirmation",
+    async (reason) => {
+      const { admin, customerId, checkout } = setup();
+      const payments = await checkoutProvider(customerId, admin.orgId);
+      stripeGet(`customers/${customerId}`, {
+        id: customerId,
+        metadata: { orgId: admin.orgId },
+        invoice_settings: { default_payment_method: SAVED_CARD },
+        discount:
+          reason === "existing discount"
+            ? { source: { coupon: "coupon_existing" } }
+            : null,
+      });
+      stripeGet("promotion_codes", {
+        data: [
+          {
+            id: "promo_other",
+            code: "SAVE",
+            customer: reason === "another customer" ? "cus_other" : null,
+            promotion: {
+              coupon: {
+                valid: true,
+                duration: "once",
+                duration_in_months: null,
+              },
+            },
+          },
+        ],
+      });
+      const previews = stripePost("invoices/create_preview", () => {
+        return {
+          currency: "usd",
+          amount_due: 2000,
+          total: 2000,
+          subtotal: 2000,
+          lines: { data: [], has_more: false },
+        };
+      });
+      const subscriptions = stripePost("subscriptions", () => {
+        return {};
+      });
+      const sessions = stripePost("checkout/sessions", () => {
+        return {};
+      });
+      const request = {
+        tier: "pro" as const,
+        supportsInAppPreview: true,
+        memberUsagePacks: packs([admin.userId, 20]),
+        ...redirects,
+      };
+      await accept(
+        checkout.create({
+          headers,
+          body: { ...request, promotionCode: "SAVE" },
+        }),
+        [400],
+      );
+      expect(previews).toHaveLength(reason === "ineligible items" ? 2 : 0);
+      expect(subscriptions).toHaveLength(0);
+      expect(sessions).toHaveLength(0);
+      expect(payments).toHaveLength(0);
+      const fresh = await accept(
+        checkout.create({ headers, body: request }),
+        [200],
+      );
+      expect(fresh.body).toMatchObject({
+        status: "preview",
+        immediateAmountCents: 2000,
+      });
+      expect(fresh.body).not.toHaveProperty("promotion");
+    },
+  );
 
   it("billing-usage-pack-checkout-019 tries the saved card and hands back the open invoice", async () => {
     const { admin, customerId, checkout } = setup();
@@ -1364,8 +1706,16 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
       has_more: false,
     });
     const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
+    const createStarted = createDeferredPromise<void>(context.signal);
+    const releaseCreate = createDeferredPromise<void>(context.signal);
+    const release = () => {
+      if (!releaseCreate.settled()) {
+        releaseCreate.resolve();
+      }
+    };
+    onTestFinished(release);
     context.mocks.stripe.subscriptions.create.mockImplementation(
-      (params: unknown) => {
+      async (params: unknown) => {
         const { metadata } = params as { metadata: Record<string, string> };
         const paidInvoice = {
           id: `in_${subscriptionId}`,
@@ -1449,11 +1799,15 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
             ],
           },
         };
+        if (!createStarted.settled()) {
+          createStarted.resolve();
+          await releaseCreate.promise;
+        }
         listedSubscriptions.push(createdSubscription);
         context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
           createdSubscription,
         );
-        return Promise.resolve(createdSubscription);
+        return createdSubscription;
       },
     );
 
@@ -1484,28 +1838,55 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
     const proToken = previewTokenOf(proPreview.body);
     const teamToken = previewTokenOf(teamPreview.body);
 
-    const [firstConfirm, secondConfirm] = await Promise.all([
-      accept(
+    const invalidError = {
+      message: "Usage pack purchase preview is no longer valid",
+      code: "CONFLICT",
+    };
+    const firstConfirmPromise = accept(
+      checkout.confirm({ headers, body: { previewToken: proToken } }),
+      [200],
+    );
+    const firstStage = await settleIncludingAbort(() => {
+      return Promise.race([
+        createStarted.promise.then(() => {
+          return "created" as const;
+        }),
+        firstConfirmPromise.then(() => {
+          return "completed" as const;
+        }),
+      ]);
+    });
+    if (!firstStage.ok) {
+      release();
+      await settleIncludingAbort(firstConfirmPromise);
+      throw firstStage.error;
+    }
+    expect(firstStage.value).toBe("created");
+
+    const secondConfirmResult = await settleIncludingAbort(() => {
+      return accept(
         checkout.confirm({ headers, body: { previewToken: proToken } }),
-        [200, 409],
-      ),
-      accept(
-        checkout.confirm({ headers, body: { previewToken: proToken } }),
-        [200, 409],
-      ),
-    ]);
-    expect([firstConfirm.status, secondConfirm.status].sort()).toStrictEqual([
-      200, 409,
-    ]);
+        [409],
+      );
+    });
+    release();
+    const firstConfirmResult = await settleIncludingAbort(firstConfirmPromise);
+    if (!secondConfirmResult.ok) {
+      throw secondConfirmResult.error;
+    }
+    if (!firstConfirmResult.ok) {
+      throw firstConfirmResult.error;
+    }
+    expect(firstConfirmResult.value.body).toStrictEqual({
+      status: "completed",
+      hostedInvoiceUrl: null,
+    });
+    expect(secondConfirmResult.value.body.error).toStrictEqual(invalidError);
 
     const rejectedTeam = await accept(
       checkout.confirm({ headers, body: { previewToken: teamToken } }),
       [409],
     );
-    const invalidError = {
-      message: "Usage pack purchase preview is no longer valid",
-      code: "CONFLICT",
-    };
     expect(rejectedTeam.body.error).toStrictEqual(invalidError);
 
     listedSubscriptions.push({

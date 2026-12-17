@@ -120,10 +120,44 @@
 
     private static func previewLinks(base: String) -> [String] {
       let threadID = ChatCardsPreviewTransport.threadID
+      func form(_ id: String, _ message: String, _ properties: String, required: String = "[]")
+        -> String
+      {
+        let payload = """
+          {"v":1,"source":"Calendar preview","message":"\(message)","requestedSchema":{
+            "type":"object","properties":\(properties),"required":\(required)}}
+          """
+        let encoded = Data(payload.utf8).base64EncodedString()
+          .replacingOccurrences(of: "+", with: "-")
+          .replacingOccurrences(of: "/", with: "_")
+          .replacingOccurrences(of: "=", with: "")
+        return "\(base)/elicitation/\(id)?payload=\(encoded)&threadId=\(threadID)"
+      }
       let token = "vm0_browser_user_action_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
       let batchItems =
         "%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22pull_request%3Awrite%22%7D%2C%7B%22connectorSlug%22%3A%22slack%22%2C%22permission%22%3A%22message%3Awrite%22%7D%5D"
       return [
+        form("75000000-0000-4000-8000-000000000071", "Check your availability for Monday?", "{}"),
+        form(
+          "75000000-0000-4000-8000-000000000072", "How should we share your availability?",
+          """
+          {"detail":{"type":"string","title":"Calendar details","enum":["busy","all","none"],
+            "enumNames":["Free or busy only","Include event titles","Don’t share"]}}
+          """, required: #"["detail"]"#),
+        form(
+          "75000000-0000-4000-8000-000000000073", "Choose a day for the workshop.",
+          """
+          {"day":{"type":"string","title":"Day","enum":["Monday","Tuesday","Wednesday",
+            "Thursday","Friday","Saturday"]}}
+          """, required: #"["day"]"#),
+        form(
+          "75000000-0000-4000-8000-000000000074", "Complete the event details.",
+          """
+          {"name":{"type":"string","title":"Event name","minLength":2},
+           "seats":{"type":"integer","title":"Seats","minimum":1,"default":4},
+           "remind":{"type":"boolean","title":"Send a reminder"},
+           "rooms":{"type":"array","title":"Rooms","items":{"type":"string","enum":["East","West"]}}}
+          """, required: #"["name","seats"]"#),
         "\(base)/mail/drafts/75000000-0000-4000-8000-000000000041",
         "\(base)/mail/drafts/batch?batch=75000000-0000-4000-8000-000000000043",
         "\(base)/connectors/permissions?orgId=org_preview&userId=user_preview&connectorSlug=github&permission=pull_request%3Awrite&action=allow&expiresIn=24h&method=POST&path=%2Frepos%2Fokou-ai%2Fokou%2Fpulls&reason=Create+PR+for+iOS+chat+card+updates&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+GitHub",

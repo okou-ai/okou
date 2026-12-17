@@ -19,8 +19,9 @@ import {
 import { settle } from "../utils";
 import { db$ } from "../external/db";
 import {
-  checkHostedSiteAccess$,
+  checkHostedSitePolicyAccess$,
   readHostedSitePolicy$,
+  type SitePolicy,
 } from "./hosted-site-access.service";
 
 export const HOSTED_SITE_DOWNLOAD_LIFETIME_MS = 5 * 60 * 1000;
@@ -43,14 +44,13 @@ export const createHostedSiteDownloadGrant$ = command(
       readonly viewerId?: string;
       readonly browserDownload?: boolean;
       readonly expiresAt?: string;
+      readonly authorizedPolicy?: NonNullable<SitePolicy>;
     },
     signal: AbortSignal,
   ) => {
-    const policy = await set(
-      readHostedSitePolicy$,
-      args.manifest.siteId,
-      signal,
-    );
+    const policy =
+      args.authorizedPolicy ??
+      (await set(readHostedSitePolicy$, args.manifest.siteId, signal));
     if (!policy) {
       throw new Error("Hosted site is no longer available");
     }
@@ -60,13 +60,16 @@ export const createHostedSiteDownloadGrant$ = command(
     if (policy.revision === null && !args.browserDownload) {
       return null;
     }
-    const access = await set(
-      checkHostedSiteAccess$,
-      { siteId: args.manifest.siteId, userId: args.viewerId },
-      signal,
-    );
-    if (!access.allowed) {
-      throw new Error("Hosted site download is no longer authorized");
+    if (!args.authorizedPolicy) {
+      const access = await set(
+        checkHostedSitePolicyAccess$,
+        policy,
+        args.viewerId,
+        signal,
+      );
+      if (!access.allowed) {
+        throw new Error("Hosted site download is no longer authorized");
+      }
     }
     const token = randomBytes(24).toString("hex");
     const grant = hostedSiteDownloadGrantSchema.parse({
@@ -100,6 +103,42 @@ export const createHostedSiteDownloadGrant$ = command(
         `dpl-${args.manifest.deploymentId}`,
       ),
     ).href;
+  },
+);
+
+export const hasReadyHostedDeployment$ = command(
+  async (
+    { get },
+    siteId: string,
+    deploymentId: string,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const database = get(db$);
+    const [deployment] = await database
+      .select({ id: hostedDeployments.id })
+      .from(hostedDeployments)
+      .where(
+        and(
+          eq(hostedDeployments.id, deploymentId),
+          eq(hostedDeployments.siteId, siteId),
+          eq(hostedDeployments.status, "ready"),
+        ),
+      )
+      .unionAll(
+        database
+          .select({ id: privateHostedDeployments.id })
+          .from(privateHostedDeployments)
+          .where(
+            and(
+              eq(privateHostedDeployments.id, deploymentId),
+              eq(privateHostedDeployments.siteId, siteId),
+              eq(privateHostedDeployments.status, "ready"),
+            ),
+          ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return Boolean(deployment);
   },
 );
 
@@ -149,43 +188,25 @@ export const authorizeHostedSiteDownload$ = command(
     }
     // Site deletion retires deployments while retaining the Site for redeploy.
     // Copied thread/share snapshots keep their separate snapshot authority.
-    if (!grant.prefix.startsWith("shared-artifacts/")) {
-      const database = get(db$);
-      const [deployment] = await database
-        .select({ id: hostedDeployments.id })
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(hostedDeployments.id, grant.deploymentId),
-            eq(hostedDeployments.siteId, grant.siteId),
-            eq(hostedDeployments.status, "ready"),
-          ),
-        )
-        .unionAll(
-          database
-            .select({ id: privateHostedDeployments.id })
-            .from(privateHostedDeployments)
-            .where(
-              and(
-                eq(privateHostedDeployments.id, grant.deploymentId),
-                eq(privateHostedDeployments.siteId, grant.siteId),
-                eq(privateHostedDeployments.status, "ready"),
-              ),
-            ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!deployment) {
-        return { file: null };
-      }
+    if (
+      !grant.prefix.startsWith("shared-artifacts/") &&
+      !(await set(
+        hasReadyHostedDeployment$,
+        grant.siteId,
+        grant.deploymentId,
+        signal,
+      ))
+    ) {
+      return { file: null };
     }
     const policy = await set(readHostedSitePolicy$, grant.siteId, signal);
     if (!policy || policy.revision !== grant.revision) {
       return { file: null };
     }
     const access = await set(
-      checkHostedSiteAccess$,
-      { siteId: grant.siteId, userId: grant.viewerId ?? undefined },
+      checkHostedSitePolicyAccess$,
+      policy,
+      grant.viewerId ?? undefined,
       signal,
     );
     if (!access.allowed || Date.parse(grant.expiresAt) <= nowDate().getTime()) {

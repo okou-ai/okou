@@ -10,7 +10,7 @@ from mitmproxy.flow import Error
 import flow_metadata_keys as metadata_keys
 import managed_upload
 import mitm_addon
-from logging_utils import flush_log_path
+from tests.jsonl_log_helpers import read_jsonl_text_after_flush
 from tests.managed_openrouter_helpers import authorize_headers, payload, request, sandbox
 from tests.request_handler_helpers import _write_registry
 
@@ -74,8 +74,7 @@ async def test_length_rejection_persists_exact_or_explicitly_unavailable_evidenc
     assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert managed_upload.get(flow) is None
     proxy_path = Path(info["proxyLogPath"])
-    assert await asyncio.to_thread(flush_log_path, str(proxy_path))
-    text = await asyncio.to_thread(proxy_path.read_text)
+    text = await asyncio.to_thread(read_jsonl_text_after_flush, proxy_path)
     records = [json.loads(line) for line in text.splitlines()]
     policies = [row for row in records if row.get("type") == "managed_model_policy"]
     assert len(policies) == 1
@@ -91,8 +90,7 @@ async def test_length_rejection_persists_exact_or_explicitly_unavailable_evidenc
     assert "private-credential-canary" not in text
     assert "private-body-canary" not in text
     network_path = Path(info["networkLogPath"])
-    assert await asyncio.to_thread(flush_log_path, str(network_path))
-    network_text = await asyncio.to_thread(network_path.read_text)
+    network_text = await asyncio.to_thread(read_jsonl_text_after_flush, network_path)
     network_records = [json.loads(line) for line in network_text.splitlines()]
     assert all("request_body" not in row for row in network_records)
 
@@ -124,8 +122,7 @@ async def test_safe_lengths_select_streaming_without_reserving_body_bytes(
         auth_fetch.assert_awaited_once()
     assert managed_upload.get(flow) is None
     proxy_path = Path(info["proxyLogPath"])
-    assert await asyncio.to_thread(flush_log_path, str(proxy_path))
-    text = await asyncio.to_thread(proxy_path.read_text)
+    text = await asyncio.to_thread(read_jsonl_text_after_flush, proxy_path)
     records = [json.loads(line) for line in text.splitlines()]
     assert not any(row.get("type") == "managed_model_policy" for row in records)
 
@@ -145,8 +142,7 @@ async def test_other_policy_rejection_does_not_claim_a_length_failure(
         auth_fetch.assert_not_called()
     assert managed_upload.get(flow) is None
     proxy_path = Path(info["proxyLogPath"])
-    assert await asyncio.to_thread(flush_log_path, str(proxy_path))
-    text = await asyncio.to_thread(proxy_path.read_text)
+    text = await asyncio.to_thread(read_jsonl_text_after_flush, proxy_path)
     records = [json.loads(line) for line in text.splitlines()]
     policies = [row for row in records if row.get("type") == "managed_model_policy"]
     assert len(policies) == 1

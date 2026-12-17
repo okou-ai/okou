@@ -155,7 +155,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                     hasAnyAncestor(hasTestTag("composer_destination")),
                 useUnmergedTree = true,
             )
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(layouts.single().isLineEllipsized(0))
 
@@ -481,9 +483,14 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             hint.assertDoesNotExist()
             input.assertContentDescriptionEquals("Message")
             compose.onNodeWithText("Interviews").assertDoesNotExist()
-            send.assertIsNotEnabled()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.voice_record))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            send.assertDoesNotExist()
             messageDelivery(eventId, "Sending…").assertIsDisplayed()
             input.assertIsEnabled().performTextReplacement("Newer draft")
+            send.assertIsNotEnabled()
             awaitConversation { checks.size == 2 }
             messageDelivery(eventId, "Sending…").assertIsDisplayed()
             compose

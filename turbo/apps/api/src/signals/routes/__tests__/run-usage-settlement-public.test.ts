@@ -66,8 +66,6 @@ async function launchUsageRun(
     actor: owner.actor,
     run,
     sandboxToken: execution.sandboxToken,
-    framework: execution.cliAgentType,
-    nativeSessionId: execution.piSessionId ?? `usage-${run.runId}`,
     headers: { authorization: `Bearer ${execution.sandboxToken}` },
   };
 }
@@ -120,11 +118,7 @@ function complete(scene: Scene, lastEventSequence?: number) {
       runId: scene.run.runId,
       exitCode: 0,
       ...(lastEventSequence === undefined ? {} : { lastEventSequence }),
-      completion: {
-        cliAgentType: scene.framework,
-        cliAgentSessionId: scene.nativeSessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     scene.headers,
     [200],
@@ -494,11 +488,7 @@ test("completion publishes run diagnostics only for the owning thread during the
       runId: scene.run.runId,
       exitCode: 0,
       diagnostics,
-      completion: {
-        cliAgentType: scene.framework,
-        cliAgentSessionId: scene.nativeSessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     scene.headers,
     [200],

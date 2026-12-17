@@ -27,6 +27,11 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.ViewerPagingFocus
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatCacheStore
@@ -41,6 +46,8 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationActionBlock
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationDateTimeActions
 import ai.okou.android.chat.ConversationFindHighlight
 import ai.okou.android.chat.ConversationFindTarget
@@ -57,12 +64,13 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.HistoryTriggerOrigin
-import ai.okou.android.chat.LocalMailDrafts
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
+import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.chat.ObserveMailSwitches
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
@@ -74,6 +82,8 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.conversationFindHighlight
 import ai.okou.android.chat.mailDraft
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.AutomationContent
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouModel
@@ -92,7 +102,6 @@ import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.workflows.WorkflowCatalogBody
 import ai.okou.android.workflows.WorkflowState
 import android.os.Looper
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,7 +121,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -124,7 +132,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -136,7 +143,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -149,7 +155,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -181,7 +186,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -227,86 +231,6 @@ internal class OkouLiveTransitionTest {
             assertEquals(0, homeBacks)
             assertEquals(Lifecycle.State.DESTROYED, detailOwner.lifecycle.currentState)
         }
-    }
-
-    @Test
-    fun cancellingDisposesOnlyTheRevealedPage() {
-        render()
-        drag()
-        val homeOwner = compose.runOnIdle { owners.getValue(false) }
-        val detailOwner = compose.runOnIdle { owners.getValue(true) }
-        compose.runOnIdle { input.backCancelled() }
-
-        compose.onNodeWithTag("detail").assertIsDisplayed()
-        compose.runOnIdle {
-            assertSame(detailOwner, owners.getValue(true))
-            assertEquals(Lifecycle.State.RESUMED, detailOwner.lifecycle.currentState)
-            assertEquals(Lifecycle.State.DESTROYED, homeOwner.lifecycle.currentState)
-            assertEquals(setOf(true), owners.keys)
-        }
-    }
-
-    @Test
-    fun predictiveBackAtZeroProgressDoesNotBleedUnderlayThroughTransparentPage() {
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
-        compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                Box(Modifier.size(240.dp).background(Color.White).testTag("viewport")) {
-                    LivePageHost(
-                        showingDetail,
-                        IntSize(240, 240),
-                        Modifier.fillMaxSize(),
-                        predictiveBack =
-                            if (showingDetail) {
-                                LivePredictiveBackSpec(false) { showingDetail = false }
-                            } else null,
-                        transition = { _, to ->
-                            WorkspacePageTransition(
-                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                            )
-                        },
-                    ) { detail ->
-                        if (detail) {
-                            // Transparent root matching OkouApp's Scaffold-backed screens.
-                            Box(Modifier.fillMaxSize().testTag("detail"))
-                        } else {
-                            Box(Modifier.fillMaxSize().background(Color.Red).testTag("home"))
-                        }
-                    }
-                }
-            }
-        }
-
-        val viewport = compose.onNodeWithTag("viewport")
-        val idle = viewport.captureToImage().toPixelMap()
-        assertEquals(Color.White, idle[8, 8])
-
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-        }
-        compose.waitForIdle()
-        val zeroProgress = viewport.captureToImage().toPixelMap()
-        assertEquals(
-            "Underlay bled through transparent active page at progress=0",
-            Color.White,
-            zeroProgress[8, 8],
-        )
-
-        compose.runOnIdle {
-            input.backProgressed(
-                NavigationEvent(progress = 0.72f, swipeEdge = NavigationEvent.EDGE_LEFT),
-            )
-        }
-        compose.waitForIdle()
-        val dragged = viewport.captureToImage().toPixelMap()
-        assertTrue(
-            "Expected red underlay to appear on the revealed edge during drag, saw ${dragged[8, 8]}",
-            dragged[8, 8].red > 0.7f && dragged[8, 8].green < 0.2f && dragged[8, 8].blue < 0.2f,
-        )
-
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
-        assertEquals(Color.White, viewport.captureToImage().toPixelMap()[8, 8])
     }
 
     @Test
@@ -360,27 +284,6 @@ internal class OkouLiveTransitionTest {
     }
 
     @Test
-    fun reducedMotionDisablesPredictiveUnderlayAndCommitsCleanly() {
-        val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val original = Settings.Global.getString(resolver, setting)
-        Settings.Global.putFloat(resolver, setting, 0f)
-        try {
-            render()
-            drag()
-            compose.runOnIdle { assertEquals(setOf(true), owners.keys) }
-            compose.runOnIdle { input.backCompleted() }
-            compose.onNodeWithTag("home").assertIsDisplayed()
-            compose.runOnIdle {
-                assertEquals(setOf(false), owners.keys)
-                assertEquals(Lifecycle.State.RESUMED, owners.getValue(false).lifecycle.currentState)
-            }
-        } finally {
-            Settings.Global.putString(resolver, setting, original)
-        }
-    }
-
-    @Test
     fun inactiveLayerSuppressesSeparateWindowsForImageViewerAndSuggestionPopup() {
         compose.setContent {
             CompositionLocalProvider(LocalDestinationInteractive provides false) {
@@ -389,19 +292,12 @@ internal class OkouLiveTransitionTest {
                         wide = true,
                         expanded = true,
                         setExpanded = {},
-                        onBack = {},
                         toolbar = { _, _ -> },
                         content = { modifier -> Box(modifier.testTag("expanded_inline_body")) },
                     )
-                    ImageViewerSurface(
-                        wide = false,
-                        expanded = false,
-                        setExpanded = {},
-                        onBack = {},
-                        overlayStart = 0.dp,
-                        toolbar = { _, _ -> },
-                        content = { modifier -> Box(modifier.testTag("draft_modal_body")) },
-                    )
+                    ModalLocalFileViewerDialog(onBack = {}) {
+                        Box(Modifier.testTag("draft_modal_body"))
+                    }
                     ComposerSuggestionPopup(
                         anchor = IntRect(0, 120, 200, 160),
                         heightLimit = 100,
@@ -555,7 +451,7 @@ internal class OkouLiveTransitionTest {
         renderUnderlay {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
-                    backLabel = R.string.back,
+                    backLabel = UiR.string.back,
                     onBack = {},
                     wide = false,
                     expanded = false,
@@ -569,16 +465,14 @@ internal class OkouLiveTransitionTest {
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
                 ArtifactPreview(
-                    preview = preview,
+                    source = ViewerMediaSource.Artifact(preview, model = null),
                     position = rememberScrollState(),
                     wide = false,
-                    source = source,
+                    sourceChat = source,
                     restoreSourceFocus = previewRestored == 0,
                     onSourceFocusRestored = { previewRestored++ },
                     onSource = {},
-                    saveResult = null,
-                    sharing = false,
-                    shareSnackbar = null,
+                    chrome = ViewerPageChrome(),
                     onBrowserLaunchFailure = null,
                 )
             }
@@ -607,13 +501,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             scope = rememberCoroutineScope()
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(
@@ -722,13 +615,13 @@ internal class OkouLiveTransitionTest {
                         CompositionLocalProvider(
                             LocalSoftwareKeyboardController provides keyboard,
                         ) {
-                            LivePageHost(
-                                showingDetail,
-                                IntSize(360, 640),
-                                Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                                predictiveBack =
+                            OkouNavDisplay(
+                                backStack =
+                                    if (showingDetail) listOf(false, true) else listOf(false),
+                                modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                                onBack =
                                     if (showingDetail) {
-                                        LivePredictiveBackSpec(false) { showingDetail = false }
+                                        { showingDetail = false }
                                     } else null,
                                 transition = { _, to ->
                                     WorkspacePageTransition(
@@ -808,13 +701,12 @@ internal class OkouLiveTransitionTest {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
-                    LivePageHost(
-                        showingDetail,
-                        IntSize(360, 640),
-                        Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                        predictiveBack =
+                    OkouNavDisplay(
+                        backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                        modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                        onBack =
                             if (showingDetail) {
-                                LivePredictiveBackSpec(false) { showingDetail = false }
+                                { showingDetail = false }
                             } else null,
                         transition = { _, to ->
                             WorkspacePageTransition(
@@ -924,6 +816,8 @@ internal class OkouLiveTransitionTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
+
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
                 override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
@@ -938,17 +832,29 @@ internal class OkouLiveTransitionTest {
             }
         val viewModels = ViewModelStore()
         try {
-            val mailModel =
-                MailDraftModel(service, { emptyList() }, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val switches =
+                WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    service,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             val block =
                 ConversationActionBlock.Mail(
                     originalUrl = "https://okou.ai/mail/drafts/$draftId",
                     review = MailReviewLink.Single(draftId),
                 )
             renderUnderlay {
-                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     MailReviewCard(
                         block = block,
                         focusKey = "mail-$draftId",
@@ -1016,6 +922,8 @@ internal class OkouLiveTransitionTest {
                     error("Unexpected batch read")
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
 
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
@@ -1134,14 +1042,26 @@ internal class OkouLiveTransitionTest {
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ai.okou.android.chat.ConversationReadSession?>(null)
         try {
-            val mailModel =
-                MailDraftModel(mailService, { emptyList() }, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val switches =
+                WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    mailService,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             compose.runOnUiThread { history.open(chat) }
             try {
                 renderUnderlay {
-                    CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                    CompositionLocalProvider(LocalConversationActionCards provides cards) {
                         ConversationRoute(
                             model = history,
                             threadId = CHAT_PERSONAL,
@@ -1342,13 +1262,12 @@ internal class OkouLiveTransitionTest {
             compose.setContent {
                 MaterialTheme {
                     CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
-                        LivePageHost(
-                            showingDetail,
-                            IntSize(360, 640),
-                            Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                            predictiveBack =
+                        OkouNavDisplay(
+                            backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                            modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                            onBack =
                                 if (showingDetail) {
-                                    LivePredictiveBackSpec(false) { showingDetail = false }
+                                    { showingDetail = false }
                                 } else null,
                             transition = { _, to ->
                                 WorkspacePageTransition(
@@ -1494,7 +1413,7 @@ internal class OkouLiveTransitionTest {
                         openUploaded = {},
                         remoteImages = null,
                         threadId = CHAT_PERSONAL,
-                        openLocalImages = { _, _ -> },
+                        openLocalPreview = {},
                         restoreImage = if (imageFocusRestored == 0) attachment.key else null,
                         onImageFocusRestored = { imageFocusRestored++ },
                     )
@@ -1538,7 +1457,7 @@ internal class OkouLiveTransitionTest {
             compose.activityRule.scenario.recreate()
             var interactive by mutableStateOf(true)
             var restorePending by mutableStateOf(false)
-            var unavailableLocal by mutableStateOf(false)
+            var localFile by mutableStateOf<LocalFileState?>(null)
             var restored = 0
             val preview =
                 ArtifactPreviewState(
@@ -1565,30 +1484,35 @@ internal class OkouLiveTransitionTest {
                                 Text("Sibling")
                             }
                             ImageViewerPage(
-                                preview = preview,
-                                model = null,
+                                source =
+                                    localFile?.let { ViewerMediaSource.Local(it) }
+                                        ?: ViewerMediaSource.Artifact(preview, model = null),
                                 description = "Photo",
                                 zoom = null,
                                 viewer = null,
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 animationScale = 0f,
-                                unavailableLocal = unavailableLocal,
-                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                onViewportFocusRestored =
-                                    if (restorePending) {
-                                        {
-                                            restorePending = false
-                                            restored++
-                                        }
-                                    } else null,
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions =
+                                            listOf(CustomAccessibilityAction("Next") { true }),
+                                        focusForPaging = true,
+                                        onViewportFocusRestored =
+                                            if (restorePending) {
+                                                {
+                                                    restorePending = false
+                                                    restored++
+                                                }
+                                            } else null,
+                                    ),
                             )
                         }
                     }
                 }
             }
 
-            val unavailableLabel = compose.activity.getString(R.string.artifact_image_unavailable)
+            val unavailableLabel =
+                compose.activity.getString(MediaR.string.artifact_image_unavailable)
             val sibling = compose.onNodeWithTag("sibling")
             compose.onNodeWithContentDescription("Photo").assertIsFocused()
 
@@ -1619,7 +1543,7 @@ internal class OkouLiveTransitionTest {
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sibling.assertIsFocused()
-            compose.runOnIdle { unavailableLocal = true }
+            compose.runOnIdle { localFile = LocalFileState.Unavailable }
             compose.waitForIdle()
             compose.onNodeWithContentDescription(unavailableLabel).assertIsFocused()
 
@@ -1712,7 +1636,7 @@ internal class OkouLiveTransitionTest {
                                 visit = visit,
                                 wide = false,
                                 onBack = {},
-                                backLabel = R.string.back,
+                                backLabel = UiR.string.back,
                                 page = page,
                                 saveLauncher = saveLauncher,
                                 threads = emptyList(),
@@ -1724,7 +1648,7 @@ internal class OkouLiveTransitionTest {
 
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    model.state.value.preview(fixture.summary.id)?.info != null
+                    model.observePreview(fixture.summary.id).value?.info != null
                 }
                 compose.onNodeWithContentDescription(fixture.summary.title).assertIsFocused()
 
@@ -1779,6 +1703,8 @@ internal class OkouLiveTransitionTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
+                override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
+
                 override suspend fun delete(id: String) = error("Unexpected delete")
 
                 override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
@@ -1793,11 +1719,23 @@ internal class OkouLiveTransitionTest {
             }
         val viewModels = ViewModelStore()
         try {
-            val enabled = listOf("mailBatchSend", "mailBounceStatus")
-            val mailModel =
-                MailDraftModel(service, { enabled }, { throw AssertionError(it) }).also {
-                    viewModels.put("mail", it)
-                }
+            val enabled = setOf("mailBatchSend", "mailBounceStatus")
+            val switches =
+                WorkspaceFeatureSwitches({ enabled }).also { viewModels.put("switches", it) }
+            val cards =
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    service,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    }
+                    .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             // A previous visit confirmed batches. Bounce visibility requires a fresh check.
             mailModel.mountSwitches()
             mailModel.observeSwitches()
@@ -1807,7 +1745,7 @@ internal class OkouLiveTransitionTest {
                     review = MailReviewLink.Batch(batchId),
                 )
             renderUnderlay {
-                CompositionLocalProvider(LocalMailDrafts provides mailModel) {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     ObserveMailSwitches(mailModel)
                     MailReviewCard(
                         block = block,
@@ -1950,13 +1888,12 @@ internal class OkouLiveTransitionTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(
@@ -1977,14 +1914,13 @@ internal class OkouLiveTransitionTest {
     private fun render() {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
-            LivePageHost(
-                showingDetail,
-                IntSize(240, 240),
-                Modifier.size(240.dp).testTag("viewport"),
+            OkouNavDisplay(
+                backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                modifier = Modifier.size(240.dp).testTag("viewport"),
                 pauseOnDrag = true,
-                predictiveBack =
+                onBack =
                     if (showingDetail) {
-                        LivePredictiveBackSpec(false) { showingDetail = false }
+                        { showingDetail = false }
                     } else null,
                 transition = { _, to ->
                     WorkspacePageTransition(

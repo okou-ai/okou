@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use hyper::{StatusCode, Version};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc};
 
 use crate::activity_log::{
@@ -22,11 +22,13 @@ use crate::config::home_dir;
 use crate::node::context::NodeContext;
 use crate::node::exec_codec::{self, Decoder, ErrorPayload, ExitPayload};
 use crate::node::exec_job;
-use crate::node::http::{self, BodyReader, Request};
+use crate::node::http::{self, Request, Response, UpgradeSlot};
+use crate::node::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 use crate::node::ticket::TicketClaims;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(2);
+const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +47,9 @@ pub struct ExecRequest {
     /// Script output relayed per stream; the rest stays in the output file.
     #[serde(default)]
     pub max_transfer_bytes: Option<u64>,
+    /// Optional combined completion preview for script stdout and stderr.
+    #[serde(default)]
+    pub preview_bytes: Option<u64>,
 }
 
 impl ExecRequest {
@@ -52,18 +57,16 @@ impl ExecRequest {
         argv: &[String],
         cwd: &std::path::Path,
         env: Option<&HashMap<String, String>>,
-    ) -> Option<Command> {
+    ) -> Option<std::process::Command> {
         let (program, args) = argv.split_first()?;
-        let mut command = Command::new(program);
+        let mut command = std::process::Command::new(program);
         command
             .args(args)
             .current_dir(cwd)
             .envs(env.cloned().unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         Some(command)
     }
 
@@ -74,24 +77,6 @@ impl ExecRequest {
             .map(std::path::PathBuf::from)
             .or_else(|| home_dir().ok())
             .unwrap_or_else(|| "/".into())
-    }
-}
-
-fn signal_process_group(child: &Child, signal: libc::c_int) {
-    if let Some(pid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        // SAFETY: killpg only sends a signal to the child's own process group.
-        unsafe {
-            libc::killpg(pid, signal);
-        }
-    }
-}
-
-pub(crate) fn parse_signal(name: &str) -> Option<libc::c_int> {
-    match name {
-        "INT" => Some(libc::SIGINT),
-        "TERM" => Some(libc::SIGTERM),
-        "KILL" => Some(libc::SIGKILL),
-        _ => None,
     }
 }
 
@@ -156,12 +141,22 @@ impl Output {
 
 /// Owns the final activity record of a running exec. `finish` writes it once
 /// the child is reaped. If the exec future is dropped first (the session aborts
-/// a service that outlives its cancel grace), the guard kills the whole process
-/// group and records the exec as cancelled instead of leaving it running.
+/// a service that outlives its cancel grace), [`ActiveExec`] drops its
+/// [`ManagedProcessGroup`] first to kill the whole process group and then this
+/// guard records the exec as cancelled.
 struct RunningExec {
-    pgid: Option<libc::pid_t>,
     record: Option<PipeActivityRecord>,
     output: Output,
+}
+
+/// Pairs the managed process group with its activity-log guard.
+///
+/// Field order is load-bearing: Rust drops struct fields in declaration order,
+/// so dropping an in-flight `ActiveExec` kills the unreaped process group
+/// before `RunningExec::drop` appends the `"cancelled"` activity record.
+struct ActiveExec {
+    group: ManagedProcessGroup,
+    running: RunningExec,
 }
 
 impl RunningExec {
@@ -198,90 +193,86 @@ impl Drop for RunningExec {
         let Some(record) = self.record.take() else {
             return;
         };
-        if let Some(pgid) = self.pgid {
-            // SAFETY: SIGKILL to the exec's own process group, which is not reaped yet.
-            unsafe {
-                libc::killpg(pgid, libc::SIGKILL);
-            }
-        }
         append_activity_record(&self.completed(record, "cancelled"));
     }
 }
 
-async fn terminate(child: &mut Child, pgid: &mut Option<libc::pid_t>) {
-    signal_process_group(child, libc::SIGTERM);
-    if tokio::time::timeout(KILL_GRACE, child.wait())
-        .await
-        .is_err()
-    {
-        signal_process_group(child, libc::SIGKILL);
-        let _ = child.wait().await;
+pub(crate) async fn handle(
+    mut req: Request,
+    upgrade: UpgradeSlot,
+    ctx: &NodeContext,
+    _claims: &TicketClaims,
+    labels: ActivityLabels,
+) -> Response {
+    if req.version() != Version::HTTP_11 || !http::has_upgrade(req.headers(), UPGRADE_PROTOCOL) {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Upgrade: okou-exec/1 is required",
+        );
     }
-    *pgid = None;
+    let on_upgrade = hyper::upgrade::on(&mut req);
+    let raw = match http::read_body_limited(req.into_body(), MAX_REQUEST_BYTES).await {
+        Ok(raw) => raw,
+        Err(err) => return http::body_error_response(err),
+    };
+    let Ok(mut exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid exec request",
+        );
+    };
+    match (exec_request.argv.take(), exec_request.script.take()) {
+        (None, Some(script)) => {
+            let shell = ctx.shell_env().await;
+            let job = match exec_job::prepare(exec_request, script, labels, shell) {
+                Ok(job) => job,
+                Err(message) => {
+                    return http::error_response(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        &message,
+                    );
+                }
+            };
+            upgrade.arm(on_upgrade, move |io| job.run(io));
+            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+        }
+        (Some(argv), None) => {
+            let cwd = exec_request.cwd();
+            let Some(command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
+            else {
+                return http::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "bad_request",
+                    "argv must not be empty",
+                );
+            };
+            upgrade.arm(on_upgrade, move |io| {
+                run_argv(io, command, argv, cwd, exec_request.timeout_ms, labels)
+            });
+            http::upgrade_response(UPGRADE_PROTOCOL, &[])
+        }
+        _ => http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Provide exactly one of argv or script",
+        ),
+    }
 }
 
-pub(crate) async fn serve<S>(
+async fn run_argv<S>(
     mut io: S,
-    ctx: &NodeContext,
-    request: Request,
-    rest: Vec<u8>,
-    _claims: &TicketClaims,
+    command: std::process::Command,
+    argv: Vec<String>,
+    cwd: std::path::PathBuf,
+    timeout_ms: Option<u64>,
     labels: ActivityLabels,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    if !request.has_upgrade(UPGRADE_PROTOCOL) {
-        return http::write_error(
-            &mut io,
-            400,
-            "bad_request",
-            "Upgrade: okou-exec/1 is required",
-        )
-        .await;
-    }
-    let raw = match BodyReader::new(&request, &mut io, rest) {
-        Ok(mut body) => match body.read_to_end(MAX_REQUEST_BYTES).await {
-            Ok(raw) => raw,
-            Err(err) => return http::write_body_error(&mut io, err).await,
-        },
-        Err(err) => return http::write_body_error(&mut io, err).await,
-    };
-    let Ok(exec_request) = serde_json::from_slice::<ExecRequest>(&raw) else {
-        return http::write_error(&mut io, 400, "bad_request", "Invalid exec request").await;
-    };
-    let argv = match (exec_request.argv.clone(), exec_request.script.clone()) {
-        (None, Some(script)) => {
-            let shell = ctx.shell_env().await;
-            return exec_job::serve(io, exec_request, script, labels, shell).await;
-        }
-        (Some(argv), None) => argv,
-        _ => {
-            return http::write_error(
-                &mut io,
-                400,
-                "bad_request",
-                "Provide exactly one of argv or script",
-            )
-            .await;
-        }
-    };
-    let cwd = exec_request.cwd();
-    let Some(mut command) = ExecRequest::argv_command(&argv, &cwd, exec_request.env.as_ref())
-    else {
-        return http::write_error(&mut io, 400, "bad_request", "argv must not be empty").await;
-    };
-    http::write_head(
-        &mut io,
-        101,
-        &[
-            ("Upgrade", UPGRADE_PROTOCOL.to_string()),
-            ("Connection", "Upgrade".to_string()),
-        ],
-    )
-    .await?;
-    io.flush().await?;
-
     let rsync_meta = (argv.first().is_some_and(|p| p == "rsync")
         && argv.iter().any(|a| a == "--server"))
     .then(|| parse_rsync_activity_meta(argv.get(1..).unwrap_or_default()));
@@ -305,8 +296,12 @@ where
         thread_title,
     } = labels;
 
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    let group = match ManagedProcessGroup::spawn(
+        command,
+        SessionSetup::NewSession,
+        DropPolicy::KillGroup,
+    ) {
+        Ok(group) => group,
         Err(err) => {
             let message = format!("Could not start command: {err}");
             append_activity_record(&PipeActivityRecord {
@@ -337,6 +332,7 @@ where
             return io.shutdown().await;
         }
     };
+    let pid = group.id();
     append_activity_record(&PipeActivityRecord {
         id: activity_id.clone(),
         kind: activity_kind,
@@ -348,36 +344,37 @@ where
         cwd: cwd.clone(),
         source: source.clone(),
         destination: destination.clone(),
-        pid: child.id(),
+        pid,
         started_at: started_at.clone(),
         ..Default::default()
     });
-    let mut running = RunningExec {
-        pgid: child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()),
-        output: Output::new(rsync_meta.is_some()),
-        record: Some(PipeActivityRecord {
-            id: activity_id,
-            kind: activity_kind,
-            status: "running",
-            reason,
-            thread_id,
-            thread_title,
-            command: Some(display),
-            cwd,
-            source,
-            destination,
-            pid: child.id(),
-            started_at,
-            ..Default::default()
-        }),
+    let mut active = ActiveExec {
+        group,
+        running: RunningExec {
+            output: Output::new(rsync_meta.is_some()),
+            record: Some(PipeActivityRecord {
+                id: activity_id,
+                kind: activity_kind,
+                status: "running",
+                reason,
+                thread_id,
+                thread_title,
+                command: Some(display),
+                cwd,
+                source,
+                destination,
+                pid,
+                started_at,
+                ..Default::default()
+            }),
+        },
     };
 
     let outcome = run(
         &mut io,
-        &mut child,
-        exec_request.timeout_ms,
-        &mut running.pgid,
-        &mut running.output,
+        &mut active.group,
+        timeout_ms,
+        &mut active.running.output,
     )
     .await;
     match outcome {
@@ -391,11 +388,11 @@ where
             } else {
                 "failed"
             };
-            running.finish(status, Some(exit));
+            active.running.finish(status, Some(exit));
         }
         RunOutcome::Cancelled => {
-            terminate(&mut child, &mut running.pgid).await;
-            running.finish("cancelled", None);
+            let _ = active.group.terminate(KILL_GRACE).await;
+            active.running.finish("cancelled", None);
         }
     }
     Ok(())
@@ -430,7 +427,7 @@ pub(crate) async fn write_stdin(
 
 enum RunOutcome {
     Exited(ExitPayload),
-    /// The client closed or reset the stream before EXIT.
+    /// The stream or command failed before we observed the leader's exit.
     Cancelled,
 }
 
@@ -448,16 +445,15 @@ pub(crate) fn signal_name(status: &std::process::ExitStatus) -> Option<String> {
 
 async fn run<S>(
     io: &mut S,
-    child: &mut Child,
+    group: &mut ManagedProcessGroup,
     timeout_ms: Option<u64>,
-    pgid: &mut Option<libc::pid_t>,
     output: &mut Output,
 ) -> RunOutcome
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (Some(stdin), Some(mut stdout), Some(mut stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        (group.take_stdin(), group.take_stdout(), group.take_stderr())
     else {
         return RunOutcome::Cancelled;
     };
@@ -475,42 +471,49 @@ where
     ));
     let _abort_writer = AbortOnDrop(writer);
     let mut stdin_open = true;
-    let deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
-    let mut kill_deadline: Option<tokio::time::Instant> = None;
+    let mut deadline = timeout_ms.map(|ms| tokio::time::Instant::now() + Duration::from_millis(ms));
     let mut timed_out = false;
     let mut decoder = Decoder::default();
     let mut in_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
     let mut out_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
     let mut err_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
+    let (mut reader, mut writer) = tokio::io::split(io);
+    // Keep one frame through flush. write_all_buf advances its cursor even
+    // when a deadline or child exit wins the select during a partial write.
+    let mut pending_frame: Option<io::Cursor<Vec<u8>>> = None;
     let mut stdout_open = true;
     let mut stderr_open = true;
-    let mut client_open = true;
     let mut status: Option<std::process::ExitStatus> = None;
 
     loop {
-        if !stdout_open && !stderr_open && status.is_some() {
+        let writing = pending_frame.is_some();
+        if status.is_some() && !stdout_open && !stderr_open && !writing {
             break;
         }
         let sleep = async {
-            if status.is_some() {
-                return std::future::pending().await;
-            }
-            match (deadline, kill_deadline) {
-                (Some(at), _) if !timed_out => tokio::time::sleep_until(at).await,
-                (_, Some(at)) => tokio::time::sleep_until(at).await,
-                _ => std::future::pending().await,
+            match deadline {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
             }
         };
         let drained_notified = drained.notified();
         tokio::pin!(drained_notified);
         drained_notified.as_mut().enable();
-        let stdin_full = pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
-        let mut wrote = false;
+        let stdin_full = status.is_none() && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
+        // Yamux 0.14.1 registers a reader for FIN/RST even with zero
+        // capacity and unread data. By 1 MiB the HTTP upgrade prefix is
+        // exhausted. Generic AsyncRead does not guarantee this behavior.
+        let input: &mut [u8] = if stdin_full { &mut [] } else { &mut in_buf };
+        // After reap, finish an in-flight frame before a client EOF can end the drain.
+        let read_client = status.is_none() || !writing;
         tokio::select! {
-            () = &mut drained_notified, if client_open && stdin_full => {}
-            read = io.read(&mut in_buf), if client_open && !stdin_full => {
+            () = &mut drained_notified, if stdin_full => {}
+            read = reader.read(input), if read_client => {
+                // After reap only a disconnect matters. Keep the leader's result.
                 let read = match read {
+                    Ok(0) | Err(_) if status.is_some() => break,
                     Ok(0) | Err(_) => return RunOutcome::Cancelled,
+                    Ok(_) if status.is_some() => continue,
                     Ok(n) => n,
                 };
                 decoder.push(in_buf.get(..read).unwrap_or_default());
@@ -530,8 +533,10 @@ where
                             }
                         }
                         Ok(Some((exec_codec::SIGNAL, payload))) => {
-                            if let Some(signal) = parse_signal(&String::from_utf8_lossy(&payload)) {
-                                signal_process_group(child, signal);
+                            if let Some(signal) =
+                                ProcessSignal::parse_exec(&String::from_utf8_lossy(&payload))
+                            {
+                                group.signal(signal);
                             }
                         }
                         Ok(Some(_)) => {}
@@ -540,69 +545,70 @@ where
                     }
                 }
             }
-            read = stdout.read(&mut out_buf), if stdout_open => {
+            read = stdout.read(&mut out_buf), if stdout_open && !writing => {
                 match read {
                     Ok(0) | Err(_) => stdout_open = false,
                     Ok(n) => {
                         let chunk = out_buf.get(..n).unwrap_or_default();
                         output.stdout(chunk);
                         let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
-                        if io.write_all(&frame).await.is_err() {
-                            if status.is_some() {
-                                break;
-                            }
-                            return RunOutcome::Cancelled;
-                        }
-                        wrote = true;
+                        pending_frame = Some(io::Cursor::new(frame));
                     }
                 }
             }
-            read = stderr.read(&mut err_buf), if stderr_open => {
+            read = stderr.read(&mut err_buf), if stderr_open && !writing => {
                 match read {
                     Ok(0) | Err(_) => stderr_open = false,
                     Ok(n) => {
                         let chunk = err_buf.get(..n).unwrap_or_default();
                         output.stderr(chunk);
                         let frame = exec_codec::encode(exec_codec::STDERR, chunk);
-                        if io.write_all(&frame).await.is_err() {
-                            if status.is_some() {
-                                break;
-                            }
-                            return RunOutcome::Cancelled;
-                        }
-                        wrote = true;
+                        pending_frame = Some(io::Cursor::new(frame));
                     }
                 }
             }
-            waited = child.wait(), if status.is_none() => {
-                kill_deadline = None;
+            result = async {
+                if let Some(frame) = &mut pending_frame {
+                    writer.write_all_buf(frame).await?;
+                }
+                writer.flush().await.inspect_err(|err| {
+                    tracing::warn!(error = %err, "Exec stream flush failed");
+                })
+            }, if writing => {
+                if result.is_err() {
+                    if status.is_some() {
+                        break;
+                    }
+                    return RunOutcome::Cancelled;
+                }
+                pending_frame = None;
+            }
+            waited = group.wait(), if status.is_none() => {
                 match waited {
                     Ok(exit) => {
-                        *pgid = None;
                         status = Some(exit);
                     }
                     Err(_) => return RunOutcome::Cancelled,
                 }
-                // The client may not read further; stop waiting for its input.
-                client_open = false;
+                // Descendants can keep either pipe open. Replace any command
+                // or escalation deadline with one fixed window for trailing output.
+                deadline = Some(tokio::time::Instant::now() + EXIT_DRAIN_TIMEOUT);
             }
             () = sleep => {
-                if !timed_out {
+                if status.is_some() {
+                    // Stop reading pipes, but never splice EXIT into a partial frame.
+                    stdout_open = false;
+                    stderr_open = false;
+                    deadline = None;
+                } else if !timed_out {
                     timed_out = true;
-                    signal_process_group(child, libc::SIGTERM);
-                    kill_deadline = Some(tokio::time::Instant::now() + KILL_GRACE);
+                    group.signal(ProcessSignal::Term);
+                    deadline = Some(tokio::time::Instant::now() + KILL_GRACE);
                 } else {
-                    kill_deadline = None;
-                    signal_process_group(child, libc::SIGKILL);
+                    deadline = None;
+                    group.signal(ProcessSignal::Kill);
                 }
             }
-        }
-        if wrote && let Err(err) = io.flush().await {
-            tracing::warn!(error = %err, "Exec stream flush failed");
-            if status.is_some() {
-                break;
-            }
-            return RunOutcome::Cancelled;
         }
     }
     let status = status.unwrap_or_default();
@@ -620,32 +626,97 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn run_clears_pgid_once_child_is_reaped() {
-        let mut command = ExecRequest::argv_command(
-            &["/bin/sh".into(), "-c".into(), "printf ok".into()],
+    async fn timeout_reaps_child_during_partial_stdout_write() {
+        check_blocked_output("printf ready; exec sleep 30", 0, exec_codec::STDOUT, "TERM").await;
+    }
+
+    #[tokio::test]
+    async fn timeout_escalates_during_stderr_flush() {
+        check_blocked_output(
+            "trap '' TERM; printf ready >&2; exec sleep 30",
+            64,
+            exec_codec::STDERR,
+            "KILL",
+        )
+        .await;
+    }
+
+    async fn check_blocked_output(script: &str, capacity: usize, stream: u8, signal: &str) {
+        let command = ExecRequest::argv_command(
+            &["/bin/sh".into(), "-c".into(), script.into()],
             std::path::Path::new("/tmp"),
             None,
         )
         .unwrap();
-        let mut child = command.spawn().unwrap();
-        let mut pgid = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok());
-        assert!(pgid.is_some());
-
-        let (mut server_io, mut client_io) = tokio::io::duplex(4096);
-        let drain = tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let _ = client_io.read_to_end(&mut buf).await;
-            buf
+        let mut group =
+            ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::KillGroup)
+                .unwrap();
+        let pid = group.handle().pgid().unwrap();
+        // The one-byte stream stalls either the write itself (no buffering)
+        // or the flush (the entire frame fits in the buffer).
+        let (server, mut client) = tokio::io::duplex(1);
+        let mut server = tokio::io::BufWriter::with_capacity(capacity, server);
+        let task = tokio::spawn(async move {
+            run(&mut server, &mut group, Some(500), &mut Output::new(false)).await
         });
-        let mut output = Output::new(false);
-        let outcome = run(&mut server_io, &mut child, None, &mut pgid, &mut output).await;
-        drop(server_io);
-        let _ = drain.await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut frame = vec![client.read_u8().await.unwrap()];
+            // SAFETY: signal 0 only probes the session leader's existence.
+            while unsafe { libc::kill(pid, 0) } == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // A pipe drain deadline must not truncate a frame already in flight.
+            tokio::time::pause();
+            tokio::time::sleep(EXIT_DRAIN_TIMEOUT * 2).await;
+            tokio::time::resume();
+            client.read_to_end(&mut frame).await.unwrap();
+            assert_eq!(frame, exec_codec::encode(stream, b"ready"));
+            let RunOutcome::Exited(exit) = task.await.unwrap() else {
+                panic!("expected a timeout, got cancellation");
+            };
+            assert!(exit.timed_out);
+            assert_eq!(exit.signal.as_deref(), Some(signal));
+        })
+        .await
+        .expect("the child must be reaped before the reader resumes");
+    }
 
+    #[tokio::test]
+    async fn client_close_ends_the_pipe_drain_after_reap() {
+        use std::task::Poll;
+
+        let command = ExecRequest::argv_command(
+            &["/bin/sh".into(), "-c".into(), "sleep 3 &".into()],
+            std::path::Path::new("/tmp"),
+            None,
+        )
+        .unwrap();
+        let mut group =
+            ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::KillGroup)
+                .unwrap();
+        let handle = group.handle();
+        assert!(handle.pgid().is_some());
+
+        let (mut server_io, client_io) = tokio::io::duplex(4096);
+        let mut output = Output::new(false);
+        let mut running = std::pin::pin!(run(&mut server_io, &mut group, None, &mut output));
+        // Drive the loop up to the first wait for inherited pipes, without
+        // racing a wall-clock sleep against the drain deadline.
+        std::future::poll_fn(|cx| {
+            assert!(running.as_mut().poll(cx).is_pending());
+            if handle.pgid().is_none() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+
+        drop(client_io);
         assert!(matches!(
-            outcome,
-            RunOutcome::Exited(ExitPayload { code: Some(0), .. })
+            futures_util::poll!(running),
+            Poll::Ready(RunOutcome::Exited(ExitPayload { code: Some(0), .. }))
         ));
-        assert!(pgid.is_none(), "pgid must be cleared after child is reaped");
+        assert!(handle.pgid().is_none());
     }
 }

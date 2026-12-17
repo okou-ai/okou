@@ -60,13 +60,7 @@
     <string name="conversation_link_unavailable">Este link de conversa não está disponível</string>
     <string name="chat_model_save_failed">Não foi possível confirmar a alteração do modelo deste chat.</string>
     <string name="conversation_code_generic">Código</string>
-    <string name="conversation_code_copy">Copiar código</string>
-    <string name="conversation_code_copied">Código copiado</string>
-    <string name="conversation_code_copy_failed">Não foi possível copiar o código</string>
     <string name="conversation_table">Tabela</string>
-    <string name="conversation_table_copy">Copiar tabela</string>
-    <string name="conversation_table_copied">Tabela copiada</string>
-    <string name="conversation_table_copy_failed">Não foi possível copiar a tabela</string>
     <string name="conversation_mermaid_show_source">Mostrar código-fonte</string>
     <string name="conversation_mermaid_hide_source">Ocultar código-fonte</string>
     <string name="conversation_mermaid_unavailable">Não foi possível exibir este diagrama</string>
@@ -79,6 +73,7 @@
     </plurals>
     <string name="conversation_code_view">Ver o código completo</string>
     <string name="conversation_code_full">Código completo</string>
+    <string name="conversation_code_loading">Carregando código…</string>
     <string name="conversation_code_expand">Expandir a visualização do código</string>
     <string name="conversation_code_collapse">Recolher a visualização do código</string>
     <string name="conversation_feedback_suggestion">Sugestão</string>
@@ -104,4 +99,13 @@
     </plurals>
     <string name="conversation_task_completed">Concluído</string>
     <string name="conversation_task_incomplete">Não concluído</string>
+    <string name="conversation_selection_quote">Citar</string>
+    <string name="conversation_selection_fork">Ramificar</string>
+    <string name="composer_quote_note_hint">Pergunte ou comente sobre esta citação</string>
+    <string name="composer_quote_remove">Remover citação</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d citação</item>
+        <item quantity="many">%1$d citações</item>
+        <item quantity="other">%1$d citações</item>
+    </plurals>
 </resources>

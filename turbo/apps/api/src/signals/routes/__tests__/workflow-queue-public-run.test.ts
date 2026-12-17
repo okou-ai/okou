@@ -217,16 +217,11 @@ async function setupWebhookAutomation(
     const sandboxHeaders = {
       authorization: `Bearer ${execution.sandboxToken}`,
     };
-    const sessionId = `workflow-queue-cli-${runId}`;
     await webhooksApi.requestAgentComplete(
       {
         runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: sessionId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       sandboxHeaders,
       [200],
@@ -368,6 +363,7 @@ describe("workflow queue public run", () => {
         [firstExec, firstRaw, "first-event"],
         [secondExec, secondRaw, "second-event"],
       ] as const) {
+        expect(exec.platformEnvironment.OKOU_SANDBOX_NODE).toBeUndefined();
         expect(exec.prompt).toContain(`/${WORKFLOW_NAME}`);
         expect(exec.prompt).toContain("Type: webhook-received");
         expect(exec.prompt).toContain(

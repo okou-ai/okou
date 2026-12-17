@@ -1,16 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,7 +21,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +41,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -172,7 +169,7 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
     val icon: @Composable () -> Unit = {
         Icon(painterResource(R.drawable.ic_edit_square), null, Modifier.size(24.dp))
     }
-    val title = stringResource(R.string.composer_new)
+    val title = stringResource(UiR.string.composer_new)
     val label: @Composable () -> Unit = { Text(title) }
     val colors = MaterialTheme.colorScheme
     if (enabled) {
@@ -206,16 +203,6 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun ChatSkeletonBlock(modifier: Modifier, cornerRadius: Dp = 8.dp) {
-    Box(
-        modifier.background(
-            MaterialTheme.colorScheme.surfaceContainerHigh,
-            RoundedCornerShape(cornerRadius),
-        ),
-    )
-}
-
-@Composable
 internal fun ChatListSkeleton(@StringRes loadingLabel: Int = R.string.chat_loading) {
     val label = stringResource(loadingLabel)
     val textMeasurer = rememberTextMeasurer()
@@ -223,21 +210,8 @@ internal fun ChatListSkeleton(@StringRes loadingLabel: Int = R.string.chat_loadi
         val widths = listOf(.56f, .70f, .44f)
         repeat(6) { index ->
             ListItem(modifier = Modifier.fillMaxWidth().testTag("chat_list_skeleton_row")) {
-                ListItemSkeletonLine(widths[index % widths.size], textMeasurer)
+                OkouMeasuredSkeletonLine(widths[index % widths.size], textMeasurer)
             }
         }
-    }
-}
-
-@Composable
-internal fun ListItemSkeletonLine(widthFraction: Float, textMeasurer: TextMeasurer) {
-    // Measure the slot's typography using the same nonlinear scaling as the rendered title.
-    val lineHeight =
-        textMeasurer.measure("M", style = LocalTextStyle.current, maxLines = 1).size.height
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = with(LocalDensity.current) { lineHeight.toDp() }),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        ChatSkeletonBlock(Modifier.fillMaxWidth(widthFraction).height(14.dp))
     }
 }

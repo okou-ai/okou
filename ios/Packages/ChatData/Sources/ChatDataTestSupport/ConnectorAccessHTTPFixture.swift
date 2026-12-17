@@ -267,7 +267,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     if method == "GET", path == "/api/remotes/overview" {
       return ChatHTTPResponse(
         body:
-          "{\"computerUseHosts\":[],\"cloudBrowserAvailable\":true,\"cloudBrowserEnabledByDefault\":false}"
+          "{\"computerUseHosts\":[],\"cloudBrowserAvailable\":true,\"cloudBrowserEnabledByDefault\":false,\"sshHosts\":[],\"vncHosts\":[]}"
       )
     }
     if method == "GET", let response = catalogResponse(path: path) { return response }

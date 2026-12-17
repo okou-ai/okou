@@ -1,4 +1,3 @@
-// oxlint-disable max-lines-per-function
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Dialog,
@@ -22,6 +21,7 @@ import {
   History,
   MessageCircle,
   ReceiptText,
+  ShieldCheck,
   SlidersHorizontal,
   UserRound,
   Users,
@@ -31,6 +31,7 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { i18n } from "../../../../i18n/index.ts";
 import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
@@ -50,15 +51,16 @@ import { BillingSection } from "./sections/billing-section.tsx";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
 import { DebugSection } from "./sections/debug-section.tsx";
-import { GeneralSection } from "./sections/general-section.tsx";
-import { InvoicesSection } from "./sections/invoices-section.tsx";
-import { ModelSection } from "./sections/model-section.tsx";
 import { ToolsSection } from "./sections/paid-tools-section.tsx";
-import { PeopleSection } from "./sections/people-section.tsx";
 import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
+import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
+import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
+import { OrgInvoicesTab } from "../org-manage/org-invoices-tab.tsx";
+import { OrgMembersTab } from "../org-manage/org-members-tab.tsx";
+import { PersonalProvidersTab } from "../preferences/personal-providers-tab.tsx";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
@@ -68,47 +70,262 @@ interface SettingsDialogProps {
   readonly onOpenChangeComplete: (open: boolean) => void;
 }
 
-interface SidebarItem {
-  id: SettingsSection;
-  label: string;
-  icon: NavIcon;
-}
-
 interface SidebarGroup {
-  label: string;
-  items: readonly SidebarItem[];
+  readonly label: string;
+  readonly sections: readonly SettingsSection[];
 }
 
-const SECTION_COMPONENTS = {
-  preference: PreferenceSection,
-  "my-okou": MyOkouSection,
-  chat: ChatSection,
-  tools: ToolsSection,
-  model: ModelSection,
-  debug: DebugSection,
-  general: GeneralSection,
-  people: PeopleSection,
-  billing: () => {
-    return <BillingSection />;
-  },
-  usage: CreditBalanceSection,
-  "usage-records": UsageRecordsSection,
-  invoices: InvoicesSection,
-  wallet: WalletSection,
-} as const satisfies Record<SettingsSection, () => ReactNode>;
+const SECTION_CONFIG = {
+  preference: { Component: PreferenceSection, icon: SlidersHorizontal },
+  "my-okou": { Component: MyOkouSection, icon: UserRound },
+  chat: { Component: ChatSection, icon: MessageCircle },
+  tools: { Component: ToolsSection, icon: Wrench },
+  model: { Component: PersonalProvidersTab, icon: Cpu },
+  debug: { Component: DebugSection, icon: Bug },
+  general: { Component: OrgGeneralTab, icon: Building },
+  people: { Component: OrgMembersTab, icon: Users },
+  billing: { Component: BillingSection, icon: CreditCard },
+  usage: { Component: CreditBalanceSection, icon: Coins },
+  "usage-records": { Component: UsageRecordsSection, icon: History },
+  invoices: { Component: OrgInvoicesTab, icon: ReceiptText },
+  wallet: { Component: WalletSection, icon: Wallet },
+  "access-history": { Component: AuditHistorySection, icon: ShieldCheck },
+} as const satisfies Record<
+  SettingsSection,
+  {
+    readonly Component: (props: Record<string, never>) => ReactNode;
+    readonly icon: NavIcon;
+  }
+>;
 
-function SectionContent({ section }: { section: SettingsSection }) {
-  const Component = SECTION_COMPONENTS[section];
-  return <Component />;
+const STATIC_SECTION_META = {
+  "my-okou": () => {
+    return {
+      title: i18n.t(($) => {
+        return $.myOkou.title;
+      }),
+      description: i18n.t(($) => {
+        return $.myOkou.proactiveSettings.description;
+      }),
+    };
+  },
+  preference: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.preference.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.preference.description;
+      }),
+    };
+  },
+  chat: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.preferences.chat.sectionTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.preferences.chat.description;
+      }),
+    };
+  },
+  tools: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.tools.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.paidTools.description;
+      }),
+    };
+  },
+  model: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.model.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.model.autoDescription;
+      }),
+    };
+  },
+  debug: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.debug.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.debug.description;
+      }),
+    };
+  },
+  general: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.general.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.general.description;
+      }),
+    };
+  },
+  people: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.people.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.people.description;
+      }),
+    };
+  },
+  billing: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.billing.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.billing.description;
+      }),
+    };
+  },
+  usage: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.usage.balanceTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.usage.balanceDescription;
+      }),
+    };
+  },
+  wallet: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.wallet.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.wallet.scope;
+      }),
+    };
+  },
+  invoices: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.dialog.sections.invoices.title;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.dialog.sections.invoices.description;
+      }),
+    };
+  },
+  "access-history": () => {
+    return {
+      title: i18n.t(($) => {
+        return $.auditHistory.title;
+      }),
+      description: i18n.t(($) => {
+        return $.auditHistory.description;
+      }),
+    };
+  },
+} as const satisfies Record<
+  Exclude<SettingsSection, "usage-records">,
+  () => { title: string; description: string }
+>;
+
+function sectionMetaFor(
+  section: SettingsSection,
+  showUsageDashboard: boolean,
+): { title: string; description: string } {
+  if (section !== "usage-records") {
+    return STATIC_SECTION_META[section]();
+  }
+  return {
+    title: showUsageDashboard
+      ? i18n.t(($) => {
+          return $.settings.dialog.sections.usage.usageDashboardTitle;
+        })
+      : i18n.t(($) => {
+          return $.settings.dialog.sections.usage.usageTitle;
+        }),
+    description: showUsageDashboard
+      ? i18n.t(($) => {
+          return $.settings.dialog.sections.usage.usageDashboardDescription;
+        })
+      : i18n.t(($) => {
+          return $.settings.dialog.sections.usage.usageDescription;
+        }),
+  };
+}
+
+// A section whose feature switch is off is left out of the sidebar, and a link
+// that names it opens Preference instead.
+function switchedOffSections(showDebug: boolean): ReadonlySet<SettingsSection> {
+  const hidden = new Set<SettingsSection>();
+  if (!showDebug) {
+    hidden.add("debug");
+  }
+  return hidden;
+}
+
+function buildSidebarGroups(
+  hiddenSections: ReadonlySet<SettingsSection>,
+  isAdmin: boolean,
+): readonly SidebarGroup[] {
+  const personalSections = (
+    [
+      "preference",
+      "my-okou",
+      "chat",
+      "tools",
+      "access-history",
+      "debug",
+      "wallet",
+    ] as const
+  ).filter((section) => {
+    return !hiddenSections.has(section);
+  });
+  const groups: SidebarGroup[] = [
+    {
+      label: i18n.t(($) => {
+        return $.settings.dialog.groups.personal;
+      }),
+      sections: personalSections,
+    },
+  ];
+  if (isAdmin) {
+    groups.push({
+      label: i18n.t(($) => {
+        return $.settings.dialog.groups.workspace;
+      }),
+      sections: ["general", "people"],
+    });
+  }
+  groups.push(
+    {
+      label: i18n.t(($) => {
+        return $.settings.dialog.groups.models;
+      }),
+      sections: ["model"],
+    },
+    {
+      label: i18n.t(($) => {
+        return $.settings.dialog.groups.billing;
+      }),
+      sections: isAdmin
+        ? ["usage", "usage-records", "billing", "invoices"]
+        : ["usage", "usage-records"],
+    },
+  );
+  return groups;
 }
 
 export function SettingsDialogMount() {
   const sessionActive = useGet(settingsDialogSessionActive$);
-
   if (!sessionActive) {
     return null;
   }
-
   return <SettingsDialogSession />;
 }
 
@@ -148,6 +365,115 @@ function SettingsDialogSession() {
   );
 }
 
+function SettingsDialogNavigation({
+  groups,
+  resolvedSection,
+  showUsageDashboard,
+  onSectionChange,
+}: {
+  readonly groups: readonly SidebarGroup[];
+  readonly resolvedSection: SettingsSection;
+  readonly showUsageDashboard: boolean;
+  readonly onSectionChange: (section: SettingsSection) => void;
+}) {
+  const { t } = useTranslation();
+  const sectionItems = groups.flatMap((group) => {
+    return group.sections.map((section) => {
+      return {
+        value: section,
+        label: sectionMetaFor(section, showUsageDashboard).title,
+      };
+    });
+  });
+
+  return (
+    <>
+      <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
+        <Select
+          items={sectionItems}
+          value={resolvedSection}
+          onValueChange={(value, details) => {
+            const section = sectionItems.find((item) => {
+              return item.value === value;
+            });
+            if (!section) {
+              details.cancel();
+              return;
+            }
+            if (section.value !== resolvedSection) {
+              onSectionChange(section.value);
+            }
+          }}
+        >
+          <SelectTrigger
+            className="h-9 w-full"
+            aria-label={t(($) => {
+              return $.settings.dialog.sectionNavigation;
+            })}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {sectionItems.map((item) => {
+              return (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              );
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
+        {groups.map((group) => {
+          return (
+            <div key={group.label} className="shrink-0">
+              <div className="h-7 flex items-center pl-2">
+                <span className="text-[13px] leading-4 text-sidebar-foreground/50 font-medium">
+                  {group.label}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                {group.sections.map((section) => {
+                  const Icon = SECTION_CONFIG[section].icon;
+                  const isActive = resolvedSection === section;
+                  return (
+                    <button
+                      key={section}
+                      type="button"
+                      onClick={() => {
+                        onSectionChange(section);
+                      }}
+                      className={cn(
+                        "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
+                        isActive
+                          ? "bg-state-selected text-foreground font-medium"
+                          : "text-sidebar-foreground hover:bg-state-hover",
+                      )}
+                    >
+                      <Icon
+                        size={16}
+                        className={cn(
+                          "shrink-0",
+                          isActive ? "opacity-100" : "opacity-50",
+                        )}
+                      />
+                      <span className="truncate">
+                        {sectionMetaFor(section, showUsageDashboard).title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </nav>
+    </>
+  );
+}
+
 function SettingsDialog({
   open,
   onOpenChange,
@@ -162,234 +488,18 @@ function SettingsDialog({
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
   const showUsageDashboard =
     features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
-
-  const sectionMeta = {
-    "my-okou": {
-      title: t(($) => {
-        return $.myOkou.title;
-      }),
-      description: t(($) => {
-        return $.myOkou.proactiveSettings.description;
-      }),
-    },
-    preference: {
-      title: t(($) => {
-        return $.settings.dialog.sections.preference.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.preference.description;
-      }),
-    },
-    chat: {
-      title: t(($) => {
-        return $.settings.preferences.chat.sectionTitle;
-      }),
-      description: t(($) => {
-        return $.settings.preferences.chat.description;
-      }),
-    },
-    tools: {
-      title: t(($) => {
-        return $.settings.dialog.sections.tools.title;
-      }),
-      description: t(($) => {
-        return $.settings.paidTools.description;
-      }),
-    },
-    model: {
-      title: t(($) => {
-        return $.settings.dialog.sections.model.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.model.autoDescription;
-      }),
-    },
-    debug: {
-      title: t(($) => {
-        return $.settings.dialog.sections.debug.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.debug.description;
-      }),
-    },
-    general: {
-      title: t(($) => {
-        return $.settings.dialog.sections.general.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.general.description;
-      }),
-    },
-    people: {
-      title: t(($) => {
-        return $.settings.dialog.sections.people.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.people.description;
-      }),
-    },
-    billing: {
-      title: t(($) => {
-        return $.settings.dialog.sections.billing.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.billing.description;
-      }),
-    },
-    usage: {
-      title: t(($) => {
-        return $.settings.dialog.sections.usage.balanceTitle;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.usage.balanceDescription;
-      }),
-    },
-    "usage-records": {
-      title: showUsageDashboard
-        ? t(($) => {
-            return $.settings.dialog.sections.usage.usageDashboardTitle;
-          })
-        : t(($) => {
-            return $.settings.dialog.sections.usage.usageTitle;
-          }),
-      description: showUsageDashboard
-        ? t(($) => {
-            return $.settings.dialog.sections.usage.usageDashboardDescription;
-          })
-        : t(($) => {
-            return $.settings.dialog.sections.usage.usageDescription;
-          }),
-    },
-    wallet: {
-      title: t(($) => {
-        return $.settings.wallet.title;
-      }),
-      description: t(($) => {
-        return $.settings.wallet.scope;
-      }),
-    },
-    invoices: {
-      title: t(($) => {
-        return $.settings.dialog.sections.invoices.title;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.invoices.description;
-      }),
-    },
-  } satisfies Record<SettingsSection, { title: string; description: string }>;
-  const personalItems: readonly SidebarItem[] = [
-    {
-      id: "preference",
-      label: sectionMeta.preference.title,
-      icon: SlidersHorizontal,
-    },
-    {
-      id: "my-okou",
-      label: sectionMeta["my-okou"].title,
-      icon: UserRound,
-    },
-    {
-      id: "chat",
-      label: sectionMeta.chat.title,
-      icon: MessageCircle,
-    },
-    {
-      id: "tools",
-      label: sectionMeta.tools.title,
-      icon: Wrench,
-    },
-    { id: "debug", label: sectionMeta.debug.title, icon: Bug },
-    {
-      id: "wallet",
-      label: sectionMeta.wallet.title,
-      icon: Wallet,
-    },
-  ];
-  const personalGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.personal;
-    }),
-    items: personalItems.filter((item) => {
-      return item.id !== "debug" || showDebug;
-    }),
-  };
-  const workspaceGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.workspace;
-    }),
-    items: [
-      {
-        id: "general",
-        label: sectionMeta.general.title,
-        icon: Building,
-      },
-      { id: "people", label: sectionMeta.people.title, icon: Users },
-    ],
-  };
-  const modelsGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.models;
-    }),
-    items: [{ id: "model", label: sectionMeta.model.title, icon: Cpu }],
-  };
-  const billingGroup: SidebarGroup = {
-    label: t(($) => {
-      return $.settings.dialog.groups.billing;
-    }),
-    items: [
-      {
-        id: "usage" as const,
-        label: sectionMeta.usage.title,
-        icon: Coins,
-      },
-      {
-        id: "usage-records" as const,
-        label: sectionMeta["usage-records"].title,
-        icon: History,
-      },
-      ...(isAdmin
-        ? [
-            {
-              id: "billing" as const,
-              label: sectionMeta.billing.title,
-              icon: CreditCard,
-            },
-            {
-              id: "invoices" as const,
-              label: sectionMeta.invoices.title,
-              icon: ReceiptText,
-            },
-          ]
-        : []),
-    ],
-  };
-  const sidebarGroups: readonly SidebarGroup[] = [
-    personalGroup,
-    ...(isAdmin ? [workspaceGroup] : []),
-    modelsGroup,
-    ...(billingGroup.items.length > 0 ? [billingGroup] : []),
-  ];
-
-  const sectionItems = sidebarGroups.flatMap((group) => {
-    return group.items.map((item) => {
-      return { value: item.id, label: item.label };
-    });
-  });
+  const hiddenSections = switchedOffSections(showDebug);
 
   // If the user lost admin while the dialog is open, fall back to a safe section
   const availableSection = resolveAvailableSettingsSection(
     activeSection,
     isAdmin,
   );
-  const resolvedSection: SettingsSection =
-    !showDebug && availableSection === "debug"
-      ? "preference"
-      : availableSection;
-  const meta = sectionMeta[resolvedSection];
-
-  const handleSectionChange = (section: SettingsSection) => {
-    setActiveSection(section, signal);
-  };
+  const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
+    ? "preference"
+    : availableSection;
+  const meta = sectionMetaFor(resolvedSection, showUsageDashboard);
+  const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
 
   return (
     <Dialog
@@ -417,90 +527,15 @@ function SettingsDialog({
         </DialogDescription>
 
         <div className="flex flex-col sm:flex-row h-full min-h-0">
-          {/* Mobile: dropdown nav */}
-          <div className="sm:hidden shrink-0 px-4 pr-14 pt-4 pb-4 border-b border-border/50 bg-[hsl(var(--gray-0))]">
-            <Select
-              items={sectionItems}
-              value={resolvedSection}
-              onValueChange={(value, details) => {
-                const section = sectionItems.find((item) => {
-                  return item.value === value;
-                });
-                if (!section) {
-                  details.cancel();
-                  return;
-                }
-                if (section.value !== resolvedSection) {
-                  handleSectionChange(section.value);
-                }
-              }}
-            >
-              <SelectTrigger
-                className="h-9 w-full"
-                aria-label={t(($) => {
-                  return $.settings.dialog.sectionNavigation;
-                })}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {sectionItems.map((item) => {
-                  return (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          </div>
+          <SettingsDialogNavigation
+            groups={buildSidebarGroups(hiddenSections, isAdmin)}
+            resolvedSection={resolvedSection}
+            showUsageDashboard={showUsageDashboard}
+            onSectionChange={(section) => {
+              setActiveSection(section, signal);
+            }}
+          />
 
-          {/* Desktop: sidebar nav */}
-          <nav className="hidden sm:flex sm:flex-col w-52 shrink-0 p-3 pt-3 pb-4 gap-4 overflow-y-auto border-r border-r-gray-300 bg-[hsl(var(--gray-0))]">
-            {sidebarGroups.map((group) => {
-              return (
-                <div key={group.label} className="shrink-0">
-                  <div className="h-7 flex items-center pl-2">
-                    <span className="text-[13px] leading-4 text-sidebar-foreground/50 font-medium">
-                      {group.label}
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = resolvedSection === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            handleSectionChange(item.id);
-                          }}
-                          className={cn(
-                            "flex w-full h-8 items-center gap-2 rounded-lg p-2 text-left text-sm leading-5 transition-colors duration-200 focus-visible:bg-state-hover focus-visible:outline-none",
-                            isActive
-                              ? "bg-state-selected text-foreground font-medium"
-                              : "text-sidebar-foreground hover:bg-state-hover",
-                          )}
-                        >
-                          <Icon
-                            size={16}
-                            className={cn(
-                              "shrink-0",
-                              isActive ? "opacity-100" : "opacity-50",
-                            )}
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-
-          {/* Content area */}
           <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
             {resolvedSection !== "model" && (
               <header className="shrink-0 px-4 sm:px-10 pt-6 sm:pt-8 pb-1">
@@ -528,7 +563,7 @@ function SettingsDialog({
                   "flex min-h-0 flex-col overflow-hidden",
               )}
             >
-              <SectionContent section={resolvedSection} />
+              <SectionComponent />
             </div>
           </div>
         </div>

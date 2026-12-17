@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactExportFeedback
+import ai.okou.android.artifacts.ArtifactDiagramVisit
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactPreviewVisit
@@ -13,12 +12,16 @@ import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.updateFocusOutline
-import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -29,12 +32,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val MermaidChatImageSource = "mermaid-preview"
@@ -77,9 +78,12 @@ internal fun ConversationMermaidPreview(
     val shape = RoundedCornerShape(8.dp)
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     val focus = remember { FocusRequester() }
+    val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
+    val latestInteractive by rememberUpdatedState(interactive)
     val openPreview = artifacts?.openPreview
     val restoration =
-        if (artifacts?.restoreKey == focusKey)
+        if (artifacts?.restoreKey == focusKey && resumed)
             Modifier.focusRequester(focus).onGloballyPositioned {
                 if (focus.requestFocus()) artifacts.restored()
             }
@@ -87,10 +91,11 @@ internal fun ConversationMermaidPreview(
     val interaction =
         if (openPreview != null)
             Modifier.clip(shape)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .then(restoration)
                 .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
                 .clickable(onClickLabel = openLabel, role = Role.Button) {
+                    if (!latestInteractive) return@clickable
                     val page =
                         ArtifactPreviewEntry(
                             MermaidChatImageSource,
@@ -124,31 +129,14 @@ internal class MermaidDiagramVisit(
     val preview: Bitmap,
     private val renderer: ConversationMermaidRenderer,
     private val request: MermaidRenderRequest,
-) {
+) : ArtifactDiagramVisit {
     var image by mutableStateOf<Bitmap?>(null)
         private set
 
-    var picking by mutableStateOf(false)
-        private set
+    internal val pickerTarget: MutableState<String?> = mutableStateOf(null)
 
-    fun launchPicker(launch: () -> Unit): Boolean {
-        picking = true
-        try {
-            launch()
-            return true
-        } catch (_: ActivityNotFoundException) {
-            picking = false
-        } catch (_: SecurityException) {
-            picking = false
-        }
-        return false
-    }
-
-    fun finishPicker(): Bitmap? {
-        if (!picking) return null
-        picking = false
-        return image
-    }
+    val picking: Boolean
+        get() = pickerTarget.value != null
 
     suspend fun prepare() {
         if (image == null) image = renderer.renderViewer(request) ?: preview
@@ -178,77 +166,32 @@ internal fun ChatDiagramViewer(
     wide: Boolean,
     onBack: () -> Unit,
     current: () -> Boolean,
+    initiallyExpanded: Boolean = false,
 ) {
     LaunchedWhenInteractive(diagram) { diagram.prepare() }
     val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
     fun canExport() = interactive && current()
+    fun canExportImage() = diagram.image != null && canExport()
 
     val bitmap = diagram.image ?: diagram.preview
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    var sharing by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
-    var failure by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    ArtifactExportFeedback(
-        snackbar,
-        failure,
-        dismissFailure = { if (failure === it) failure = null },
-        saveResult = result,
-        dismissSaved = { if (result === it) result = null },
-        copyResult = null,
-        dismissCopied = {},
-    )
-    fun enabled() =
-        diagram.image != null &&
-            !diagram.picking &&
-            !sharing &&
-            result?.second != ArtifactSaveResult.Saving &&
-            canExport()
-
-    val save =
-        rememberLauncherForActivityResult(CreateDocument(PngType)) { uri ->
-            val selected = diagram.finishPicker() ?: return@rememberLauncherForActivityResult
-            if (uri == null || !canExport()) return@rememberLauncherForActivityResult
-            result = MermaidChatImageSource to ArtifactSaveResult.Saving
-            scope.launch {
-                val outcome = selected.writeDiagram {
-                    if (uri.scheme == "content") context.contentResolver.openOutputStream(uri, "wt")
-                    else null
-                }
-                if (current()) result = MermaidChatImageSource to outcome
-            }
-        }
-    fun saveImage() {
-        if (!enabled()) return
-        result = null
-        if (!diagram.launchPicker { save.launch(DiagramFile) }) {
-            result = MermaidChatImageSource to ArtifactSaveResult.Failed
-        }
-    }
-    fun shareImage() {
-        if (!enabled()) return
-        val selected = diagram.image ?: return
-        result = null
-        sharing = true
-        scope.launch {
-            val outcome =
-                try {
-                    shareOriginalFile(context, DiagramFile, PngType) { file ->
-                        val written = selected.writeDiagram { file.outputStream() }
-                        if (canExport()) written else ArtifactSaveResult.Denied
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
+    val export =
+        rememberLocalPreviewExport(
+            activeKey = MermaidChatImageSource,
+            pickerTarget = diagram.pickerTarget,
+            canStartExport = { canExportImage() },
+            acceptSaveDestination = { canExportImage() },
+            writeSave = { _, uri ->
+                val selected = diagram.image
+                if (selected == null) {
                     ArtifactSaveResult.Failed
-                } finally {
-                    sharing = false
+                } else {
+                    selected.writeDiagram { context.contentResolver.openDocumentOutputStream(uri) }
                 }
-            if (outcome != ArtifactSaveResult.Saved && canExport())
-                failure = FeedbackReceipt(R.string.artifact_share_failed)
-        }
-    }
+            },
+            shouldPublishSaveResult = { _, _ -> current() },
+            shouldReportShareFailure = { canExport() },
+        )
     val preview =
         remember(bitmap) {
             ArtifactPreviewState(
@@ -260,34 +203,47 @@ internal fun ChatDiagramViewer(
     ImageViewerGroup(
         rememberPagerState { 1 },
         wide,
-        onBack,
         activeUnavailable = false,
+        expandedState = rememberImageViewerExpanded(initiallyExpanded),
         toolbar = { expanded, toggle ->
             ImageViewerToolbar(
-                R.string.back,
+                UiR.string.back,
                 onBack,
                 wide,
                 expanded,
                 toggle,
-                saveEnabled = enabled(),
-                onSave = ::saveImage,
-                onShare = ::shareImage,
+                saveEnabled = export.enabled && canExportImage(),
+                onSave = { export.save(MermaidChatImageSource, DiagramFile, PngType) },
+                onShare = {
+                    val selected = diagram.image
+                    if (selected != null) {
+                        export.share(MermaidChatImageSource) {
+                            shareOriginalFile(context, DiagramFile, PngType) { file ->
+                                val written = selected.writeDiagram { file.outputStream() }
+                                if (canExport()) written else ArtifactSaveResult.Denied
+                            }
+                        }
+                    }
+                },
                 onSource = null,
                 links = null,
+                scopeTitle = description.takeIf { it.isNotBlank() },
             )
         },
     ) { _, zoom, viewer, _, modifier, animationScale ->
         ImageViewerPage(
-            preview,
-            null,
-            description,
-            zoom,
-            viewer,
-            modifier,
-            animationScale,
-            saveResult = result?.second,
-            sharing = sharing,
-            shareSnackbar = snackbar,
+            source = ViewerMediaSource.Artifact(preview = preview, model = null),
+            description = description,
+            zoom = zoom,
+            viewer = viewer,
+            modifier = modifier,
+            animationScale = animationScale,
+            chrome =
+                ViewerPageChrome(
+                    saveResult = export.saveResultFor(MermaidChatImageSource),
+                    sharing = export.isSharing(MermaidChatImageSource),
+                    shareSnackbar = export.snackbar,
+                ),
         )
     }
 }

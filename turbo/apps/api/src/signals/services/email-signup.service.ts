@@ -1,9 +1,11 @@
 import { command } from "ccstate";
-import { and, count, eq, gte, like } from "drizzle-orm";
+import { and, eq, getTableColumns, gte, like, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { disposableEmailBlocklistSet } from "disposable-email-domains-js";
 import { emailChannelMessages } from "@okouai/db/schema/email-integration";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { env } from "../../lib/env";
 import { now, nowDate } from "../../lib/time";
 import {
@@ -12,11 +14,14 @@ import {
   isClerkEmailSignupRejected,
   isClerkResourceNotFound,
   isClerkUniqueIdentifierConflict,
-  type ClerkUser,
 } from "../external/clerk";
 import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { sendEmailText$ } from "./email-channel-delivery.service";
+import {
+  ownsVerifiedEmail,
+  replyEmailSubject,
+} from "./email-connection.service";
 import { fetchUserProfileMap$ } from "./user-profile-directory.service";
 
 type EmailMessage = typeof emailChannelMessages.$inferSelect;
@@ -126,9 +131,7 @@ const signupReply$ = command(
       {
         id,
         to: message.sender,
-        subject: /^re:/iu.test(message.subject)
-          ? message.subject
-          : `Re: ${message.subject}`,
+        subject: replyEmailSubject(message.subject),
         messageId: `<${id}@okou.io>`,
         inReplyTo: message.messageId,
         references: message.references,
@@ -185,51 +188,46 @@ export const sendEmailSignupConfirmation$ = command(
       return;
     }
     const db = set(writeDb$);
-    const [senderCount] = await db
-      .select({ value: count() })
+    const senderWindow = new Date(now() - SIGNUP_TTL_MS);
+    const globalWindow = new Date(now() - 60 * 60 * 1000);
+    const [counts] = await db
+      .select({
+        sender:
+          sql`count(*) FILTER (WHERE ${eq(emailChannelMessages.sender, message.sender)})::int`.mapWith(
+            pgIntegerDecoder,
+          ),
+        global:
+          sql`count(*) FILTER (WHERE ${gte(emailChannelMessages.createdAt, globalWindow)})::int`.mapWith(
+            pgIntegerDecoder,
+          ),
+      })
       .from(emailChannelMessages)
       .where(
         and(
-          eq(emailChannelMessages.sender, message.sender),
           like(
             emailChannelMessages.providerEmailId,
             `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}%`,
           ),
-          gte(emailChannelMessages.createdAt, new Date(now() - SIGNUP_TTL_MS)),
+          gte(emailChannelMessages.createdAt, senderWindow),
         ),
       );
     signal.throwIfAborted();
-    const [globalCount] = await db
-      .select({ value: count() })
-      .from(emailChannelMessages)
-      .where(
-        and(
-          like(
-            emailChannelMessages.providerEmailId,
-            `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}%`,
-          ),
-          gte(emailChannelMessages.createdAt, new Date(now() - 60 * 60 * 1000)),
-        ),
-      );
-    signal.throwIfAborted();
-    if (!senderCount || !globalCount) {
+    if (!counts) {
       throw new Error("Email signup admission counts are unavailable");
     }
-    if (senderCount.value >= 3 || globalCount.value >= 100) {
+    if (counts.sender >= 3 || counts.global >= 100) {
       return;
     }
     const replyTo = signupReplyAddress(message);
     const id = uuidv5(`signup-confirmation:${message.id}`, NAMESPACE);
-    const [receipt] = await db
+    const receipt = await db
       .insert(emailChannelMessages)
       .values({
         id,
         providerEmailId: `${SIGNUP_CONFIRMATION_PROVIDER_PREFIX}${message.id}`,
         sender: message.sender,
         messageId: `<${id}@okou.io>`,
-        subject: /^re:/iu.test(message.subject)
-          ? message.subject
-          : `Re: ${message.subject}`,
+        subject: replyEmailSubject(message.subject),
         text: "",
         inReplyTo: replyTo,
         references: [message.id],
@@ -237,10 +235,9 @@ export const sendEmailSignupConfirmation$ = command(
         routeId: null,
         createdAt: nowDate(),
       })
-      .onConflictDoNothing()
-      .returning({ id: emailChannelMessages.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!receipt) {
+    if (!receipt.rowCount) {
       return;
     }
     set(
@@ -256,18 +253,6 @@ export const sendEmailSignupConfirmation$ = command(
     );
   },
 );
-
-function hasVerifiedAddress(user: ClerkUser, sender: string): boolean {
-  return (
-    !user.banned &&
-    user.emailAddresses.some((entry) => {
-      return (
-        entry.emailAddress.toLowerCase() === sender &&
-        entry.verification?.status === "verified"
-      );
-    })
-  );
-}
 
 const provisionEmailUser$ = command(
   async (
@@ -289,7 +274,7 @@ const provisionEmailUser$ = command(
     if (directory.data.length > 0) {
       return directory.data.length === 1 &&
         directory.data[0] &&
-        hasVerifiedAddress(directory.data[0], original.sender)
+        ownsVerifiedEmail(directory.data[0], original.sender)
         ? directory.data[0]
         : null;
     }
@@ -313,7 +298,7 @@ const provisionEmailUser$ = command(
       signal,
     );
     if (created.ok) {
-      if (!hasVerifiedAddress(created.value, original.sender)) {
+      if (!ownsVerifiedEmail(created.value, original.sender)) {
         throw new Error("Clerk created an unavailable email signup identity");
       }
       return created.value;
@@ -333,7 +318,7 @@ const provisionEmailUser$ = command(
     if (
       recovered.data.length !== 1 ||
       !recovered.data[0] ||
-      !hasVerifiedAddress(recovered.data[0], original.sender)
+      !ownsVerifiedEmail(recovered.data[0], original.sender)
     ) {
       throw created.error;
     }
@@ -388,13 +373,18 @@ const resolveEmailSignupConfirmation$ = command(
     signal: AbortSignal,
   ) => {
     const { confirmation, replyTo } = args;
-    const db = set(writeDb$);
-    const [receipt] = await db
-      .select({
-        originalId: emailChannelMessages.references,
-        issuedAt: emailChannelMessages.createdAt,
-      })
+    const originalMsg = alias(emailChannelMessages, "signup_original_message");
+    const [original] = await set(writeDb$)
+      .select(getTableColumns(originalMsg))
       .from(emailChannelMessages)
+      .innerJoin(
+        originalMsg,
+        and(
+          sql`${originalMsg.id}::text = ${emailChannelMessages.references}[1]`,
+          eq(originalMsg.sender, confirmation.sender),
+          eq(originalMsg.authenticated, true),
+        ),
+      )
       .where(
         and(
           like(
@@ -407,24 +397,6 @@ const resolveEmailSignupConfirmation$ = command(
         ),
       )
       .limit(1);
-    signal.throwIfAborted();
-    const originalMessageId = receipt?.originalId[0];
-    const [original] =
-      receipt &&
-      originalMessageId &&
-      receipt.issuedAt.getTime() + SIGNUP_TTL_MS >= now()
-        ? await db
-            .select()
-            .from(emailChannelMessages)
-            .where(
-              and(
-                eq(emailChannelMessages.id, originalMessageId),
-                eq(emailChannelMessages.sender, confirmation.sender),
-                eq(emailChannelMessages.authenticated, true),
-              ),
-            )
-            .limit(1)
-        : [];
     signal.throwIfAborted();
     if (!original) {
       set(

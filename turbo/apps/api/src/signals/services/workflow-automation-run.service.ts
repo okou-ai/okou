@@ -292,7 +292,7 @@ interface PreparedWorkflowInputCommit {
   readonly timing: ApiDispatchTimingCollector;
 }
 
-function workflowRewardSource({ args, plan }: PreparedWorkflowInputCommit) {
+function workflowTaskSource({ args, plan }: PreparedWorkflowInputCommit) {
   const { automation } = args;
   return {
     orgId: automation.orgId,
@@ -344,7 +344,7 @@ function recordWorkflowInputCommitTiming({
 }
 
 interface WorkflowInputCommit extends ChatInputEnqueueCommit {
-  readonly marketingRewardEventId?: string | null;
+  readonly getStartedTaskEventId?: string | null;
 }
 
 const commitWorkflowInput$ = command(
@@ -377,17 +377,6 @@ const commitWorkflowInput$ = command(
     const write = replacement
       ? threadModelReplacementWritePlan(replacement, currentTime)
       : null;
-    const replacementPlan = write
-      ? {
-          statement: database
-            .update(write.table)
-            .set(write.values)
-            .where(and(write.where, sql`EXISTS (SELECT 1 FROM inserted)`))
-            .returning(write.returning)
-            .getSQL(),
-          eventScope: write.eventScope,
-        }
-      : undefined;
     const statement = workflowInputCommitSql({
       plan,
       source,
@@ -398,8 +387,8 @@ const commitWorkflowInput$ = command(
         ? { binding: args, claim: args.recurringScheduleClaim }
         : undefined,
       queueStatement,
-      replacement: replacementPlan,
-      rewardSource: workflowRewardSource(input),
+      replacement: write ?? undefined,
+      rewardSource: workflowTaskSource(input),
     });
     let tickCount: number | undefined;
     const executionStartedAt = now();
@@ -416,7 +405,7 @@ const commitWorkflowInput$ = command(
         tickCount = row.tickCount;
         return {
           eventId: row.eventId,
-          marketingRewardEventId: row.marketingRewardEventId,
+          getStartedTaskEventId: row.getStartedTaskEventId,
         };
       })().finally(() => {
         recordWorkflowInputCommitTiming({
@@ -675,11 +664,11 @@ export const runWorkflowAutomationNow$ = command(
       };
       waitUntil(set(projectCommittedChatThreadSearch$, searchScope, signal));
 
-      if (enqueueCommit?.marketingRewardEventId) {
+      if (enqueueCommit?.getStartedTaskEventId) {
         waitUntil(
           set(
             refreshGetStartedTask$,
-            enqueueCommit.marketingRewardEventId,
+            enqueueCommit.getStartedTaskEventId,
             signal,
           ),
         );

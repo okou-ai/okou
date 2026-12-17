@@ -4,6 +4,7 @@ import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionContent
+import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -16,6 +17,8 @@ import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -36,14 +40,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +103,11 @@ internal fun ConversationShareChoice(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .heightIn(min = 48.dp)
-            .updateFocusOutline(MaterialTheme.shapes.medium, colors.onSurface, keyboardOnly = true)
+            .updateFocusOutline(
+                MaterialTheme.shapes.medium,
+                if (selected) colors.onSecondaryContainer else colors.onSurface,
+                keyboardOnly = true,
+            )
             .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
             .testTag("conversation_share_choice_${message.id}"),
         color = if (selected) colors.secondaryContainer else colors.background,
@@ -134,7 +140,7 @@ internal fun ConversationShareMessage(
         Text(
             stringResource(
                 if (message.role == HistoryRole.User) R.string.conversation_find_you
-                else R.string.app_name,
+                else UiR.string.app_name,
             ),
             style = MaterialTheme.typography.titleSmall,
             color = foreground,
@@ -210,6 +216,7 @@ internal fun ConversationShareMessage(
                             block.title ?: stringResource(R.string.history_reference),
                             color = mutedForeground,
                         )
+                    HistoryBlockKind.Voice,
                     HistoryBlockKind.Error,
                     HistoryBlockKind.Unsupported -> Unit
                 }
@@ -238,8 +245,8 @@ internal fun ConversationShareActions(
     Column(Modifier.widthIn(max = ConversationContentMaxWidth).fillMaxWidth()) {
         HorizontalDivider()
         if (state.progress == ConversationShareProgress.Preparing) {
-            LinearProgressIndicator(
-                Modifier.fillMaxWidth().semantics {
+            OkouLinearProgressIndicator(
+                Modifier.fillMaxWidth().height(4.dp).semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
             )
@@ -294,13 +301,15 @@ internal fun ConversationShareChrome(
     conversationId: String?,
     sharing: Boolean,
     alignment: Alignment,
+    transitionKey: Any? = conversationId,
     content: @Composable (Boolean) -> Unit,
 ) {
     val viewport = LocalWindowInfo.current.containerSize
     val reducedMotion = rememberReducedMotion()
+    val activeSharing = sharing && conversationId != null
     val transition =
-        key(conversationId, viewport, reducedMotion) {
-            updateTransition(sharing, label = "Conversation share selection")
+        key(transitionKey, viewport, reducedMotion) {
+            updateTransition(activeSharing, label = "Conversation share selection")
         }
     LiveTransitionContent(
         transition,
@@ -309,7 +318,6 @@ internal fun ConversationShareChrome(
         exitMillis = OkouMotion.Short3,
         contentAlignment = alignment,
         fillMaxSize = false,
-        enabled = conversationId != null,
         content = content,
     )
 }
@@ -357,7 +365,7 @@ internal fun ConversationShareSheet(
                 )
             ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
             ConversationSharePanel.Access ->
-                listOf(R.string.instructions_save, R.string.settings_saving)
+                listOf(UiR.string.instructions_save, UiR.string.settings_saving)
         }
     val statusLabels =
         when (panel) {
@@ -369,19 +377,19 @@ internal fun ConversationShareSheet(
                     add(R.string.conversation_share_unconfirmed)
                     if (visit.replyId != null) {
                         add(R.string.conversation_share_selection_changed)
-                        add(R.string.artifact_link_unavailable)
+                        add(ArtifactsR.string.artifact_link_unavailable)
                     }
                 }
             ConversationSharePanel.Link ->
                 listOf(
-                    R.string.artifact_link_copied,
-                    R.string.artifact_link_copy_failed,
-                    R.string.artifact_link_handoff_failed,
-                    R.string.artifact_link_unavailable,
+                    ArtifactsR.string.artifact_link_copied,
+                    ArtifactsR.string.artifact_link_copy_failed,
+                    ArtifactsR.string.artifact_link_handoff_failed,
+                    ArtifactsR.string.artifact_link_unavailable,
                 )
             ConversationSharePanel.Access ->
                 listOf(
-                    R.string.artifact_link_save_failed,
+                    ArtifactsR.string.artifact_link_save_failed,
                     R.string.conversation_share_access_changed,
                 )
         }
@@ -394,10 +402,12 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating
             panel == ConversationSharePanel.Access &&
-                state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
+                state.progress == ConversationShareProgress.Saving -> UiR.string.settings_saving
             else -> actionLabels.first()
         }
     SettingsSheet(
+        page = panel,
+        pageDepth = { if (it == ConversationSharePanel.Access) 1 else 0 },
         title =
             stringResource(
                 when (panel) {
@@ -405,7 +415,7 @@ internal fun ConversationShareSheet(
                     ConversationSharePanel.Link ->
                         if (state.link != null) R.string.conversation_share_link_ready
                         else R.string.conversation_share_title
-                    ConversationSharePanel.Access -> R.string.artifact_manage_access
+                    ConversationSharePanel.Access -> ArtifactsR.string.artifact_manage_access
                 },
             ),
         onDismiss = close,
@@ -413,12 +423,11 @@ internal fun ConversationShareSheet(
         onBack = back,
         dismissible = !busy,
         fullScreenInShortWindow = true,
-        contentKey = panel,
         animateSize = true,
-        navigationDepth = if (panel == ConversationSharePanel.Access) 1 else 0,
-        scroll =
-            if (panel == ConversationSharePanel.Review) SettingsSheetScroll.None
-            else SettingsSheetScroll.Body,
+        pageScroll = {
+            if (it == ConversationSharePanel.Review) SettingsSheetScroll.None
+            else SettingsSheetScroll.Body
+        },
         pinActions = true,
         backFocus = panelFocus,
         modifier = Modifier.testTag("conversation_share_panel"),
@@ -448,8 +457,8 @@ internal fun ConversationShareSheet(
                         },
             )
         },
-    ) {
-        when (panel) {
+    ) { entryPanel ->
+        when (entryPanel) {
             ConversationSharePanel.Review -> {
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val sharedNames = remember(selected) { selected.sharedAttachmentNames() }
@@ -489,7 +498,7 @@ internal fun ConversationShareSheet(
                 }
             }
             ConversationSharePanel.Link -> {
-                LaunchedEffect(busy) {
+                LaunchedWhenInteractive(busy) {
                     if (!busy && inputMode.inputMode == InputMode.Keyboard)
                         panelFocus.requestFocus()
                 }
@@ -549,8 +558,8 @@ private fun ShareAudienceOptions(
                 ),
                 ShareLinkChoice(
                     ConversationShareVisibilityAudience.PUBLIC,
-                    R.string.artifact_link_public,
-                    stringResource(R.string.artifact_public_link_hint),
+                    ArtifactsR.string.artifact_link_public,
+                    stringResource(ArtifactsR.string.artifact_public_link_hint),
                 ),
             ),
         selected = audience,
@@ -588,15 +597,15 @@ private fun ConversationShareResult(
                         val notice =
                             clipboard.copyPlainTextWithFeedback(
                                 url,
-                                R.string.artifact_link_copied,
-                                R.string.artifact_link_copy_failed,
+                                ArtifactsR.string.artifact_link_copied,
+                                ArtifactsR.string.artifact_link_copy_failed,
                             )
                         ensureActive()
                         reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
                     }
                 },
             ) {
-                Text(stringResource(R.string.artifact_copy_link))
+                Text(stringResource(ArtifactsR.string.artifact_copy_link))
             }
             if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
                 TextButton(
@@ -619,14 +628,14 @@ private fun ConversationShareResult(
                         reportNotice(
                             if (handoffFailed) {
                                 ShareLinkNotice(
-                                    R.string.artifact_link_handoff_failed,
+                                    ArtifactsR.string.artifact_link_handoff_failed,
                                     isError = true,
                                 )
                             } else null,
                         )
                     },
                 ) {
-                    Text(stringResource(R.string.artifact_share_link))
+                    Text(stringResource(ArtifactsR.string.artifact_share_link))
                 }
         }
         TextButton(
@@ -635,7 +644,7 @@ private fun ConversationShareResult(
                 manage()
             },
         ) {
-            Text(stringResource(R.string.artifact_manage_access))
+            Text(stringResource(ArtifactsR.string.artifact_manage_access))
         }
     }
 }
@@ -647,7 +656,7 @@ private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
             ConversationShareVisibilityAudience.PRIVATE -> R.string.conversation_share_private
             ConversationShareVisibilityAudience.ORGANIZATION ->
                 R.string.conversation_share_workspace
-            ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_link_public
+            ConversationShareVisibilityAudience.PUBLIC -> ArtifactsR.string.artifact_link_public
         }
     return shareLinkScopeLabel(
         label,
@@ -662,7 +671,7 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.TooLarge -> R.string.conversation_share_too_large
         ConversationShareProblem.CreateFailed -> R.string.conversation_share_failed
         ConversationShareProblem.Unconfirmed -> R.string.conversation_share_unconfirmed
-        ConversationShareProblem.Unavailable -> R.string.artifact_link_unavailable
+        ConversationShareProblem.Unavailable -> ArtifactsR.string.artifact_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
-        ConversationShareProblem.AccessFailed -> R.string.artifact_link_save_failed
+        ConversationShareProblem.AccessFailed -> ArtifactsR.string.artifact_link_save_failed
     }

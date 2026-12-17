@@ -1,10 +1,7 @@
 import { command } from "ccstate";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
-import {
-  artifacts,
-  imageArtifacts,
-  presentationArtifacts,
-} from "@okouai/db/schema/artifact";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
@@ -19,6 +16,10 @@ import {
   chatConnectorExecutionReadPlan,
 } from "./chat-connector-execution";
 import { resolveFileUrl$ } from "./private-artifact-storage.service";
+import {
+  resolveCatalogFileId$,
+  resolveCatalogSiteId$,
+} from "./artifact-file-share-access.service";
 
 export type DriveConnectorAccountResolution =
   | { readonly type: "resolved"; readonly connectorId: string }
@@ -118,53 +119,60 @@ const resolveHostedDriveArtifact$ = command(
     signal: AbortSignal,
   ): Promise<OwnedGoogleDriveArtifact | null> => {
     const db = set(writeDb$);
-    const [site] = await db
-      .select()
+    const ownedSite = and(
+      eq(hostedSites.id, args.siteId),
+      eq(hostedSites.orgId, args.orgId),
+      eq(hostedSites.userId, args.userId),
+      isNull(hostedSites.deletedAt),
+    );
+    const [deployment] = await db
+      .select({
+        id: hostedDeployments.id,
+        siteId: hostedSites.id,
+        runId: hostedDeployments.runId,
+        artifactUrl: hostedDeployments.artifactUrl,
+        url: hostedDeployments.url,
+        manifest: hostedDeployments.manifest,
+        createdAt: hostedDeployments.createdAt,
+        priority: sql`0`.mapWith(pgIntegerDecoder).as("priority"),
+      })
       .from(hostedSites)
-      .where(
+      .innerJoin(
+        hostedDeployments,
         and(
-          eq(hostedSites.id, args.siteId),
-          eq(hostedSites.orgId, args.orgId),
-          eq(hostedSites.userId, args.userId),
-          isNull(hostedSites.deletedAt),
+          eq(hostedDeployments.id, hostedSites.activeDeploymentId),
+          eq(hostedDeployments.siteId, hostedSites.id),
+          eq(hostedDeployments.status, "ready"),
         ),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!site) {
-      return null;
-    }
-    const [publicDep] = site.activeDeploymentId
-      ? await db
-          .select()
-          .from(hostedDeployments)
-          .where(
+      .where(ownedSite)
+      .unionAll(
+        db
+          .select({
+            id: privateHostedDeployments.id,
+            siteId: hostedSites.id,
+            runId: privateHostedDeployments.runId,
+            artifactUrl: privateHostedDeployments.artifactUrl,
+            url: privateHostedDeployments.url,
+            manifest: privateHostedDeployments.manifest,
+            createdAt: privateHostedDeployments.createdAt,
+            priority: sql`1`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(hostedSites)
+          .innerJoin(
+            privateHostedDeployments,
             and(
-              eq(hostedDeployments.id, site.activeDeploymentId),
-              eq(hostedDeployments.siteId, site.id),
-              eq(hostedDeployments.status, "ready"),
-            ),
-          )
-          .limit(1)
-      : [];
-    signal.throwIfAborted();
-    const [privateDep] = !publicDep
-      ? await db
-          .select()
-          .from(privateHostedDeployments)
-          .where(
-            and(
-              eq(privateHostedDeployments.siteId, site.id),
+              eq(privateHostedDeployments.siteId, hostedSites.id),
               eq(privateHostedDeployments.orgId, args.orgId),
               eq(privateHostedDeployments.userId, args.userId),
               eq(privateHostedDeployments.status, "ready"),
             ),
           )
-          .orderBy(desc(privateHostedDeployments.createdAt))
-          .limit(1)
-      : [];
+          .where(ownedSite),
+      )
+      .orderBy(sql`"priority" ASC, "created_at" DESC`)
+      .limit(1);
     signal.throwIfAborted();
-    const deployment = publicDep ?? privateDep;
     if (!deployment) {
       return null;
     }
@@ -181,7 +189,7 @@ const resolveHostedDriveArtifact$ = command(
       metadata: {
         artifactKind,
         deploymentId: deployment.id,
-        siteId: site.id,
+        siteId: deployment.siteId,
         ...(deployment.manifest.access
           ? { access: deployment.manifest.access }
           : {}),
@@ -239,76 +247,6 @@ const ownedDriveFileById$ = command(
   },
 );
 
-const ownedDriveCatalogArtifact$ = command(
-  async (
-    { set },
-    args: {
-      readonly artifact: typeof artifacts.$inferSelect;
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<OwnedGoogleDriveArtifact | null> => {
-    const db = set(writeDb$);
-    const { artifact } = args;
-    if (artifact.kind === "hosted-site" || artifact.kind === "presentation") {
-      let siteId = artifact.entityId;
-      if (artifact.kind === "presentation") {
-        const [presentation] = await db
-          .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-          .from(presentationArtifacts)
-          .where(eq(presentationArtifacts.id, artifact.entityId))
-          .limit(1);
-        signal.throwIfAborted();
-        if (!presentation) {
-          return null;
-        }
-        siteId = presentation.hostedSiteId;
-      }
-      return await set(
-        resolveHostedDriveArtifact$,
-        {
-          siteId,
-          orgId: args.orgId,
-          userId: args.userId,
-          threadId: artifact.chatThreadId,
-          title: artifact.title,
-          defaultArtifactKind:
-            artifact.kind === "presentation"
-              ? "presentation-html"
-              : "hosted-site",
-        },
-        signal,
-      );
-    }
-
-    let fileId: string | null = artifact.entityId;
-    if (artifact.kind === "image") {
-      const [image] = await db
-        .select({ fileId: imageArtifacts.fileId })
-        .from(imageArtifacts)
-        .where(eq(imageArtifacts.id, artifact.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      fileId = image?.fileId ?? null;
-    }
-    if (!fileId) {
-      return null;
-    }
-    return await set(
-      ownedDriveFileById$,
-      {
-        fileId,
-        orgId: args.orgId,
-        userId: args.userId,
-        threadId: artifact.chatThreadId,
-        sourceUrl: artifact.sourceUrl,
-      },
-      signal,
-    );
-  },
-);
-
 /** Authorize the stored resource via `artifacts`, `files`, and `hosted_sites` (zero legacy table reads). */
 export const ownedGoogleDriveArtifact$ = command(
   async (
@@ -337,11 +275,51 @@ export const ownedGoogleDriveArtifact$ = command(
     signal.throwIfAborted();
 
     if (artifact) {
-      return await set(
-        ownedDriveCatalogArtifact$,
-        { artifact, orgId: args.orgId, userId: args.userId },
+      if (artifact.kind === "hosted-site" || artifact.kind === "presentation") {
+        const siteId = await set(
+          resolveCatalogSiteId$,
+          artifact.kind,
+          artifact.entityId,
+          signal,
+        );
+        if (!siteId) {
+          return null;
+        }
+        return await set(
+          resolveHostedDriveArtifact$,
+          {
+            siteId,
+            orgId: args.orgId,
+            userId: args.userId,
+            threadId: artifact.chatThreadId,
+            title: artifact.title,
+            defaultArtifactKind:
+              artifact.kind === "presentation"
+                ? "presentation-html"
+                : "hosted-site",
+          },
+          signal,
+        );
+      }
+      const fileId = await set(
+        resolveCatalogFileId$,
+        artifact.kind,
+        artifact.entityId,
         signal,
       );
+      return fileId
+        ? set(
+            ownedDriveFileById$,
+            {
+              fileId,
+              orgId: args.orgId,
+              userId: args.userId,
+              threadId: artifact.chatThreadId,
+              sourceUrl: artifact.sourceUrl,
+            },
+            signal,
+          )
+        : null;
     }
 
     if (args.catalogOnly) {

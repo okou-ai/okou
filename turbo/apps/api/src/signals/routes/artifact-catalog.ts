@@ -24,18 +24,7 @@ const listArtifactCatalogInner$ = command(
     const query = get(queryOf(artifactCatalogContract.list));
     const result = await set(
       listArtifactCatalog$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        limit: query.limit,
-        cursor: query.cursor,
-        kind: query.kind,
-        category: query.category,
-        projectId: query.projectId,
-        chatThreadId: query.chatThreadId,
-        keyword: query.keyword,
-        direction: query.direction,
-      },
+      { ...query, orgId: auth.orgId, userId: auth.userId },
       signal,
     );
     signal.throwIfAborted();
@@ -175,49 +164,40 @@ const deleteArtifactInner$ = command(
   },
 );
 
+const catalogAuth = (
+  requiredCapability: "chat-event:read" | "artifact:write",
+) => {
+  return {
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability,
+  };
+};
+
 export const artifactCatalogRoutes: readonly RouteEntry[] = [
   {
     route: artifactLibraryPreviewsContract.resolve,
     handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
+      catalogAuth("chat-event:read"),
       resolveLibraryPreviewsInner$,
     ),
   },
   {
     route: artifactCatalogContract.list,
     handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
+      catalogAuth("chat-event:read"),
       listArtifactCatalogInner$,
     ),
   },
   {
     route: artifactCatalogContract.get,
     handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
-      },
+      catalogAuth("chat-event:read"),
       getArtifactCatalogEntryInner$,
     ),
   },
   {
     route: artifactCatalogContract.delete,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:write",
-      },
-      deleteArtifactInner$,
-    ),
+    handler: authRoute(catalogAuth("artifact:write"), deleteArtifactInner$),
   },
 ];

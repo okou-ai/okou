@@ -13,7 +13,11 @@ import {
   networkPolicyForFirewallPolicy,
 } from "./firewall-network-policy.service";
 import type { ConnectorRuntimeLookup } from "./connector-catalog-runtime.service";
-import type { ConnectorServerFirewallMetadataCatalog } from "./connector-server-firewall-catalog.service";
+import type {
+  ConnectorServerFirewallMetadataCatalog,
+  ConnectorServerFirewallPermissionIndex,
+} from "./connector-server-firewall-catalog.service";
+import { allowedMcpTools } from "./connector-tool-policy";
 
 export type ResolvedPermissionGrant = Pick<
   typeof connectorPermissionGrants.$inferSelect,
@@ -27,12 +31,14 @@ interface ActiveNetworkPolicyRefresh {
 }
 
 interface ConnectorPermissionPolicyBaseline {
+  readonly services: ConnectorServerFirewallPermissionIndex["services"];
   readonly connectorSlug: string;
   readonly permissionNames: readonly string[];
   readonly defaultPolicy: FirewallPolicy;
 }
 
 export interface PreparedNetworkPolicyRefreshInputs {
+  readonly workspaceMcpOnly?: boolean;
   readonly baselines: readonly ConnectorPermissionPolicyBaseline[];
   readonly grants: readonly ResolvedPermissionGrant[];
 }
@@ -82,11 +88,11 @@ export const readActiveNetworkPolicyRefreshes$ = command(
   async (
     _context,
     args: {
+      readonly workspaceMcpOnly?: boolean;
       readonly connectorSlugs: readonly string[];
       readonly snapshot: Pick<ConnectorRuntimeLookup, "serverFirewalls">;
       readonly memberRules: readonly ResolvedPermissionGrant[];
     },
-    checkedAt: Date = nowDate(),
   ): Promise<readonly ActiveNetworkPolicyRefresh[]> => {
     const { connectorSlugs, snapshot } = args;
     if (connectorSlugs.length === 0) {
@@ -98,7 +104,10 @@ export const readActiveNetworkPolicyRefreshes$ = command(
       connectorSlugs,
       grants: args.memberRules,
     });
-    return activeNetworkPolicyRefreshesAt(inputs, checkedAt);
+    return activeNetworkPolicyRefreshesAt(
+      { ...inputs, workspaceMcpOnly: args.workspaceMcpOnly },
+      nowDate(),
+    );
   },
 );
 
@@ -124,6 +133,7 @@ export async function prepareNetworkPolicyRefreshInputs(args: {
             {
               connectorSlug,
               permissionNames: [...index.permissionNames],
+              services: index.services,
               defaultPolicy: defaultFirewallPolicyForPermissionIndex(index),
             },
           ]
@@ -160,12 +170,25 @@ export function activeNetworkPolicyRefreshesAt(
       grants,
       connectorSlug,
     );
+    const networkPolicy = networkPolicyForFirewallPolicy(
+      baseline.permissionNames,
+      policy,
+    );
+    for (const { endpoint, toolPermissions } of baseline.services) {
+      if (!toolPermissions) {
+        continue;
+      }
+      networkPolicy.mcpTools ??= {};
+      networkPolicy.mcpTools[endpoint] = allowedMcpTools(
+        connectorSlug,
+        toolPermissions,
+        overlay?.policies,
+        inputs.workspaceMcpOnly,
+      );
+    }
     return {
       connectorSlug,
-      networkPolicy: networkPolicyForFirewallPolicy(
-        baseline.permissionNames,
-        policy,
-      ),
+      networkPolicy,
       nextRefreshAt: nextRefreshAt?.toISOString() ?? null,
     };
   });

@@ -1,4 +1,4 @@
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -79,7 +79,7 @@ function schedulePhaseItemParam(
     quantity,
     ...(discounts.length > 0 ? { discounts } : {}),
     ...(item.metadata
-      ? { metadata: retireMarketingMetadata(item.metadata) }
+      ? { metadata: stripAttributionMetadata(item.metadata) }
       : {}),
     ...(taxRates.length > 0 ? { tax_rates: taxRates } : {}),
   };
@@ -105,26 +105,41 @@ function schedulePhaseParam(
     end_date: args.endDate,
     ...(phase.currency ? { currency: phase.currency } : {}),
     items: [...items],
-    ...(metadata ? { metadata: retireMarketingMetadata(metadata) } : {}),
+    ...(metadata ? { metadata: stripAttributionMetadata(metadata) } : {}),
     proration_behavior: phase.proration_behavior ?? "none",
     ...(discounts.length > 0 ? { discounts } : {}),
   };
+}
+
+function findCurrentSchedulePhaseIndex(
+  schedule: Pick<StripeSubscriptionSchedule, "current_phase" | "phases">,
+): number {
+  const currentPhase = schedule.current_phase;
+  if (!currentPhase) {
+    return -1;
+  }
+  return schedule.phases.findIndex((phase) => {
+    return (
+      phase.start_date === currentPhase.start_date &&
+      phase.end_date === currentPhase.end_date
+    );
+  });
+}
+
+function hasAddInvoiceItems(phases: readonly StripeSchedulePhase[]): boolean {
+  return phases.some((phase) => {
+    return (phase.add_invoice_items?.length ?? 0) > 0;
+  });
 }
 
 export function subscriptionSchedulePhasesEndingAt(
   schedule: Pick<StripeSubscriptionSchedule, "current_phase" | "phases">,
   endDate: number,
 ): readonly StripeSchedulePhaseParam[] {
-  const currentPhase = schedule.current_phase;
-  if (!currentPhase) {
+  if (!schedule.current_phase) {
     throw new Error("Stripe subscription schedule has no current phase");
   }
-  const currentPhaseIndex = schedule.phases.findIndex((phase) => {
-    return (
-      phase.start_date === currentPhase.start_date &&
-      phase.end_date === currentPhase.end_date
-    );
-  });
+  const currentPhaseIndex = findCurrentSchedulePhaseIndex(schedule);
   if (currentPhaseIndex === -1) {
     throw new Error("Stripe subscription schedule lost its current phase");
   }
@@ -135,9 +150,7 @@ export function subscriptionSchedulePhasesEndingAt(
   if (
     !finalPhase ||
     endDate > finalPhase.end_date ||
-    phases.some((phase) => {
-      return (phase.add_invoice_items?.length ?? 0) > 0;
-    })
+    hasAddInvoiceItems(phases)
   ) {
     throw new Error("Stripe subscription schedule cannot end at this date");
   }
@@ -181,16 +194,10 @@ export function subscriptionSchedulePhasesReplacingPriceAt(
     readonly targetQuantity: number;
   },
 ): readonly StripeSchedulePhaseParam[] {
-  const currentPhase = schedule.current_phase;
-  if (!currentPhase) {
+  if (!schedule.current_phase) {
     throw new Error("Stripe subscription schedule has no current phase");
   }
-  const currentPhaseIndex = schedule.phases.findIndex((phase) => {
-    return (
-      phase.start_date === currentPhase.start_date &&
-      phase.end_date === currentPhase.end_date
-    );
-  });
+  const currentPhaseIndex = findCurrentSchedulePhaseIndex(schedule);
   const phases =
     currentPhaseIndex === -1 ? [] : schedule.phases.slice(currentPhaseIndex);
   const firstPhase = phases[0];
@@ -200,9 +207,7 @@ export function subscriptionSchedulePhasesReplacingPriceAt(
     !finalPhase ||
     args.effectiveAt <= firstPhase.start_date ||
     args.effectiveAt >= finalPhase.end_date ||
-    phases.some((phase) => {
-      return (phase.add_invoice_items?.length ?? 0) > 0;
-    })
+    hasAddInvoiceItems(phases)
   ) {
     throw new Error("Stripe subscription schedule cannot change Plan here");
   }
@@ -251,21 +256,23 @@ function schedulePhaseSettings(
   );
 }
 
-function normalizedScheduleItems(
-  items: StripeSchedulePhase["items"],
-): readonly { readonly price: string; readonly quantity: number }[] | null {
+function normalizePricedItems<
+  TItem,
+  TNormalized extends { readonly price: string },
+>(
+  items: readonly TItem[] | undefined,
+  normalize: (item: TItem) => TNormalized | null,
+): readonly TNormalized[] | null {
   if (!items) {
     return null;
   }
-  const normalized = items.flatMap((item) => {
-    const price = stripeRefId(item.price);
-    const quantity = item.quantity ?? 1;
-    return price && Number.isSafeInteger(quantity) && quantity > 0
-      ? [{ price, quantity }]
-      : [];
-  });
-  if (normalized.length !== items.length) {
-    return null;
+  const normalized: TNormalized[] = [];
+  for (const item of items) {
+    const entry = normalize(item);
+    if (!entry) {
+      return null;
+    }
+    normalized.push(entry);
   }
   return normalized.sort((left, right) => {
     return left.price.localeCompare(right.price);
@@ -274,81 +281,45 @@ function normalizedScheduleItems(
 
 function normalizedScheduleItemConfigurations(
   items: StripeSchedulePhase["items"],
-):
-  | readonly {
-      readonly price: string;
-      readonly quantity: number;
-      readonly settings: Readonly<Record<string, unknown>>;
-    }[]
-  | null {
-  if (!items) {
-    return null;
-  }
-  const normalized = items.flatMap((item) => {
+) {
+  return normalizePricedItems(items, (item) => {
     const price = stripeRefId(item.price);
     const quantity = item.quantity ?? 1;
     if (!price || !Number.isSafeInteger(quantity) || quantity <= 0) {
-      return [];
+      return null;
     }
-    return [
-      {
-        price,
-        quantity,
-        settings: Object.fromEntries(
-          Object.entries(item).filter(([key]) => {
-            return key !== "price" && key !== "quantity";
-          }),
-        ),
-      },
-    ];
-  });
-  if (normalized.length !== items.length) {
-    return null;
-  }
-  return normalized.sort((left, right) => {
-    return left.price.localeCompare(right.price);
+    return {
+      price,
+      quantity,
+      settings: Object.fromEntries(
+        Object.entries(item).filter(([key]) => {
+          return key !== "price" && key !== "quantity";
+        }),
+      ),
+    };
   });
 }
 
-function normalizedSubscriptionItems(
-  subscription: StripeSubscription,
-): readonly { readonly price: string; readonly quantity: number }[] | null {
-  const normalized = subscription.items.data.flatMap((item) => {
+function normalizedSubscriptionItems(subscription: StripeSubscription) {
+  return normalizePricedItems(subscription.items.data, (item) => {
     const quantity = item.quantity ?? 1;
     return Number.isSafeInteger(quantity) && quantity > 0
-      ? [{ price: item.price.id, quantity }]
-      : [];
-  });
-  if (normalized.length !== subscription.items.data.length) {
-    return null;
-  }
-  return normalized.sort((left, right) => {
-    return left.price.localeCompare(right.price);
+      ? { price: item.price.id, quantity }
+      : null;
   });
 }
 
-function normalizedScheduleDiscounts(
-  discounts: StripeSchedulePhase["discounts"],
+function normalizedDiscountIds<T>(
+  discounts: readonly T[] | null | undefined,
+  refOf: (discount: T) => StripeRef | undefined,
 ): readonly string[] | null {
-  const normalized = (discounts ?? []).flatMap((discount) => {
-    const id = stripeRefId(discount.discount);
-    return id ? [id] : [];
-  });
-  if (normalized.length !== (discounts?.length ?? 0)) {
-    return null;
-  }
-  return normalized.sort();
-}
-
-function normalizedSubscriptionDiscounts(
-  discounts: readonly StripeRef[] | undefined,
-): readonly string[] | null {
-  const normalized = (discounts ?? []).flatMap((discount) => {
-    const id = stripeRefId(discount);
-    return id ? [id] : [];
-  });
-  if (normalized.length !== (discounts?.length ?? 0)) {
-    return null;
+  const normalized: string[] = [];
+  for (const discount of discounts ?? []) {
+    const id = stripeRefId(refOf(discount));
+    if (!id) {
+      return null;
+    }
+    normalized.push(id);
   }
   return normalized.sort();
 }
@@ -361,35 +332,42 @@ export function subscriptionScheduleHasNoFutureChanges(
   subscription: StripeSubscription,
   schedule: StripeSubscriptionSchedule,
 ): boolean {
-  const currentPhaseRef = schedule.current_phase;
-  if (schedule.end_behavior !== "release" || !currentPhaseRef) {
-    return false;
-  }
-  const currentPhase = schedule.phases.find((phase) => {
-    return (
-      phase.start_date === currentPhaseRef.start_date &&
-      phase.end_date === currentPhaseRef.end_date
-    );
-  });
+  const currentPhaseIndex =
+    schedule.end_behavior === "release"
+      ? findCurrentSchedulePhaseIndex(schedule)
+      : -1;
+  const currentPhase =
+    currentPhaseIndex === -1 ? undefined : schedule.phases[currentPhaseIndex];
   if (!currentPhase) {
     return false;
   }
-  const currentItems = normalizedScheduleItems(currentPhase.items);
   const currentItemConfigurations = normalizedScheduleItemConfigurations(
     currentPhase.items,
   );
   const subscriptionItems = normalizedSubscriptionItems(subscription);
-  const currentDiscounts = normalizedScheduleDiscounts(currentPhase.discounts);
-  const subscriptionDiscounts = normalizedSubscriptionDiscounts(
+  const currentDiscounts = normalizedDiscountIds(
+    currentPhase.discounts,
+    (discount) => {
+      return discount.discount;
+    },
+  );
+  const subscriptionDiscounts = normalizedDiscountIds(
     subscription.discounts,
+    (discount) => {
+      return discount;
+    },
   );
   if (
-    !currentItems ||
     !currentItemConfigurations ||
     !subscriptionItems ||
     !currentDiscounts ||
     !subscriptionDiscounts ||
-    !isDeepStrictEqual(currentItems, subscriptionItems) ||
+    !isDeepStrictEqual(
+      currentItemConfigurations.map(({ price, quantity }) => {
+        return { price, quantity };
+      }),
+      subscriptionItems,
+    ) ||
     !isDeepStrictEqual(currentDiscounts, subscriptionDiscounts)
   ) {
     return false;
@@ -403,13 +381,14 @@ export function subscriptionScheduleHasNoFutureChanges(
       return (
         (phase.start_date === currentPhase.start_date ||
           (phase.add_invoice_items?.length ?? 0) === 0) &&
-        isDeepStrictEqual(normalizedScheduleItems(phase.items), currentItems) &&
         isDeepStrictEqual(
           normalizedScheduleItemConfigurations(phase.items),
           currentItemConfigurations,
         ) &&
         isDeepStrictEqual(
-          normalizedScheduleDiscounts(phase.discounts),
+          normalizedDiscountIds(phase.discounts, (discount) => {
+            return discount.discount;
+          }),
           currentDiscounts,
         ) &&
         isDeepStrictEqual(schedulePhaseSettings(phase), currentSettings)

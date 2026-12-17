@@ -78,22 +78,26 @@ export function signNodeTicket(
     readonly userId: string;
     readonly scope:
       | readonly NodeTunnelService[]
-      | readonly ["svc:vnc"]
+      | readonly ["svc:screen"]
       | readonly ["svc:terminal"]
-      | readonly ["svc:agent"];
+      | readonly ["svc:agent"]
+      | readonly [`tcp://127.0.0.1:${number}`];
     readonly ticketId?: string;
+    readonly service?: "control" | "network";
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
     readonly managedPort?: number;
     readonly delegation?: NodeTunnelPipeGrant;
+    /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
+    readonly endpointId?: string;
   },
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
   const key = getNodeTicketKey();
   const lifetime =
-    params.scope[0] === "svc:vnc" || params.scope[0] === "svc:terminal"
+    params.scope[0] === "svc:screen" || params.scope[0] === "svc:terminal"
       ? 15 * 60
       : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(
@@ -117,8 +121,21 @@ export function signNodeTicket(
       params.accessDeadline === undefined
         ? subject
         : `${subject}:${params.accessDeadline}`,
-    scope: params.scope,
+    scope: params.service ? ["svc:" + params.service] : params.scope,
+    ...(params.service
+      ? {
+          operations: [
+            ...params.scope.map((target) => {
+              return target.replace(/^svc:/, "");
+            }),
+            ...(params.service === "control" && params.ownerSession
+              ? ["terminal", "desktop"]
+              : []),
+          ],
+        }
+      : {}),
     ...(params.ownerSession ? { owner: true } : {}),
+    ...(params.endpointId ? { eid: params.endpointId } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

@@ -1,28 +1,46 @@
+import { answerNode } from "@okouai/core/node-tunnel/trickle";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelService,
+  NodeTunnelPipeGrant,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   workspaceFileSearchResponseSchema,
   type WorkspaceFileSearchResponse,
 } from "@okouai/api-contracts/validators/workspaces";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import {
+  type TunnelStage,
   RelayWakeTimeoutError,
-  openLoopbackTunnel,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
+import {
+  connectNodeTunnelV3,
+  type PureBrowserIrohDialer,
+} from "@okouai/core/node-tunnel/v3/client";
+import {
+  NodeTunnelError,
+  type NodeTunnelSession,
+} from "@okouai/core/node-tunnel/session";
+import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { command, computed, state } from "ccstate";
+import { captureNodeSession } from "../lib/posthog.ts";
 import { accept } from "../lib/accept.ts";
 import { monotonicNow, now } from "../lib/time.ts";
+import type {
+  InitClientArgs,
+  InitClientReturn,
+} from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
 import { detach, Reason, waitLoopUntil } from "./utils.ts";
 
-const LOCAL_CONNECT_TIMEOUT_MS = 150;
-const LOCAL_RETRY_AFTER_MS = 15_000;
+import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
+import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
+
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 // Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s.
 const RELAY_WAKE_WINDOWS_MS = [2500, 4000, 9500] as const;
@@ -42,12 +60,6 @@ interface ActiveTunnel {
   readonly nodeId: string;
   readonly ticket: string;
   readonly ticketExp: number;
-}
-
-interface TunnelHostEntry {
-  readonly tunnel: ActiveTunnel | null;
-  /** Loopback is skipped until this time after a failed local attempt. */
-  readonly localRetryAt: number;
 }
 
 type TunnelApiStatus = 400 | 403 | 404 | 409 | 503;
@@ -83,33 +95,27 @@ type ResolvedTunnel =
 const tunnelCache$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return state<ReadonlyMap<string, TunnelHostEntry>>(new Map());
+  return state<ReadonlyMap<string, ActiveTunnel>>(new Map());
 });
 
-export const invalidateNodeTunnels$ = command(
-  ({ get, set }, hostId?: string) => {
-    const cache$ = get(tunnelCache$);
-    const current = get(cache$);
-    if (!hostId) {
-      for (const entry of current.values()) {
-        entry.tunnel?.session.close("Remote Devices changed");
-      }
-      set(cache$, new Map());
-      return;
-    }
-    current.get(hostId)?.tunnel?.session.close("Remote Device changed");
-    const next = new Map(current);
-    next.delete(hostId);
-    set(cache$, next);
-  },
-);
+export const invalidateNodeTunnels$ = command(({ get, set }) => {
+  const cache$ = get(tunnelCache$);
+  for (const entry of get(cache$).values()) {
+    entry.session.close("Remote Devices changed");
+  }
+  set(cache$, new Map());
+});
 
 /** Closes every cached session when the app lifetime that owns them ends. */
 export const closeNodeTunnelsOnExit$ = command(
-  ({ set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
+    // Agent grant changes must not close an authenticated user's desktop.
+    // On root shutdown close only the sessions owned by this app lifetime.
+    const pool = get(controlPool$);
     signal.addEventListener(
       "abort",
       () => {
+        pool.close();
         set(invalidateNodeTunnels$);
       },
       { once: true },
@@ -122,11 +128,11 @@ const dropTunnel$ = command(
     session.close("Request failed");
     const cache$ = get(tunnelCache$);
     const entry = get(cache$).get(connectionId);
-    if (!entry || entry.tunnel?.session !== session) {
+    if (!entry || entry.session !== session) {
       return;
     }
     const next = new Map(get(cache$));
-    next.set(connectionId, { ...entry, tunnel: null });
+    next.delete(connectionId);
     set(cache$, next);
   },
 );
@@ -151,17 +157,17 @@ const evictClosedTunnel$ = command(
 
 /** Stores an entry; a session it replaces is closed rather than orphaned. */
 const storeTunnelEntry$ = command(
-  ({ get, set }, connectionId: string, entry: TunnelHostEntry) => {
+  ({ get, set }, connectionId: string, entry: ActiveTunnel) => {
     const cache$ = get(tunnelCache$);
-    const previous = get(cache$).get(connectionId)?.tunnel?.session;
-    const stored = entry.tunnel?.session;
+    const previous = get(cache$).get(connectionId)?.session;
+    const stored = entry.session;
     if (previous && previous !== stored) {
       previous.close("Replaced by a newer tunnel");
     }
     const next = new Map(get(cache$));
     next.set(connectionId, entry);
     set(cache$, next);
-    if (stored && stored !== previous) {
+    if (stored !== previous) {
       detach(
         set(evictClosedTunnel$, connectionId, stored, get(rootSignal$)),
         Reason.Daemon,
@@ -179,45 +185,42 @@ function apiFailure(status: TunnelApiStatus, body: unknown): ResolvedTunnel {
 
 export const openTunnel$ = command(
   async (
-    { get, set },
+    { get },
     connectionId: string,
-    ticket: { readonly nodeId: string; readonly ticket: string },
-    {
-      localPort,
-      services,
-    }: { localPort: number | null; services?: NodeTunnelService[] },
+    ticket: {
+      readonly nodeId: string;
+      readonly ticket: string;
+      readonly grant?: NodeTunnelPipeGrant;
+    },
+    options: {
+      readonly control?: boolean;
+      readonly services?: NodeTunnelService[];
+      readonly onStage?: (stage: TunnelStage) => void;
+    },
     signal: AbortSignal,
   ): Promise<{ readonly session: NodeTunnelSession } | ResolvedTunnel> => {
-    const entry = get(get(tunnelCache$)).get(connectionId);
-    let localRetryAt = entry?.localRetryAt ?? 0;
-    if (localPort !== null && now() >= localRetryAt) {
-      const [local] = await Promise.allSettled([
-        openLoopbackTunnel({
-          port: localPort,
-          ticket: ticket.ticket,
-          expectedNodeId: ticket.nodeId,
-          client: TUNNEL_CLIENT,
-          signal,
-          connectTimeoutMs: LOCAL_CONNECT_TIMEOUT_MS,
-        }),
-      ]);
-      signal.throwIfAborted();
-      if (local.status === "fulfilled") {
-        return { session: local.value };
-      }
-      localRetryAt = now() + LOCAL_RETRY_AFTER_MS;
-      set(storeTunnelEntry$, connectionId, {
-        tunnel: get(get(tunnelCache$)).get(connectionId)?.tunnel ?? null,
-        localRetryAt,
-      });
-    }
-
+    // Older APIs issue only the ticket. Every retry needs a fresh wake.
+    let firstGrant = ticket.grant;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
+        answerNode,
+        onStage: options.onStage,
         requestPipe: async () => {
+          if (firstGrant) {
+            const grant = firstGrant;
+            firstGrant = undefined;
+            return grant;
+          }
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              body: { connectionId, ...(services ? { services } : {}) },
+              query: {
+                service: options.control ? "control" : undefined,
+                rtcSocket:
+                  !options.control && globalThis.RTCPeerConnection
+                    ? "1"
+                    : undefined,
+              },
+              body: { connectionId, services: options.services },
               fetchOptions: { signal },
             }),
             [200, 400, 403, 404, 409, 503],
@@ -288,11 +291,7 @@ async function reauthOrDrop(
   return reauthed.status === "fulfilled";
 }
 
-/**
- * Returns a usable tunnel for one connection: a cached session (re-authenticated
- * before its ticket expires), a loopback session when this browser runs on the
- * node's machine, or a relay session through pipe-worker.
- */
+/** Reuse a live session when possible, renewing its ticket before expiry. */
 const resolveTunnel$ = command(
   async (
     { get, set },
@@ -301,7 +300,7 @@ const resolveTunnel$ = command(
     signal: AbortSignal,
   ): Promise<ResolvedTunnel> => {
     const entry = get(get(tunnelCache$)).get(connectionId);
-    const existing = allowReuse ? (entry?.tunnel ?? null) : null;
+    const existing = allowReuse ? entry : null;
     if (
       existing &&
       existing.ticketExp * 1000 - now() > TICKET_REFRESH_MARGIN_MS
@@ -339,28 +338,19 @@ const resolveTunnel$ = command(
           ticket: ticket.ticket,
           ticketExp: ticket.ticketExp,
         };
-        set(storeTunnelEntry$, connectionId, {
-          tunnel,
-          localRetryAt: entry?.localRetryAt ?? 0,
-        });
+        set(storeTunnelEntry$, connectionId, tunnel);
         return { kind: "tunnel", tunnel, reused: true };
       }
-    } else if (entry?.tunnel) {
-      set(dropTunnel$, connectionId, entry.tunnel.session);
+    } else if (entry) {
+      set(dropTunnel$, connectionId, entry.session);
     }
 
-    const opened = await set(
-      openTunnel$,
-      connectionId,
-      ticket,
-      { localPort: ticket.localPort },
-      signal,
-    );
+    const opened = await set(openTunnel$, connectionId, ticket, {}, signal);
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened;
     }
-    const raced = get(get(tunnelCache$)).get(connectionId)?.tunnel;
+    const raced = get(get(tunnelCache$)).get(connectionId);
     if (raced?.nodeId === ticket.nodeId) {
       // A concurrent request stored its tunnel first; share that one.
       opened.session.close("Superseded by a concurrent tunnel");
@@ -372,11 +362,236 @@ const resolveTunnel$ = command(
       ticket: ticket.ticket,
       ticketExp: ticket.ticketExp,
     };
-    set(storeTunnelEntry$, connectionId, {
-      tunnel,
-      localRetryAt: get(get(tunnelCache$)).get(connectionId)?.localRetryAt ?? 0,
-    });
+    set(storeTunnelEntry$, connectionId, tunnel);
     return { kind: "tunnel", tunnel, reused: false };
+  },
+);
+
+const controlPool$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  get(rootVersion$);
+  return createControlPool(now);
+});
+
+function controlServices(): NodeTunnelService[] {
+  return ["svc:meta", "svc:fs", "svc:resources"];
+}
+
+type ControlSessionEntry = {
+  session: NodeTunnelSession;
+  direct: boolean;
+  ticket: string;
+  ticketExp: number;
+};
+
+const defaultPureBrowserIrohDialer = createIrohWasmDialer();
+const pureBrowserIrohDialerState$ = state<{
+  readonly dial: PureBrowserIrohDialer;
+}>({
+  dial: defaultPureBrowserIrohDialer,
+});
+export const pureBrowserIrohDialer$ = computed((get) => {
+  return get(pureBrowserIrohDialerState$).dial;
+});
+
+/** Replaces the Path 2 pure-browser `iroh-wasm` dialer (used by tests). */
+export const setPureBrowserIrohDialer$ = command(
+  ({ set }, dialer: PureBrowserIrohDialer = defaultPureBrowserIrohDialer) => {
+    set(pureBrowserIrohDialerState$, { dial: dialer });
+  },
+);
+
+/**
+ * Establishes or renews a Tunnel v3 Control session.
+ *
+ * Strictly fail-closed (Red Line 2): once a host advertises Tunnel v3, any
+ * connectV3 API error or pure-browser iroh-wasm failure throws rather than
+ * falling back to Tunnel v2.
+ */
+async function acquireControlV3(params: {
+  readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
+  readonly connectionId: string;
+  readonly started: number;
+  readonly onStage: ((stage: TunnelStage) => void) | undefined;
+  readonly owner: AbortSignal;
+  readonly existing: ControlSessionEntry | undefined;
+  readonly pureBrowserDialer: PureBrowserIrohDialer;
+}): Promise<ControlSessionEntry> {
+  const {
+    api,
+    connectionId,
+    started,
+    onStage,
+    owner,
+    existing,
+    pureBrowserDialer,
+  } = params;
+  const v3Response = await accept(
+    api.connectV3({
+      body: {
+        connectionId,
+        services: controlServices(),
+      },
+      query: { service: "control" },
+      fetchOptions: { signal: owner },
+    }),
+    [200, 400, 403, 404, 409, 503],
+    owner,
+    { showErrorToast: false },
+  );
+  owner.throwIfAborted();
+  if (v3Response.status !== 200) {
+    throw new NodeTunnelError(
+      errorCode(v3Response.body) ?? "connect_v3_failed",
+      `Tunnel v3 connect refused (${v3Response.status})`,
+    );
+  }
+  if (existing) {
+    const { ticket, ticketExp, target } = v3Response.body;
+    const endpointMismatch =
+      existing.session.welcome.endpointId &&
+      existing.session.welcome.endpointId !== target.endpointId;
+    if (existing.session.welcome.nodeId !== target.nodeId || endpointMismatch) {
+      throw new Error("Control host changed");
+    }
+    await existing.session.reauth(ticket);
+    return { ...existing, ticket, ticketExp };
+  }
+  onStage?.("grant");
+  const connected = await connectNodeTunnelV3({
+    connect: v3Response.body,
+    client: TUNNEL_CLIENT,
+    signal: owner,
+    pureBrowserDialer,
+  });
+  if (
+    connected.session.welcome.services.length !== 1 ||
+    connected.session.welcome.services[0] !== "svc:control"
+  ) {
+    connected.session.close("Control negotiation failed");
+    throw new Error("Expected a Control session");
+  }
+  const direct = connected.session.welcome.transportPath === "direct";
+  captureNodeSession(
+    direct,
+    direct ? "grant" : "relay",
+    Math.round(monotonicNow() - started),
+  );
+  return {
+    session: connected.session,
+    direct,
+    ticket: v3Response.body.ticket,
+    ticketExp: v3Response.body.ticketExp,
+  };
+}
+
+export const acquireControl$ = command(
+  async (
+    { get, set },
+    connectionId: string,
+    onStage: ((stage: TunnelStage) => void) | undefined,
+    signal: AbortSignal,
+  ) => {
+    const started = monotonicNow();
+    const devices = await get(remoteDeviceDirectory$);
+    signal.throwIfAborted();
+    const targetDevice = devices.find((device) => {
+      return (
+        (device.serviceSessions || device.supportsTunnelV3) &&
+        device.connections.some((connection) => {
+          return connection.id === connectionId;
+        })
+      );
+    });
+    if (!targetDevice) {
+      return;
+    }
+    const supportsTunnelV3 = targetDevice.supportsTunnelV3 === true;
+    const services = controlServices();
+    const api = get(apiClient$)(nodeTunnelContract);
+    const pureBrowserDialer = get(pureBrowserIrohDialer$);
+
+    const lease = await get(controlPool$).acquire(
+      connectionId,
+      signal,
+      async (owner, existing) => {
+        if (supportsTunnelV3) {
+          return await acquireControlV3({
+            api,
+            connectionId,
+            started,
+            onStage,
+            owner,
+            existing,
+            pureBrowserDialer,
+          });
+        }
+        const issued = await accept(
+          api.createTicket({
+            body: { connectionId, services },
+            query: {
+              service: "control",
+              wake: existing ? undefined : "resources",
+              rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+            },
+            fetchOptions: { signal: owner },
+          }),
+          [200, 400, 403, 404, 409, 503],
+          owner,
+          { showErrorToast: false },
+        );
+        owner.throwIfAborted();
+        if (issued.status !== 200 || issued.body.service !== "control") {
+          throw new Error("Control ticket refused");
+        }
+        const { ticket, ticketExp, nodeId } = issued.body;
+        if (existing) {
+          if (existing.session.welcome.nodeId !== nodeId) {
+            throw new Error("Control host changed");
+          }
+          await existing.session.reauth(ticket);
+          return { ...existing, ticket, ticketExp };
+        }
+        let direct = true;
+        let lastStage: TunnelStage = "grant";
+        const opened = await set(
+          openTunnel$,
+          connectionId,
+          issued.body,
+          {
+            control: true,
+            services,
+            onStage(stage) {
+              if (stage === "relay") {
+                direct = false;
+              } else {
+                lastStage = stage;
+              }
+              onStage?.(stage);
+            },
+          },
+          owner,
+        );
+        if (!("session" in opened)) {
+          throw new Error("Control session failed");
+        }
+        if (
+          opened.session.welcome.services.length !== 1 ||
+          opened.session.welcome.services[0] !== "svc:control"
+        ) {
+          opened.session.close("Control negotiation failed");
+          throw new Error("Expected a Control session");
+        }
+        captureNodeSession(
+          direct,
+          lastStage,
+          Math.round(monotonicNow() - started),
+        );
+        return { session: opened.session, direct, ticket, ticketExp };
+      },
+    );
+    signal.throwIfAborted();
+    return lease;
   },
 );
 
@@ -388,6 +603,33 @@ const requestNodeFs$ = command(
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
+    const [control] = await Promise.allSettled([
+      set(acquireControl$, connectionId, undefined, signal),
+    ]);
+    signal.throwIfAborted();
+    if (control.status === "rejected") {
+      return { kind: "transport-error" };
+    }
+    if (control.value) {
+      const { session, ticket, release } = control.value;
+      const fetched = await fetchNodeJsonWithin(
+        session,
+        path,
+        ticket,
+        signal,
+      ).finally(release);
+      signal.throwIfAborted();
+      if (fetched === TIMED_OUT) {
+        return { kind: "timeout" };
+      }
+      if (fetched.status === "rejected") {
+        return { kind: "transport-error" };
+      }
+      const { status, body } = fetched.value;
+      return status === 200
+        ? { kind: "ok", value: body }
+        : { kind: "node-error", status, code: errorCode(body) };
+    }
     let allowReuse = true;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const resolved = await set(

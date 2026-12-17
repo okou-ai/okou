@@ -86,6 +86,87 @@ class ProductNamesTest(unittest.TestCase):
         self.write("api.ts", "atomGrant(); atomToken();")
         self.check(["api.ts: +1 atomToken"])
 
+    def test_persisted_values_move_once_and_cannot_grow(self):
+        services = "turbo/apps/api/src/signals/services/"
+        lib = "turbo/apps/api/src/lib/"
+        android_app = "android/app/src/main/"
+        android_connectors = "android/feature/connectors/src/main/"
+        moves = [
+            (
+                services + "marketing-invitation-observation.service.ts",
+                services + "invitation-observation.service.ts",
+                'const kind = "marketing-invitation-authority-observation";',
+                ["marketing-invitation-authority-observation"],
+            ),
+            (
+                services + "marketing-reward-event-publication.ts",
+                services + "legacy-task-job-kinds.ts",
+                'export const LEGACY_TASK_EVENT_JOB_KIND = "marketing-reward-source-event";',
+                ["marketing-reward-source-event"],
+            ),
+            (
+                lib + "marketing-metadata.ts",
+                lib + "attribution-metadata.ts",
+                '        !key.startsWith("marketing_privacy_") &&',
+                ["marketing_privacy_"],
+            ),
+            (
+                android_app + "kotlin/ai/okou/android/connectors/ConnectorsPage.kt",
+                android_connectors + "kotlin/ai/okou/android/connectors/ConnectorsPage.kt",
+                '            "marketing-content-growth" -> R.string.connector_category_marketing',
+                ["marketing-content-growth", "R.string.connector_category_marketing"],
+            ),
+            (
+                android_app + "res/values/connectors.xml",
+                android_connectors + "res/values/connectors.xml",
+                '    <string name="connector_category_marketing">Marketing</string>',
+                ["connector_category_marketing", "Marketing"],
+            ),
+            (
+                android_app + "res/values-b+zh+Hans/connectors.xml",
+                android_connectors + "res/values-b+zh+Hans/connectors.xml",
+                '    <string name="connector_category_marketing">营销</string>',
+                ["connector_category_marketing"],
+            ),
+        ]
+        for source, _, line, _ in moves:
+            self.write(source, line)
+        self.commit()
+        for source, target, line, _ in moves:
+            (self.root / source).unlink()
+            self.write(target, line)
+        self.check([])
+        for _, target, _, _ in moves:
+            self.write(target, "")
+        self.check([])
+        for _, target, line, _ in moves:
+            self.write(target, line)
+        self.check([
+            f"{target}: +1 {token}"
+            for _, target, _, tokens in moves
+            for token in tokens
+        ])
+
+    def test_persisted_move_rejects_copies_duplicates_and_changed_values(self):
+        lib = "turbo/apps/api/src/lib/"
+        source = lib + "marketing-metadata.ts"
+        target = lib + "attribution-metadata.ts"
+        line = '        !key.startsWith("marketing_privacy_") &&'
+        self.write(source, line)
+        self.commit()
+        self.write(target, line)
+        self.check([target + ": +1 marketing_privacy_"])
+        (self.root / target).unlink()
+        self.commit()
+        (self.root / source).unlink()
+        self.write(target, line + "\n" + line + '\n"marketing_new"')
+        self.write("other.ts", line)
+        self.check([
+            target + ": +1 marketing_privacy_",
+            target + ": +1 marketing_new",
+            "other.ts: +1 marketing_privacy_",
+        ])
+
     def test_neutral_names_documentation_and_standard_spellings(self):
         self.write(
             "util.ts",

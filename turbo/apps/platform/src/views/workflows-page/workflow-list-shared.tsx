@@ -218,6 +218,33 @@ function ConnectorPopoverList({
           : null;
         const actionRequired = isActionRequiredEntry(entry);
         const title = workflowTitle(entry.workflow);
+        const itemContent = (
+          <>
+            <span
+              className={cn(
+                connectorPillClassName({}),
+                actionRequired &&
+                  "border-amber-300/80 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400",
+              )}
+            >
+              <ConnectorPillMarker dotClassName={automationDotClass(entry)} />
+              {actionRequired
+                ? i18n.t(($) => {
+                    return $.workflows.list.actionRequired;
+                  })
+                : automationTypeLabel(entry.automation)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {ruleLabel}
+            </span>
+            {actionRequired ? (
+              <AlertTriangle
+                size={13}
+                className="shrink-0 text-amber-600 dark:text-amber-400"
+              />
+            ) : null}
+          </>
+        );
         return (
           <div
             key={entry.automation.id}
@@ -240,39 +267,10 @@ function ConnectorPopoverList({
                 )}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <span
-                  className={cn(
-                    connectorPillClassName({}),
-                    "border-amber-300/80 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400",
-                  )}
-                >
-                  <ConnectorPillMarker
-                    dotClassName={automationDotClass(entry)}
-                  />
-                  {i18n.t(($) => {
-                    return $.workflows.list.actionRequired;
-                  })}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {ruleLabel}
-                </span>
-                <AlertTriangle
-                  size={13}
-                  className="shrink-0 text-amber-600 dark:text-amber-400"
-                />
+                {itemContent}
               </Link>
             ) : (
-              <>
-                <span className={connectorPillClassName({})}>
-                  <ConnectorPillMarker
-                    dotClassName={automationDotClass(entry)}
-                  />
-                  {automationTypeLabel(entry.automation)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {ruleLabel}
-                </span>
-              </>
+              itemContent
             )}
             <WorkflowAutomationEnabledSwitch
               automation={entry.automation}
@@ -306,6 +304,11 @@ export function ConnectorCell({
   const [lead] = entries;
   const actionRequiredEntry = entries.find(isActionRequiredEntry);
   const remaining = entries.length - 2;
+  const dotClassName = actionRequiredEntry
+    ? "bg-amber-500"
+    : lead
+      ? automationDotClass(lead)
+      : null;
   return (
     <Popover>
       <TooltipProvider delay={200}>
@@ -322,12 +325,8 @@ export function ConnectorCell({
                         "border-amber-300/80 bg-amber-50 text-amber-700 hover:border-amber-400 hover:bg-amber-100 hover:text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-400 dark:hover:bg-amber-950/50",
                     )}
                   >
-                    {actionRequiredEntry ? (
-                      <ConnectorPillMarker dotClassName="bg-amber-500" />
-                    ) : lead ? (
-                      <ConnectorPillMarker
-                        dotClassName={automationDotClass(lead)}
-                      />
+                    {dotClassName ? (
+                      <ConnectorPillMarker dotClassName={dotClassName} />
                     ) : null}
                     <span className="truncate">
                       {actionRequiredEntry

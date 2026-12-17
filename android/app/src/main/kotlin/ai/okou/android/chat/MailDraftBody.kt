@@ -1,10 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPreparationSkeleton
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.style.BulletSpan
@@ -15,9 +19,19 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,12 +41,21 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -40,28 +63,32 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.text.HtmlCompat
 import androidx.core.text.parseAsHtml
+import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okio.Buffer
@@ -301,6 +328,8 @@ internal fun MailDraftBody(
     model: MailDraftModel,
     id: String,
     draft: MailDraft,
+    effectiveStatus: MailDraftStatus? = draft.status,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     openLink: (String) -> Unit,
 ) =
     key(model, id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
@@ -339,7 +368,7 @@ internal fun MailDraftBody(
                         ?: remember { UUID.randomUUID().toString() }
             }
         CompositionLocalProvider(LocalUriHandler provides uriHandler) {
-            SelectionContainer {
+            val bodyContent: @Composable () -> Unit = {
                 Column {
                     val style = MaterialTheme.typography.bodyMedium
                     var start = 0
@@ -355,6 +384,40 @@ internal fun MailDraftBody(
                         Text(body.text.subSequence(start, body.text.length), style = style)
                 }
             }
+            val canQuote = onQuoteSelection != null && effectiveStatus != MailDraftStatus.DELETED
+            val selectionState = remember(id) { SelectionState() }
+            val quoteLabel =
+                if (canQuote) stringResource(R.string.conversation_selection_quote) else null
+            val mailSource =
+                if (canQuote) {
+                    remember(id, effectiveStatus, draft.gmailMessageId) {
+                        val status =
+                            if (effectiveStatus == MailDraftStatus.SENT)
+                                ComposerFeedbackMailStatus.SENT
+                            else ComposerFeedbackMailStatus.DRAFT
+                        ComposerFeedbackSource.Mail(
+                            id = id,
+                            status = status,
+                            sentId =
+                                draft.gmailMessageId?.takeIf {
+                                    status == ComposerFeedbackMailStatus.SENT && it.isNotEmpty()
+                                },
+                        )
+                    }
+                } else null
+            SelectionContainer(
+                state = selectionState,
+                modifier =
+                    if (canQuote && quoteLabel != null && mailSource != null) {
+                        Modifier.conversationSelectionContextMenu(
+                            selectionState = selectionState,
+                            quoteLabel = quoteLabel,
+                            source = mailSource,
+                            onQuote = onQuoteSelection,
+                        )
+                    } else Modifier,
+                content = bodyContent,
+            )
         }
     }
 
@@ -369,11 +432,32 @@ private fun MailInlineImage(
 ) {
     val label = image.alt.ifBlank { stringResource(R.string.mail_review_inline_image) }
     val context = LocalContext.current
+    val cacheKey = "mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}"
+    val allowNetwork = rememberDestinationActivated(model, cacheKey)
+    if (!allowNetwork) {
+        val cached =
+            remember(context, cacheKey) {
+                (context.imageLoader.memoryCache?.get(MemoryCache.Key(cacheKey))?.image
+                        as? BitmapImage)
+                    ?.bitmap
+            }
+        if (cached != null) {
+            Image(
+                cached.asImageBitmap(),
+                label,
+                Modifier.heightIn(max = 280.dp),
+                contentScale = ContentScale.Inside,
+            )
+        } else {
+            Spacer(Modifier.fillMaxWidth().height(MailInlineImagePlaceholderHeight))
+        }
+        return
+    }
     val request =
-        remember(context, model, id, revision, image.partId) {
+        remember(context, model, id, revision, image.partId, cacheKey) {
             ImageRequest.Builder(context)
                 .data(MailInlinePart(id, image.partId))
-                .memoryCacheKey("mail/${model.inlineImageCacheScope}/$id/$revision/${image.partId}")
+                .memoryCacheKey(cacheKey)
                 .fetcherFactory<MailInlinePart> { part, options, _ ->
                     Fetcher {
                         val contents =
@@ -395,21 +479,62 @@ private fun MailInlineImage(
         label,
         Modifier.heightIn(max = 280.dp),
         contentScale = ContentScale.Inside,
-        loading = { Text(stringResource(R.string.inline_image_loading)) },
-        error = { Text(stringResource(R.string.inline_image_unavailable)) },
+        loading = { MailInlineImageLoading(cacheKey) },
+        error = { MailInlineImageUnavailable() },
     )
 }
 
-private sealed interface MailPartFile {
-    data object Loading : MailPartFile
+private val MailInlineImagePlaceholderHeight = 160.dp
 
-    data object Failed : MailPartFile
+@Composable
+private fun MailInlineImageLoading(cacheKey: String) {
+    val visible = rememberPreparationSkeleton(preparing = true, preparationScope = cacheKey)
+    val interactive = LocalDestinationInteractive.current
+    if (!visible) {
+        Spacer(Modifier.fillMaxWidth().height(MailInlineImagePlaceholderHeight))
+        return
+    }
+    val loadingLabel = stringResource(R.string.inline_image_loading)
+    OkouSkeletonBlock(
+        Modifier.fillMaxWidth()
+            .height(MailInlineImagePlaceholderHeight)
+            .semantics {
+                contentDescription = loadingLabel
+                if (interactive) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("mail_inline_image_loading"),
+    )
+}
 
-    data class Ready(val file: File) : MailPartFile
+@Composable
+private fun MailInlineImageUnavailable() {
+    val interactive = LocalDestinationInteractive.current
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .heightIn(min = MailInlineImagePlaceholderHeight)
+            .testTag("mail_inline_image_unavailable")
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(R.string.inline_image_unavailable),
+            modifier =
+                if (interactive) {
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                } else Modifier,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 internal fun MailDraftAttachment.resolvedContentType(): String =
-    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+    resolveAttachmentContentType(contentType, filename)
 
 @Composable
 internal fun MailPartPreview(
@@ -417,54 +542,73 @@ internal fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     close: () -> Unit,
+    revision: String? = null,
 ) {
     val context = LocalContext.current
+    val resumed by rememberUpdatedState(rememberDestinationResumed())
     val tooLarge = part.size > MaxChatAttachmentBytes
+    val resolvedType = part.resolvedContentType()
+    val size = part.size.takeIf { it >= 0L }
+    val previewKind =
+        if (tooLarge || part.partId == null) null
+        else localFilePreviewKind(resolvedType, part.filename, size)
     val preview by
-        produceState<MailPartFile>(MailPartFile.Loading, model, id, part) {
-            if (tooLarge || part.partId == null) {
-                value = MailPartFile.Failed
-                return@produceState
-            }
-            var file: File? = null
-            try {
-                val target =
-                    withContext(Dispatchers.IO) {
-                        createMailPreviewFile(context.cacheDir).also { file = it }
-                    }
-                model.downloadPart(id, part.partId, target, MaxChatAttachmentBytes)
-                value = MailPartFile.Ready(target)
-                awaitCancellation()
-            } catch (_: ApiFailure) {
-                value = MailPartFile.Failed
-            } catch (_: IOException) {
-                value = MailPartFile.Failed
-            } finally {
-                withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+        key(model, id, part, revision) {
+            produceState<LocalFileState>(
+                if (tooLarge || part.partId == null) LocalFileState.Unavailable
+                else LocalFileState.Loading,
+            ) {
+                val partId = part.partId
+                if (tooLarge || partId == null) {
+                    value = LocalFileState.Unavailable
+                    return@produceState
+                }
+                snapshotFlow { resumed }.first { it }
+                var file: File? = null
+                try {
+                    val target =
+                        withContext(Dispatchers.IO) {
+                            createMailPreviewFile(context.cacheDir).also { file = it }
+                        }
+                    model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
+                    value = LocalFileState.Ready(target)
+                    awaitCancellation()
+                } catch (_: ApiFailure) {
+                    value = LocalFileState.Unavailable
+                } catch (_: IOException) {
+                    value = LocalFileState.Unavailable
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
+                }
             }
         }
-    val file = (preview as? MailPartFile.Ready)?.file
-    if (file != null) {
+    if (previewKind != null) {
+        ModalLocalFileViewerDialog(onBack = close) {
+            LocalFileViewer(
+                item =
+                    LocalFilePreviewItem(
+                        accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                        kind = previewKind,
+                        filename = part.filename,
+                        contentType = resolvedType,
+                        size = size,
+                        file = preview,
+                    ),
+                wide = false,
+                handleSystemBack = false,
+                onBack = close,
+                scopeTitle = stringResource(R.string.chat_attachments),
+            )
+        }
+    } else {
         ChatAttachmentFilePreview(
-            part.filename,
-            part.resolvedContentType(),
-            part.size,
-            file,
-            cached = true,
+            filename = part.filename,
+            contentType = resolvedType,
+            size = size,
+            file = preview,
+            tooLarge = tooLarge,
+            loadingKey = part.partId ?: id,
             close = close,
         )
-    } else {
-        SettingsSheet(
-            title = part.filename,
-            onDismiss = close,
-            fullScreenInShortWindow = true,
-        ) {
-            when {
-                tooLarge -> Text(stringResource(R.string.chat_attachment_too_large))
-                preview == MailPartFile.Failed ->
-                    Text(stringResource(R.string.chat_attachment_preview_unavailable))
-                else -> ConversationActionSkeleton(part.partId ?: id, "mail-part-skeleton")
-            }
-        }
     }
 }

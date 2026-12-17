@@ -2,18 +2,22 @@ package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -25,17 +29,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -47,8 +52,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,6 +63,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -69,16 +75,16 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.coerceIn
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -136,7 +142,7 @@ internal class ConversationCodeReading(
 }
 
 internal data class ConversationCodeActions(
-    val open: (ConversationCodeTarget, previewOffsetPx: Int) -> Unit,
+    val open: ((ConversationCodeTarget, previewOffsetPx: Int) -> Unit)?,
     val returning: ConversationCodeVisit?,
     val restored: (ConversationCodeVisit) -> Unit,
     val feedback: (CopyFeedbackNotice) -> Unit,
@@ -154,22 +160,31 @@ internal data class ConversationCodeBody(
 @Composable
 internal fun ConversationCodeCard(
     source: ConversationCodeSource,
-    reader: ConversationCodeActions,
-    target: ConversationCodeTarget,
+    body: ConversationCodeBody?,
+    path: String,
     modifier: Modifier = Modifier,
     artifacts: ChatArtifactActions? = null,
 ) {
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
+    val reader = body?.reader
+    val target = body?.let { ConversationCodeTarget(it.messageId, it.index, path) }
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
     val language =
         source.language?.let(::codeLanguageName)
             ?: stringResource(R.string.conversation_code_generic)
-    val copy = copyConversationCode(source.text, reader.feedback)
+    val copy: (() -> Unit)? = reader?.let {
+        val action = copyConversationCode(source.text, it.feedback)
+        ({ if (latestInteractive) action() })
+    }
     val focus = remember { FocusRequester() }
     val horizontal = rememberScrollState()
-    val returning = reader.returning?.takeIf { it.target == target }
-    val long = source.lineCount > ConversationCodePreviewLines
-    val renderer = reader.mermaid.takeIf { source.isMermaid && source.closed }
+    val openFullCode = reader?.open
+    val returning = reader?.returning?.takeIf { interactive && it.target == target }
+    val expandable = source.lineCount > ConversationCodePreviewLines && openFullCode != null
+    val closedDiagram = source.isMermaid && source.closed
+    val renderer = reader?.mermaid.takeIf { closedDiagram }
     val request = renderer?.let {
         MermaidRenderRequest(
             source.text,
@@ -181,40 +196,43 @@ internal fun ConversationCodeCard(
             colors.onSecondaryContainer.toArgb(),
         )
     }
-    var sourceExpansion by remember { mutableStateOf<Boolean?>(null) }
-    val sourceExpanded = sourceExpansion == true
+    val sourceExpansion = if (source.isMermaid) rememberMermaidSourceExpansion() else null
+    val sourceExpanded = sourceExpansion?.value == true
     var result by
         remember(renderer, request) {
             val cached = request?.let { renderer.cached(it) }
             // Keep a scrolled source in place until the effect can publish it with the chart.
             mutableStateOf(
                 cached?.takeUnless {
-                    it.bitmap != null && sourceExpansion == null && horizontal.value != 0
+                    it.bitmap != null && sourceExpansion?.value == null && horizontal.value != 0
                 },
             )
         }
     val diagram = result?.bitmap
     var animateSource by remember(request) { mutableStateOf(false) }
-    val beforeResize by rememberUpdatedState(reader.beforeDiagramResize)
+    val beforeResize by rememberUpdatedState(reader?.beforeDiagramResize)
     val diagramRestore = artifacts?.takeIf {
-        source.isMermaid &&
+        interactive &&
+            source.isMermaid &&
+            target != null &&
             it.restoreKey == mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
     }
     if (renderer != null && request != null) {
-        LaunchedEffect(renderer, request) {
-            if (result != null) return@LaunchedEffect
+        LaunchedWhenInteractive(renderer, request) {
+            if (result != null) return@LaunchedWhenInteractive
             val rendered = renderer.cached(request) ?: renderer.render(request)
-            if (sourceExpansion == null && horizontal.value != 0) sourceExpansion = true
-            beforeResize()
+            if (sourceExpansion?.value == null && horizontal.value != 0)
+                sourceExpansion?.value = true
+            beforeResize?.invoke()
             result = rendered
         }
     }
     if (diagramRestore != null && result != null && diagram == null) {
-        LaunchedEffect(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
+        LaunchedWhenInteractive(diagramRestore.restoreKey) { diagramRestore.restoreReply() }
     }
-    LaunchedEffect(returning, long) {
-        if (returning != null && long) {
-            if (source.isMermaid) sourceExpansion = true
+    LaunchedWhenInteractive(returning, expandable) {
+        if (reader != null && returning != null && expandable) {
+            sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
             if (focus.requestFocus()) reader.restored(returning)
         }
@@ -227,13 +245,13 @@ internal fun ConversationCodeCard(
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
-            ConversationBlockHeader(language, R.string.conversation_code_copy, copy)
+            ConversationBlockHeader(language, UiR.string.conversation_code_copy, copy)
             if (diagram != null) {
                 ConversationMermaidPreview(
                     diagram,
                     checkNotNull(renderer),
                     checkNotNull(request),
-                    target,
+                    checkNotNull(target),
                     artifacts,
                 )
                 val label =
@@ -248,28 +266,31 @@ internal fun ConversationCodeCard(
                 ) {
                     TextButton(
                         onClick = {
-                            beforeResize()
+                            if (!latestInteractive) return@TextButton
+                            beforeResize?.invoke()
                             animateSource = true
-                            sourceExpansion = !sourceExpanded
+                            sourceExpansion?.value = !sourceExpanded
                         },
                         modifier =
-                            Modifier.updateFocusOutline(
-                                CircleShape,
-                                colors.onSurface,
-                                keyboardOnly = true,
-                            ),
+                            Modifier.focusProperties { canFocus = interactive }
+                                .updateFocusOutline(
+                                    CircleShape,
+                                    colors.onSurface,
+                                    keyboardOnly = true,
+                                ),
                     ) {
                         Text(stringResource(label))
                     }
                 }
             }
-            val retainSource = { if (source.isMermaid && diagram == null) sourceExpansion = true }
+            val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
-                if (source.isMermaid)
-                    Modifier.animateContentSize(
-                        animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
-                    )
-                else Modifier,
+                // Start measuring the animation with the diagram's source padding. Even
+                // snap() otherwise reuses the unpadded loading height for one frame.
+                Modifier.okouAnimateContentSize(
+                    enabled = diagram != null,
+                    animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
+                ),
             ) {
                 if (result != null && diagram == null) {
                     Text(
@@ -283,7 +304,7 @@ internal fun ConversationCodeCard(
                 }
                 if (diagram == null || sourceExpanded || returning != null) {
                     CodeText(
-                        source.preview,
+                        if (openFullCode == null) source.text else source.preview,
                         source.language,
                         background,
                         Modifier.fillMaxWidth()
@@ -293,13 +314,19 @@ internal fun ConversationCodeCard(
                                 end = 12.dp,
                                 bottom = 12.dp,
                             )
-                            .horizontalScroll(horizontal),
+                            .pagerAwareHorizontalScroll(horizontal),
+                        enabled = interactive,
                         onFocus = retainSource,
                     )
-                    if (long) {
+                    if (
+                        openFullCode != null &&
+                            source.lineCount > ConversationCodePreviewLines &&
+                            target != null
+                    ) {
                         CodePreviewFooter(source.lineCount, focus, retainSource) {
-                            if (source.isMermaid) sourceExpansion = true
-                            reader.open(target, horizontal.value)
+                            if (!latestInteractive) return@CodePreviewFooter
+                            sourceExpansion?.value = true
+                            openFullCode(target, horizontal.value)
                         }
                     }
                 }
@@ -341,10 +368,12 @@ private fun CodePreviewFooter(
         val label: @Composable () -> Unit = {
             Text(count, style = type.bodySmall, color = colors.onSurfaceVariant)
         }
+        val interactive = LocalDestinationInteractive.current
         val button: @Composable () -> Unit = {
             TextButton(
                 open,
                 Modifier.focusRequester(focus)
+                    .focusProperties { canFocus = interactive }
                     .onFocusChanged { if (it.isFocused) onFocus() }
                     .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
             ) {
@@ -369,17 +398,37 @@ private fun CodePreviewFooter(
     }
 }
 
+private fun ConversationCodeVisit.stateKey(): String =
+    "$threadId\u0000${target.messageId}\u0000${target.bodyIndex}\u0000${target.path}"
+
 @Composable
 internal fun rememberConversationFullCode(
+    activeVisit: ConversationCodeVisit?,
     back: () -> Unit,
     expand: () -> Unit,
 ): @Composable
 (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit {
     val onBack = rememberUpdatedState(back)
     val onExpand = rememberUpdatedState(expand)
+    val activeKey = activeVisit?.stateKey()
+    val activeState =
+        if (activeKey != null) {
+            key(activeKey) { rememberFullCodePageState() }
+        } else {
+            null
+        }
+    val latestActiveKey = rememberUpdatedState(activeKey)
+    val latestActiveState = rememberUpdatedState(activeState)
     return remember {
-        movableContentOf { history, presentation, visit, wide ->
+        { history, presentation, visit, wide ->
             key(visit.threadId, visit.target) {
+                val matchesActive = visit.stateKey() == latestActiveKey.value
+                val liveState = latestActiveState.value.takeIf { matchesActive }
+                val state =
+                    retainLivePageContent(
+                        active = LocalDestinationInteractive.current && liveState != null,
+                        content = liveState,
+                    )
                 ConversationFullCode(
                     history,
                     presentation,
@@ -387,6 +436,7 @@ internal fun rememberConversationFullCode(
                     wide,
                     back = { onBack.value() },
                     expand = { onExpand.value() },
+                    state = state,
                 )
             }
         }
@@ -401,23 +451,20 @@ private fun ConversationFullCode(
     wide: Boolean,
     back: () -> Unit,
     expand: () -> Unit,
+    state: FullCodePageState?,
 ) {
-    val historyState by history.uiState.collectAsStateWithLifecycle()
-    val availableHistory = historyState.takeIf { it.thread?.id == visit.threadId }
+    val historyState by
+        remember(history, visit.threadId) { history.observe(visit.threadId) }
+            .collectAsStateWithLifecycle()
+    val availableHistory = historyState.takeIf {
+        it.thread?.id == visit.threadId || it.phase == HistoryPhase.Missing
+    }
     val messages =
         if (presentation != null) presentation.messages
         else {
             val output by history.output.state.collectAsStateWithLifecycle()
-            remember(availableHistory?.transcript, output, visit.threadId) {
-                conversationContent(
-                        availableHistory?.transcript,
-                        output,
-                        visit.threadId,
-                        emptyList(),
-                        emptySet(),
-                    )
-                    .messages
-            }
+            rememberConversationContent(availableHistory?.transcript, output, visit.threadId)
+                .messages
         }
     val target = visit.target
     val missing = availableHistory?.phase == HistoryPhase.Missing
@@ -439,22 +486,60 @@ private fun ConversationFullCode(
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
     LaunchedWhenInteractive(retire) { if (retire) back() }
+    val visibleCode = code.takeUnless { missing }
     FullCodePage(
-        code.takeUnless { missing },
+        visibleCode,
         wide,
         visit.expanded,
         back,
         expand,
+        state = state ?: rememberFullCodePageState(visibleCode),
     )
 }
 
+internal class FullCodePageState(
+    val vertical: ScrollState,
+    val horizontal: ScrollState,
+    initialField: TextFieldState? = null,
+) {
+    private var activeField: TextFieldState? = initialField
+    private var previous: TextRange? = null
+
+    fun fieldFor(initialText: String): TextFieldState =
+        activeField ?: TextFieldState(initialText, TextRange.Zero).also { activeField = it }
+
+    fun beforeMove() {
+        previous = activeField?.selection?.takeUnless { it.collapsed }
+    }
+
+    fun afterMove() {
+        // Detaching the old focus node can clear selection during a pane or window move.
+        val field = activeField ?: return
+        previous?.let { field.edit { selection = it.coerceIn(0, length) } }
+        previous = null
+    }
+}
+
 @Composable
-private fun FullCodePage(
+internal fun rememberFullCodePageState(
+    source: ConversationCodeSource? = null,
+): FullCodePageState {
+    val vertical = rememberScrollState()
+    val horizontal = rememberScrollState()
+    return remember(vertical, horizontal) {
+        val initialField = source?.let { TextFieldState(codeDisplayText(it.text), TextRange.Zero) }
+        FullCodePageState(vertical, horizontal, initialField)
+    }
+}
+
+@Composable
+internal fun FullCodePage(
     source: ConversationCodeSource?,
     wide: Boolean,
     expanded: Boolean,
     back: () -> Unit,
     expand: () -> Unit,
+    state: FullCodePageState = rememberFullCodePageState(source),
 ) {
     val colors = MaterialTheme.colorScheme
     val feedback = remember { SnackbarHostState() }
@@ -471,8 +556,6 @@ private fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    val selection = remember { mutableStateOf(TextRange.Zero) }
-    var selectionBeforeToggle by remember { mutableStateOf<TextRange?>(null) }
     LaunchedWhenInteractive(backFocus) {
         if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
@@ -482,11 +565,7 @@ private fun FullCodePage(
             backFocus.requestFocus()
         }
     }
-    LaunchedEffect(expanded) {
-        // Moving the reader can clear the text field's selection when its focus node detaches.
-        selectionBeforeToggle?.let { selection.value = it }
-        selectionBeforeToggle = null
-    }
+    LaunchedEffect(expanded) { state.afterMove() }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
             WorkspaceDetailTopBar(
@@ -501,20 +580,20 @@ private fun FullCodePage(
                 actions = {
                     if (wide) {
                         CodeIconButton(
-                            if (expanded) R.drawable.ic_fullscreen_exit
-                            else R.drawable.ic_fullscreen,
+                            if (expanded) MediaR.drawable.ic_fullscreen_exit
+                            else MediaR.drawable.ic_fullscreen,
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
                             {
-                                selectionBeforeToggle = selection.value.takeUnless { it.collapsed }
+                                state.beforeMove()
                                 expand()
                             },
                             Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
                         )
                     }
                     CodeIconButton(
-                        R.drawable.ic_content_copy,
-                        R.string.conversation_code_copy,
+                        UiR.drawable.okou_ic_content_copy,
+                        UiR.string.conversation_code_copy,
                         copy,
                         Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
                         enabled = source != null,
@@ -522,24 +601,25 @@ private fun FullCodePage(
                 },
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val vertical = rememberScrollState()
-                val horizontal = rememberScrollState()
                 if (source != null) {
                     Box(
-                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(vertical),
+                        Modifier.fillMaxSize().verticalScroll(state.vertical),
                     ) {
+                        val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
-                            Modifier.fillMaxWidth().horizontalScroll(horizontal),
-                            vertical,
-                            selection = selection,
+                            Modifier.fillMaxWidth()
+                                .horizontalScroll(state.horizontal)
+                                .padding(16.dp),
+                            state.vertical,
+                            retainedField = state.fieldFor(display),
                             onFocus = { expansionFocused = false },
                         )
                     }
                 } else {
-                    OkouCircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
+                    FullCodeLoadingSkeleton()
                 }
                 WorkspaceFeedbackHost(
                     feedback,
@@ -551,52 +631,85 @@ private fun FullCodePage(
 }
 
 @Composable
+private fun FullCodeLoadingSkeleton() {
+    val visible = rememberPreparationSkeleton(preparing = true)
+    if (!visible) return
+    val interactive = LocalDestinationInteractive.current
+    val loadingLabel = stringResource(R.string.conversation_code_loading)
+    Column(
+        Modifier.fillMaxSize()
+            .padding(16.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = loadingLabel
+                if (interactive) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("conversation_full_code_loading"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (width in FullCodeSkeletonLineWidths) {
+            OkouSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+        }
+    }
+}
+
+private val FullCodeSkeletonLineWidths = listOf(0.42f, 0.86f, 0.72f, 0.92f, 0.58f, 0.78f)
+
+@Composable
 private fun CodeText(
     source: String,
     language: String?,
     background: Color,
     modifier: Modifier,
     vertical: ScrollState? = null,
-    selection: MutableState<TextRange> = remember { mutableStateOf(TextRange.Zero) },
+    retainedField: TextFieldState? = null,
+    enabled: Boolean = true,
     onFocus: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val display = remember(source) { codeDisplayText(source) }
-    var selected by selection
-    var styled by
-        remember(display, language, colors, background) {
-            mutableStateOf(AnnotatedString(display))
+    val field = retainedField ?: remember { TextFieldState(display, TextRange.Zero) }
+    val highlighted =
+        produceState<AnnotatedString?>(null, display, language, colors, background) {
+            value =
+                withContext(Dispatchers.Default) {
+                    codeHighlight(display, language, colors, background)
+                }
         }
-    LaunchedEffect(display, language, colors, background) {
-        styled =
-            withContext(Dispatchers.Default) {
-                codeHighlight(display, language, colors, background)
+    val syntax =
+        remember(highlighted) {
+            OutputTransformation {
+                val styled = highlighted.value
+                if (styled != null && styled.text.contentEquals(asCharSequence())) {
+                    styled.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+                }
             }
-    }
+        }
     var measured by remember { mutableStateOf<String?>(null) }
-    var previous by remember { mutableStateOf(display) }
-    val follow =
-        remember(display, vertical) {
+    LaunchedEffect(field, display) {
+        val previous = field.text
+        if (display.contentEquals(previous)) return@LaunchedEffect
+        val appended = display.length > previous.length && display.startsWith(previous)
+        val follow =
             vertical != null &&
                 vertical.maxValue != Int.MAX_VALUE &&
                 !vertical.canScrollForward &&
-                selected.collapsed &&
-                display.length > previous.length &&
-                display.startsWith(previous)
+                field.selection.collapsed &&
+                appended
+        field.edit {
+            if (appended) append(display, length, display.length) else replace(0, length, display)
+            selection = originalSelection.coerceIn(0, length)
         }
-    LaunchedEffect(display) {
-        previous = display
-        if (follow && vertical != null) {
+        if (follow) {
             snapshotFlow { measured }.first { it == display }
             withFrameNanos {}
-            if (selected.collapsed) vertical.scrollTo(vertical.maxValue)
+            if (field.selection.collapsed) vertical.scrollTo(vertical.maxValue)
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(modifier) {
             BasicTextField(
-                TextFieldValue(styled, selected),
-                onValueChange = { if (it.text == display) selected = it.selection },
+                state = field,
+                outputTransformation = syntax,
                 modifier =
                     Modifier.testTag("conversation_code_source")
                         .onFocusChanged { if (it.isFocused) onFocus() }
@@ -605,6 +718,7 @@ private fun CodeText(
                             colors.onSurface,
                             keyboardOnly = true,
                         ),
+                enabled = enabled,
                 readOnly = true,
                 textStyle =
                     MaterialTheme.typography.bodyMedium.copy(
@@ -613,53 +727,11 @@ private fun CodeText(
                         textDirection = TextDirection.Ltr,
                         textAlign = TextAlign.Start,
                     ),
-                onTextLayout = { if (vertical != null) measured = it.layoutInput.text.text },
+                onTextLayout = { getResult ->
+                    if (vertical != null) measured = getResult()?.layoutInput?.text?.text
+                },
             )
         }
-    }
-}
-
-@Composable
-internal fun ConversationBlockHeader(
-    label: String,
-    @StringRes copyLabel: Int,
-    onCopy: () -> Unit,
-    highlighted: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            Modifier.weight(1f),
-            color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        CodeIconButton(R.drawable.ic_content_copy, copyLabel, onCopy)
-    }
-}
-
-@Composable
-private fun CodeIconButton(
-    @DrawableRes icon: Int,
-    @StringRes description: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    IconButton(
-        onClick,
-        modifier.updateFocusOutline(
-            CircleShape,
-            MaterialTheme.colorScheme.onSurface,
-            keyboardOnly = true,
-        ),
-        enabled = enabled,
-    ) {
-        Icon(painterResource(icon), stringResource(description), Modifier.size(24.dp))
     }
 }
 
@@ -677,8 +749,8 @@ private fun copyConversationCode(
             clipboard
                 .copyPlainTextWithFeedback(
                     source,
-                    R.string.conversation_code_copied,
-                    R.string.conversation_code_copy_failed,
+                    UiR.string.conversation_code_copied,
+                    UiR.string.conversation_code_copy_failed,
                 )
                 ?.let(currentFeedback)
         }

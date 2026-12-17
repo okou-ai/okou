@@ -4,6 +4,8 @@ use std::error::Error as _;
 use std::future::Future;
 use std::time::Duration;
 
+use chrono::format::{Parsed, StrftimeItems, parse};
+use chrono::{Datelike, NaiveDateTime, Timelike, Utc};
 use reqwest::header::RETRY_AFTER;
 
 /// Maximum time allowed for one bounded object-download request.
@@ -177,10 +179,48 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
     if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
         return value.parse::<u64>().ok().map(Duration::from_secs);
     }
-    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    http_date_delay(value, Utc::now().naive_utc())
+}
+
+fn http_date_delay(value: &str, now: NaiveDateTime) -> Option<Duration> {
+    let format = match value.find(',') {
+        Some(3) => "%a, %d %b %Y %T GMT",
+        Some(_) => "%A, %d-%b-%y %T GMT",
+        // asctime allows both space-padded and two-digit days.
+        None if value.contains("  ") => "%a %b %e %T %Y",
+        None => "%a %b %d %T %Y",
+    };
+    let mut parsed = Parsed::new();
+    parse(&mut parsed, value, StrftimeItems::new(format)).ok()?;
+    if let Some(short_year) = parsed.year_mod_100() {
+        // RFC 9110 §5.6.7 gives RFC 850 dates a rolling 50-year cutoff.
+        // Resolve the century before Chrono checks the weekday.
+        let cutoff = now.year() + 50;
+        let mut year = cutoff - (cutoff - short_year).rem_euclid(100);
+        if year == cutoff
+            && (parsed.month()?, parsed.day()?, parsed.to_naive_time().ok()?)
+                > (now.month(), now.day(), now.time())
+        {
+            year -= 100;
+        }
+        parsed.set_year(year.into()).ok()?;
+    }
+    let date = parsed.to_naive_datetime_with_offset(0).ok()?;
+    // HTTP uses RFC 5322 §3.3 years, four digits and exact wire spelling.
+    // Chrono alone accepts flexible whitespace, padding and capitalization.
+    if !(1900..=9999).contains(&date.year()) || date.format(format).to_string() != value {
+        return None;
+    }
+    // Chrono permits a leap second in any minute. HTTP dates are always UTC.
+    if parsed.second() == Some(60) && (date.hour(), date.minute()) != (23, 59) {
+        return None;
+    }
     Some(
-        date.signed_duration_since(chrono::Utc::now())
+        date.signed_duration_since(now)
             .to_std()
             .unwrap_or(Duration::ZERO),
     )
 }
+
+#[cfg(test)]
+mod tests;

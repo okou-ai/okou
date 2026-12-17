@@ -1,3 +1,9 @@
+import { useAttachmentLink } from "../okou-page/attachment-link.ts";
+import {
+  isArtifactPreviewSupported,
+  type ArtifactDescriptor,
+} from "../../signals/chat-page/artifact-card-signals.ts";
+import { WorkflowRecapView } from "./workflow-recap-card.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
@@ -17,7 +23,6 @@ import {
 import type {
   ComponentPropsWithoutRef,
   ComponentPropsWithRef,
-  CSSProperties,
   ReactNode,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -26,10 +31,7 @@ import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  escapeHtmlTags,
-  parseMarkdownTree,
-} from "../../lib/markdown/pipeline.ts";
+import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -41,7 +43,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
-import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
@@ -319,14 +320,47 @@ function MailDraftBatchLink({
 
 type MediaLinkProps = MarkdownAnchorProps & { readonly hoverCard?: boolean };
 
+function ArtifactTextLink({
+  card,
+  href,
+  children,
+  ...rest
+}: MarkdownAnchorProps & {
+  card: Extract<MarkdownCardRef, { kind: "artifact" }>;
+}) {
+  const pageSignal = useGet(pageSignal$);
+  const openArtifact = useSet(openMarkdownArtifact$);
+  const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
+  const download = useAttachmentLink(
+    isArtifactPreviewSupported(display) ? null : display,
+  );
+  return (
+    <PlainLink
+      {...rest}
+      href={download?.href ?? href}
+      icon={<ArtifactLinkIcon artifact={display} />}
+      onClick={(event) => {
+        if (download) {
+          download.onClick(event);
+          return;
+        }
+        if (!shouldUseNativeAnchorNavigation(event)) {
+          event.preventDefault();
+          detach(openArtifact(card, pageSignal), Reason.DomCallback);
+        }
+      }}
+    >
+      {children}
+    </PlainLink>
+  );
+}
+
 function MediaLink({
   href,
   children,
   hoverCard = false,
   ...rest
 }: MediaLinkProps) {
-  const pageSignal = useGet(pageSignal$);
-  const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
   const card = rest.node?.data?.card;
   if (card?.kind === "mail-draft-batch") {
@@ -336,32 +370,31 @@ function MediaLink({
       </MailDraftBatchLink>
     );
   }
+  if (card?.kind !== "artifact") {
+    return (
+      <PlainLink
+        href={href}
+        {...rest}
+        onClick={(event) => {
+          if (
+            card?.kind === "mail-draft" &&
+            !shouldUseNativeAnchorNavigation(event)
+          ) {
+            event.preventDefault();
+            openMailDraft(card.signals);
+          }
+        }}
+      >
+        {children}
+      </PlainLink>
+    );
+  }
   const link = (
-    <PlainLink
-      href={href}
-      {...rest}
-      icon={
-        card?.kind === "artifact" && (
-          <ArtifactLinkIcon artifact={card.signals} />
-        )
-      }
-      onClick={(event) => {
-        if (shouldUseNativeAnchorNavigation(event)) {
-          return;
-        }
-        if (card?.kind === "mail-draft") {
-          event.preventDefault();
-          openMailDraft(card.signals);
-        } else if (card?.kind === "artifact") {
-          event.preventDefault();
-          detach(openArtifact(card, pageSignal), Reason.DomCallback);
-        }
-      }}
-    >
+    <ArtifactTextLink card={card} href={href} {...rest}>
       {children}
-    </PlainLink>
+    </ArtifactTextLink>
   );
-  if (hoverCard && card?.kind === "artifact") {
+  if (hoverCard) {
     const offset = rest.node?.position?.start?.offset;
     const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
     const label = rest.node ? markdownNodeText(rest.node).trim() : "";
@@ -876,6 +909,17 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // A card slot enters the tree as a paragraph and leaves it as this div, so it
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
+  if (data?.workflowRecap) {
+    return (
+      <div
+        data-slot="markdown-card"
+        data-markdown-ui
+        className="@container my-1.5"
+      >
+        <WorkflowRecapView {...data.workflowRecap} />
+      </div>
+    );
+  }
   if (data?.card) {
     return (
       <div
@@ -942,13 +986,8 @@ const LINKED_MEDIA_MARKDOWN_COMPONENTS = {
   video: MediaVideoRenderer,
 } as const;
 
-// Neutralize raw HTML by escaping only `<`: a tag cannot start without it, so
-// escaping `<` alone stops tag injection. Leaving `>` intact preserves Markdown
-// block syntax that relies on a leading `>` — most importantly blockquotes,
-// which otherwise collapse into a literal `>` paragraph once escaped.
 interface MarkdownTreeFrameProps {
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly mediaPreview?: boolean | "link";
   readonly artifactLinkHoverCard?: boolean;
   readonly tree: Root;
@@ -956,13 +995,12 @@ interface MarkdownTreeFrameProps {
 
 function MarkdownTreeFrame({
   className,
-  style,
   mediaPreview = false,
   artifactLinkHoverCard = false,
   tree,
 }: MarkdownTreeFrameProps) {
   return (
-    <MarkdownFrame className={className} style={style}>
+    <MarkdownFrame className={className}>
       {toJsxRuntime(tree, {
         Fragment,
         components:
@@ -1014,25 +1052,20 @@ export function MarkdownEventBody({
  */
 export function Markdown({
   className,
-  style,
   mediaPreview = false,
-  escapeHtml = false,
   source,
 }: {
   readonly source: string;
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly mediaPreview?: boolean;
-  readonly escapeHtml?: boolean;
 }) {
   const features = useLastResolved(featureSwitches$);
-  const tree = parseMarkdownTree(escapeHtml ? escapeHtmlTags(source) : source, {
+  const tree = parseMarkdownTree(source, {
     footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes] === true,
   });
   return (
     <MarkdownTreeFrame
       className={className}
-      style={style}
       mediaPreview={mediaPreview}
       tree={tree}
     />

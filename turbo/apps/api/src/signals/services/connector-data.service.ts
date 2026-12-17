@@ -30,10 +30,7 @@ import {
   connectorAuthMethodScopeDiff,
   type ConnectorOutputTarget,
 } from "@okouai/connectors/connector-auth-method";
-import type {
-  ConnectorAuthMethodRuntimeConfig,
-  ConnectorManualGrantFieldConfig,
-} from "@okouai/connectors/connector-config";
+import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import {
   getAllFeatureStates,
   type FeatureSwitchContext,
@@ -44,7 +41,7 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { array, literal, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { contextProjectionSchema } from "./context-rowset";
@@ -58,19 +55,15 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { createImmutableConnectorRuntimeSelection } from "./connector-catalog-entries.service";
 import { nowDate, nowDateSql } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { bestEffort, settle, settleIncludingAbort } from "../utils";
 import {
   prepareBuiltinTokenRevoke,
   builtinTokenRevokeFromRows,
-  type BuiltinConnectorPendingTokenRevokeArgs,
   builtinConnectorTokenRevokeReadPlan,
   resolveStoredBuiltinConnectorRuntimeMethod,
 } from "./builtin-connector-credential-access.service";
-import {
-  connectorAccountFieldKeys,
-  type PreparedConnectorAccountDeletion,
-} from "./connector-account-lifecycle.service";
+import { connectorAccountFieldKeys } from "./connector-account-lifecycle.service";
 import {
   builtinAccountStatus,
   builtinAccountCredential,
@@ -87,15 +80,14 @@ import type {
   ConnectorRuntimeLookup,
   ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
 import { publishBuiltinConnectorInvalidationAfterCommit } from "./connector-client-invalidation.service";
 import {
-  connectorConnectionMutationReadPlan as connectionMutationReadPlan,
-  connectorConnectionMutationReadResult as connectionMutationReadResult,
+  resolveConnectorConnectionMutation$,
   type ConnectorConnectionMutationArgs,
   type ConnectorConnectionMutationResolution,
   type StoredConnectorConnectionRow as StoredConnectorRow,
@@ -125,13 +117,11 @@ import {
 import {
   prepareGoogleFormsWatchStopForConnector$,
   stopPreparedGoogleFormsWatches,
-  type PendingGoogleFormsWatchStop,
 } from "./google-forms-automation-watch.service";
 
 import {
   deletePreparedGoogleMeetSubscriptionIfUnadopted$,
   prepareGoogleMeetSubscriptionDeleteForConnector$,
-  type PendingGoogleMeetSubscriptionDelete,
 } from "./google-meet-automation-watch.service";
 
 import { workflowAutomationOwnerProjectionReadPlan } from "./workflow-automation-account-projection.service";
@@ -288,47 +278,34 @@ type PendingBuiltinConnectorTokenRevoke = {
   readonly featureSwitchContext: FeatureSwitchContext;
 };
 
-/**
- * External catalog availability must not turn persisted connector reads or
- * local cleanup into server failures. Callers use a missing snapshot to skip
- * runtime-dependent presentation and provider revocation only.
- */
-export const readStoredBuiltinConnectorRuntimeSnapshot$ = command(
-  async (
-    { get },
-    connectorSlugs: readonly ConnectorSlug[],
-    // Account deletion retains its enclosing post-read cancellation check
-    // by omitting this optional signal.
-    signal?: AbortSignal,
-  ): Promise<ConnectorRuntimeSelection | null> => {
-    const result = await settle(
-      (async () => {
-        const plan = connectorRuntimeSlugSelectionReadPlan({ connectorSlugs });
-        const rows = await get(db$)
-          .select(plan.columns)
-          .from(connectorCatalog)
-          .leftJoin(connectorCatalogEntries, plan.join)
-          .where(connectorCatalogCurrentWhere());
-        return connectorRuntimeSlugSelectionFromRows(plan.selection, rows);
-      })(),
-      signal,
-    );
-    signal?.throwIfAborted();
-    if (result.ok) {
-      return result.value;
-    }
-    if (!isConnectorCatalogUnavailableError(result.error)) {
-      throw result.error;
-    }
-    log.warn(
-      "Connector catalog unavailable while resolving stored connectors",
-      {
-        error: result.error,
-      },
-    );
-    return null;
-  },
-);
+async function readConnectorRuntimeSlugSnapshot(
+  db: ReadonlyDb,
+  connectorSlugs: readonly ConnectorSlug[],
+): Promise<ConnectorRuntimeSelection> {
+  const plan = connectorRuntimeSlugSelectionReadPlan({ connectorSlugs });
+  const rows = await db
+    .select(plan.columns)
+    .from(connectorCatalog)
+    .leftJoin(connectorCatalogEntries, plan.join)
+    .where(currentCatalogSchema);
+  return connectorRuntimeSlugSelectionFromRows(plan.selection, rows);
+}
+
+async function settleConnectorCatalogSnapshot(
+  promise: Promise<ConnectorRuntimeSelection>,
+): Promise<ConnectorRuntimeSelection | null> {
+  const result = await settle(promise);
+  if (result.ok) {
+    return result.value;
+  }
+  if (!isConnectorCatalogUnavailableError(result.error)) {
+    throw result.error;
+  }
+  log.warn("Connector catalog unavailable while resolving stored connectors", {
+    error: result.error,
+  });
+  return null;
+}
 
 function parseOauthScopes(value: string | null): string[] | null {
   return value ? oauthScopesSchema.parse(JSON.parse(value)) : null;
@@ -390,12 +367,6 @@ function storedBuiltinConnectorRowWithRuntimeMethod(args: {
   };
 }
 
-function manualGrantFieldsForAuthMethod(
-  method: ConnectorAuthMethodRuntimeConfig,
-): Record<string, ConnectorManualGrantFieldConfig> | null {
-  return method?.grant.kind === "manual" ? method.grant.fields : null;
-}
-
 function sanitizeManualGrantValue(value: string): string {
   return value.replace(/\s+/gu, "");
 }
@@ -443,12 +414,25 @@ async function finalizeConnectorStateChangeAfterCommit(
 ): Promise<void> {
   let postCommitAbort = args.postCommitAbort;
   if (args.pendingTokenRevoke) {
+    const pending = args.pendingTokenRevoke;
+    // Provider revocation is best-effort; local cleanup still owns visible state.
     const revoked = await settleIncludingAbort(
-      revokePendingConnectorToken(
-        {
-          pending: args.pendingTokenRevoke,
-        },
-        signal,
+      bestEffort(
+        revokeConnectorAuthMethodAccessTokenWithMethod(
+          {
+            connectorSlug: pending.runtimeMethod.connectorSlug,
+            authMethodId: pending.runtimeMethod.authMethodId,
+            method: pending.runtimeMethod.method,
+            readEnv: optionalEnv,
+            loadInputs: () => {
+              return decryptConnectorRevokeInputs({
+                encryptedInputs: pending.encryptedInputs,
+                featureSwitchContext: pending.featureSwitchContext,
+              });
+            },
+          },
+          signal,
+        ),
       ),
     );
     if (!revoked.ok) {
@@ -486,7 +470,10 @@ function prepareManualGrantConnect(
       message: normalizedValuesResult.message,
     };
   }
-  const fields = manualGrantFieldsForAuthMethod(runtimeMethod.method);
+  const fields =
+    runtimeMethod.method.grant.kind === "manual"
+      ? runtimeMethod.method.grant.fields
+      : null;
   if (!fields) {
     return {
       ok: false,
@@ -643,6 +630,38 @@ function storedBuiltinConnectorColumns() {
   };
 }
 
+async function readStoredBuiltinConnectorWithRuntimeMethod(
+  db: ReadonlyDb,
+  args: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly connectorSlug: string;
+    readonly connectorId: string;
+    readonly snapshot: ConnectorRuntimeLookup;
+  },
+): Promise<BuiltinConnectorWithRuntimeMethod | null> {
+  const [row] = await db
+    .select(storedBuiltinConnectorColumns())
+    .from(connectors)
+    .where(
+      and(
+        eq(connectors.orgId, args.orgId),
+        eq(connectors.userId, args.userId),
+        eq(connectors.connectorSlug, args.connectorSlug),
+        eq(connectors.id, args.connectorId),
+      ),
+    )
+    .limit(1);
+  return row
+    ? storedBuiltinConnectorRowWithRuntimeMethod({
+        connectorSlug: args.connectorSlug,
+        now: nowDate(),
+        row,
+        snapshot: args.snapshot,
+      })
+    : null;
+}
+
 /** Completed-session reads use runtime values and must stop before authorization on abort. */
 export const readBuiltinConnectorById$ = command(
   async (
@@ -657,28 +676,10 @@ export const readBuiltinConnectorById$ = command(
     signal: AbortSignal,
   ): Promise<BuiltinConnectorResponse | null> => {
     // Preserve row projection before the completed session's cancellation check.
-    const connector = await (async () => {
-      const [row] = await get(db$)
-        .select(storedBuiltinConnectorColumns())
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.orgId, args.orgId),
-            eq(connectors.userId, args.userId),
-            eq(connectors.connectorSlug, args.connectorSlug),
-            eq(connectors.id, args.connectorId),
-          ),
-        )
-        .limit(1);
-      return row
-        ? storedBuiltinConnectorRowWithRuntimeMethod({
-            connectorSlug: args.connectorSlug,
-            now: nowDate(),
-            row,
-            snapshot: args.snapshot,
-          })
-        : null;
-    })();
+    const connector = await readStoredBuiltinConnectorWithRuntimeMethod(
+      get(db$),
+      args,
+    );
     signal.throwIfAborted();
     return connector?.response ?? null;
   },
@@ -698,31 +699,6 @@ async function decryptConnectorRevokeInputs(args: {
   return inputs;
 }
 
-async function revokePendingConnectorToken(
-  args: {
-    readonly pending: PendingBuiltinConnectorTokenRevoke;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  // Provider revocation is best-effort; local cleanup still owns visible state.
-  await bestEffort(
-    revokeConnectorAuthMethodAccessTokenWithMethod(
-      {
-        connectorSlug: args.pending.runtimeMethod.connectorSlug,
-        authMethodId: args.pending.runtimeMethod.authMethodId,
-        method: args.pending.runtimeMethod.method,
-        readEnv: optionalEnv,
-        loadInputs: () => {
-          return decryptConnectorRevokeInputs({
-            encryptedInputs: args.pending.encryptedInputs,
-            featureSwitchContext: args.pending.featureSwitchContext,
-          });
-        },
-      },
-      signal,
-    ),
-  );
-}
 type DeleteBuiltinConnectorLocalStateResult =
   | "missing"
   | {
@@ -738,69 +714,16 @@ interface DeleteBuiltinConnectorLocalStateArgs {
   readonly sourceId: string;
 }
 
-interface PendingConnectorAutomationCleanup {
-  readonly pendingGoogleCalendarWatchStop: PendingGoogleCalendarWatchStop | null;
-  readonly pendingGoogleMeetSubscriptionDelete: PendingGoogleMeetSubscriptionDelete | null;
+async function stopBestEffortCleanup(
+  run: () => Promise<void>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const stopped = await settleIncludingAbort(bestEffort(run(), signal));
+  if (signal.aborted) {
+    return signal.reason;
+  }
+  return stopped.ok ? null : stopped.error;
 }
-
-/**
- * Meet subscription deletion is prepared outside the account deletion
- * transaction, like Calendar and Forms; remote cleanup is best effort.
- */
-const prepareDeletedConnectorMeetCleanup$ = command(
-  async (
-    { set },
-    args: DeleteBuiltinConnectorLocalStateArgs,
-    signal: AbortSignal,
-  ): Promise<PendingGoogleMeetSubscriptionDelete | null> => {
-    return args.connectorSlug === "google-meet"
-      ? await set(
-          prepareGoogleMeetSubscriptionDeleteForConnector$,
-          {
-            orgId: args.orgId,
-            userId: args.userId,
-            connectorId: args.sourceId,
-          },
-          signal,
-        )
-      : null;
-  },
-);
-
-const stopDeletedWatches$ = command(
-  async (
-    { set },
-    pending: PendingConnectorAutomationCleanup,
-    signal: AbortSignal,
-  ): Promise<unknown> => {
-    let capturedAbort: unknown = null;
-    capturedAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
-      pending.pendingGoogleCalendarWatchStop,
-      signal,
-    );
-    if (pending.pendingGoogleMeetSubscriptionDelete !== null) {
-      const deleted = await settleIncludingAbort(
-        bestEffort(
-          set(
-            deletePreparedGoogleMeetSubscriptionIfUnadopted$,
-            {
-              pending: pending.pendingGoogleMeetSubscriptionDelete,
-            },
-            signal,
-          ),
-          signal,
-        ),
-      );
-      if (signal.aborted) {
-        capturedAbort ??= signal.reason;
-      }
-      if (!deleted.ok) {
-        capturedAbort ??= deleted.error;
-      }
-    }
-    return capturedAbort;
-  },
-);
 
 async function stopPendingGoogleCalendarAutomationCleanup(
   pending: PendingGoogleCalendarWatchStop | null,
@@ -809,164 +732,61 @@ async function stopPendingGoogleCalendarAutomationCleanup(
   if (pending === null) {
     return null;
   }
-  const stopped = await settleIncludingAbort(
-    bestEffort(stopPreparedGoogleCalendarWatches(pending), signal),
-  );
-  if (signal.aborted) {
-    return signal.reason;
-  }
-  return stopped.ok ? null : stopped.error;
+  return await stopBestEffortCleanup(() => {
+    return stopPreparedGoogleCalendarWatches(pending);
+  }, signal);
 }
-async function stopPendingGoogleFormsAutomationCleanup(
-  pending: PendingGoogleFormsWatchStop | null,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (pending === null) {
-    return null;
-  }
-  const stopped = await settleIncludingAbort(
-    bestEffort(stopPreparedGoogleFormsWatches(pending, signal), signal),
-  );
-  if (signal.aborted) {
-    return signal.reason;
-  }
-  return stopped.ok ? null : stopped.error;
-}
-const prepareDeletedConnectorCalendarCleanup$ = command(
-  async (
-    { set },
-    args: DeleteBuiltinConnectorLocalStateArgs,
-    signal: AbortSignal,
-  ): Promise<PendingGoogleCalendarWatchStop | null> => {
-    return args.connectorSlug === "google-calendar"
-      ? await set(
-          prepareGoogleCalendarWatchStopForConnector$,
-          {
-            orgId: args.orgId,
-            userId: args.userId,
-            connectorId: args.sourceId,
-          },
-          signal,
-        )
-      : null;
-  },
-);
 
-const prepareDeletedConnectorWatches$ = command(
-  async (
-    { set },
-    args: DeleteBuiltinConnectorLocalStateArgs,
-    signal: AbortSignal,
-  ): Promise<PendingConnectorAutomationCleanup> => {
-    const pendingGoogleCalendarWatchStop = await set(
-      prepareDeletedConnectorCalendarCleanup$,
-      args,
-      signal,
-    );
-    const pendingGoogleMeetSubscriptionDelete = await set(
-      prepareDeletedConnectorMeetCleanup$,
-      args,
-      signal,
-    );
-    return {
-      pendingGoogleCalendarWatchStop,
-      pendingGoogleMeetSubscriptionDelete,
-    };
-  },
-);
-
+/**
+ * Meet, Calendar, and Forms cleanups are prepared outside the account deletion
+ * transaction; remote cleanup is best effort.
+ */
 const prepareBuiltinConnectorLocalDeletion$ = command(
   async (
     { get, set },
     args: DeleteBuiltinConnectorLocalStateArgs,
     signal: AbortSignal,
   ) => {
-    const snapshot = await set(readStoredBuiltinConnectorRuntimeSnapshot$, [
-      args.connectorSlug,
-    ]);
-    signal.throwIfAborted();
-    const featureSwitchOverrides =
-      snapshot === null
-        ? null
-        : await get(userFeatureSwitchOverrides(args.orgId, args.userId));
+    const snapshot = await settleConnectorCatalogSnapshot(
+      readConnectorRuntimeSlugSnapshot(get(db$), [args.connectorSlug]),
+    );
     signal.throwIfAborted();
     const featureSwitchContext =
-      featureSwitchOverrides === null
+      snapshot === null
         ? null
-        : ({
-            orgId: args.orgId,
-            userId: args.userId,
-            overrides: featureSwitchOverrides,
-          } satisfies FeatureSwitchContext);
-    const automationCleanup = await set(
-      prepareDeletedConnectorWatches$,
-      args,
-      signal,
-    );
-    const formsCleanup =
-      args.connectorSlug === "google-forms"
+        : await get(userFeatureSwitchContext(args.orgId, args.userId));
+    signal.throwIfAborted();
+    const watchArgs = {
+      orgId: args.orgId,
+      userId: args.userId,
+      connectorId: args.sourceId,
+    };
+    const pendingGoogleCalendarWatchStop =
+      args.connectorSlug === "google-calendar"
         ? await set(
-            prepareGoogleFormsWatchStopForConnector$,
-            {
-              orgId: args.orgId,
-              userId: args.userId,
-              connectorId: args.sourceId,
-            },
+            prepareGoogleCalendarWatchStopForConnector$,
+            watchArgs,
             signal,
           )
         : null;
-    return { snapshot, featureSwitchContext, automationCleanup, formsCleanup };
-  },
-);
-
-const finalizeBuiltinConnectorLocalDeletion$ = command(
-  async (
-    { set },
-    input: {
-      readonly args: DeleteBuiltinConnectorLocalStateArgs;
-      readonly deleteResult: {
-        readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-        readonly deletion: Extract<
-          PreparedConnectorAccountDeletion,
-          { kind: "ready" }
-        >;
-      };
-      readonly automationCleanup: PendingConnectorAutomationCleanup;
-      readonly formsCleanup: Parameters<
-        typeof stopPendingGoogleFormsAutomationCleanup
-      >[0];
-      readonly postCommitAbort: unknown;
-    },
-    signal: AbortSignal,
-  ): Promise<DeleteBuiltinConnectorLocalStateResult> => {
-    const { args, deleteResult, automationCleanup, formsCleanup } = input;
-    let postCommitAbort = input.postCommitAbort;
-    const cleanupAbort = await set(
-      stopDeletedWatches$,
-      automationCleanup,
-      signal,
-    );
-    postCommitAbort ??= cleanupAbort;
-    postCommitAbort ??= await stopPendingGoogleFormsAutomationCleanup(
-      formsCleanup,
-      signal,
-    );
-    await finalizeConnectorStateChangeAfterCommit(
-      {
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
-        postCommitAbort,
-      },
-      signal,
-    );
-    await set(reconcileAccountBoundAutomationWatches$, args, signal);
-    signal.throwIfAborted();
+    const pendingGoogleMeetSubscriptionDelete =
+      args.connectorSlug === "google-meet"
+        ? await set(
+            prepareGoogleMeetSubscriptionDeleteForConnector$,
+            watchArgs,
+            signal,
+          )
+        : null;
+    const formsCleanup =
+      args.connectorSlug === "google-forms"
+        ? await set(prepareGoogleFormsWatchStopForConnector$, watchArgs, signal)
+        : null;
     return {
-      kind: "deleted",
-      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
-      promotedDefaultConnectionId:
-        deleteResult.deletion.promotedDefaultConnectionId,
+      snapshot,
+      featureSwitchContext,
+      pendingGoogleCalendarWatchStop,
+      pendingGoogleMeetSubscriptionDelete,
+      formsCleanup,
     };
   },
 );
@@ -1028,22 +848,19 @@ const deleteBuiltinConnectorLocalState$ = command(
         "Connector deletion returned an unknown revocation method",
       );
     }
-    const pendingTokenRevoke = (() => {
-      if (revoke === null) {
-        return null;
-      }
-      const read = revoke.read;
-      if (read === null) {
+    let pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null = null;
+    if (revoke !== null) {
+      if (revoke.read === null) {
         throw new Error(
           "Connector deletion returned an invalid revocation method",
         );
       }
-      return builtinTokenRevokeFromRows(
+      pendingTokenRevoke = builtinTokenRevokeFromRows(
         revoke.preparation,
-        read,
+        revoke.read,
         result.secretRows,
       );
-    })();
+    }
     return {
       kind: "deleted" as const,
       pendingTokenRevoke,
@@ -1062,8 +879,13 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
     args: DeleteBuiltinConnectorLocalStateArgs,
     signal: AbortSignal,
   ): Promise<DeleteBuiltinConnectorLocalStateResult> => {
-    const { snapshot, featureSwitchContext, automationCleanup, formsCleanup } =
-      await set(prepareBuiltinConnectorLocalDeletion$, args, signal);
+    const {
+      snapshot,
+      featureSwitchContext,
+      pendingGoogleCalendarWatchStop,
+      pendingGoogleMeetSubscriptionDelete,
+      formsCleanup,
+    } = await set(prepareBuiltinConnectorLocalDeletion$, args, signal);
     let postCommitAbort: unknown = null;
     const deleteResult = await set(
       deleteBuiltinConnectorLocalState$,
@@ -1077,41 +899,56 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
       throwCapturedAbort(postCommitAbort);
       return deleteResult.kind;
     }
-    return await set(
-      finalizeBuiltinConnectorLocalDeletion$,
-      { args, deleteResult, automationCleanup, formsCleanup, postCommitAbort },
+    postCommitAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
+      pendingGoogleCalendarWatchStop,
       signal,
     );
+    if (pendingGoogleMeetSubscriptionDelete !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return set(
+          deletePreparedGoogleMeetSubscriptionIfUnadopted$,
+          { pending: pendingGoogleMeetSubscriptionDelete },
+          signal,
+        );
+      }, signal);
+    }
+    if (formsCleanup !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return stopPreparedGoogleFormsWatches(formsCleanup, signal);
+      }, signal);
+    }
+    await finalizeConnectorStateChangeAfterCommit(
+      {
+        userId: args.userId,
+        connectorSlug: args.connectorSlug,
+        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
+        postCommitAbort,
+      },
+      signal,
+    );
+    await set(reconcileAccountBoundAutomationWatches$, args, signal);
+    signal.throwIfAborted();
+    return {
+      kind: "deleted",
+      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
+      promotedDefaultConnectionId:
+        deleteResult.deletion.promotedDefaultConnectionId,
+    };
   },
 );
 
-interface CommitManualGrantConnectorArgs {
+interface LocalBuiltinConnectorMutationArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly snapshot: ConnectorRuntimeSelection;
   readonly account: ConnectorAccountMutationIntent;
+}
+
+interface CommitManualGrantConnectorArgs extends LocalBuiltinConnectorMutationArgs {
   readonly prepared: PreparedManualGrantConnect;
   readonly encryptedSecrets: readonly EncryptedManualGrantSecret[];
   readonly featureSwitchContext: FeatureSwitchContext;
-}
-
-function builtinConnectorLocalMutationValues(
-  args: Pick<
-    CommitManualGrantConnectorArgs,
-    "orgId" | "userId" | "runtimeMethod" | "account"
-  >,
-): ConnectorConnectionMutationArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    target: {
-      kind: "builtin",
-      connectorSlug: args.runtimeMethod.connectorSlug,
-    },
-    mutation: args.account,
-    allowSiblings: true,
-  };
 }
 
 type ManualGrantConnectorCommitResult =
@@ -1122,90 +959,51 @@ type ManualGrantConnectorCommitResult =
     }
   | ConnectorConnectionMutationFailure;
 
-function localTokenRevokeValues(
-  args: Pick<
-    CommitManualGrantConnectorArgs,
-    "orgId" | "userId" | "runtimeMethod" | "snapshot"
-  >,
-  mutation: Extract<
-    ConnectorConnectionMutationResolution,
-    { kind: "ready" }
-  >["mutation"],
-  featureSwitchContext: FeatureSwitchContext,
-): BuiltinConnectorPendingTokenRevokeArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    connectorSlug: args.runtimeMethod.connectorSlug,
-    snapshot: args.snapshot,
-    featureSwitchContext,
-    existing: mutation.kind === "update" ? mutation.existing : null,
-    replacement: "local",
-  };
-}
-
-function manualGrantCleanupValues(
-  args: Pick<CommitManualGrantConnectorArgs, "orgId" | "userId" | "prepared">,
-  kind: "secret" | "variable",
-) {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    names:
-      kind === "secret"
-        ? args.prepared.configuredSecretNames
-        : args.prepared.configuredVariableNames,
-  };
-}
-
-interface PreparedManualGrantPublication {
-  readonly kind: "ready";
-  readonly metadata: ConnectorConnectionWriteArgs;
-  readonly accountId: string;
-  readonly accountRevision: string | null;
-  readonly credentials: ReturnType<typeof manualGrantCredentialArgs>;
-  readonly secretCleanup: ReturnType<typeof manualGrantCleanupValues>;
-  readonly variableCleanup: ReturnType<typeof manualGrantCleanupValues>;
-  readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-}
-
-const prepareManualGrantPublication$ = command(
+const loadPendingBuiltinTokenRevoke$ = command(
   async (
     { set },
-    args: CommitManualGrantConnectorArgs,
+    args: Parameters<typeof prepareBuiltinTokenRevoke>[0],
+    signal: AbortSignal,
+  ): Promise<PendingBuiltinConnectorTokenRevoke | null> => {
+    const preparation = prepareBuiltinTokenRevoke(args);
+    if (!preparation) {
+      return null;
+    }
+    const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
+    if (read.kind !== "read") {
+      return builtinTokenRevokeFromRows(preparation, read, []);
+    }
+    const rows = await set(writeDb$)
+      .select(read.columns)
+      .from(read.from)
+      .where(read.where);
+    signal.throwIfAborted();
+    return builtinTokenRevokeFromRows(preparation, read, rows);
+  },
+);
+
+const prepareLocalBuiltinPublication$ = command(
+  async (
+    { set },
+    args: LocalBuiltinConnectorMutationArgs & {
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
-    const mutationReadArgs = builtinConnectorLocalMutationValues(args);
-    const observedRevisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutationReadArgs);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        for (const row of rows) {
-          observedRevisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(
-          mutationReadArgs,
-          read,
-          rows,
-        );
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
+    const { resolution, accountRevision } = await set(
+      resolveConnectorConnectionMutation$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        target: {
+          kind: "builtin",
+          connectorSlug: args.runtimeMethod.connectorSlug,
+        },
+        mutation: args.account,
+        allowSiblings: true,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (resolution.kind !== "ready") {
       return {
@@ -1214,52 +1012,32 @@ const prepareManualGrantPublication$ = command(
       };
     }
 
-    const revokeReadArgs = localTokenRevokeValues(
-      args,
-      resolution.mutation,
-      args.featureSwitchContext,
+    const pendingTokenRevoke = await set(
+      loadPendingBuiltinTokenRevoke$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        connectorSlug: args.runtimeMethod.connectorSlug,
+        snapshot: args.snapshot,
+        featureSwitchContext: args.featureSwitchContext,
+        existing:
+          resolution.mutation.kind === "update"
+            ? resolution.mutation.existing
+            : null,
+        replacement: "local",
+      },
+      signal,
     );
-    const pendingTokenRevoke = await (async () => {
-      const preparation = prepareBuiltinTokenRevoke(revokeReadArgs);
-      if (!preparation) {
-        return null;
-      }
-      return await (async () => {
-        const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-        if (read.kind !== "read") {
-          return builtinTokenRevokeFromRows(preparation, read, []);
-        }
-        const secretRows = await db
-          .select(read.columns)
-          .from(read.from)
-          .where(read.where);
-        signal.throwIfAborted();
-        return builtinTokenRevokeFromRows(preparation, read, secretRows);
-      })();
-    })();
     signal.throwIfAborted();
     const accountId =
       resolution.mutation.kind === "update"
         ? resolution.mutation.existing.id
         : randomUUID();
-    const accountRevision =
-      resolution.mutation.kind === "update"
-        ? observedRevisions.get(accountId)
-        : null;
-    if (accountRevision === undefined) {
-      throw new Error("Manual reconnect has no observed publication revision");
-    }
     return {
       kind: "ready" as const,
-      metadata: {
-        ...manualGrantWriteArgs(args, resolution),
-        insertConnectionId: accountId,
-      },
+      resolution,
       accountId,
       accountRevision,
-      credentials: manualGrantCredentialArgs(args, accountId),
-      secretCleanup: manualGrantCleanupValues(args, "secret"),
-      variableCleanup: manualGrantCleanupValues(args, "variable"),
       pendingTokenRevoke,
     };
   },
@@ -1269,28 +1047,67 @@ const manualGrantPublicationRow = object({
   connector: contextProjectionSchema(connectionSelection()).nullable(),
 }).strict();
 
+const tokenPublicationRow = object({
+  connector: contextProjectionSchema(connectionSelection()).nullable(),
+  complete: literal(1),
+}).strict();
+
 // Finish this finite SQL publication before the caller records post-commit Abort.
-const publishManualGrantConnection$ = command(
+const executeBuiltinConnectionPublication$ = command(
   async (
     { set },
-    prepared: PreparedManualGrantPublication,
-  ): Promise<ManualGrantConnectorCommitResult> => {
+    args: {
+      readonly label: string;
+      readonly query: SQL;
+      readonly metadata: ConnectorConnectionWriteArgs;
+      readonly rowKind: "local" | "token";
+    },
+  ): Promise<
+    | {
+        readonly status: "connected";
+        readonly connectorRow: StoredConnectorRow;
+      }
+    | ConnectorConnectionMutationFailure
+  > => {
     const db = set(writeDb$);
-    const rows = parseRawRows(
-      manualGrantPublicationRow,
-      await db.execute(builtinManualGrantPublicationSql(prepared)),
+    const result = await settle(
+      args.rowKind === "token"
+        ? (async () => {
+            return parseRawRows(
+              tokenPublicationRow,
+              await db.execute(args.query),
+            );
+          })()
+        : (async () => {
+            return parseRawRows(
+              manualGrantPublicationRow,
+              await db.execute(args.query),
+            );
+          })(),
     );
-    const [row] = rows;
-    if (rows.length !== 1 || !row) {
+    if (!result.ok) {
+      if (
+        args.rowKind === "token" &&
+        safeSqlStateCode(result.error) === "22012"
+      ) {
+        throw new Error(
+          "Connector account or automation changed while connecting; submit the connection again",
+          { cause: result.error },
+        );
+      }
+      throw result.error;
+    }
+    const [row] = result.value;
+    if (result.value.length !== 1 || !row) {
       throw new Error(
-        "Manual connector publication returned an invalid result",
+        `${args.label} connector publication returned an invalid result`,
       );
     }
     if (row.connector === null) {
-      const write = connectionMetadataWritePlan(prepared.metadata);
+      const write = connectionMetadataWritePlan(args.metadata);
       if (write.kind !== "update") {
         throw new Error(
-          "Manual connector publication did not create an account",
+          `${args.label} connector publication did not create an account`,
         );
       }
       const [existing] = await db
@@ -1305,10 +1122,80 @@ const publishManualGrantConnection$ = command(
         "Connector account changed while connecting; submit the connection again",
       );
     }
+    return { status: "connected", connectorRow: row.connector };
+  },
+);
+
+const completeLocalBuiltinConnection$ = command(
+  async (
+    { set },
+    args: LocalBuiltinConnectorMutationArgs & {
+      readonly label: string;
+      readonly featureSwitchContext: FeatureSwitchContext;
+      readonly buildPublication: (prepared: {
+        readonly resolution: Extract<
+          ConnectorConnectionMutationResolution,
+          { kind: "ready" }
+        >;
+        readonly accountId: string;
+        readonly accountRevision: string | null;
+      }) => {
+        readonly metadata: ConnectorConnectionWriteArgs;
+        readonly query: SQL;
+      };
+    },
+    signal: AbortSignal,
+  ): Promise<ConnectNoAuthConnectorResult> => {
+    const publication = await set(
+      prepareLocalBuiltinPublication$,
+      args,
+      signal,
+    );
+    signal.throwIfAborted();
+    let postCommitAbort: unknown = null;
+    let committed: ManualGrantConnectorCommitResult;
+    if (publication.kind === "rejected") {
+      committed = publication.result;
+    } else {
+      const { metadata, query } = args.buildPublication(publication);
+      const published = await set(executeBuiltinConnectionPublication$, {
+        label: args.label,
+        query,
+        metadata,
+        rowKind: "local",
+      });
+      if (signal.aborted) {
+        postCommitAbort = signal.reason;
+      }
+      committed =
+        published.status === "connected"
+          ? {
+              status: "connected",
+              connectorRow: published.connectorRow,
+              pendingTokenRevoke: publication.pendingTokenRevoke,
+            }
+          : published;
+    }
+    if (committed.status !== "connected") {
+      return committed;
+    }
+    await finalizeConnectorStateChangeAfterCommit(
+      {
+        userId: args.userId,
+        connectorSlug: args.runtimeMethod.connectorSlug,
+        pendingTokenRevoke: committed.pendingTokenRevoke,
+        postCommitAbort,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
     return {
       status: "connected",
-      connectorRow: row.connector,
-      pendingTokenRevoke: prepared.pendingTokenRevoke,
+      connector: storedBuiltinConnectorRowToResponse(
+        committed.connectorRow,
+        args.runtimeMethod,
+        nowDate(),
+      ),
     };
   },
 );
@@ -1316,13 +1203,8 @@ const publishManualGrantConnection$ = command(
 export const connectManualGrantBuiltinConnector$ = command(
   async (
     { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly runtimeMethod: ConnectorRuntimeMethod;
-      readonly snapshot: ConnectorRuntimeSelection;
+    args: LocalBuiltinConnectorMutationArgs & {
       readonly values: Readonly<Record<string, string>>;
-      readonly account: ConnectorAccountMutationIntent;
     },
     signal: AbortSignal,
   ): Promise<ConnectManualGrantConnectorResult> => {
@@ -1347,264 +1229,93 @@ export const connectManualGrantBuiltinConnector$ = command(
       signal,
     );
     signal.throwIfAborted();
-    let postCommitAbort: unknown = null;
-    const publication = await set(
-      prepareManualGrantPublication$,
+
+    const commitArgs: CommitManualGrantConnectorArgs = {
+      ...args,
+      prepared: preparedResult.prepared,
+      encryptedSecrets,
+      featureSwitchContext,
+    };
+    return await set(
+      completeLocalBuiltinConnection$,
       {
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeMethod: args.runtimeMethod,
-        snapshot: args.snapshot,
-        account: args.account,
-        prepared: preparedResult.prepared,
-        encryptedSecrets,
+        ...args,
+        label: "Manual",
         featureSwitchContext,
+        buildPublication: ({ resolution, accountId, accountRevision }) => {
+          const metadata: ConnectorConnectionWriteArgs = {
+            ...manualGrantConnectionMetadata(commitArgs),
+            resolution: resolution.mutation,
+            insertConnectionId: accountId,
+          };
+          return {
+            metadata,
+            query: builtinManualGrantPublicationSql({
+              metadata,
+              accountId,
+              accountRevision,
+              credentials: manualGrantCredentialArgs(commitArgs, accountId),
+              secretCleanup: {
+                orgId: args.orgId,
+                userId: args.userId,
+                names: preparedResult.prepared.configuredSecretNames,
+              },
+              variableCleanup: {
+                orgId: args.orgId,
+                userId: args.userId,
+                names: preparedResult.prepared.configuredVariableNames,
+              },
+            }),
+          };
+        },
       },
       signal,
     );
-    signal.throwIfAborted();
-    const committed =
-      publication.kind === "rejected"
-        ? publication.result
-        : await set(publishManualGrantConnection$, publication);
-    if (signal.aborted) {
-      postCommitAbort ??= signal.reason;
-    }
-
-    if (committed.status !== "connected") {
-      return committed;
-    }
-
-    await finalizeConnectorStateChangeAfterCommit(
-      {
-        userId: args.userId,
-        connectorSlug: args.runtimeMethod.connectorSlug,
-        pendingTokenRevoke: committed.pendingTokenRevoke,
-        postCommitAbort,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-
-    return {
-      status: "connected",
-      connector: storedBuiltinConnectorRowToResponse(
-        committed.connectorRow,
-        args.runtimeMethod,
-        nowDate(),
-      ),
-    };
-  },
-);
-
-interface ConnectNoAuthBuiltinConnectorArgs {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly runtimeMethod: ConnectorRuntimeMethod;
-  readonly snapshot: ConnectorRuntimeSelection;
-  readonly account: ConnectorAccountMutationIntent;
-}
-
-function noAuthFinalizationArgs(
-  args: ConnectNoAuthBuiltinConnectorArgs,
-  pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null,
-  postCommitAbort: unknown,
-) {
-  return {
-    userId: args.userId,
-    connectorSlug: args.runtimeMethod.connectorSlug,
-    pendingTokenRevoke,
-    postCommitAbort,
-  };
-}
-
-interface PreparedNoAuthPublication {
-  readonly kind: "ready";
-  readonly metadata: ConnectorConnectionWriteArgs;
-  readonly accountId: string;
-  readonly accountRevision: string | null;
-  readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-}
-
-const prepareNoAuthPublication$ = command(
-  async (
-    { set },
-    args: ConnectNoAuthBuiltinConnectorArgs & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const mutationReadArgs = builtinConnectorLocalMutationValues(args);
-    const observedRevisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutationReadArgs);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        for (const row of rows) {
-          observedRevisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(
-          mutationReadArgs,
-          read,
-          rows,
-        );
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
-    signal.throwIfAborted();
-    if (resolution.kind !== "ready") {
-      return {
-        kind: "rejected" as const,
-        result: connectorConnectionMutationFailure(resolution),
-      };
-    }
-
-    const revokeReadArgs = localTokenRevokeValues(
-      args,
-      resolution.mutation,
-      args.featureSwitchContext,
-    );
-    const pendingTokenRevoke = await (async () => {
-      const preparation = prepareBuiltinTokenRevoke(revokeReadArgs);
-      if (!preparation) {
-        return null;
-      }
-      return await (async () => {
-        const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-        if (read.kind !== "read") {
-          return builtinTokenRevokeFromRows(preparation, read, []);
-        }
-        const secretRows = await db
-          .select(read.columns)
-          .from(read.from)
-          .where(read.where);
-        signal.throwIfAborted();
-        return builtinTokenRevokeFromRows(preparation, read, secretRows);
-      })();
-    })();
-
-    signal.throwIfAborted();
-    const accountId =
-      resolution.mutation.kind === "update"
-        ? resolution.mutation.existing.id
-        : randomUUID();
-    const accountRevision =
-      resolution.mutation.kind === "update"
-        ? observedRevisions.get(accountId)
-        : null;
-    if (accountRevision === undefined) {
-      throw new Error("No-auth reconnect has no observed publication revision");
-    }
-    return {
-      kind: "ready" as const,
-      metadata: {
-        ...noAuthWriteArgs(args, resolution),
-        insertConnectionId: accountId,
-      },
-      accountId,
-      accountRevision,
-      pendingTokenRevoke,
-    };
-  },
-);
-
-const publishNoAuthConnection$ = command(
-  async (
-    { set },
-    prepared: PreparedNoAuthPublication,
-  ): Promise<ManualGrantConnectorCommitResult> => {
-    const db = set(writeDb$);
-    const rows = parseRawRows(
-      manualGrantPublicationRow,
-      await db.execute(builtinNoAuthPublicationSql(prepared)),
-    );
-    const [row] = rows;
-    if (rows.length !== 1 || !row) {
-      throw new Error(
-        "No-auth connector publication returned an invalid result",
-      );
-    }
-    if (row.connector === null) {
-      const write = connectionMetadataWritePlan(prepared.metadata);
-      if (write.kind !== "update") {
-        throw new Error(
-          "No-auth connector publication did not create an account",
-        );
-      }
-      const [existing] = await db
-        .select({ id: connectors.id })
-        .from(connectors)
-        .where(write.where)
-        .limit(1);
-      if (!existing) {
-        return connectorConnectionMutationFailure({ kind: "missing" });
-      }
-      throw new Error(
-        "Connector account changed while connecting; submit the connection again",
-      );
-    }
-    return {
-      status: "connected",
-      connectorRow: row.connector,
-      pendingTokenRevoke: prepared.pendingTokenRevoke,
-    };
   },
 );
 
 export const connectNoAuthBuiltinConnector$ = command(
   async (
     { get, set },
-    args: ConnectNoAuthBuiltinConnectorArgs,
+    args: LocalBuiltinConnectorMutationArgs,
     signal: AbortSignal,
   ): Promise<ConnectNoAuthConnectorResult> => {
     const featureSwitchContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
     signal.throwIfAborted();
-    const publication = await set(
-      prepareNoAuthPublication$,
-      { ...args, featureSwitchContext },
+    return await set(
+      completeLocalBuiltinConnection$,
+      {
+        ...args,
+        label: "No-auth",
+        featureSwitchContext,
+        buildPublication: ({ resolution, accountId, accountRevision }) => {
+          const metadata: ConnectorConnectionWriteArgs = {
+            orgId: args.orgId,
+            userId: args.userId,
+            authMethod: args.runtimeMethod.authMethodId,
+            storageVersion: args.runtimeMethod.method.storage.version,
+            tokenExpiresAt: null,
+            target: {
+              kind: "builtin",
+              connectorSlug: args.runtimeMethod.connectorSlug,
+              identity: { kind: "local" },
+            },
+            resolution: resolution.mutation,
+            insertConnectionId: accountId,
+          };
+          return {
+            metadata,
+            query: builtinNoAuthPublicationSql({
+              metadata,
+              accountId,
+              accountRevision,
+            }),
+          };
+        },
+      },
       signal,
-    );
-    signal.throwIfAborted();
-    const committed =
-      publication.kind === "rejected"
-        ? publication.result
-        : await set(publishNoAuthConnection$, publication);
-    let postCommitAbort: unknown = null;
-    if (signal.aborted) {
-      postCommitAbort = signal.reason;
-    }
-    if (committed.status !== "connected") {
-      return committed;
-    }
-    await finalizeConnectorStateChangeAfterCommit(
-      noAuthFinalizationArgs(
-        args,
-        committed.pendingTokenRevoke,
-        postCommitAbort,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    return noAuthConnected(
-      committed.connectorRow,
-      args.runtimeMethod,
-      nowDate(),
     );
   },
 );
@@ -1668,9 +1379,7 @@ function connectorTokenOutputMetadataForAuthMethod(args: {
 
     case "manual":
     case "managed":
-    case "none": {
-      return undefined;
-    }
+    case "none":
     case "automatic": {
       return undefined;
     }
@@ -1757,18 +1466,6 @@ function validateConnectorTokenOutputRequirements(args: {
   }
 }
 
-function allowedConnectorTokenSecretNames(
-  method: ConnectorAuthMethodRuntimeConfig,
-): Set<string> {
-  return new Set(connectorAuthMethodOwnedSecretNames(method));
-}
-
-function isPrimaryConnectorTokenSecret(args: {
-  readonly name: string;
-  readonly primaryOutputSecretNames: ReadonlySet<string>;
-}): boolean {
-  return args.primaryOutputSecretNames.has(args.name);
-}
 function validateExtraConnectorTokenSecrets(args: {
   readonly connectorSlug: string;
   readonly method: ConnectorAuthMethodRuntimeConfig;
@@ -1779,17 +1476,16 @@ function validateExtraConnectorTokenSecrets(args: {
   if (extraSecrets.length === 0) {
     return [];
   }
-  const allowedSecretNames = allowedConnectorTokenSecretNames(args.method);
-  const primaryOutputSecretNames = connectorOutputSecretNames(
-    args.outputTargets,
+  const allowedSecretNames = new Set(
+    connectorAuthMethodOwnedSecretNames(args.method),
+  );
+  const primaryOutputSecretNames = new Set(
+    Object.values(args.outputTargets).flatMap((target) => {
+      return target.kind === "connector-secret" ? [target.name] : [];
+    }),
   );
   for (const [name] of extraSecrets) {
-    if (
-      isPrimaryConnectorTokenSecret({
-        name,
-        primaryOutputSecretNames,
-      })
-    ) {
+    if (primaryOutputSecretNames.has(name)) {
       throw new Error(
         `${args.connectorSlug} connector provider returned mapped token output ${name} in extra connector secrets`,
       );
@@ -1803,40 +1499,6 @@ function validateExtraConnectorTokenSecrets(args: {
   return extraSecrets;
 }
 
-function connectorOutputSecretNames(
-  outputTargets: Readonly<Record<string, ConnectorOutputTarget>>,
-): Set<string> {
-  const secretNames = new Set<string>();
-  for (const target of Object.values(outputTargets)) {
-    if (target.kind === "connector-secret") {
-      secretNames.add(target.name);
-    }
-  }
-  return secretNames;
-}
-
-async function encryptExtraConnectorTokenSecrets(
-  args: {
-    readonly connectorSlug: string;
-    readonly extraSecrets: readonly (readonly [string, string])[];
-    readonly featureSwitchContext: FeatureSwitchContext;
-  },
-  signal: AbortSignal,
-): Promise<readonly EncryptedBuiltinConnectorTokenSecret[]> {
-  const encryptedSecrets: EncryptedBuiltinConnectorTokenSecret[] = [];
-  for (const [name, value] of args.extraSecrets) {
-    encryptedSecrets.push(
-      await encryptedConnectorTokenSecret({
-        name,
-        value,
-        description: `Connector token secret for ${args.connectorSlug}: ${name}`,
-        featureSwitchContext: args.featureSwitchContext,
-      }),
-    );
-    signal.throwIfAborted();
-  }
-  return encryptedSecrets;
-}
 async function prepareConnectorTokenState(
   args: {
     readonly connectorSlug: string;
@@ -1883,16 +1545,17 @@ async function prepareConnectorTokenState(
     }
     signal.throwIfAborted();
   }
-  encryptedConnectorTokenSecrets.push(
-    ...(await encryptExtraConnectorTokenSecrets(
-      {
-        connectorSlug: args.connectorSlug,
-        extraSecrets: args.extraSecrets,
+  for (const [name, value] of args.extraSecrets) {
+    encryptedConnectorTokenSecrets.push(
+      await encryptedConnectorTokenSecret({
+        name,
+        value,
+        description: `Connector token secret for ${args.connectorSlug}: ${name}`,
         featureSwitchContext: args.featureSwitchContext,
-      },
-      signal,
-    )),
-  );
+      }),
+    );
+    signal.throwIfAborted();
+  }
   return {
     secrets: encryptedConnectorTokenSecrets,
     variables: connectorTokenVariables,
@@ -2000,21 +1663,6 @@ interface BuiltinConnectorTokenConnectionArgs {
   readonly extraConnectorSecrets?: Readonly<Record<string, string>>;
   readonly account: ConnectorAccountMutationIntent;
   readonly insertConnectionId?: string;
-}
-
-function tokenRevokeValues(
-  args: PreparedBuiltinConnectorTokenConnection,
-  existing: StoredConnectorRow | null,
-): BuiltinConnectorPendingTokenRevokeArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    connectorSlug: args.runtimeMethod.connectorSlug,
-    snapshot: args.snapshot,
-    featureSwitchContext: args.featureSwitchContext,
-    existing,
-    replacement: "token",
-  };
 }
 
 function tokenCleanupResult(
@@ -2276,34 +1924,12 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
     args: PreparedBuiltinConnectorTokenConnection,
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
     const mutation = builtinConnectorTokenMutationValues(args);
-    const revisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutation);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        signal.throwIfAborted();
-        for (const row of rows) {
-          revisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(mutation, read, rows);
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
+    const { resolution, accountRevision } = await set(
+      resolveConnectorConnectionMutation$,
+      mutation,
+      signal,
+    );
     signal.throwIfAborted();
     if (resolution.kind !== "ready") {
       return {
@@ -2328,30 +1954,20 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
         result: { status: "identityMismatch" as const },
       };
     }
-    const preparation = prepareBuiltinTokenRevoke(
-      tokenRevokeValues(args, existing),
+    const pendingTokenRevoke = await set(
+      loadPendingBuiltinTokenRevoke$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        connectorSlug: args.runtimeMethod.connectorSlug,
+        snapshot: args.snapshot,
+        featureSwitchContext: args.featureSwitchContext,
+        existing,
+        replacement: "token",
+      },
+      signal,
     );
-    const pendingTokenRevoke = await (async () => {
-      if (!preparation) {
-        return null;
-      }
-      const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-      if (read.kind !== "read") {
-        return builtinTokenRevokeFromRows(preparation, read, []);
-      }
-      const rows = await db
-        .select(read.columns)
-        .from(read.from)
-        .where(read.where);
-      signal.throwIfAborted();
-      return builtinTokenRevokeFromRows(preparation, read, rows);
-    })();
     signal.throwIfAborted();
-    const accountRevision =
-      existing === null ? null : revisions.get(existing.id);
-    if (accountRevision === undefined) {
-      throw new Error("Token reconnect has no observed account revision");
-    }
     const projections = await set(
       prepareTokenAutomationProjections$,
       args,
@@ -2364,13 +1980,13 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
       cleanup: tokenCleanupResult(args, existing, pendingTokenRevoke),
       publication: {
         orgId: args.orgId,
-        marketingRewardEventId: randomUUID(),
+        getStartedTaskEventId: randomUUID(),
         grantKind: args.runtimeMethod.method.grant.kind,
-        metadata: tokenWriteArgs(
-          values,
-          resolution,
-          args.insertConnectionId ?? randomUUID(),
-        ),
+        metadata: {
+          ...values.metadata,
+          resolution: resolution.mutation,
+          insertConnectionId: args.insertConnectionId ?? randomUUID(),
+        },
         accountRevision,
         credentials: values.credentials,
         reconciliation:
@@ -2393,61 +2009,25 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
   },
 );
 
-const tokenPublicationRow = object({
-  connector: contextProjectionSchema(connectionSelection()).nullable(),
-  complete: literal(1),
-}).strict();
-
 /** Finish the finite publication before recording the caller's post-commit abort. */
 const publishTokenConnection$ = command(
   async (
     { set },
     prepared: PreparedBuiltinTokenPublication,
   ): Promise<BuiltinConnectorTokenConnectionCommitResult> => {
-    const db = set(writeDb$);
-    const query = builtinTokenConnectionPublicationSql(prepared.publication);
-    const result = await settle(
-      (async () => {
-        return parseRawRows(tokenPublicationRow, await db.execute(query));
-      })(),
-    );
-    if (!result.ok) {
-      if (safeSqlStateCode(result.error) === "22012") {
-        throw new Error(
-          "Connector account or automation changed while connecting; submit the connection again",
-          { cause: result.error },
-        );
-      }
-      throw result.error;
-    }
-    const [row] = result.value;
-    if (result.value.length !== 1 || !row) {
-      throw new Error("Token connector publication returned an invalid result");
-    }
-    if (row.connector === null) {
-      const write = connectionMetadataWritePlan(prepared.publication.metadata);
-      if (write.kind !== "update") {
-        throw new Error(
-          "Token connector publication did not create an account",
-        );
-      }
-      const [existing] = await db
-        .select({ id: connectors.id })
-        .from(connectors)
-        .where(write.where)
-        .limit(1);
-      if (!existing) {
-        return connectorConnectionMutationFailure({ kind: "missing" });
-      }
-      throw new Error(
-        "Connector account changed while connecting; submit the connection again",
-      );
-    }
-    return committedBuiltinTokenConnection(
-      row.connector,
-      prepared.existing,
-      prepared.cleanup,
-    );
+    const published = await set(executeBuiltinConnectionPublication$, {
+      label: "Token",
+      query: builtinTokenConnectionPublicationSql(prepared.publication),
+      metadata: prepared.publication.metadata,
+      rowKind: "token",
+    });
+    return published.status === "connected"
+      ? committedBuiltinTokenConnection(
+          published.connectorRow,
+          prepared.existing,
+          prepared.cleanup,
+        )
+      : published;
   },
 );
 
@@ -2494,10 +2074,10 @@ export const upsertBuiltinConnectorTokenConnection$ = command(
     );
     return {
       ...result,
-      marketingRewardEventId:
+      getStartedTaskEventId:
         publication.kind === "ready" &&
         isOneClickConnectorGrantKind(publication.publication.grantKind)
-          ? publication.publication.marketingRewardEventId
+          ? publication.publication.getStartedTaskEventId
           : null,
     };
   },
@@ -2513,72 +2093,19 @@ interface BuiltinConnectorScopeDiffScope {
 export function builtinConnectorScopeDiff(
   scope$: Computed<BuiltinConnectorScopeDiffScope>,
 ): Computed<Promise<ScopeDiffResponse | null>> {
-  const catalog$ = computed(async (get) => {
-    const args = get(scope$);
-    const plan = connectorRuntimeSlugSelectionReadPlan({
-      connectorSlugs: [args.connectorSlug],
-    });
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
-    return connectorRuntimeSlugSelectionFromRows(plan.selection, rows);
-  });
-
-  const snapshot$ = computed(async (get) => {
-    const result = await settle(get(catalog$));
-    if (result.ok) {
-      return result.value;
-    }
-    if (!isConnectorCatalogUnavailableError(result.error)) {
-      throw result.error;
-    }
-    log.warn(
-      "Connector catalog unavailable while resolving stored connectors",
-      {
-        error: result.error,
-      },
-    );
-    return null;
-  });
-
-  const connector$ = computed(
-    async (get): Promise<BuiltinConnectorWithRuntimeMethod | null> => {
-      const args = get(scope$);
-      const snapshot = await get(snapshot$);
-      if (snapshot === null) {
-        return null;
-      }
-      const oauthRows = await get(db$)
-        .select(storedBuiltinConnectorColumns())
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.orgId, args.orgId),
-            eq(connectors.userId, args.userId),
-            eq(connectors.connectorSlug, args.connectorSlug),
-            eq(connectors.id, args.connectorId),
-          ),
-        )
-        .limit(1);
-
-      const oauthRow = oauthRows[0];
-      if (oauthRow) {
-        return storedBuiltinConnectorRowWithRuntimeMethod({
-          connectorSlug: args.connectorSlug,
-          now: nowDate(),
-          row: oauthRow,
-          snapshot,
-        });
-      }
-
-      return null;
-    },
-  );
-
   return computed(async (get): Promise<ScopeDiffResponse | null> => {
-    const connector = await get(connector$);
+    const args = get(scope$);
+    const db = get(db$);
+    const snapshot = await settleConnectorCatalogSnapshot(
+      readConnectorRuntimeSlugSnapshot(db, [args.connectorSlug]),
+    );
+    if (snapshot === null) {
+      return null;
+    }
+    const connector = await readStoredBuiltinConnectorWithRuntimeMethod(db, {
+      ...args,
+      snapshot,
+    });
     return connector === null
       ? null
       : connectorAuthMethodScopeDiff(
@@ -2605,62 +2132,14 @@ export const builtinConnectorSearch$ = command(
       orgId: args.orgId,
       overrides,
     });
-    get(db$);
-    const catalogSearchKeyword = args.keyword;
-    return (async () => {
-      return await (async () => {
-        const viewArgs = { keyword: catalogSearchKeyword, featureStates };
-        const snapshot = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
-        return connectorCatalogSearchFromSnapshot({
-          ...viewArgs,
-          catalog: snapshot,
-        });
-      })();
-    })();
+    const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
+    return connectorCatalogSearchFromSnapshot({
+      keyword: args.keyword,
+      featureStates,
+      catalog,
+    });
   },
 );
-
-function tokenWriteArgs(
-  values: ReturnType<typeof builtinConnectorTokenConnectionValues>,
-  resolution: Extract<ConnectorConnectionMutationResolution, { kind: "ready" }>,
-  insertConnectionId: string | undefined,
-): ConnectorConnectionWriteArgs {
-  return {
-    ...values.metadata,
-    resolution: resolution.mutation,
-    insertConnectionId: insertConnectionId,
-  };
-}
-
-function noAuthWriteArgs(
-  args: Parameters<typeof builtinConnectorLocalMutationValues>[0],
-  resolution: Extract<ConnectorConnectionMutationResolution, { kind: "ready" }>,
-): ConnectorConnectionWriteArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    authMethod: args.runtimeMethod.authMethodId,
-    storageVersion: args.runtimeMethod.method.storage.version,
-    tokenExpiresAt: null,
-    target: {
-      kind: "builtin",
-      connectorSlug: args.runtimeMethod.connectorSlug,
-      identity: { kind: "local" },
-    },
-    resolution: resolution.mutation,
-  };
-}
-
-function noAuthConnected(
-  row: StoredConnectorRow,
-  method: ConnectorRuntimeMethod,
-  now: Date,
-) {
-  return {
-    status: "connected" as const,
-    connector: storedBuiltinConnectorRowToResponse(row, method, now),
-  };
-}
 
 export function committedBuiltinTokenConnection(
   connectorRow: StoredConnectorRow,
@@ -2673,15 +2152,5 @@ export function committedBuiltinTokenConnection(
     created: existing === null,
     pendingTokenRevoke: cleanup.pendingTokenRevoke,
     pendingGoogleCalendarWatchStop: cleanup.pendingGoogleCalendarWatchStop,
-  };
-}
-
-function manualGrantWriteArgs(
-  args: CommitManualGrantConnectorArgs,
-  resolution: Extract<ConnectorConnectionMutationResolution, { kind: "ready" }>,
-): ConnectorConnectionWriteArgs {
-  return {
-    ...manualGrantConnectionMetadata(args),
-    resolution: resolution.mutation,
   };
 }

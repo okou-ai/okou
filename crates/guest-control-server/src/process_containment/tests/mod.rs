@@ -717,7 +717,7 @@ fn controlled_operation_preserves_both_memory_floors_without_partitioning_worklo
     fs::create_dir(&workload).unwrap();
     let policy = WorkloadResourcePolicy::for_guest_capacity(2, 4096 * 1024 * 1024, true).unwrap();
 
-    configure_resource_policy(operation.path(), &control, &workload, true, policy).unwrap();
+    configure_resource_policy(operation.path(), &control, &workload, true, policy, None).unwrap();
 
     for (path, expected) in [
         (operation.path(), 512 * 1024 * 1024),
@@ -751,15 +751,67 @@ fn ordinary_exec_does_not_receive_agent_memory_protection() {
     }
     let policy = WorkloadResourcePolicy::for_guest_capacity(2, 480 * 1024 * 1024, false).unwrap();
 
-    configure_resource_policy(operation.path(), &control, &workload, false, policy).unwrap();
+    configure_resource_policy(operation.path(), &control, &workload, false, policy, None).unwrap();
 
     for path in [operation.path(), control.as_path(), workload.as_path()] {
         assert_eq!(fs::read_to_string(path.join(MEMORY_MIN_FILE)).unwrap(), "0");
     }
+    assert!(!operation.path().join(CPU_WEIGHT_FILE).exists());
     assert_eq!(
         fs::read_to_string(workload.join(MEMORY_MAX_FILE)).unwrap(),
         (352 * 1024 * 1024).to_string()
     );
+}
+
+#[test]
+fn ordinary_exec_applies_optional_operation_cpu_weight_to_group() {
+    let operation = tempfile::tempdir().unwrap();
+    let control = operation.path().join(CONTROL_CGROUP_NAME);
+    let workload = operation.path().join(WORKLOAD_CGROUP_NAME);
+    fs::create_dir(&control).unwrap();
+    fs::create_dir(&workload).unwrap();
+    let policy = WorkloadResourcePolicy::for_guest_capacity(2, 480 * 1024 * 1024, false).unwrap();
+
+    configure_resource_policy(
+        operation.path(),
+        &control,
+        &workload,
+        false,
+        policy,
+        Some(1),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(operation.path().join(CPU_WEIGHT_FILE)).unwrap(),
+        "1"
+    );
+    assert!(!control.join(CPU_WEIGHT_FILE).exists());
+    assert!(!workload.join(CPU_WEIGHT_FILE).exists());
+    assert!(!operation.path().join(MEMORY_MIN_FILE).exists());
+}
+
+#[test]
+fn ordinary_exec_rejects_failed_operation_cpu_weight() {
+    let operation = tempfile::tempdir().unwrap();
+    let control = operation.path().join(CONTROL_CGROUP_NAME);
+    let workload = operation.path().join(WORKLOAD_CGROUP_NAME);
+    fs::create_dir(&control).unwrap();
+    fs::create_dir(&workload).unwrap();
+    fs::create_dir(operation.path().join(CPU_WEIGHT_FILE)).unwrap();
+    let policy = WorkloadResourcePolicy::for_guest_capacity(2, 480 * 1024 * 1024, false).unwrap();
+
+    let error = configure_resource_policy(
+        operation.path(),
+        &control,
+        &workload,
+        false,
+        policy,
+        Some(1),
+    )
+    .unwrap_err();
+
+    assert_eq!(error.stage, "configure operation CPU weight");
 }
 
 #[test]
@@ -772,7 +824,8 @@ fn controlled_operation_rejects_failed_runtime_ancestor_protection() {
     let policy = WorkloadResourcePolicy::for_guest_capacity(2, 4096 * 1024 * 1024, true).unwrap();
 
     let error =
-        configure_resource_policy(operation.path(), &control, &workload, true, policy).unwrap_err();
+        configure_resource_policy(operation.path(), &control, &workload, true, policy, None)
+            .unwrap_err();
 
     assert_eq!(error.stage, "preserve runtime ancestor memory protection");
 }
@@ -786,7 +839,7 @@ fn partial_creation_failure_removes_operation_cgroup() {
             .unwrap();
     // A plain directory can supply the outer directory capability, but
     // cannot supply the Agent's kernel-created runtime cgroup.procs file.
-    let result = CgroupGuard::create_in(base.path(), 17, ExecProcessRole::Agent, policy);
+    let result = CgroupGuard::create_in(base.path(), 17, ExecProcessRole::Agent, policy, None);
     let Err(error) = result else {
         panic!("placement-file open unexpectedly succeeded");
     };

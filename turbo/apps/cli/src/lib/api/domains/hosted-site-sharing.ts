@@ -2,8 +2,10 @@ import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   artifactAccessContract,
   artifactUserShareEntrySchema,
+  artifactEmailInvitationSchema,
   artifactVisibilityResponseSchema,
   type ArtifactUserShareEntry,
+  type ArtifactEmailInvitation,
   type ArtifactVisibilityValue,
 } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -13,7 +15,7 @@ import {
   handleError,
 } from "../core/client-factory";
 
-export type HostedSiteShare = ArtifactUserShareEntry;
+export type HostedSiteShare = ArtifactUserShareEntry | ArtifactEmailInvitation;
 
 export interface HostedSiteVisibilityStatus {
   readonly siteId: string;
@@ -100,10 +102,13 @@ export async function shareHostedSiteByEmail(
     params: { artifactId },
     body: { email },
   });
-  if (response.status !== 200) {
+  if (response.status !== 200 && response.status !== 202) {
     handleError(response, "Could not process the website sharing invitation");
   }
-  const share = artifactUserShareEntrySchema.parse(response.body.share);
+  const share =
+    response.status === 202
+      ? artifactEmailInvitationSchema.parse(response.body.invitation)
+      : artifactUserShareEntrySchema.parse(response.body.share);
   if (share.email !== email) {
     throw new Error("The API did not confirm the requested invitation email");
   }

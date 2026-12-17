@@ -3,6 +3,7 @@ import { createDesktopFolderBrowserSignals } from "../okou-page/thread-workspace
 export interface ProjectEditorFolder {
   readonly connectionId: string;
   readonly path: string;
+  readonly homePath?: string | undefined;
 }
 export type ProjectDialog =
   | {

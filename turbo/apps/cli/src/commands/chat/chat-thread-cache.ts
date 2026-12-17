@@ -1,3 +1,4 @@
+import { literal, number, object, string } from "zod";
 import { chatThreadEventSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -34,9 +35,15 @@ interface ChatThreadEventCursor {
   readonly seqId: number;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const chatThreadCacheSchema = object({
+  version: literal(CACHE_VERSION),
+  snapshot: object({
+    chatThreads: chatThreadSnapshotProjectionSchema.array(),
+    latestEventId: string().nullable(),
+    latestSeqId: number().int().positive().nullable(),
+  }),
+  events: chatThreadEventSchema.array(),
+});
 
 function parseCache(raw: string): ChatThreadCache | null {
   let value: unknown;
@@ -48,42 +55,8 @@ function parseCache(raw: string): ChatThreadCache | null {
     }
     throw error;
   }
-
-  if (
-    !isRecord(value) ||
-    value.version !== CACHE_VERSION ||
-    !isRecord(value.snapshot)
-  ) {
-    return null;
-  }
-
-  const chatThreads = chatThreadSnapshotProjectionSchema
-    .array()
-    .safeParse(value.snapshot.chatThreads);
-  const events = chatThreadEventSchema.array().safeParse(value.events);
-  const latestEventId = value.snapshot.latestEventId;
-  const latestSeqId = value.snapshot.latestSeqId;
-  if (
-    !chatThreads.success ||
-    !events.success ||
-    (latestEventId !== null && typeof latestEventId !== "string") ||
-    (latestSeqId !== null &&
-      (typeof latestSeqId !== "number" ||
-        !Number.isSafeInteger(latestSeqId) ||
-        latestSeqId <= 0))
-  ) {
-    return null;
-  }
-
-  return {
-    version: CACHE_VERSION,
-    snapshot: {
-      chatThreads: chatThreads.data,
-      latestEventId,
-      latestSeqId,
-    },
-    events: events.data,
-  };
+  const parsed = chatThreadCacheSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function cacheRoot(): string {

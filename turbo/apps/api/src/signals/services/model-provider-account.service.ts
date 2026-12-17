@@ -35,12 +35,15 @@ import {
 } from "drizzle-orm";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
-import { fetchClaudeCodeProfileMetadata } from "./claude-code-usage.service";
+import {
+  claudeCodeUsageRetryAfterMs,
+  fetchClaudeCodeProfileMetadata,
+} from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
@@ -143,8 +146,8 @@ export function accountResponse(account: AccountRow): ModelProviderResponse {
     isActive: account.isActive,
     type,
     framework: getFrameworkForType(type),
-    accountEmail: account.accountEmail,
-    workspaceName: account.workspaceName,
+    accountEmail: account.hideAccountIdentity ? null : account.accountEmail,
+    workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
     subscriptionResetPeriod: account.subscriptionResetPeriod,
@@ -224,12 +227,14 @@ function hasMeasuredSubscriptionUsage(
   if (!usage) {
     return false;
   }
-  return [usage.fiveHour, usage.weekly].some((window) => {
-    return (
-      window !== null &&
-      (window.remainingPercent !== null || window.usedPercent !== null)
-    );
-  });
+  return [usage.fiveHour, usage.weekly, ...(usage.modelWindows ?? [])].some(
+    (window) => {
+      return (
+        window !== null &&
+        (window.remainingPercent !== null || window.usedPercent !== null)
+      );
+    },
+  );
 }
 
 function subscriptionMetadataValues(
@@ -248,7 +253,7 @@ function subscriptionMetadataValues(
     subscriptionUsageCache,
     subscriptionUsageCachedAt:
       subscriptionUsageCache &&
-      subscriptionUsageCache.antigravityQuotaRetryAfterMs === undefined &&
+      subscriptionUsageCache.usageRetryAfterMs === undefined &&
       hasMeasuredSubscriptionUsage(subscriptionUsageCache)
         ? nowDate()
         : null,
@@ -444,15 +449,22 @@ async function resolveConnectionIdentityMetadata(
   if (
     args.type !== CLAUDE_CODE_TYPE ||
     !accessToken ||
-    args.metadata?.accountEmail
+    args.metadata !== undefined
   ) {
     return args.metadata;
   }
   const profile = await settle(
     fetchClaudeCodeProfileMetadata({ accessToken }, signal),
+    signal,
   );
   signal.throwIfAborted();
-  return profile.ok ? { ...args.metadata, ...profile.value } : args.metadata;
+  if (profile.ok) {
+    return profile.value;
+  }
+  const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(profile.error, now());
+  return usageRetryAfterMs !== undefined
+    ? { subscriptionUsageCache: { usageRetryAfterMs } }
+    : undefined;
 }
 
 function invalidateAccountExpiry(
@@ -982,20 +994,23 @@ export const upsertPersonalModelProviderAccount$ = command(
         ? await set(prepareClaudeAccountIdentities$, args, signal)
         : null;
     signal.throwIfAborted();
-    const [provider] = await db
-      .select(providerColumns)
+    const rows = await db
+      .select({
+        provider: providerColumns,
+        account: modelProviderAccounts,
+      })
       .from(modelProviders)
+      .leftJoin(
+        modelProviderAccounts,
+        eq(modelProviderAccounts.modelProviderId, modelProviders.id),
+      )
       .where(logicalProviderIdentityCondition(args))
-      .limit(1);
+      .orderBy(asc(modelProviderAccounts.id));
     signal.throwIfAborted();
-    const accounts = provider
-      ? await db
-          .select()
-          .from(modelProviderAccounts)
-          .where(eq(modelProviderAccounts.modelProviderId, provider.id))
-          .orderBy(modelProviderAccounts.id)
-      : [];
-    signal.throwIfAborted();
+    const provider = rows[0]?.provider;
+    const accounts = rows.flatMap((row) => {
+      return row.account ? [row.account] : [];
+    });
     const prepared = preparedPersonalAccountPublication(
       {
         ...args,
@@ -1074,6 +1089,7 @@ const prepareClaudeAccountIdentities$ = command(
       signal.throwIfAborted();
       const result = await settle(
         fetchClaudeCodeProfileMetadata({ accessToken }, signal),
+        signal,
       );
       signal.throwIfAborted();
       if (result.ok && hasClaudeIdentity(result.value)) {
@@ -1217,24 +1233,21 @@ function disconnectionIdentityValues(
     return {};
   }
   return {
-    externalAccountId: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.externalAccountId}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.externalAccountId} END`,
-    accountEmail: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.accountEmail}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.accountEmail} END`,
-    workspaceName: sql`CASE ${sql.join(
-      hydrated.map(({ id, values }) => {
-        return sql`WHEN ${eq(modelProviderAccounts.id, id)} THEN ${values.workspaceName}`;
-      }),
-      sql` `,
-    )} ELSE ${modelProviderAccounts.workspaceName} END`,
+    externalAccountId: personalAccountIdentityPublicationValue(
+      hydrated,
+      "externalAccountId",
+      modelProviderAccounts.externalAccountId,
+    ),
+    accountEmail: personalAccountIdentityPublicationValue(
+      hydrated,
+      "accountEmail",
+      modelProviderAccounts.accountEmail,
+    ),
+    workspaceName: personalAccountIdentityPublicationValue(
+      hydrated,
+      "workspaceName",
+      modelProviderAccounts.workspaceName,
+    ),
   };
 }
 
@@ -1533,13 +1546,7 @@ export interface PersonalSubscriptionCredentialScope {
   readonly runId?: string;
 }
 
-/** One non-locking statement for the exact account and its whole ciphertext
- * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
-export function personalSubscriptionAccountCiphertextsReadPlan(
-  args: Omit<PersonalSubscriptionCredentialScope, "featureSwitchContext"> & {
-    readonly sourceId: string;
-  },
-) {
+function personalSubscriptionCiphertextsReadPlan(where: SQL | undefined) {
   return {
     columns: {
       account: modelProviderAccounts,
@@ -1556,14 +1563,26 @@ export function personalSubscriptionAccountCiphertextsReadPlan(
         modelProviderAccounts.id,
       ),
     },
-    where: and(
+    where,
+  };
+}
+
+/** One non-locking statement for the exact account and its whole ciphertext
+ * bundle. Callers execute it and decrypt afterwards, outside a transaction. */
+export function personalSubscriptionAccountCiphertextsReadPlan(
+  args: Omit<PersonalSubscriptionCredentialScope, "featureSwitchContext"> & {
+    readonly sourceId: string;
+  },
+) {
+  return personalSubscriptionCiphertextsReadPlan(
+    and(
       eq(modelProviderAccounts.id, args.sourceId),
       personalSubscriptionAccountAccessCondition(args.runId),
       eq(modelProviderAccounts.orgId, args.orgId),
       eq(modelProviderAccounts.userId, args.userId),
       eq(modelProviderAccounts.type, args.type),
     ),
-  };
+  );
 }
 
 export interface PersonalSubscriptionAccountCiphertexts {
@@ -1582,29 +1601,14 @@ export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
   readonly userId: string;
   readonly accountIds: readonly string[];
 }) {
-  return {
-    columns: {
-      account: modelProviderAccounts,
-      secret: {
-        name: modelProviderAccountSecrets.name,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      },
-    },
-    from: modelProviderAccounts,
-    join: {
-      table: modelProviderAccountSecrets,
-      on: eq(
-        modelProviderAccountSecrets.modelProviderAccountId,
-        modelProviderAccounts.id,
-      ),
-    },
-    where: and(
+  return personalSubscriptionCiphertextsReadPlan(
+    and(
       inArray(modelProviderAccounts.id, [...args.accountIds]),
       personalSubscriptionAccountAccessCondition(),
       eq(modelProviderAccounts.orgId, args.orgId),
       eq(modelProviderAccounts.userId, args.userId),
     ),
-  };
+  );
 }
 
 export function personalSubscriptionAccountsCiphertextsByIdFromRows(

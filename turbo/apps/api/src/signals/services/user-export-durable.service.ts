@@ -509,6 +509,99 @@ function placePrehashedEntries(
   };
 }
 
+const commitExportStep$ = command(
+  async (
+    { set },
+    args: {
+      readonly job: ClaimedBackgroundJob;
+      readonly checkpoint: ExportState;
+      readonly inventorySql: SQL;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const db = set(writeDb$);
+    const leased = db
+      .select({ id: backgroundJobs.id })
+      .from(backgroundJobs)
+      .where(backgroundJobActiveLease(args.job))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    const progress = db
+      .update(backgroundJobs)
+      .set({
+        status: "pending",
+        checkpoint: args.checkpoint,
+        failureCount: 0,
+        lastError: null,
+        availableAt: backgroundJobDatabaseNow,
+        leaseId: null,
+        leaseExpiresAt: null,
+        updatedAt: backgroundJobDatabaseNow,
+      })
+      .where(
+        and(
+          backgroundJobActiveLease(args.job),
+          sql`exists (select 1 from export_step_lease)`,
+        ),
+      )
+      .returning({ id: backgroundJobs.id });
+    // Gated mutations and their checkpoint commit in one statement, not
+    // separately committing commands. The lease clock is checked after locking.
+    const committed = parseRawRows(
+      object({ id: uuid() }),
+      await db.execute(sql`
+        with export_step_lease as materialized (${leased}),
+        export_step_progress as (${progress.getSQL()}),
+        export_step_inventory as (${args.inventorySql})
+        select id from export_step_progress
+      `),
+    );
+    signal.throwIfAborted();
+    return committed.length === 1;
+  },
+);
+
+const stageStagedExportEntry$ = command(
+  async (
+    { get },
+    args: {
+      readonly bucket: string;
+      readonly job: ClaimedBackgroundJob;
+      readonly state: ExportState;
+      readonly ordinal: number;
+      readonly path: string;
+      readonly bytes: Buffer;
+      readonly contentType: string;
+      readonly missingError: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const sourceKey = contentKey(args.job, args.bytes);
+    await get(
+      putS3Object(args.bucket, sourceKey, args.bytes, args.contentType, signal),
+    );
+    signal.throwIfAborted();
+    const head = await get(
+      s3ObjectHead(args.bucket, sourceKey, undefined, signal),
+    );
+    signal.throwIfAborted();
+    if (head.kind !== "found" || !head.etag) {
+      throw new Error(args.missingError);
+    }
+    const layout = userExportZipEntryLayout({
+      path: args.path,
+      size: args.bytes.length,
+      localHeaderOffset: args.state.localSize,
+    });
+    const inventorySql = sql`insert into ${userExportEntries} (job_id, ordinal, path, source_key, size, scanned_bytes, crc32, ready, local_offset, central_offset, metadata)
+      select ${args.job.id}::uuid, ${args.ordinal}::integer, ${args.path}, ${sourceKey}, ${args.bytes.length}::bigint,
+        ${args.bytes.length}::bigint, ${updateUserExportCrc32(0, args.bytes)}::bigint, true,
+        ${args.state.localSize}::bigint, ${args.state.centralSize}::bigint, ${sql.param({ etag: head.etag }, userExportEntries.metadata)}
+      from export_step_progress returning ordinal`;
+    return { layout, inventorySql };
+  },
+);
+
 const commitPlacedEntries$ = command(
   async (
     { set },
@@ -521,33 +614,6 @@ const commitPlacedEntries$ = command(
   ): Promise<boolean> => {
     const db = set(writeDb$);
     const { job, placed, next } = args;
-
-    const transition = { job, checkpoint: next };
-    const leased = db
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(backgroundJobActiveLease(job))
-      .limit(1)
-      .for("update", { skipLocked: true });
-    const progress = db
-      .update(backgroundJobs)
-      .set({
-        status: "pending",
-        checkpoint: transition.checkpoint,
-        failureCount: 0,
-        lastError: null,
-        availableAt: backgroundJobDatabaseNow,
-        leaseId: null,
-        leaseExpiresAt: null,
-        updatedAt: backgroundJobDatabaseNow,
-      })
-      .where(
-        and(
-          backgroundJobActiveLease(job),
-          sql`exists (select 1 from export_step_lease)`,
-        ),
-      )
-      .returning({ id: backgroundJobs.id });
     const localOffset = sql`case ${userExportEntries.ordinal} ${sql.join(
       placed.map((position) => {
         return sql`when ${position.ordinal} then ${position.localOffset}::bigint`;
@@ -576,19 +642,11 @@ const commitPlacedEntries$ = command(
         ),
       )
       .returning({ ordinal: userExportEntries.ordinal });
-    // Gated mutations and their checkpoint commit in one statement, not
-    // separately committing commands. The lease clock is checked after locking.
-    const committed = parseRawRows(
-      object({ id: uuid() }),
-      await db.execute(sql`
-        with export_step_lease as materialized (${leased}),
-        export_step_progress as (${progress.getSQL()}),
-        export_step_inventory as (${changed.getSQL()})
-        select id from export_step_progress
-      `),
+    return await set(
+      commitExportStep$,
+      { job, checkpoint: next, inventorySql: changed.getSQL() },
+      signal,
     );
-    signal.throwIfAborted();
-    return committed.length === 1;
   },
 );
 
@@ -689,32 +747,6 @@ const scanStep$ = command(
       hasher,
     );
 
-    const transition = { job, checkpoint: next };
-    const leased = db
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(backgroundJobActiveLease(job))
-      .limit(1)
-      .for("update", { skipLocked: true });
-    const progress = db
-      .update(backgroundJobs)
-      .set({
-        status: "pending",
-        checkpoint: transition.checkpoint,
-        failureCount: 0,
-        lastError: null,
-        availableAt: backgroundJobDatabaseNow,
-        leaseId: null,
-        leaseExpiresAt: null,
-        updatedAt: backgroundJobDatabaseNow,
-      })
-      .where(
-        and(
-          backgroundJobActiveLease(job),
-          sql`exists (select 1 from export_step_lease)`,
-        ),
-      )
-      .returning({ id: backgroundJobs.id });
     const changed = db
       .update(userExportEntries)
       .set({
@@ -732,25 +764,17 @@ const scanStep$ = command(
         ),
       )
       .returning({ ordinal: userExportEntries.ordinal });
-    // Gated mutations and their checkpoint commit in one statement, not
-    // separately committing commands. The lease clock is checked after locking.
-    const committed = parseRawRows(
-      object({ id: uuid() }),
-      await db.execute(sql`
-        with export_step_lease as materialized (${leased}),
-        export_step_progress as (${progress.getSQL()}),
-        export_step_inventory as (${changed.getSQL()})
-        select id from export_step_progress
-      `),
+    return await set(
+      commitExportStep$,
+      { job, checkpoint: next, inventorySql: changed.getSQL() },
+      signal,
     );
-    signal.throwIfAborted();
-    return committed.length === 1;
   },
 );
 
 /** The manifest is paged too: a large account never creates one giant JSON value. */
 const inventoryStep$ = command(
-  async ({ get, set }, runtime: Runtime, signal: AbortSignal) => {
+  async ({ set }, runtime: Runtime, signal: AbortSignal) => {
     const db = set(writeDb$);
     const { bucket, job, state } = runtime;
     const rows = await db
@@ -789,22 +813,21 @@ const inventoryStep$ = command(
         })
         .join("\n") + "\n",
     );
-    const sourceKey = contentKey(job, bytes);
-    await get(
-      putS3Object(bucket, sourceKey, bytes, "application/x-ndjson", signal),
-    );
-    signal.throwIfAborted();
-    const head = await get(s3ObjectHead(bucket, sourceKey, undefined, signal));
-    signal.throwIfAborted();
-    if (head.kind !== "found" || !head.etag) {
-      throw new Error("Export inventory was not stored");
-    }
-    const layout = userExportZipEntryLayout({
-      path,
-      size: bytes.length,
-      localHeaderOffset: state.localSize,
-    });
     const pageNumber = state.manifestPageCount;
+    const { layout, inventorySql } = await set(
+      stageStagedExportEntry$,
+      {
+        bucket,
+        job,
+        state,
+        ordinal: state.entryCount + pageNumber,
+        path,
+        bytes,
+        contentType: "application/x-ndjson",
+        missingError: "Export inventory was not stored",
+      },
+      signal,
+    );
     const hasher = await createSHA256();
     signal.throwIfAborted();
     if (state.manifestHashState) {
@@ -826,56 +849,16 @@ const inventoryStep$ = command(
       manifestHashState,
       manifestSha256,
     };
-
-    const transition = { job, checkpoint: next };
-    const leased = db
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(backgroundJobActiveLease(job))
-      .limit(1)
-      .for("update", { skipLocked: true });
-    const progress = db
-      .update(backgroundJobs)
-      .set({
-        status: "pending",
-        checkpoint: transition.checkpoint,
-        failureCount: 0,
-        lastError: null,
-        availableAt: backgroundJobDatabaseNow,
-        leaseId: null,
-        leaseExpiresAt: null,
-        updatedAt: backgroundJobDatabaseNow,
-      })
-      .where(
-        and(
-          backgroundJobActiveLease(job),
-          sql`exists (select 1 from export_step_lease)`,
-        ),
-      )
-      .returning({ id: backgroundJobs.id });
-    // Gated mutations and their checkpoint commit in one statement, not
-    // separately committing commands. The lease clock is checked after locking.
-    const committed = parseRawRows(
-      object({ id: uuid() }),
-      await db.execute(sql`
-        with export_step_lease as materialized (${leased}),
-        export_step_progress as (${progress.getSQL()}),
-        export_step_inventory as (insert into ${userExportEntries} (job_id, ordinal, path, source_key, size, scanned_bytes, crc32, ready, local_offset, central_offset, metadata)
-         select ${job.id}::uuid, ${state.entryCount + pageNumber}::integer, ${path}, ${sourceKey}, ${bytes.length}::bigint,
-          ${bytes.length}::bigint, ${updateUserExportCrc32(0, bytes)}::bigint, true,
-          ${state.localSize}::bigint, ${state.centralSize}::bigint, ${sql.param({ etag: head.etag }, userExportEntries.metadata)}
-         from export_step_progress returning ordinal)
-        select id from export_step_progress
-      `),
+    return await set(
+      commitExportStep$,
+      { job, checkpoint: next, inventorySql },
+      signal,
     );
-    signal.throwIfAborted();
-    return committed.length === 1;
   },
 );
 
 const manifestStep$ = command(
-  async ({ get, set }, runtime: Runtime, signal: AbortSignal) => {
-    const db = set(writeDb$);
+  async ({ set }, runtime: Runtime, signal: AbortSignal) => {
     const { bucket, job, state } = runtime;
     const bytes = Buffer.from(
       JSON.stringify(
@@ -899,75 +882,35 @@ const manifestStep$ = command(
         2,
       ) + "\n",
     );
-    const path = "export-manifest.json";
-    const sourceKey = contentKey(job, bytes);
-    await get(
-      putS3Object(bucket, sourceKey, bytes, "application/json", signal),
-    );
-    signal.throwIfAborted();
-    const head = await get(s3ObjectHead(bucket, sourceKey, undefined, signal));
-    signal.throwIfAborted();
-    if (head.kind !== "found" || !head.etag) {
-      throw new Error("Export manifest was not stored");
-    }
-    const layout = userExportZipEntryLayout({
-      path,
-      size: bytes.length,
-      localHeaderOffset: state.localSize,
-    });
-
-    const transition = {
-      job,
-      checkpoint: {
-        ...state,
-        phase: "init-upload",
-        entryCount: state.entryCount + 1,
-        localSize: state.localSize + layout.localHeaderSize + bytes.length,
-        centralSize: state.centralSize + layout.centralHeaderSize,
+    const { layout, inventorySql } = await set(
+      stageStagedExportEntry$,
+      {
+        bucket,
+        job,
+        state,
+        ordinal: state.entryCount,
+        path: "export-manifest.json",
+        bytes,
+        contentType: "application/json",
+        missingError: "Export manifest was not stored",
       },
-    };
-    const leased = db
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(backgroundJobActiveLease(job))
-      .limit(1)
-      .for("update", { skipLocked: true });
-    const progress = db
-      .update(backgroundJobs)
-      .set({
-        status: "pending",
-        checkpoint: transition.checkpoint,
-        failureCount: 0,
-        lastError: null,
-        availableAt: backgroundJobDatabaseNow,
-        leaseId: null,
-        leaseExpiresAt: null,
-        updatedAt: backgroundJobDatabaseNow,
-      })
-      .where(
-        and(
-          backgroundJobActiveLease(job),
-          sql`exists (select 1 from export_step_lease)`,
-        ),
-      )
-      .returning({ id: backgroundJobs.id });
-    // Gated mutations and their checkpoint commit in one statement, not
-    // separately committing commands. The lease clock is checked after locking.
-    const committed = parseRawRows(
-      object({ id: uuid() }),
-      await db.execute(sql`
-        with export_step_lease as materialized (${leased}),
-        export_step_progress as (${progress.getSQL()}),
-        export_step_inventory as (insert into ${userExportEntries} (job_id, ordinal, path, source_key, size, scanned_bytes, crc32, ready, local_offset, central_offset, metadata)
-         select ${job.id}::uuid, ${state.entryCount}::integer, ${path}, ${sourceKey}, ${bytes.length}::bigint,
-          ${bytes.length}::bigint, ${updateUserExportCrc32(0, bytes)}::bigint, true,
-          ${state.localSize}::bigint, ${state.centralSize}::bigint, ${sql.param({ etag: head.etag }, userExportEntries.metadata)}
-         from export_step_progress returning ordinal)
-        select id from export_step_progress
-      `),
+      signal,
     );
-    signal.throwIfAborted();
-    return committed.length === 1;
+    return await set(
+      commitExportStep$,
+      {
+        job,
+        checkpoint: {
+          ...state,
+          phase: "init-upload",
+          entryCount: state.entryCount + 1,
+          localSize: state.localSize + layout.localHeaderSize + bytes.length,
+          centralSize: state.centralSize + layout.centralHeaderSize,
+        },
+        inventorySql,
+      },
+      signal,
+    );
   },
 );
 
@@ -1009,7 +952,6 @@ const initUploadStep$ = command(
 
 const assembleStep$ = command(
   async ({ set }, runtime: Runtime, signal: AbortSignal) => {
-    const db = set(writeDb$);
     const { bucket, job, state } = runtime;
     const result = await set(
       assembleUserExportStep$,
@@ -1017,60 +959,24 @@ const assembleStep$ = command(
       signal,
     );
     signal.throwIfAborted();
-
-    const transition = {
-      job,
-      checkpoint: {
-        ...state,
-        ...result.state,
-        phase: result.done ? "authorize" : "assemble",
-        cursor: result.done ? 0 : state.cursor,
+    return await set(
+      commitExportStep$,
+      {
+        job,
+        checkpoint: {
+          ...state,
+          ...result.state,
+          phase: result.done ? "authorize" : "assemble",
+          cursor: result.done ? 0 : state.cursor,
+        },
+        inventorySql: result.part
+          ? sql`insert into ${userExportParts} (job_id, part_number, etag)
+              select ${job.id}::uuid, ${result.part.partNumber}::integer, ${result.part.etag} from export_step_progress
+              on conflict (job_id, part_number) do update set etag = excluded.etag returning part_number`
+          : sql`select id from export_step_progress`,
       },
-    };
-    const leased = db
-      .select({ id: backgroundJobs.id })
-      .from(backgroundJobs)
-      .where(backgroundJobActiveLease(job))
-      .limit(1)
-      .for("update", { skipLocked: true });
-    const progress = db
-      .update(backgroundJobs)
-      .set({
-        status: "pending",
-        checkpoint: transition.checkpoint,
-        failureCount: 0,
-        lastError: null,
-        availableAt: backgroundJobDatabaseNow,
-        leaseId: null,
-        leaseExpiresAt: null,
-        updatedAt: backgroundJobDatabaseNow,
-      })
-      .where(
-        and(
-          backgroundJobActiveLease(job),
-          sql`exists (select 1 from export_step_lease)`,
-        ),
-      )
-      .returning({ id: backgroundJobs.id });
-    // Gated mutations and their checkpoint commit in one statement, not
-    // separately committing commands. The lease clock is checked after locking.
-    const committed = parseRawRows(
-      object({ id: uuid() }),
-      await db.execute(sql`
-        with export_step_lease as materialized (${leased}),
-        export_step_progress as (${progress.getSQL()}),
-        export_step_inventory as (${
-          result.part
-            ? sql`insert into ${userExportParts} (job_id, part_number, etag)
-        select ${job.id}::uuid, ${result.part.partNumber}::integer, ${result.part.etag} from export_step_progress
-        on conflict (job_id, part_number) do update set etag = excluded.etag returning part_number`
-            : sql`select id from export_step_progress`
-        })
-        select id from export_step_progress
-      `),
+      signal,
     );
-    signal.throwIfAborted();
-    return committed.length === 1;
   },
 );
 
@@ -1257,7 +1163,6 @@ const notifyStep$ = command(
         userId: job.userId,
         downloadUrl,
         expiresAt: published.expiresAt,
-        artifactCount: 0,
       },
       signal,
     );
@@ -1425,20 +1330,19 @@ const finishUserExportAttempt$ = command(
 export const executeDurableUserExportWork$ = command(
   async (
     { set },
-    args: { readonly jobId?: string; readonly maxSteps?: number },
     signal: AbortSignal,
   ): Promise<{ readonly processed: number }> => {
     const db = set(writeDb$);
     const started = performance.now();
     let processed = 0;
     while (
-      processed < (args.maxSteps ?? 200) &&
+      processed < 200 &&
       performance.now() - started < INVOCATION_BUDGET_MS
     ) {
       signal.throwIfAborted();
       const job = await set(
         claimBackgroundJob$,
-        { jobId: args.jobId, kind: "user-export", handlerVersion: 1 },
+        { kind: "user-export", handlerVersion: 1 },
         signal,
       );
       signal.throwIfAborted();

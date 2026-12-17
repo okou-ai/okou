@@ -87,6 +87,8 @@ overrides:
   # GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, and
   # GHSA-3924-r96c-gp9w.
   "@earendil-works/pi-coding-agent@1.5.2>minimatch": 11.0.10
+  # Pi pins semver 7.8.5 (GHSA-rfgr-cjwv-66j6). Remove when Pi requires >=7.8.6.
+  "@earendil-works/pi-coding-agent@1.5.2>semver": 7.8.6
   # minimatch 11.0.6-11.0.9 lets a `__proto__` options key bypass the shared
   # matcher cache weighting (GHSA-3924-r96c-gp9w). Sentry's glob 14 still
   # permits those releases. Remove when it requires >=11.0.10.
@@ -101,8 +103,6 @@ overrides:
 patchedDependencies:
   # Remove once Ghostty stops dynamically importing an empty Node fs shim in its browser build.
   "ghostty-web@0.4.0": patches/ghostty-web@0.4.0.patch
-  # Remove when noVNC exposes a post-paint event for remote framebuffer updates.
-  "@novnc/novnc@1.7.0": patches/@novnc__novnc@1.7.0.patch
   "pandoc-wasm@1.1.0": patches/pandoc-wasm@1.1.0.patch
   # Remove when Base UI fixes empty trigger refs and preserves the focused
   # composite item index after DOM reordering. Regression: connector account defaults.

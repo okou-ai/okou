@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { GET_STARTED_REWARDS } from "../../lib/get-started-constants";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { marketingRewardInvitationEventInsert } from "./marketing-reward-event-publication";
+import { getStartedTaskInvitationEventInsert } from "./get-started-event-publication";
 
 export const prepareGetStartedInvitation$ = command(
   async (
@@ -23,7 +22,6 @@ export const prepareGetStartedInvitation$ = command(
       ? `purchase:${args.purchaseId}`
       : randomUUID();
     const at = nowDate();
-    const reward = GET_STARTED_REWARDS.invite;
     const [claim] = await db
       .insert(getStartedClaims)
       .values({
@@ -32,8 +30,8 @@ export const prepareGetStartedInvitation$ = command(
         beneficiaryUserId: args.userId,
         questKey: "invite",
         sourceKey,
-        rewardAmount: reward.amount,
-        rewardTarget: reward.target,
+        rewardAmount: 0, // Unpriced activity. Paid receipts carry the actual credits.
+        rewardTarget: "user",
         nextAttemptAt: at,
         createdAt: at,
         updatedAt: at,
@@ -68,7 +66,7 @@ export const linkGetStartedInvitation$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const at = nowDate();
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const linked = db
       .update(getStartedClaims)
       .set({ invitationId, updatedAt: at })
@@ -80,9 +78,9 @@ export const linkGetStartedInvitation$ = command(
       )
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH linked_invitation AS (${linked.getSQL()}) ${marketingRewardInvitationEventInsert(
+      sql`WITH linked_invitation AS (${linked.getSQL()}) ${getStartedTaskInvitationEventInsert(
         {
-          id: marketingRewardEventId,
+          id: getStartedTaskEventId,
           environment: env("ENV"),
           type: "invitation.attributed",
           occurredAt: at.toISOString(),
@@ -91,7 +89,7 @@ export const linkGetStartedInvitation$ = command(
       )}`,
     );
     signal.throwIfAborted();
-    return rowCount === 1 ? marketingRewardEventId : undefined;
+    return rowCount === 1 ? getStartedTaskEventId : undefined;
   },
 );
 
@@ -128,7 +126,7 @@ export const revokeGetStartedInvitation$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const at = nowDate();
-    const marketingRewardEventId = randomUUID();
+    const getStartedTaskEventId = randomUUID();
     const revoked = db
       .update(getStartedClaims)
       .set({
@@ -146,9 +144,9 @@ export const revokeGetStartedInvitation$ = command(
       )
       .returning();
     const { rowCount } = await db.execute(
-      sql`WITH revoked_invitation AS (${revoked.getSQL()}) ${marketingRewardInvitationEventInsert(
+      sql`WITH revoked_invitation AS (${revoked.getSQL()}) ${getStartedTaskInvitationEventInsert(
         {
-          id: marketingRewardEventId,
+          id: getStartedTaskEventId,
           environment: env("ENV"),
           type: "invitation.revoked",
           occurredAt: at.toISOString(),
@@ -157,6 +155,6 @@ export const revokeGetStartedInvitation$ = command(
       )}`,
     );
     signal.throwIfAborted();
-    return rowCount === 1 ? marketingRewardEventId : undefined;
+    return rowCount === 1 ? getStartedTaskEventId : undefined;
   },
 );

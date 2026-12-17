@@ -1,8 +1,6 @@
-import type {
-  ConnectorCatalogArtifact,
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts";
+import type { CatalogEntry } from "../entry-columns";
+import type { PreparedConnectorCatalog } from "./prepare";
+import type { ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   isPrivateTokenLikeKey,
   privateTokenMatches,
@@ -82,15 +80,11 @@ function addAccessSensitiveValues(
 }
 
 function connectorCatalogSensitiveValues(
-  connector: ConnectorCatalogArtifactConnector,
+  connector: CatalogEntry,
 ): ReadonlySet<string> {
   const values = new Set<string>();
   if (connector.skill.kind === "bundled") {
     addSensitiveValue(connector.skill.versionId, values);
-    if ("storageName" in connector.skill) {
-      addSensitiveValue(connector.skill.storageName, values);
-      addSensitiveValue(connector.skill.storageVersionPrefix, values);
-    }
   }
   for (const authMethod of connector.authMethods) {
     for (const name of authMethod.storage.secrets) {
@@ -216,12 +210,27 @@ function assertPublicValueHasNoPrivateFields(
   }
 }
 
-function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
+function publicFirewall(connector: CatalogEntry): unknown {
   if (connector.firewall.kind === "none") {
     return connector.firewall;
   }
+  if (connector.firewall.kind === "mcp") {
+    return {
+      kind: connector.firewall.kind,
+      categories: connector.firewall.http.categories,
+      permissions: Object.entries(connector.firewall.permissions).map(
+        ([name, tool]) => {
+          return {
+            name,
+            description: tool.description,
+            category: tool.category,
+          };
+        },
+      ),
+    };
+  }
   return {
-    kind: "generated",
+    kind: connector.firewall.kind,
     permissions: deriveConnectorCatalogFirewallPermissions(
       connector.firewall.config.apis,
     ),
@@ -231,9 +240,7 @@ function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
   };
 }
 
-function publicGrant(
-  method: ConnectorCatalogArtifactConnector["authMethods"][number],
-) {
+function publicGrant(method: ConnectorCatalogAuthMethod) {
   switch (method.grant.kind) {
     case "manual": {
       return {
@@ -274,7 +281,7 @@ function publicGrant(
   }
 }
 
-function publicConnector(connector: ConnectorCatalogArtifactConnector) {
+function publicConnector(connector: CatalogEntry) {
   return {
     slug: connector.slug,
     label: connector.label,
@@ -282,7 +289,7 @@ function publicConnector(connector: ConnectorCatalogArtifactConnector) {
     category: connector.category,
     generation: connector.generation,
     tags: connector.tags,
-    ...(connector.mcp === undefined ? {} : { mcp: connector.mcp }),
+    ...(connector.mcp === null ? {} : { mcp: connector.mcp }),
     authMethods: connector.authMethods.map((method) => {
       return {
         id: method.id,
@@ -297,9 +304,10 @@ function publicConnector(connector: ConnectorCatalogArtifactConnector) {
   };
 }
 
-export function validateConnectorCatalogPublicProjection(
-  artifact: ConnectorCatalogArtifact,
-): void {
+export function validateConnectorCatalogPublicProjection({
+  artifact,
+  entries,
+}: PreparedConnectorCatalog): void {
   assertPublicValueHasNoPrivateFields(
     {
       artifactSchemaVersion: artifact.artifactSchemaVersion,
@@ -308,14 +316,15 @@ export function validateConnectorCatalogPublicProjection(
     },
     { exact: new Set(), derived: [] },
   );
-  for (const connector of artifact.connectors) {
+  for (const connector of entries) {
     // A connector slug is public identity even when a private storage name
     // produces the same credential-like token. Exclude only the exact slug.
     const sensitiveValues = new Set(connectorCatalogSensitiveValues(connector));
     sensitiveValues.delete(connector.slug);
+    const privateValues = prepareSensitiveValues(sensitiveValues);
     assertPublicValueHasNoPrivateFields(
       publicConnector(connector),
-      prepareSensitiveValues(sensitiveValues),
+      privateValues,
       `$.connectors[${connector.slug}]`,
     );
   }

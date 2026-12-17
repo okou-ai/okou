@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.33.61](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.60...guest-storage-apply-v0.33.61) (2026-12-17)
+
+## [0.33.60](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.59...guest-storage-apply-v0.33.60) (2026-12-17)
+
+## [0.33.59](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.58...guest-storage-apply-v0.33.59) (2026-12-16)
+
+## [0.33.58](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.57...guest-storage-apply-v0.33.58) (2026-12-16)
+
+## [0.33.57](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.56...guest-storage-apply-v0.33.57) (2026-12-16)
+
+## [0.33.56](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.55...guest-storage-apply-v0.33.56) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.33.55](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.54...guest-storage-apply-v0.33.55) (2026-12-16)
+
+## [0.33.54](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.53...guest-storage-apply-v0.33.54) (2026-12-15)
+
+## [0.33.53](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.52...guest-storage-apply-v0.33.53) (2026-12-15)
+
+
+### Bug Fixes
+
+* **runner:** restore and validate all gzip members in storage archives ([#56729](https://github.com/okou-ai/okou/issues/56729)) ([1f1e0d1](https://github.com/okou-ai/okou/commit/1f1e0d1994bed8145efa5d9549de68b6a76e3ff8))
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+* **rust:** return typed failures from guest instruction application ([#56723](https://github.com/okou-ai/okou/issues/56723)) ([3ef858d](https://github.com/okou-ai/okou/commit/3ef858d14d422aca48637d0e46b4e880ab142bb4))
+
+## [0.33.52](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.51...guest-storage-apply-v0.33.52) (2026-12-15)
+
+## [0.33.51](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.50...guest-storage-apply-v0.33.51) (2026-12-15)
+
+## [0.33.50](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.49...guest-storage-apply-v0.33.50) (2026-12-15)
+
+## [0.33.49](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.48...guest-storage-apply-v0.33.49) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** overlap cold directory reads during wide home cleanup ([#56248](https://github.com/okou-ai/okou/issues/56248)) ([64221fb](https://github.com/okou-ai/okou/commit/64221fbd74f79130be195c11c13f80663647fbf1))
+
+## [0.33.48](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.47...guest-storage-apply-v0.33.48) (2026-12-14)
+
+## [0.33.47](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.46...guest-storage-apply-v0.33.47) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.33.46](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.45...guest-storage-apply-v0.33.46) (2026-12-13)
 
 ## [0.33.45](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.44...guest-storage-apply-v0.33.45) (2026-12-13)

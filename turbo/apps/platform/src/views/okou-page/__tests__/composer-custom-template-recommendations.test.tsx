@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
@@ -14,6 +15,8 @@ import {
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
+
 const context = testContext();
 
 function catalog() {
@@ -45,6 +48,31 @@ function catalog() {
   });
   return entries;
 }
+
+test("Image keeps shared templates in All and limits Custom to the member's own styles", async () => {
+  catalog();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+    },
+  });
+  click(await findAction("button", "Image"));
+  const shelf = await screen.findByRole("group", { name: "Image styles" });
+  await findAction("button", "Team illustration", shelf);
+  click(await findAction("tab", "Custom", shelf));
+  const custom = await within(shelf).findByRole("tabpanel", { name: "Custom" });
+  expect(queryAction("button", "Team illustration", custom)).toBeNull();
+  expect(within(custom).queryByLabelText("Import your own")).toBeNull();
+  click(await findAction("button", "My illustration", custom));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Message")).toHaveTextContent(
+      "My illustration",
+    );
+  });
+});
+
 const choices = [
   [
     "Presentation",
@@ -160,8 +188,9 @@ test.each([
     await setupPage({ context, path: "/" });
     const editor = await screen.findByLabelText("Message");
     await fill(editor, "Prepare the briefing");
-    click(await findAction("button", initial));
-    const choices = await screen.findByRole("radiogroup", { name: "Create" });
+    await clickComposerAddMenuItem("Create");
+    const choices = await screen.findByRole("tablist", { name: "Create" });
+    click(within(choices).getByText(initial, { selector: '[role="tab"]' }));
     click(await within(choices).findByText(task));
     const shelf = await screen.findByRole("group", {
       name: task === "Image" ? "Image styles" : task + " templates",

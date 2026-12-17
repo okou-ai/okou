@@ -87,6 +87,10 @@ class ComposerJournalStore(
         },
     internal val wallMillis: () -> Long = System::currentTimeMillis,
 ) {
+    private val application = context.applicationContext
+    internal val voicePrompt
+        get() = application.getString(ai.okou.android.R.string.voice_message)
+
     internal val contentResolver = context.applicationContext.contentResolver
     internal val cacheDir: File = context.cacheDir
     private val attachmentCache = context.cacheDir.resolve("chat-attachments")
@@ -102,7 +106,14 @@ class ComposerJournalStore(
             )
 
     internal suspend fun readAttachmentMetadata(uris: List<Uri>) =
-        withContext(dispatcher) { uris.map { it to contentResolver.attachmentMetadata(it) } }
+        readAttachmentMetadataSources(uris.map { IncomingAttachmentSource(it) }).map {
+            it.first.uri to it.second.attachment
+        }
+
+    internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
+        withContext(dispatcher) {
+            sources.map { it to contentResolver.resolveAttachmentMetadata(it.uri, it.clipMimeHint) }
+        }
 
     internal suspend fun pruneAttachmentCache(identity: WorkspaceIdentity, retained: Set<String>) =
         withContext(dispatcher) {

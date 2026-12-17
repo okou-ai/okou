@@ -20,10 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var orangeTrayImage: NSImage?
   private var updater: SPUUpdater?
   private var updateDriver: DesktopUpdateDriver?
-  private var updateInstalling = false
   private var requiredCheckPending = false
-  private var pendingUpdate: (() -> Void)?
-  private var automaticUpdateVersion: String?
   private var terminating = false
   private var menuRefreshPending = false
   private var lockDescriptor: Int32 = -1
@@ -42,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")
+    let readOnlyVolume = DesktopInstallLocation.isOnReadOnlyVolume(Bundle.main.bundleURL)
     if !diagnosticRun {
       let identifier = Bundle.main.bundleIdentifier!
       DesktopTelemetry.start(
@@ -49,8 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
         environment: identifier == "ai.okou.desktop" ? "production" : "development",
         cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-          .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"))
+          .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"),
+        tags: ["readOnlyVolume": String(readOnlyVolume)])
     }
+    var phase = DesktopStartupPhase.configuration
     do {
       let configuration = try DesktopConfiguration.load()
       if CommandLine.arguments.contains("--smoke-test") {
@@ -68,10 +68,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         NSApplication.shared.terminate(nil)
         return
       }
-      model = try DesktopModel(configuration: configuration)
-      let profileDirectory = model.preferences.url.deletingLastPathComponent()
+      phase = .profile
+      let desktopModel = try DesktopModel(configuration: configuration)
+      let profileDirectory = desktopModel.preferences.url.deletingLastPathComponent()
+      phase = .instanceLock
       lockDescriptor = try DesktopInstanceLock.acquire(
         at: profileDirectory.appendingPathComponent("native-desktop.lock"))
+      // Assign the model only after this launch owns the profile, so quitting to relaunch
+      // from Applications terminates immediately instead of draining a host it never started.
+      if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
+      model = desktopModel
       window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -100,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       window.minSize = NSSize(width: 840, height: 580)
       window.titlebarSeparatorStyle = .none
       window.center()
+      // Older releases leave this one-shot flag when replacing the app in the background.
       let backgroundUpdateVersion = UserDefaults.standard.string(
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
@@ -120,7 +127,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       updateStatusButton()
       model.didChange = { [weak self] in
         self?.scheduleMenus()
-        self?.installPendingUpdateWhenIdle()
       }
       // Unsigned CI artifacts exercise startup without attempting a
       // production update; distribution artifacts use Developer ID trust.
@@ -131,8 +137,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           hostBundle: .main, applicationBundle: .main,
           userDriver: driver, delegate: self)
         self.updater = updater
+        phase = .updater
+        // A saved Sparkle preference takes precedence over the bundle default.
+        updater.automaticallyChecksForUpdates = false
         try updater.start()
+        model.requestRemoteUpdate = { [weak self] in
+          guard let self, !terminating, !model.compatibility.required,
+            let updater = self.updater, let driver = updateDriver, updater.canCheckForUpdates
+          else { return }
+          driver.beginRemoteUpdate()
+          updater.checkForUpdates()
+        }
       }
+      // Clerk presents a sheet, including for grants initiated from the menu bar.
+      model.showAccessWindow = { [weak self] in self?.showWindow() }
       model.requestRequiredUpdate = { [weak self] in
         self?.showWindow()
         self?.checkRequiredUpdate()
@@ -144,7 +162,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         self, selector: #selector(workspaceDidWake), name: NSWorkspace.didWakeNotification,
         object: nil)
     } catch {
-      if !diagnosticRun { DesktopTelemetry.captureStartupFailure() }
+      // Diagnostic runs return before taking the profile lock.
+      if (error as? DesktopFailure)?.code == "already_running",
+        case let (other, otherURL)? = otherRunningCopy()
+      {
+        handleRunningCopy(other, at: otherURL, readOnlyVolume: readOnlyVolume)
+        return
+      }
+      if !diagnosticRun { DesktopTelemetry.captureStartupFailure(error, phase: phase) }
       let alert = NSAlert()
       alert.messageText = "Unable to start Okou"
       alert.informativeText = error.localizedDescription
@@ -152,6 +177,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       if !diagnosticRun { DesktopTelemetry.close() }
       NSApplication.shared.terminate(nil)
     }
+  }
+  /// Another live Okou process for the same profile, which holds the startup lock.
+  private func otherRunningCopy() -> (NSRunningApplication, URL)? {
+    guard let identifier = Bundle.main.bundleIdentifier else { return nil }
+    let current = ProcessInfo.processInfo.processIdentifier
+    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+      .lazy.compactMap { application -> (NSRunningApplication, URL)? in
+        guard application.processIdentifier != current, !application.isTerminated,
+          let url = application.bundleURL
+        else { return nil }
+        return (application, url)
+      }.first
+  }
+  /// Offers to replace the copy that holds the startup lock with this one, or switches to it.
+  /// A copy launched from a read-only volume always switches to a copy that can update itself.
+  private func handleRunningCopy(
+    _ other: NSRunningApplication, at otherURL: URL, readOnlyVolume: Bool
+  ) {
+    let otherReadOnly = DesktopInstallLocation.isOnReadOnlyVolume(otherURL)
+    let otherVersion =
+      Bundle(url: otherURL)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    DesktopTelemetry.captureStartupFoundRunningCopy(
+      otherCopyVersion: otherVersion, otherCopyReadOnlyVolume: otherReadOnly)
+    var replace = false
+    if !readOnlyVolume || otherReadOnly {
+      let name = otherVersion.map { "Okou \($0)" } ?? "Another copy of Okou"
+      let location =
+        otherReadOnly
+        ? "from a read-only location, such as its disk image, so it can't install updates"
+        : "from another location"
+      let alert = NSAlert()
+      alert.messageText = "Okou is already open"
+      alert.informativeText = "\(name) is running \(location). Quit it and use this copy instead?"
+      alert.addButton(withTitle: "Quit Other Copy")
+      alert.addButton(withTitle: "Keep Other Copy")
+      NSApplication.shared.activate()
+      replace = alert.runModal() == .alertFirstButtonReturn
+    }
+    DesktopTelemetry.close()
+    guard replace else {
+      // Opening the running copy's bundle reopens it and shows its window. This launch quits
+      // once Launch Services has handled the request, whether or not it succeeded.
+      NSWorkspace.shared.openApplication(
+        at: otherURL, configuration: NSWorkspace.OpenConfiguration()
+      ) { @Sendable _, _ in
+        Task { @MainActor in NSApplication.shared.terminate(nil) }
+      }
+      return
+    }
+    // The other copy asks for confirmation itself while a command is running.
+    other.terminate()
+    do {
+      try DesktopRelaunch.open(
+        Bundle.main.bundleURL,
+        afterExitOf: [other.processIdentifier, ProcessInfo.processInfo.processIdentifier],
+        timeout: .seconds(120))
+    } catch {
+      let alert = NSAlert()
+      alert.messageText = "Open Okou again"
+      alert.informativeText = "After the other copy of Okou quits, open Okou again."
+      alert.runModal()
+    }
+    NSApplication.shared.terminate(nil)
+  }
+  /// A copy on a read-only volume, such as its disk image, cannot install updates. Offers to
+  /// move it into Applications, or to open a copy already there that is at least as new, and
+  /// returns true when this launch quits so that copy can start.
+  private func relaunchFromApplications(runningVersion: String) -> Bool {
+    let source = Bundle.main.bundleURL
+    let destination = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask)[0]
+      .appendingPathComponent(source.lastPathComponent)
+    let installedVersion =
+      Bundle(url: destination)?.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+      as? String
+    let plan = DesktopInstallLocation.plan(
+      runningVersion: runningVersion, installedVersion: installedVersion)
+    let reason =
+      "is running from a read-only location, such as its disk image, so it can't install updates."
+    let alert = NSAlert()
+    switch plan {
+    case .install:
+      alert.messageText = "Move Okou to Applications?"
+      alert.informativeText =
+        "Okou \(reason) Move it to the Applications folder and open it from there."
+      alert.addButton(withTitle: "Move to Applications")
+    case .openInstalled(let version):
+      alert.messageText = "Open Okou from Applications?"
+      alert.informativeText =
+        "This copy of Okou \(reason) The Applications folder already has Okou \(version)."
+      alert.addButton(withTitle: "Open from Applications")
+    }
+    alert.addButton(withTitle: "Not Now")
+    NSApplication.shared.activate()
+    guard alert.runModal() == .alertFirstButtonReturn else { return false }
+    do {
+      if plan == .install { try DesktopInstallLocation.install(source, at: destination) }
+      try DesktopRelaunch.open(
+        destination, afterExitOf: [ProcessInfo.processInfo.processIdentifier],
+        timeout: .seconds(30))
+    } catch {
+      let failure = NSAlert()
+      failure.messageText = "Unable to move Okou"
+      failure.informativeText =
+        "Drag Okou from its disk image to the Applications folder, then open it from there."
+      failure.runModal()
+      return false
+    }
+    DesktopTelemetry.close()
+    NSApplication.shared.terminate(nil)
+    return true
   }
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [Self.wordmarkItem, .flexibleSpace]
@@ -264,14 +399,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
   func applicationDidBecomeActive(_ notification: Notification) {
-    guard model != nil, !terminating, !updateInstalling else { return }
+    guard model != nil, !terminating else { return }
     Task {
       await model.checkCompatibility()
       await model.synchronizeSession()
     }
   }
   @objc private func workspaceDidWake(_ notification: Notification) {
-    guard model != nil, !terminating, !updateInstalling else { return }
+    guard model != nil, !terminating else { return }
     Task { await model.synchronizeSession() }
   }
   private func checkRequiredUpdate() {
@@ -285,8 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       requiredCheckPending = false
       updater.checkForUpdates()
     } else {
-      // A scheduled check may already own Sparkle at launch. Resume the
-      // required foreground cycle when it finishes rather than losing it.
+      // A local or remote check may already own Sparkle.
       requiredCheckPending = true
     }
   }
@@ -406,17 +540,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
-    if let access = model.accessState, let services = access.services {
-      if services.first?.service != .mac {
-        menu.addItem(item(access.serviceSummary(at: model.accessNow), enabled: false))
-      }
-      for policy in services {
-        let entry = item("\(policy.title) · \(policy.label(at: model.accessNow))")
+    if let access = model.accessState, access.services != nil {
+      if let target = access.accessTarget {
+        let entry = item(access.menuItemTitle(at: model.accessNow))
         let choices = NSMenu()
         choices.autoenablesItems = false
-        for option in ServiceAccessOption.allCases {
-          let choice = item(option.title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
-          choice.representedObject = HostRuntime.AccessChange.service(policy.service, option)
+        if target == .mac {
+          choices.addItem(item("Includes network access on this older Mac", enabled: false))
+          choices.addItem(.separator())
+        }
+        for option in access.serviceOptions {
+          let title = option.title(currentlyOpen: model.accessPhase.isOpen)
+          let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+          choice.representedObject = HostRuntime.AccessChange.service(target, option)
           choices.addItem(choice)
         }
         entry.submenu = choices
@@ -464,7 +600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       menu.addItem(item("Logs", action: #selector(showLogs)))
       menu.addItem(item("Settings...", action: #selector(showSettings)))
     }
-    if !model.signedIn {
+    if !model.preparing && !model.signedIn {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
     }
     menu.addItem(.separator())
@@ -498,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
-    // Permission polls and heartbeats only need to update the existing menu items.
+    // Permission changes only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
       NSApplication.shared.mainMenu = main
     }
@@ -595,52 +731,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
     error: Error?
   ) {
-    updateDriver?.finishCycle()
-    automaticUpdateVersion = nil
+    updateDriver?.finishCycle(failed: error != nil)
     if let error, model.compatibility.required, !model.upgradePhase.failed {
       model.upgradePhase = .failed(DesktopUpdateDriver.failureMessage(error))
     }
-    if error != nil {
-      updateInstalling = false
-      UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
-    }
-    if requiredCheckPending, model.compatibility.required, pendingUpdate == nil, !updateInstalling {
+    if requiredCheckPending, model.compatibility.required {
       requiredCheckPending = false
       DispatchQueue.main.async { [weak self] in self?.checkRequiredUpdate() }
     }
     scheduleMenus()
-  }
-  func updater(
-    _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
-    immediateInstallationBlock: @escaping () -> Void
-  ) -> Bool {
-    automaticUpdateVersion = item.versionString
-    pendingUpdate = immediateInstallationBlock
-    installPendingUpdateWhenIdle()
-    return true
-  }
-  func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-    guard let automaticUpdateVersion, !model.compatibility.required,
-      !NSApplication.shared.isActive
-    else { return }
-    // Sparkle reopens the bundle through Launch Services. Keep only this
-    // background update's next launch in the menu bar, including across replacement.
-    UserDefaults.standard.set(automaticUpdateVersion, forKey: Self.backgroundUpdateVersionKey)
-  }
-  private func installPendingUpdateWhenIdle() {
-    guard !terminating, !updateInstalling, !model.busy,
-      model.compatibility.required || !model.runtime.shouldDeferUpdate, let install = pendingUpdate
-    else { return }
-    pendingUpdate = nil
-    updateInstalling = true
-    Task {
-      if model.compatibility.required {
-        await model.drainForUpgrade()
-        model.upgradePhase = .installing
-      }
-      await model.stopForUpdate()
-      install()
-    }
   }
 }
 

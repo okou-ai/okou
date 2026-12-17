@@ -41,7 +41,7 @@ final class ChatComposerPasteTests: XCTestCase {
     try await waitForBusinessResult(watching: conversation.composer) {
       !conversation.composer.hasContent
     }
-    try await eventually { input.undoManager?.groupingLevel == 0 }
+    try await waitForUndoGroup(in: input, after: "cut")
 
     // Own external delivery while keeping the exported payload and native paste bridge real.
     let provider = NSItemProvider()
@@ -57,7 +57,7 @@ final class ChatComposerPasteTests: XCTestCase {
     }
     XCTAssertEqual(input.text, expectedNativeText)
     XCTAssertTrue(input.isFirstResponder)
-    try await eventually { input.undoManager?.groupingLevel == 0 }
+    try await waitForUndoGroup(in: input, after: "paste")
     input.undoManager?.undo()
     try await waitForBusinessResult(watching: conversation.composer) {
       !conversation.composer.hasContent
@@ -68,6 +68,28 @@ final class ChatComposerPasteTests: XCTestCase {
     }
     XCTAssertEqual(input.text, expectedNativeText)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
+  }
+
+  private func waitForUndoGroup(in input: ComposerTextView, after edit: String) async throws {
+    try Task.checkCancellation()
+    let manager = try XCTUnwrap(input.undoManager, "Missing undo manager after \(edit)")
+    guard manager.groupingLevel > 0 else { return }
+
+    // The first end-of-turn check can precede the outermost close. Observe that close
+    // directly instead of waiting for another layout pass on a busy main run loop.
+    let closed = XCTestExpectation(description: "Undo group closed after \(edit)")
+    let center = NotificationCenter.default
+    let observer = center.addObserver(of: manager, for: .didCloseUndoGroup) { _ in
+      if manager.groupingLevel == 0 { closed.fulfill() }
+    }
+    defer { center.removeObserver(observer) }
+    let result = await XCTWaiter.fulfillment(of: [closed], timeout: executionTimeAllowance)
+    try Task.checkCancellation()
+    let sameManager = input.undoManager === manager
+    _ = try XCTUnwrap(
+      result == .completed && sameManager && manager.groupingLevel == 0 ? true : nil,
+      "Undo after \(edit), waiter=\(result), same manager=\(sameManager), level=\(manager.groupingLevel)"
+    )
   }
 
   func testLateProviderCannotEnterReplacementWorkspaceDraft() async throws {

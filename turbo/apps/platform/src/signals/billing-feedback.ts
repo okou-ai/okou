@@ -4,6 +4,7 @@ import type { Survey, MultipleSurveyQuestion } from "posthog-js";
 import { applySurveyTranslation } from "@posthog/core/surveys";
 import { billingFeedbackRewardContract } from "@okouai/api-contracts/client/billing";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
+import { fnv1a } from "@okouai/core/identity-hash";
 import { accept } from "../lib/accept.ts";
 import {
   captureBillingFeedbackSurvey,
@@ -44,6 +45,33 @@ const billingFeedbackOffer$ = computed(async (get) => {
 });
 
 const resetFeedbackSignal$ = resetSignal();
+
+function questionForUser(
+  question: MultipleSurveyQuestion,
+  userId: string,
+): MultipleSurveyQuestion {
+  if (!question.shuffleOptions) {
+    return question;
+  }
+  // Rank original positions so a locale change preserves the same order.
+  // PostHog reserves the final open choice for free text.
+  const end = question.choices.length - (question.hasOpenChoice ? 1 : 0);
+  const choices = question.choices
+    .slice(0, end)
+    .map((choice, index) => {
+      return {
+        choice,
+        rank: Number.parseInt(fnv1a(`${index}:${question.id}:${userId}`), 16),
+      };
+    })
+    .sort((a, b) => {
+      return a.rank - b.rank;
+    })
+    .map(({ choice }) => {
+      return choice;
+    });
+  return { ...question, choices: choices.concat(question.choices.slice(end)) };
+}
 
 /** Click, redirect and dialog-close events own survey initiation. */
 export const showPendingBillingFeedback$ = command(
@@ -114,7 +142,7 @@ export const showPendingBillingFeedback$ = command(
         set(feedbackSession$, {
           sessionKey,
           survey,
-          question,
+          question: questionForUser(question, identity.userId),
           language: matchedKey,
           submissionId: crypto.randomUUID(),
           properties: {

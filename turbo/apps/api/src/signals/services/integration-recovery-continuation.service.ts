@@ -1,15 +1,10 @@
 import { waitUntil } from "../context/wait-until";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
 import { writeDb$ } from "../external/db";
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { sendChatAction } from "../external/telegram-client";
-import { publishThreadListChangedSafely } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { settle } from "../utils";
 import { reconcileCanonicalSlackThreadStatus$ } from "./canonical-slack-thread-status.service";
@@ -27,7 +22,16 @@ import {
   pickEnqueuedChatThread$,
   notifyRunningChatRunOfPendingInput$,
 } from "./chat-thread-queue-drain.service";
-import { touchNativeChatThread$ } from "./native-chat-event-write.service";
+import { publishCommittedChannelChatThread$ } from "./integration-chat-queue.service";
+import {
+  integrationModelRecoveryIdentity$,
+  type RecoveryActor,
+} from "./integration-model-recovery-access.service";
+import {
+  loadIntegrationModelChoices$,
+  saveIntegrationModelChoice$,
+  type SaveIntegrationModelChoiceArgs,
+} from "./integration-model-recovery.service";
 import type { IntegrationRecoveryInput } from "./integration-recovery-input.service";
 
 const L = logger("IntegrationRecoveryContinuation");
@@ -84,7 +88,7 @@ const showRecoveryIndicator$ = command(
         signal.throwIfAborted();
         const botToken = getOfficialTelegramBotConfig().botToken;
         if (target && botToken) {
-          await sendChatAction(botToken, target.chatId, "typing");
+          await sendChatAction(botToken, target.chatId);
           signal.throwIfAborted();
         }
         break;
@@ -139,37 +143,38 @@ export const continueIntegrationRecovery$ = command(
       });
     }
     await set(
-      touchNativeChatThread$,
+      publishCommittedChannelChatThread$,
       { ...input, authorizedScope: input },
       signal,
     );
-    waitUntil(
-      set(
-        projectCommittedChatThreadSearch$,
-        {
-          userId: input.userId,
-          orgId: input.orgId,
-          threadId: input.chatThreadId,
-        },
-        signal,
-      ),
-    );
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: input.userId,
-        orgId: input.orgId,
-        threadId: input.chatThreadId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await publishThreadListChangedSafely({
-      userId: input.userId,
-      orgId: input.orgId,
-    });
-    signal.throwIfAborted();
     await set(pickEnqueuedChatThread$, input, signal);
     await set(notifyRunningChatRunOfPendingInput$, input.chatThreadId, signal);
+  },
+);
+
+export const loadIntegrationModelRecoveryChoices$ = command(
+  async ({ set }, actor: RecoveryActor, signal: AbortSignal) => {
+    const identity = await set(
+      integrationModelRecoveryIdentity$,
+      actor,
+      signal,
+    );
+    return identity
+      ? await set(loadIntegrationModelChoices$, identity, signal)
+      : null;
+  },
+);
+
+export const saveAndContinueIntegrationModelChoice$ = command(
+  async (
+    { set },
+    args: SaveIntegrationModelChoiceArgs,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    const saved = await set(saveIntegrationModelChoice$, args, signal);
+    if (saved.input) {
+      waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
+    }
+    return saved.message;
   },
 );

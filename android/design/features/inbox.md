@@ -85,8 +85,13 @@ together.
 Use the [shared ListItem](../shared/components.md#list-rows) padding, resting
 and hover shape. Override selected, pressed and focused shape with a full
 row-height pill. The 2dp keyboard focus line is inset 3dp. Use single-line
-16/24sp text with full accessible title. Weight is 400, rising to 600 only
-where an unread dot is visible. Use the selected theme treatment for the
+16/24sp text with full accessible title, falling back to `New chat` (localized
+`composer_new`) when untitled or provisional. Weight is 400, rising to 600 only
+where an unread dot is visible. When a mounted row's title changes in place
+(initial generated title or rename), run the
+[200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
+keyed by chat ID so initial display, scroll reuse, resizing, and reduced motion
+update directly without animating. Use the selected theme treatment for the
 current two-pane chat independently of its placement or state.
 
 | Slot or state     | Specification                                                                                                                                                                                                                                             |
@@ -104,12 +109,15 @@ draft icon is added or removed. Restore focus by surviving item, and check
 text and state contrast on resting, selected and pressed colors.
 
 In an expanded empty Inbox Project, show `New chat in this Project` as
-one full-width child ListItem. Align its 18dp supporting-color `edit_square` icon and
+one full-width child ListItem. Align its 18dp `edit_square` icon and
 single-line regular label with a draft chat, using the same inset, 8dp
-gap and measured height. Ellipsize the label and keep its full accessible
-name. Wait for a confirmed chat list and count provisional children as
-content. Count the action as one row when staggering running indicators
-so the following rows stay in phase.
+gap and measured height. Use `Primary` for the enabled icon, label, and
+state layers (see [color exceptions](../shared/components.md#color-exceptions)),
+default `ListItem` disabled content color when disabled, and `OnSurface`
+for the independent keyboard focus outline. Ellipsize the label and keep
+its full accessible name. Wait for a confirmed chat list and count
+provisional children as content. Count the action as one row when
+staggering running indicators so the following rows stay in phase.
 
 ### Running pulse
 
@@ -451,17 +459,14 @@ The 250ms transition uses the [shared motion curves](../shared/components.md#mot
 While the search body exits, retain its query and selected category. Disable
 interaction, accessibility and feedback in the outgoing pane as soon as the
 destination changes. Return Home at its retained list position and restore
-keyboard focus where applicable. On a phone, entering search from a
-conversation's connector controls or returning from a search destination
-shows search directly whenever the list pane was absent. In two panes, keep
+keyboard focus where applicable. On a phone, returning from a search
+destination shows search directly whenever the list pane was absent. In two panes, keep
 the motion inside the start pane. Mirror the geometry in RTL, reverse from
 the visible state on interruption, and settle immediately at zero animation
 scale.
 
 Opening from the Home search pill starts on `All` with input focus and the IME
-open; opening from contextual
-`Manage connectors` starts on `Connectors` with input unfocused and the IME
-hidden. Update the input placeholder to match the selected category (`Search
+open. Update the input placeholder to match the selected category (`Search
 workspace`, `Search chats`, `Search messages`, `Search artifacts`, `Search
 workflows`, `Search connectors`). Clearing text keeps the active category, its
 secondary filter, and input focus.
@@ -544,6 +549,14 @@ clear behavior from [search bars](../shared/components.md#search-bars-and-filter
 | Artifact  | Name and type, opens [artifact preview](artifacts-and-sharing.md#artifact-previews).                                                  | Query the first server page on non-blank `All` queries; host the full `ArtifactCatalogModel` directory, date groups, type filter, and paging on the `Artifacts` tab.                      |
 | Connector | Service name with account status or description, opens [service detail](connectors.md#service-detail-and-accounts) directly.          | Match connected services (including saved account names and identities) above deduplicated discovery matches on non-blank `All` queries and on the `Connectors` tab.                      |
 
+When the unfiltered `Artifacts` directory refreshes the same keyword, retire
+the old artifact hits and chip count. Read a new first page when `All` is
+visible. Keep the aggregate page through temporary directory failures,
+filtered results, chat-specific results and page appends. A workspace catalog
+denial in search, the directory or chat resources immediately withdraws
+artifact results and counts across all three until fresh authorized reads.
+Keep unrelated search groups available.
+
 Scope remote reads and bounded retry to workspace, query and type. For `All`,
 preserve successful or cached groups. Search terms and filters retain focus
 during readback. With partial results use the shared bar below filters and on
@@ -559,8 +572,7 @@ On phone, opening a chat, message, workflow detail, connector detail, or
 artifact preview pushes that destination full screen, and Back returns to the
 omnibox hub with its query, category, secondary filter, scroll position, and
 available row focus intact. Android Back first closes IME; toolbar Back exits
-the hub to the originating workspace list (or originating `Chat Options` sheet
-when entered from `Manage connectors`) and restores entry focus. On wide
+the hub to the originating workspace list and restores entry focus. On wide
 windows, direct chat and new draft open in the detail pane while the start pane
 keeps the omnibox hub or returns to the list according to the active route;
 selecting a workflow, connector, or artifact keeps the omnibox hub in the start
@@ -572,16 +584,19 @@ System Back from a selected workflow, connector, or artifact closes its detail
 and restores focus to the opening row when available, on phones and wide
 windows. A workflow opened from a conversation or its Resources returns to
 that source even when the hub is open. Returning from a source chat first
-restores the artifact preview. From that chat, `Manage connectors` starts a
-separate browse visit on `Connectors`. Back restores the originating `Chat
-Options` sheet and preserves the original artifact and its directory state.
-Starting a workflow draft from the source chat also preserves that browse
-visit. Opening workspace search from the draft starts a separate visit.
+restores the artifact preview. Starting a workflow draft from the source chat
+also preserves that browse visit. Opening workspace search from the draft
+starts a separate visit.
 Returning through the workflow restores the original artifact and query.
 Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Find an artifact in `All`, remove it elsewhere and confirm an empty
+  unfiltered `Artifacts` result. Return to `All` with the same keyword and
+  verify the row stays gone and the chip settles at zero. Repeat with a
+  catalog denial from either tab. Verify the count disappears, an older
+  response cannot restore the row, and an authorized read can recover it.
 - Open Workspace search on a phone in light and dark themes with English and
   Simplified Chinese. With the IME up, verify all three directory entries and
   the beginning of the recents list. Visit each directory and return to
@@ -771,8 +786,8 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   the outgoing content, Home list position, and focus. Interrupt opening with
   Back, repeat in RTL and at zero animation scale, and verify that exiting
   content cannot receive additional interaction or claim feedback. On a
-  phone, enter Manage connectors from a conversation and return to search
-  from a detail; both show the search toolbar at its expanded width on entry.
+  phone, return to search from a detail and verify the search toolbar appears
+  at its expanded width on entry.
 - Search with local and remote results across all five result domains, a
   failed group, blank-query local-only `All`, and no results. Switch across all
   six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,

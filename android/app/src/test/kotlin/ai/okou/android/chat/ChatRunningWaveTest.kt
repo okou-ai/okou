@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -67,7 +68,7 @@ class ChatRunningWaveTest {
                 }
         }
 
-    @get:Rule val compose = createComposeRule(effectContext = motion)
+    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -87,7 +88,7 @@ class ChatRunningWaveTest {
                 2_399_999_999L,
                 2_400_000_000L,
             )
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
                 for ((background, content) in
@@ -283,7 +284,7 @@ class ChatRunningWaveTest {
                 1_600_000_000L,
             )
         val paths = ConversationRunningMarkPaths()
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
                 for (frame in frames) {
@@ -309,9 +310,11 @@ class ChatRunningWaveTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun conversationOuterPetalsRotateByBeatWhileInnerOvalMorphsThroughCircleToOrthogonalOval() {
+    fun conversationOuterPetalsRotateByBeatWhileInnerOvalContractsToShortAxisCircleWithoutSwapping() {
         val beat0Start = renderConversationMark(0L)
+        val beat0Contracting = renderConversationMark(320_000_000L)
         val beat0Mid = renderConversationMark(400_000_000L)
+        val beat0Expanding = renderConversationMark(480_000_000L)
         val beat1Start = renderConversationMark(800_000_000L)
         val beat1Mid = renderConversationMark(1_200_000_000L)
         val wrap = renderConversationMark(1_600_000_000L)
@@ -327,36 +330,65 @@ class ChatRunningWaveTest {
         assertEquals(0f, beat1Mid[60, 32].alpha, 0f)
         assertEquals(1f, beat1Mid[52, 52].alpha, 0f)
 
-        // Inner tilted oval (+24.59° from vertical):
-        // Beat 0 start: major axis (36, 22)/(38, 20) is hollow; 90°-rotated minor axis
-        // (41, 36)/(43, 38) is solid.
-        assertEquals(0f, beat0Start[36, 22].alpha, 0f)
-        assertEquals(0f, beat0Start[38, 20].alpha, 0f)
-        assertEquals(1f, beat0Start[41, 36].alpha, 0f)
-        assertEquals(1f, beat0Start[43, 38].alpha, 0f)
+        // Inner cutout stays tilted at +24.59° with a constant 0.320R (9.75 px at 4 px/dp) minor
+        // semi-axis and a major semi-axis that contracts from 0.475R (14.48 px) to 0.320R at each
+        // mid-beat without swapping axes.
+        // Probes:
+        // - Inside short-axis circle (r = 7.62 px): (35, 25) major, (39, 35) minor -> always
+        // hollow.
+        // - Between circle and rest major (r = 12.08 px): (37, 21) major -> hollow at beat rests,
+        //   solid at mid-beats; (43, 37) minor -> always solid (minor axis never swells or swaps).
+        // - Outside rest major (r = 16.55 px): (39, 17) major -> always solid.
+        for (frame in
+            listOf(beat0Start, beat0Contracting, beat0Mid, beat0Expanding, beat1Start, beat1Mid)) {
+            assertEquals(0f, frame[35, 25].alpha, 0f)
+            assertEquals(0f, frame[39, 35].alpha, 0f)
+            assertEquals(1f, frame[43, 37].alpha, 0f)
+            assertEquals(1f, frame[39, 17].alpha, 0f)
+        }
 
-        // Mid-beat 0: pure circle (r = 12.1 px) — both axes hollow at 10.5 px and solid at 13.2 px.
-        assertEquals(0f, beat0Mid[36, 22].alpha, 0f)
-        assertEquals(0f, beat0Mid[41, 36].alpha, 0f)
-        assertEquals(1f, beat0Mid[38, 20].alpha, 0f)
-        assertEquals(1f, beat0Mid[43, 38].alpha, 0f)
+        // Beat boundaries (0ms, 800ms, 1600ms) all retain the upright +24.59° 0.475R × 0.320R oval.
+        assertEquals(0f, beat0Start[37, 21].alpha, 0f)
+        assertEquals(0f, beat1Start[37, 21].alpha, 0f)
+        assertEquals(0f, wrap[37, 21].alpha, 0f)
 
-        // Beat 1 start: 90°-orthogonal oval — original major axis is now solid, original minor axis
-        // is hollow.
-        assertEquals(1f, beat1Start[36, 22].alpha, 0f)
-        assertEquals(1f, beat1Start[38, 20].alpha, 0f)
-        assertEquals(0f, beat1Start[41, 36].alpha, 0f)
-        assertEquals(0f, beat1Start[43, 38].alpha, 0f)
+        // Both beat midpoints (400ms, 1200ms) contract the major axis to the 0.320R circle.
+        assertEquals(1f, beat0Mid[37, 21].alpha, 0f)
+        assertEquals(1f, beat1Mid[37, 21].alpha, 0f)
 
-        // Mid-beat 1: returns through pure circle before wrapping cleanly back to beat 0 start.
-        assertEquals(0f, beat1Mid[36, 22].alpha, 0f)
-        assertEquals(0f, beat1Mid[41, 36].alpha, 0f)
-        assertEquals(1f, beat1Mid[38, 20].alpha, 0f)
-        assertEquals(1f, beat1Mid[43, 38].alpha, 0f)
+        // Center-cutout area shrinks monotonically to the short-axis circle and mirrors cleanly
+        // across mid-beat and across both beats.
+        val restHollow = countCenterHollowPixels(beat0Start)
+        val contractingHollow = countCenterHollowPixels(beat0Contracting)
+        val mid0Hollow = countCenterHollowPixels(beat0Mid)
+        val expandingHollow = countCenterHollowPixels(beat0Expanding)
+        val beat1Hollow = countCenterHollowPixels(beat1Start)
+        val mid1Hollow = countCenterHollowPixels(beat1Mid)
+        assertEquals(restHollow, beat1Hollow)
+        assertEquals(restHollow, countCenterHollowPixels(wrap))
+        assertEquals(mid0Hollow, mid1Hollow)
+        assertEquals(contractingHollow, expandingHollow)
+        assertTrue(
+            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)",
+            mid0Hollow < contractingHollow && contractingHollow < restHollow,
+        )
 
+        // Full 1.6s (180°) cycle wraps identically back to beat 0 start.
         assertEquals(beat0Start[60, 32], wrap[60, 32])
-        assertEquals(beat0Start[38, 20], wrap[38, 20])
-        assertEquals(beat0Start[41, 36], wrap[41, 36])
+        assertEquals(beat0Start[37, 21], wrap[37, 21])
+        assertEquals(beat0Start[43, 37], wrap[43, 37])
+    }
+
+    private fun countCenterHollowPixels(pixels: PixelMap): Int {
+        var count = 0
+        // Outer cleft sits at r ≈ 23.6 px; x/y in 17..47 (max r ≈ 21.2 px) isolates the inner
+        // cutout.
+        for (y in 17..47) {
+            for (x in 17..47) {
+                if (pixels[x, y].alpha < 0.5f) count++
+            }
+        }
+        return count
     }
 
     @Test
@@ -366,8 +398,8 @@ class ChatRunningWaveTest {
         assertEquals(0f, pixels[32, 32].alpha, 0f)
         assertEquals(1f, pixels[60, 32].alpha, 0f)
         assertEquals(0f, pixels[52, 52].alpha, 0f)
-        assertEquals(0f, pixels[38, 20].alpha, 0f)
-        assertEquals(1f, pixels[41, 36].alpha, 0f)
+        assertEquals(0f, pixels[37, 21].alpha, 0f)
+        assertEquals(1f, pixels[43, 37].alpha, 0f)
     }
 
     private fun assertContrastWithStateLayers(
@@ -388,13 +420,13 @@ class ChatRunningWaveTest {
 
     private fun renderRipple(
         frame: Long,
-        colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
+        colors: ColorScheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false),
         background: Color = Color.Transparent,
     ): PixelMap = renderIndicator(background) { drawRunningWave(colors, frame, row = 0) }
 
     private fun renderConversationMark(
         frame: Long,
-        colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
+        colors: ColorScheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false),
         background: Color = Color.Transparent,
         paths: ConversationRunningMarkPaths = ConversationRunningMarkPaths(),
     ): PixelMap =

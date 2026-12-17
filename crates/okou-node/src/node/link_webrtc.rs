@@ -1,9 +1,7 @@
-//! Optional remote carrier. Only signaling uses Ably. DTLS authenticates
+//! Optional remote carrier. Signaling uses the Node rendezvous socket. DTLS authenticates
 //! the SDP fingerprint and the existing tunnel handshake verifies the ticket.
 use std::{sync::Arc, time::Duration};
 
-use reqwest::Client;
-use serde::Deserialize;
 use tokio::{io, sync::mpsc, time};
 use tokio_util::sync::CancellationToken;
 use webrtc::{
@@ -17,41 +15,16 @@ use webrtc::{
 };
 
 use super::{
+    carrier::{self, BridgeTermination},
     context::NodeContext,
     session::{self, LinkKind},
 };
 
+pub(crate) mod prepared;
 const CHANNEL: &str = "okou-node-v2";
+#[cfg(test)]
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SCTP_CHUNK_BYTES: usize = 16 * 1024;
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
-
-#[derive(Deserialize)]
-struct Message {
-    data: String,
-}
-
-async fn read_sdp(client: &Client, url: &str, token: &str) -> Option<String> {
-    let mut delay = Duration::from_millis(150);
-    loop {
-        let messages = client
-            .get(url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json::<Vec<Message>>()
-            .await
-            .ok()?;
-        if let Some(message) = messages.into_iter().next() {
-            return Some(message.data);
-        }
-        time::sleep(delay).await;
-        delay = (delay * 2).min(Duration::from_secs(1));
-    }
-}
 
 async fn peer(config: RTCConfiguration) -> webrtc::error::Result<RTCPeerConnection> {
     let mut settings = SettingEngine::default();
@@ -63,11 +36,8 @@ async fn peer(config: RTCConfiguration) -> webrtc::error::Result<RTCPeerConnecti
         .await
 }
 
-async fn answer(
-    pc: &RTCPeerConnection,
-    offer: String,
-    ready: mpsc::Sender<PollDataChannel>,
-) -> webrtc::error::Result<String> {
+#[cfg(test)]
+fn listen(pc: &RTCPeerConnection, ready: mpsc::Sender<PollDataChannel>) {
     pc.on_data_channel(Box::new(move |dc| {
         let ready = ready.clone();
         Box::pin(async move {
@@ -91,72 +61,27 @@ async fn answer(
             }));
         })
     }));
+}
+
+#[cfg(test)]
+async fn answer(
+    pc: &RTCPeerConnection,
+    offer: String,
+    ready: mpsc::Sender<PollDataChannel>,
+) -> webrtc::error::Result<String> {
+    listen(pc, ready);
     pc.set_remote_description(RTCSessionDescription::offer(offer)?)
         .await?;
     let answer = pc.create_answer(None).await?;
     let mut gathered = pc.gathering_complete_promise().await;
     pc.set_local_description(answer).await?;
-    let _ = gathered.recv().await;
+    // STUN may be unreachable even when local candidates are usable.
+    let _ = time::timeout(Duration::from_millis(350), gathered.recv()).await;
     Ok(pc
         .local_description()
         .await
         .ok_or(webrtc::Error::new("Missing local SDP".to_owned()))?
         .sdp)
-}
-
-async fn connect(pc: &RTCPeerConnection, pipe_id: &str, token: &str) -> Option<PollDataChannel> {
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .ok()?;
-    let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-    let offer = read_sdp(&client, &format!("{base}-offer/messages?limit=1"), token).await?;
-    let (tx, mut rx) = mpsc::channel(1);
-    let sdp = answer(pc, offer, tx).await.ok()?;
-    client
-        .post(format!("{base}-answer/messages"))
-        .bearer_auth(token)
-        .json(&serde_json::json!({"name": "answer", "data": sdp}))
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?;
-    rx.recv().await
-}
-
-pub(super) async fn run_on(
-    pipe_id: &str,
-    token: &str,
-    ctx: Arc<NodeContext>,
-    cancel: CancellationToken,
-    kind: LinkKind,
-    deadline: Option<u64>,
-) {
-    let Ok(pc) = remote_peer().await else { return };
-    let serve = async {
-        let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, connect(&pc, pipe_id, token)).await
-        else {
-            return;
-        };
-        bridge(channel, |io| session::run(io, ctx, kind)).await;
-    };
-    let expiry = async {
-        if let Some(end) = deadline {
-            time::sleep(Duration::from_secs(
-                end.saturating_sub(super::ticket::now_unix()),
-            ))
-            .await;
-        } else {
-            std::future::pending::<()>().await;
-        }
-    };
-    tokio::select! {
-        () = expiry => {}
-        () = cancel.cancelled() => {}
-        () = serve => {}
-    }
-    let _ = pc.close().await;
 }
 
 async fn remote_peer() -> webrtc::error::Result<RTCPeerConnection> {
@@ -188,55 +113,56 @@ where
     }
 }
 
-async fn bridge<C, F>(channel: C, run: impl FnOnce(io::DuplexStream) -> F)
+async fn bridge<C, F>(channel: C, run: impl FnOnce(io::DuplexStream) -> F) -> BridgeTermination
 where
     C: io::AsyncRead + io::AsyncWrite + Unpin,
     F: Future,
 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let (io, bridge) = io::duplex(64 * 1024);
     let (mut chan_read, mut chan_write) = io::split(channel);
-    let (mut bridge_read, mut bridge_write) = io::split(bridge);
     // Keep SCTP messages within the interoperable 16 KiB size, and finish
     // draining outbound frames (e.g. Control::Error or Goaway) after `run` exits.
-    let receive = async {
-        let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
-        loop {
-            match chan_read.read(&mut buf).await {
-                Ok(0) | Err(_) => return true,
-                Ok(n) => {
-                    if bridge_write
-                        .write_all(buf.get(..n).unwrap_or_default())
-                        .await
-                        .is_err()
-                    {
-                        return false;
+    let outcome = {
+        let chan_read = &mut chan_read;
+        let chan_write = &mut chan_write;
+        carrier::run_bridge(
+            carrier::DRAIN_TIMEOUT,
+            |mut bridge_write| async move {
+                let mut buf = vec![0u8; SCTP_CHUNK_BYTES];
+                loop {
+                    match chan_read.read(&mut buf).await {
+                        Ok(0) | Err(_) => return Some(()),
+                        Ok(n) => {
+                            if bridge_write
+                                .write_all(buf.get(..n).unwrap_or_default())
+                                .await
+                                .is_err()
+                            {
+                                return None;
+                            }
+                        }
                     }
                 }
-            }
-        }
+            },
+            |mut bridge_read| async move {
+                copy_chunks(&mut bridge_read, chan_write)
+                    .await
+                    .map_err(|_| ())
+            },
+            |io| async move {
+                let _ = run(io).await;
+            },
+        )
+        .await
     };
-    let serve_and_drain = async {
-        let transmit = copy_chunks(&mut bridge_read, &mut chan_write);
-        tokio::pin!(transmit);
-        let serve = async {
-            let _ = run(io).await;
-        };
-        tokio::pin!(serve);
-        tokio::select! {
-            _ = &mut transmit => {}
-            () = &mut serve => {
-                let _ = time::timeout(DRAIN_TIMEOUT, &mut transmit).await;
-            }
-        }
-    };
-    tokio::select! {
-        true = receive => {}
-        () = serve_and_drain => {}
+    if outcome.termination.should_graceful_close() {
+        let _ = time::timeout(carrier::DRAIN_TIMEOUT, chan_write.shutdown()).await;
     }
+    outcome.termination
 }
 
+#[cfg(test)]
 async fn offer(
     pc: &RTCPeerConnection,
     exchange: impl AsyncFnOnce(String) -> Option<String>,
@@ -261,35 +187,6 @@ async fn offer(
     let mut channel = PollDataChannel::new(rx.recv().await?.ok()?);
     channel.set_read_buf_capacity(16384);
     Some(channel)
-}
-
-pub(super) async fn dial<F: Future>(
-    pipe_id: &str,
-    token: &str,
-    run: impl FnOnce(io::DuplexStream) -> F,
-) {
-    let Ok(pc) = remote_peer().await else { return };
-    let setup = offer(&pc, async |sdp| {
-        let client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
-        let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-        client
-            .post(format!("{base}-offer/messages"))
-            .bearer_auth(token)
-            .json(&serde_json::json!({"name":"offer","data":sdp}))
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?;
-        read_sdp(&client, &format!("{base}-answer/messages?limit=1"), token).await
-    });
-    if let Ok(Some(channel)) = time::timeout(SETUP_TIMEOUT, setup).await {
-        bridge(channel, run).await;
-    }
-    let _ = pc.close().await;
 }
 
 #[cfg(test)]
@@ -349,5 +246,182 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[derive(Clone, Copy)]
+    enum WriteBehavior {
+        Immediate,
+        Stall,
+        Fail,
+    }
+
+    #[derive(Clone, Copy)]
+    enum ReadBehavior {
+        Pending,
+        ImmediateEof,
+    }
+
+    #[derive(Clone, Copy)]
+    enum ShutdownBehavior {
+        Immediate,
+        Stall,
+    }
+
+    struct MockChannel {
+        read: ReadBehavior,
+        write: WriteBehavior,
+        shutdown: ShutdownBehavior,
+        written: Arc<std::sync::Mutex<Vec<u8>>>,
+        shutdown_called: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl io::AsyncRead for MockChannel {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            _buf: &mut io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            match self.read {
+                ReadBehavior::Pending => std::task::Poll::Pending,
+                ReadBehavior::ImmediateEof => std::task::Poll::Ready(Ok(())),
+            }
+        }
+    }
+
+    impl io::AsyncWrite for MockChannel {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            match self.write {
+                WriteBehavior::Immediate => {
+                    self.written.lock().unwrap().extend_from_slice(buf);
+                    std::task::Poll::Ready(Ok(buf.len()))
+                }
+                WriteBehavior::Stall => std::task::Poll::Pending,
+                WriteBehavior::Fail => std::task::Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "channel broken",
+                ))),
+            }
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            match self.write {
+                WriteBehavior::Immediate => std::task::Poll::Ready(Ok(())),
+                WriteBehavior::Stall => std::task::Poll::Pending,
+                WriteBehavior::Fail => std::task::Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "channel broken",
+                ))),
+            }
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.shutdown_called
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            match self.shutdown {
+                ShutdownBehavior::Immediate => std::task::Poll::Ready(Ok(())),
+                ShutdownBehavior::Stall => std::task::Poll::Pending,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn bridge_calls_shutdown_on_clean_drain() {
+        let written = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Immediate,
+            shutdown: ShutdownBehavior::Immediate,
+            written: written.clone(),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = bridge(channel, |mut io| async move {
+            io.write_all(b"goodbye").await.unwrap();
+            io.flush().await.unwrap();
+        })
+        .await;
+
+        assert_eq!(termination, BridgeTermination::Drained);
+        assert_eq!(*written.lock().unwrap(), b"goodbye");
+        assert!(shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_abandons_shutdown_promptly_when_peer_stalls() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Stall,
+            shutdown: ShutdownBehavior::Immediate,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = time::timeout(
+            Duration::from_secs(4),
+            bridge(channel, |mut io| async move {
+                io.write_all(b"buffered-frame").await.unwrap();
+                io.flush().await.unwrap();
+            }),
+        )
+        .await
+        .expect("bridge must not hang when peer stops reading");
+
+        assert_eq!(termination, BridgeTermination::DrainTimedOut);
+        assert!(!shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_skips_shutdown_on_transmit_error() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::Pending,
+            write: WriteBehavior::Fail,
+            shutdown: ShutdownBehavior::Immediate,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = bridge(channel, |mut io| async move {
+            io.write_all(b"frame").await.unwrap();
+            std::future::pending::<()>().await;
+        })
+        .await;
+
+        assert_eq!(termination, BridgeTermination::TransmitFailed);
+        assert!(!shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn bridge_bounds_shutdown_on_peer_close() {
+        let shutdown_called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let channel = MockChannel {
+            read: ReadBehavior::ImmediateEof,
+            write: WriteBehavior::Immediate,
+            shutdown: ShutdownBehavior::Stall,
+            written: Arc::new(std::sync::Mutex::new(Vec::new())),
+            shutdown_called: shutdown_called.clone(),
+        };
+
+        let termination = time::timeout(
+            Duration::from_secs(4),
+            bridge(channel, |_io| std::future::pending::<()>()),
+        )
+        .await
+        .expect("peer-close shutdown must be bounded by DRAIN_TIMEOUT");
+
+        assert_eq!(termination, BridgeTermination::PeerClosed);
+        assert!(shutdown_called.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

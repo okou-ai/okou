@@ -6,6 +6,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
+import type { ReadonlyDb } from "../external/db";
 
 const L = logger("connector-account-resolution");
 
@@ -22,8 +23,10 @@ interface ResolvedConnectorAccount {
   readonly authMethod: string;
   readonly automaticAuthType: "none" | "oauth" | null;
   readonly connectorId: string;
+  readonly needsReconnect?: boolean;
   readonly storageVersion: number;
   readonly target: ConnectorAccountTarget;
+  readonly tokenExpiresAt?: Date | null;
 }
 
 type ConnectorAccountResolution =
@@ -42,13 +45,15 @@ interface ConnectorAccountIdentityRow {
   readonly connectorId: string;
   readonly connectorSlug: string | null;
   readonly customConnectorId: string | null;
+  readonly needsReconnect?: boolean;
   readonly storageVersion: number;
+  readonly tokenExpiresAt?: Date | null;
 }
 
 export { connectorAccountTargetKey };
 
-function connectorAccountTargetFromRow(
-  row: ConnectorAccountIdentityRow,
+export function connectorAccountTargetFromRow(
+  row: Pick<ConnectorAccountIdentityRow, "connectorSlug" | "customConnectorId">,
 ): ConnectorAccountTarget {
   if (row.connectorSlug !== null && row.customConnectorId === null) {
     return { kind: "builtin", connectorSlug: row.connectorSlug };
@@ -122,11 +127,13 @@ function identitySelection() {
     connectorId: connectors.id,
     connectorSlug: connectors.connectorSlug,
     customConnectorId: connectors.customConnectorId,
+    needsReconnect: connectors.needsReconnect,
     storageVersion: connectors.storageVersion,
+    tokenExpiresAt: connectors.tokenExpiresAt,
   };
 }
 
-export function connectorAccountResolutionReadPlan(args: {
+function connectorAccountResolutionReadPlan(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly requests: readonly ConnectorAccountResolutionRequest[];
@@ -185,10 +192,43 @@ function resolved(
       authMethod: row.authMethod,
       automaticAuthType: row.automaticAuthType,
       connectorId: row.connectorId,
+      ...(row.needsReconnect !== undefined
+        ? { needsReconnect: row.needsReconnect }
+        : {}),
       storageVersion: row.storageVersion,
       target: connectorAccountTargetFromRow(row),
+      ...(row.tokenExpiresAt !== undefined
+        ? { tokenExpiresAt: row.tokenExpiresAt }
+        : {}),
     },
   };
+}
+
+export async function readConnectorAccountResolutions(
+  db: ReadonlyDb,
+  args: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly requests: readonly ConnectorAccountResolutionRequest[];
+  },
+): Promise<ReadonlyMap<string, ConnectorAccountResolution>> {
+  const plan = connectorAccountResolutionReadPlan(args);
+  if (plan.requests.length === 0) {
+    return new Map();
+  }
+  const [exactRows, defaultRows] = await Promise.all([
+    plan.exactWhere
+      ? db.select(plan.columns).from(connectors).where(plan.exactWhere)
+      : [],
+    plan.defaultWhere
+      ? db.select(plan.columns).from(connectors).where(plan.defaultWhere)
+      : [],
+  ]);
+  return connectorAccountResolutionsFromRows({
+    requests: plan.requests,
+    exactRows,
+    defaultRows,
+  });
 }
 
 export function connectorAccountResolutionsFromRows(args: {

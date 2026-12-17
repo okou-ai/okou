@@ -1,24 +1,21 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.okouFormInputStyle
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,15 +42,21 @@ internal fun ElicitationActionField(
     issue: ElicitationIssue?,
     change: (JsonElement?) -> Unit,
     toggleOption: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val title = field.title ?: key
     val label =
-        if (required) stringResource(R.string.browser_input_required_label, title) else title
+        if (required) stringResource(UiR.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
     val kind = field.kind
-    val outlinedChoice = kind is ElicitationFieldKind.SingleChoice && kind.options.size > 4
+    val outlinedChoice =
+        kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
+    val inlineSupport = text == null && !outlinedChoice
+    val inlineIssue = issueText.takeIf { inlineSupport }
     Column(
-        Modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (kind) {
@@ -123,12 +126,8 @@ internal fun ElicitationActionField(
             BrowserClearButton(enabled) { change(null) }
         }
         field.description?.let { ConversationActionText(it) }
-        if (issueText != null && text == null && !outlinedChoice) {
-            Text(
-                issueText,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (inlineIssue != null) {
+            OkouFormFieldSupport(inlineIssue, MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -147,7 +146,7 @@ private fun ElicitationSingleChoice(
     issue: String?,
     select: (String) -> Unit,
 ) {
-    if (options.size <= 4) {
+    if (options.size <= ElicitationRadioLimit) {
         ElicitationFieldLabel(label)
         Column(Modifier.selectableGroup()) {
             for (option in options) {
@@ -178,7 +177,6 @@ private fun ElicitationSingleChoice(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ElicitationTextField(
     label: String,
@@ -200,20 +198,16 @@ private fun ElicitationTextField(
                 stringResource(R.string.elicitation_date_time_format)
             else -> null
         }
-    OutlinedTextField(
+    OkouOutlinedTextField(
         state = state,
-        label = { Text(label) },
-        labelPosition = TextFieldLabelPosition.Above(),
-        modifier = Modifier.fillMaxWidth().semantics { issue?.let { error(it) } },
+        label = label,
         enabled = enabled,
-        textStyle = okouFormInputStyle(),
-        lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
+        placeholder = hint?.let { { Text(it) } },
+        supportingText = issue,
+        isError = issue != null,
         // Allow all 2000 Unicode code points, including supplementary characters.
         inputTransformation = InputTransformation.maxLengthReject(ElicitationMaxTextLength * 2),
-        placeholder = hint?.let { { Text(it) } },
-        isError = issue != null,
-        supportingText = { OkouFormFieldSupport(issue, MaterialTheme.colorScheme.error) },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
     )
 }
 

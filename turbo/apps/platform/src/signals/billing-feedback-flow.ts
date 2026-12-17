@@ -30,15 +30,13 @@ export const pendingBillingFeedback$ = computed((get) => {
   return request?.sessionKey === get(authenticatedSessionKey$) ? request : null;
 });
 
-export const requestBillingFeedback$ = command(
-  ({ get, set }, kind: BillingFeedbackKind) => {
-    set(request$, {
-      id: crypto.randomUUID(),
-      kind,
-      sessionKey: get(authenticatedSessionKey$),
-    });
-  },
-);
+export const requestBillingFeedback$ = command(({ get, set }) => {
+  set(request$, {
+    id: crypto.randomUUID(),
+    kind: "checkout_canceled",
+    sessionKey: get(authenticatedSessionKey$),
+  });
+});
 
 export const consumeBillingFeedback$ = command(({ get, set }, id: string) => {
   const request = get(pendingBillingFeedback$);

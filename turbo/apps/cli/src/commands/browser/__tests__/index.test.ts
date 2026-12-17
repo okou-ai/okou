@@ -1,3 +1,4 @@
+import { commandHelp } from "../../__tests__/helpers/command-help";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -289,22 +290,30 @@ describe("okou browser command", () => {
     expect(spawnSyncMock).not.toHaveBeenCalled();
   });
 
-  it("guides agents to native credential input before last-resort takeover", () => {
-    let help = "";
-    browserCommand.configureOutput({
-      writeOut: (text: string) => {
-        help += text;
-      },
-    });
-    browserCommand.outputHelp();
-    browserCommand.configureOutput({
-      writeOut: (text: string) => {
-        process.stdout.write(text);
-      },
-    });
-
+  it("routes browser decisions to the relevant action before use", () => {
+    const help = commandHelp(browserCommand);
+    expect(help).toContain("okou browser use --help");
     expect(help).toContain("okou browser tab list");
     expect(help).toContain("okou browser tab select t2");
+    expect(help).toContain("okou browser input-request --help");
+    expect(help).toContain("okou browser view --help");
+    expect(help).toContain("okou browser restart --help");
+    expect(help).not.toContain('"fieldKind":"password"');
+
+    const attach = commandHelp(browserCommand, "use");
+    expect(attach).toContain("Chats use a shared Browser profile");
+    expect(attach).toContain("keep new pages in this chat automatically");
+    expect(attach).toContain(
+      "Tab list shows safe origins without full URLs or titles",
+    );
+    expect(attach).toContain("stop if the intended page is ambiguous");
+    expect(commandHelp(browserCommand, "restart")).toContain(
+      "after a fresh okou browser use attempt",
+    );
+  });
+
+  it("guides agents to native credential input before last-resort takeover", () => {
+    const help = commandHelp(browserCommand, "input-request");
     expect(help).toContain('"fieldKind":"password"');
     expect(help).toContain('"fieldKind":"one_time_code"');
     expect(help).toContain('--title "Sign in to download invoices"');
@@ -313,24 +322,12 @@ describe("okou browser command", () => {
     expect(help).toContain(
       "prefer input-request for user-held values in supported exact controls",
     );
-    expect(help).toContain(
-      "Direct Browser takeover is a last resort for unsupported or unavailable input",
-    );
-    expect(help.indexOf("Request login credentials:")).toBeLessThan(
-      help.indexOf("View browser / takeover:"),
-    );
-    expect(help.indexOf("View browser / takeover:")).toBeLessThan(
-      help.indexOf("Direct Browser takeover is a last resort"),
-    );
-    expect(help).toContain(
+    expect(help).toContain("submitting at most once");
+    expect(help).toContain("okou browser view --help");
+    const view = commandHelp(browserCommand, "view");
+    expect(view).toContain("Direct Browser takeover is a last resort");
+    expect(view).toContain(
       "An explicit user request to view the Browser is not a takeover",
-    );
-    expect(help).toContain(
-      "Chats use a shared Browser profile: cookies and localStorage",
-    );
-    expect(help).toContain("keep new pages in this chat automatically");
-    expect(help).toContain(
-      "Tab list shows safe origins without full URLs or titles",
     );
   });
 
@@ -606,21 +603,8 @@ describe("okou browser command", () => {
 
     // The help text is an instruction agents copy verbatim: a session name that
     // drifts from the attached one hands them a browser that was never connected.
-    let help = "";
-    browserCommand.configureOutput({
-      writeOut: (text: string) => {
-        help += text;
-      },
-    });
-    browserCommand.outputHelp();
-    browserCommand.configureOutput({
-      writeOut: (text: string) => {
-        process.stdout.write(text);
-      },
-    });
-
-    expect(help).toContain(
-      `agent-browser --session ${agentBrowserSession} open`,
+    expect(commandHelp(browserCommand)).toContain(
+      `agent-browser --session ${agentBrowserSession} snapshot -i`,
     );
   });
 

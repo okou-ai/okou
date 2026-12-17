@@ -223,7 +223,7 @@ Run the relevant formatter, lint, and focused behavior checks. Discover owned
 shell files recursively, including retained tests and nested helpers, and run
 `bash -n` once per file. Documentation needs formatting, links/anchors, and its
 actual readers; avoid unrelated suites. Follow
-[project verification](../CLAUDE.md#development-and-verification).
+[project verification](testing.md#project-verification).
 
 Update callers, documentation, bundled copies, source/build-input hashes,
 changed-path selectors, test registrations, and required gates when changing a

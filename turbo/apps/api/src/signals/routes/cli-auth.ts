@@ -143,7 +143,6 @@ const exchangeTokenInner$ = command(
           {
             userId: session.userId,
             orgId: session.orgId,
-            name: "CLI Device Flow Authentication",
           },
           signal,
         );
@@ -251,7 +250,7 @@ const approveDeviceInner$ = command(
 );
 
 const approveDeviceWithSessionAuth$ = authRoute(
-  { accept: ["session"] },
+  { accept: ["session"], reverify: "cliApproval" },
   approveDeviceInner$,
 );
 

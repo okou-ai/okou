@@ -731,31 +731,26 @@ export const dispatchGithubWebhookAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const sourceTiming = createAutomationEventSourceTiming("github", args);
+    const sourceTiming = createAutomationEventSourceTiming(args);
 
     const db = set(writeDb$);
-    const installation = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
-        const ghInstallationId = String(args.event.payload.installation.id);
-        const [installation] = await db
-          .select({ orgId: githubInstallations.orgId })
-          .from(githubInstallations)
-          .where(
-            and(
-              eq(githubInstallations.installationId, ghInstallationId),
-              eq(githubInstallations.status, "active"),
-            ),
-          )
-          .limit(1);
-        return installation ?? null;
-      })();
-      sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_source_state",
-        startedAt,
-      );
-      return result;
-    })();
+    const loadSourceStartedAt = now();
+    const ghInstallationId = String(args.event.payload.installation.id);
+    const [installation] = await db
+      .select({ orgId: githubInstallations.orgId })
+      .from(githubInstallations)
+      .where(
+        and(
+          eq(githubInstallations.installationId, ghInstallationId),
+          eq(githubInstallations.status, "active"),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    sourceTiming.recordElapsed(
+      "api_dispatch_pre_create_agent_automation_event_load_source_state",
+      loadSourceStartedAt,
+    );
     signal.throwIfAborted();
     if (!installation) {
       const source = {
@@ -779,24 +774,19 @@ export const dispatchGithubWebhookAutomations$ = command(
       return;
     }
 
-    const automations = await (async () => {
-      const startedAt = now();
-      const result = await (async () => {
-        return await set(
-          loadGithubWebhookAutomations$,
-          {
-            orgId: installation.orgId,
-            eventType: args.event.eventType,
-          },
-          signal,
-        );
-      })();
-      sourceTiming.recordElapsed(
-        "api_dispatch_pre_create_agent_automation_event_load_automations",
-        startedAt,
-      );
-      return result;
-    })();
+    const loadAutomationsStartedAt = now();
+    const automations = await set(
+      loadGithubWebhookAutomations$,
+      {
+        orgId: installation.orgId,
+        eventType: args.event.eventType,
+      },
+      signal,
+    );
+    sourceTiming.recordElapsed(
+      "api_dispatch_pre_create_agent_automation_event_load_automations",
+      loadAutomationsStartedAt,
+    );
     signal.throwIfAborted();
 
     for (const candidate of automations) {

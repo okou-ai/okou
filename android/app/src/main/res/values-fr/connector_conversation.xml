@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">le connecteur</string>
     <string name="chat_connector_member_approval">Approuver le compte du connecteur</string>
     <string name="chat_connector_member_scope">Cette approbation concerne ce compte dans toutes les discussions de cet espace de travail.</string>
     <string name="chat_connector_review_permissions">Vérifier les autorisations du connecteur</string>
     <string name="chat_connector_permission_count">Autorisations demandées : %1$d</string>
     <string name="chat_connector_review">Vérifier</string>
-    <string name="chat_connector_continue">Continuer</string>
     <string name="chat_connector_allow">Autoriser</string>
     <string name="chat_connector_deny">Refuser</string>
     <string name="chat_connector_currently_allowed">Actuellement autorisé</string>
@@ -19,11 +17,9 @@
     <string name="chat_connector_apply_failed">Impossible d’enregistrer la demande.</string>
     <string name="chat_connector_saved">Demande enregistrée</string>
     <string name="chat_connector_saving">Enregistrement de la demande…</string>
-    <string name="chat_connector_sending">Envoi du message de suivi…</string>
-    <string name="chat_connector_followup_failed">Impossible de confirmer le message de suivi.</string>
+    <string name="chat_connector_followup_failed">Impossible d’envoyer le message de suivi.</string>
     <string name="chat_connector_access_duration">Durée de l’accès</string>
     <string name="chat_connector_already_allowed">Déjà autorisé</string>
     <string name="chat_connector_already_denied">Déjà refusé</string>
     <string name="chat_connector_grant_expires">L’accès expire le %1$s</string>
-    <string name="chat_connector_default_account_changed">Le compte autorisé n’est pas le compte par défaut. Vérifiez le compte par défaut actuel avant de continuer.</string>
 </resources>

@@ -62,6 +62,9 @@ export const auditEvents = pgTable(
         t.userId,
         t.sequence,
       ),
+      index("idx_audit_events_request_sequence")
+        .on(t.requestId, t.sequence)
+        .where(sql`${t.requestId} IS NOT NULL`),
       index("idx_audit_events_account").on(
         t.orgId,
         t.userId,
@@ -87,7 +90,7 @@ export const auditEvents = pgTable(
       ),
       check(
         "chk_audit_events_type",
-        sql`${t.type} IN ('connector', 'remote_device')`,
+        sql`${t.type} IN ('connector', 'remote_device', 'security')`,
       ),
       check(
         "chk_audit_events_outcome",

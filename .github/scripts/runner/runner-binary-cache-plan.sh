@@ -49,12 +49,11 @@ if ! jq -e '
   type == "array" and length > 0 and
   all(.[];
     type == "object" and
-    (keys | sort) == ["assetSuffix", "cacheSuffix", "id", "label", "target", "unameM"] and
+    (keys | sort) == ["assetSuffix", "id", "label", "target", "unameM"] and
     (.id | type == "string" and length > 0) and
     (.label | type == "string" and length > 0) and
     (.target | type == "string" and length > 0) and
     (.unameM | type == "string" and length > 0) and
-    (.cacheSuffix | type == "string" and length > 0) and
     (.assetSuffix | type == "string" and length > 0)
   ) and
   ((map(.id) | unique | length) == length) and
@@ -102,7 +101,6 @@ while IFS= read -r encoded_entry; do
 done < <(jq -cr '.[] | @base64' <<<"$RUNNER_HOST_GROUPS_MATRIX")
 
 miss_matrix='[]'
-hit_matrix='[]'
 hit_targets='[]'
 hit_references='{}'
 resolution_json='[]'
@@ -152,7 +150,6 @@ for index in "${!targets[@]}"; do
       hard_failure=true
       continue
     fi
-    hit_matrix=$(jq -c --argjson entry "$entry" '. + [$entry]' <<<"$hit_matrix")
     hit_targets=$(jq -c --arg target "$target" '. + [$target]' <<<"$hit_targets")
     hit_references=$(jq -c --arg target "$target" \
       --slurpfile reference "${RESOLVE_OUTPUT_DIR}/${target}/reference.json" \
@@ -193,7 +190,6 @@ if [ $((hit_count + miss_count)) -ne "${#targets[@]}" ]; then
 fi
 
 emit "compile-matrix" "$miss_matrix"
-emit "hit-matrix" "$hit_matrix"
 emit "hit-targets" "$hit_targets"
 emit "hit-references" "$hit_references"
 emit "hit-count" "$hit_count"

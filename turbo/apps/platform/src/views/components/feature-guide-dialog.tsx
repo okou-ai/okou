@@ -155,7 +155,6 @@ function FeatureGuideNavigation({
   const items = snapshot.edition.content.items;
   return (
     <CarouselNavigation
-      appearance="announcement"
       items={items.map((item) => {
         return { id: item.featureId, label: item.title };
       })}

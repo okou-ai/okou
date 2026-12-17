@@ -493,24 +493,36 @@ describe("POST /api/chat-threads", () => {
         signIn(member.userId, orgId),
         "Member OpenAI",
       );
-
-      await accept(
-        runConnectorAccountsApi.select({
+      const selection = {
+        target: openaiTarget,
+        connectionId: memberConnectionId,
+      };
+      const select = () => {
+        return runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          body: { target: openaiTarget, connectionId: memberConnectionId },
-        }),
-        [200],
-      );
+          body: selection,
+        });
+      };
+      await accept(select(), [200]);
+
+      async function reselectDuringDeletion() {
+        // A single request often finishes before deletion reaches the account.
+        for (let i = 0; i < 4; i++) {
+          const result = await accept(select(), [200, 400]);
+          if (result.status === 400) {
+            expect(result.body.error).toStrictEqual({
+              code: "BAD_REQUEST",
+              message:
+                "Account is unavailable or not allowed in this Chat; request owner approval first",
+            });
+            return;
+          }
+          expect(result.body).toStrictEqual(selection);
+        }
+      }
 
       const memberSessionHeaders = signIn(member.userId, orgId);
-      const [racedSelect, racedDelete] = await Promise.all([
-        accept(
-          runConnectorAccountsApi.select({
-            headers: tokenHeaders,
-            body: { target: openaiTarget, connectionId: memberConnectionId },
-          }),
-          [200, 400],
-        ),
+      const [racedDelete] = await Promise.all([
         accept(
           connectorAccountsApi.delete({
             headers: memberSessionHeaders,
@@ -519,8 +531,8 @@ describe("POST /api/chat-threads", () => {
           }),
           [200],
         ),
+        reselectDuringDeletion(),
       ]);
-      expect([200, 400]).toContain(racedSelect.status);
       expect(racedDelete.body.deletedConnectionId).toBe(memberConnectionId);
 
       const afterRace = await accept(
@@ -710,7 +722,7 @@ describe("POST /api/chat-threads", () => {
   );
 
   it(
-    "chat-threads-create-017 replays one thread when a create request is delivered twice",
+    "chat-threads-create-017 publishes one event for concurrent creates and a later replay",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
@@ -726,17 +738,18 @@ describe("POST /api/chat-threads", () => {
         model: "claude-opus-5-5",
       };
 
-      const first = await accept(
-        runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
-        [201],
-      );
-      const second = await accept(
-        runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
-        [201],
-      );
+      const deliver = () => {
+        return accept(
+          runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
+          [201],
+        );
+      };
+      const [first, second] = await Promise.all([deliver(), deliver()]);
+      const replay = await deliver();
 
       expect(first.body.id).toBe(clientThreadId);
       expect(second.body).toStrictEqual(first.body);
+      expect(replay.body).toStrictEqual(first.body);
       const createdEvents = await createdEventsFor(
         tokenHeaders,
         clientThreadId,

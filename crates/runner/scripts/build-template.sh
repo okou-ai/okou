@@ -115,15 +115,16 @@ CACHE_TMP_TAR=""
 NODE_VERSION="26.15.0"
 GO_VERSION="1.27.5"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.346"
-CODEX_CLI_VERSION="0.177.4"
-AGY_VERSION="1.5.30"
-AGY_BUILD="6546581994995712"
-GWSCLI_VERSION="1.0.6.1026726559"
+CLAUDE_CODE_VERSION="2.1.351"
+CODEX_CLI_VERSION="0.178.0"
+AGY_VERSION="1.5.31"
+AGY_BUILD="6688508300099584"
+GWSCLI_VERSION="1.0.21.1044502611"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
 PNPM_VERSION="12.29.0"
-UV_VERSION="0.13.15"
+UV_VERSION="0.13.17"
+YQ_VERSION="4.55.1"
 CHROMIUM_VERSION="156.0.8078.149-1~deb12u1"
 CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261211T234509Z"
 
@@ -354,7 +355,7 @@ install_packages() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y \
-    procps wget git ripgrep rsync jq file iproute2 sudo ffmpeg \
+    procps wget git ripgrep rsync jq libxml2-utils file iproute2 sudo ffmpeg \
     libreoffice-impress poppler-utils \
     fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     libharfbuzz0b libharfbuzz-subset0 \
@@ -366,7 +367,7 @@ install_packages() {
     default-jdk maven gradle \
     gcc g++ clang make cmake \
     postgresql-19 postgresql-contrib-19 postgresql-19-pgvector \
-    redis-server \
+    redis-server sqlite3 \
     gh
 
   # Package hooks may run tmpfiles before creating the postgres user. Apply the
@@ -530,11 +531,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868
+        digest=b9ac5518d117a83a2e785a9d8e82f923a3b90fc2babf412fce90d374d82627a1b40e3b54896420e70b2cb2ecbdd92ba83f14b1400ca543d377da1ade3437bb9b
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=9d8cd240217558b6bfd78d1128f61972266e2da8461f1c0a099e211042847863c50bc9873232f3927b123901585faa8513375b614cd4318817452b41562f0e83
+        digest=1d9356f01104f43ad851009ad0afd28edf909fe8e3d217469714841a44e38f788617468fa46990b95a53d3e56b7fe3602b76dc8781364215ddd6d498cd1527b9
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
@@ -589,6 +590,29 @@ install_runtimes() {
       echo "Expected gwscli version $GWSCLI_VERSION, got: $actual_version" >&2
       exit 1
     fi
+  '
+
+  # mikefarah/yq v4 (Ubuntu 24.04 APT ships incompatible kislyuk/yq v3).
+  sudo chroot "$ROOTFS_DIR" env YQ_VERSION="$YQ_VERSION" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64)
+        asset=yq_linux_amd64
+        digest=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
+        ;;
+      arm64)
+        asset=yq_linux_arm64
+        digest=69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9
+        ;;
+      *) echo "Unsupported yq architecture" >&2; exit 1 ;;
+    esac
+    work_dir=$(mktemp -d)
+    curl -fsSL --retry 3 "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/${asset}" -o "$work_dir/yq"
+    echo "$digest  $work_dir/yq" | sha256sum -c -
+    install -m 0755 "$work_dir/yq" /usr/local/bin/yq
+    rm -f "$work_dir/yq"
+    rmdir "$work_dir"
+    test "$(/usr/local/bin/yq --version)" = "yq (https://github.com/mikefarah/yq/) version v${YQ_VERSION}"
   '
 
   # npm global packages (combined into one install)

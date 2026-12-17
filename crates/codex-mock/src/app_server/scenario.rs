@@ -76,6 +76,7 @@ pub(super) enum Scenario {
     RuntimeTurnCompleteAfterSteer,
     RuntimeTurnCompleteBeforeSteerResponse,
     RuntimeTurnStartedBeforeSteer,
+    RuntimeImageBeforeSteer,
     WaitOnTurnSteerResponse,
     WaitForTurnInterrupt,
     HangOnTurnInterrupt,
@@ -304,6 +305,7 @@ impl Scenario {
                 "runtime-turn-complete-before-steer-response" => {
                     Ok(Self::RuntimeTurnCompleteBeforeSteerResponse)
                 }
+                "runtime-image-before-steer" => Ok(Self::RuntimeImageBeforeSteer),
                 "runtime-turn-started-before-steer" => Ok(Self::RuntimeTurnStartedBeforeSteer),
                 "wait-on-turn-steer-response" => Ok(Self::WaitOnTurnSteerResponse),
                 "wait-for-turn-interrupt" => Ok(Self::WaitForTurnInterrupt),
@@ -358,6 +360,7 @@ impl Scenario {
                 | Self::NoActiveTurn
                 | Self::RejectedSteerAfterAck(_)
                 | Self::RuntimeTurnCompleteBeforeSteerResponse
+                | Self::RuntimeImageBeforeSteer
                 | Self::RuntimeTurnStartedBeforeSteer
                 | Self::WaitOnTurnSteerResponse
                 | Self::WaitForTurnInterrupt

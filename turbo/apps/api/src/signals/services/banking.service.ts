@@ -69,16 +69,16 @@ function badRequest(message: string): BankingErrorResponse {
   return errorResponse(400, "BAD_REQUEST", message);
 }
 
-function forbidden(message: string, code = "BANKING_ACCESS_DENIED") {
-  return errorResponse(403, code, message);
+function forbidden(message: string) {
+  return errorResponse(403, "BANKING_ACCESS_DENIED", message);
 }
 
 function badGateway(message: string, code = "FINICITY_ERROR") {
   return errorResponse(502, code, message);
 }
 
-function serviceUnavailable(message: string, code = "NOT_CONFIGURED") {
-  return errorResponse(503, code, message);
+function serviceUnavailable(message: string) {
+  return errorResponse(503, "NOT_CONFIGURED", message);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -148,6 +148,26 @@ function finicityCredentials():
   return { appKey, appSecret, partnerId };
 }
 
+async function fetchFinicityRaw(
+  url: string,
+  init: RequestInit,
+  acceptedStatuses: readonly [number, ...number[]],
+): Promise<Response> {
+  const acceptedResponse = await settle(
+    accept(fetch(url, init), acceptedStatuses),
+  );
+  if (acceptedResponse.ok) {
+    return acceptedResponse.value;
+  }
+  if (
+    acceptedResponse.error instanceof HttpStatusError &&
+    acceptedResponse.error.status >= 300
+  ) {
+    return acceptedResponse.error.response;
+  }
+  throw acceptedResponse.error;
+}
+
 async function getFinicityAppToken(
   _signal: AbortSignal,
 ): Promise<string | BankingErrorResponse> {
@@ -161,34 +181,22 @@ async function getFinicityAppToken(
     return credentials;
   }
 
-  const acceptedResponse = await settle(
-    accept(
-      fetch(`${FINICITY_BASE_URL}/aggregation/v2/partners/authentication`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          "Finicity-App-Key": credentials.appKey,
-        },
-        body: JSON.stringify({
-          partnerId: credentials.partnerId,
-          partnerSecret: credentials.appSecret,
-        }),
+  const response = await fetchFinicityRaw(
+    `${FINICITY_BASE_URL}/aggregation/v2/partners/authentication`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Finicity-App-Key": credentials.appKey,
+      },
+      body: JSON.stringify({
+        partnerId: credentials.partnerId,
+        partnerSecret: credentials.appSecret,
       }),
-      [200],
-    ),
+    },
+    [200],
   );
-  let response: Response;
-  if (acceptedResponse.ok) {
-    response = acceptedResponse.value;
-  } else if (
-    acceptedResponse.error instanceof HttpStatusError &&
-    acceptedResponse.error.status >= 300
-  ) {
-    response = acceptedResponse.error.response;
-  } else {
-    throw acceptedResponse.error;
-  }
   const body = await readResponseBody(response);
   if (!response.ok) {
     return badGateway(finicityErrorMessage(body), "FINICITY_AUTH_FAILED");
@@ -221,64 +229,41 @@ export async function fetchFinicityJson(
     return appToken;
   }
 
-  const acceptedResponse2 = await settle(
-    accept(
-      fetch(`${FINICITY_BASE_URL}${path}`, {
-        method: request.method ?? "GET",
-        headers: {
-          Accept: "application/json",
-          ...(request.body === undefined
-            ? {}
-            : { "Content-Type": "application/json" }),
-          "Finicity-App-Key": credentials.appKey,
-          "Finicity-App-Token": appToken,
-        },
+  const response = await fetchFinicityRaw(
+    `${FINICITY_BASE_URL}${path}`,
+    {
+      method: request.method ?? "GET",
+      headers: {
+        Accept: "application/json",
         ...(request.body === undefined
           ? {}
-          : { body: JSON.stringify(request.body) }),
-      }),
-      [200, 201, 202, 204],
-    ),
+          : { "Content-Type": "application/json" }),
+        "Finicity-App-Key": credentials.appKey,
+        "Finicity-App-Token": appToken,
+      },
+      ...(request.body === undefined
+        ? {}
+        : { body: JSON.stringify(request.body) }),
+    },
+    [200, 201, 202, 204],
   );
-  let response: Response;
-  if (acceptedResponse2.ok) {
-    response = acceptedResponse2.value;
-  } else if (
-    acceptedResponse2.error instanceof HttpStatusError &&
-    acceptedResponse2.error.status >= 300
-  ) {
-    response = acceptedResponse2.error.response;
-  } else {
-    throw acceptedResponse2.error;
-  }
   const body = await readResponseBody(response);
   return response.ok ? body : badGateway(finicityErrorMessage(body));
 }
 
-function finicityAccounts(body: unknown): readonly Record<string, unknown>[] {
-  if (!isRecord(body) || !Array.isArray(body.accounts)) {
-    return [];
-  }
-  return body.accounts.filter(isRecord);
-}
-
-function finicityTransactions(
+function finicityCollection(
   body: unknown,
+  key: "accounts" | "transactions",
 ): readonly Record<string, unknown>[] {
-  if (!isRecord(body) || !Array.isArray(body.transactions)) {
+  if (!isRecord(body)) {
     return [];
   }
-  return body.transactions.filter(isRecord);
+  const items = body[key];
+  return Array.isArray(items) ? items.filter(isRecord) : [];
 }
 
-function providerAccountId(account: Record<string, unknown>): string | null {
-  return nullableString(account.id);
-}
-
-function providerTransactionId(
-  transaction: Record<string, unknown>,
-): string | null {
-  return nullableString(transaction.id);
+function providerRecordId(record: Record<string, unknown>): string | null {
+  return nullableString(record.id);
 }
 
 function toBankingAccount(
@@ -317,7 +302,7 @@ function toBankingTransaction(
   accountId: string,
   transaction: Record<string, unknown>,
 ): BankingTransaction | null {
-  const id = providerTransactionId(transaction);
+  const id = providerRecordId(transaction);
   if (!id) {
     return null;
   }
@@ -340,7 +325,7 @@ function accountById(
   accountId: string,
 ): Record<string, unknown> | undefined {
   return accounts.find((account) => {
-    return providerAccountId(account) === accountId;
+    return providerRecordId(account) === accountId;
   });
 }
 
@@ -353,45 +338,82 @@ function epochSecondsForDateOnly(value: string, endOfDay: boolean): number {
   return endOfDay ? seconds + 86_399 : seconds;
 }
 
-export const bankingAccounts$ = command(
-  async (
-    { set },
-    args: BankingGatewayArgs<Record<string, never>>,
-    signal: AbortSignal,
-  ) => {
-    set(writeDb$);
-    const auth = await set(
-      authorizeBankingAccess$,
-      args.auth,
-      "accounts.read",
-      undefined,
-    );
-    signal.throwIfAborted();
-    if (!auth.ok) {
-      return auth.response;
-    }
-    if (auth.access.accounts.length === 0) {
-      const body: BankingAccountsResponse = {
-        operation: "accounts",
-        provider: PROVIDER,
-        accounts: [],
-      };
+type AuthorizedBankingAccess = Extract<
+  Awaited<ReturnType<(typeof authorizeBankingAccess$)["write"]>>,
+  { readonly ok: true }
+>["access"];
 
+function createAuthorizedBankingReadCommand<TRequest, TResponse>(
+  action: "accounts.read" | "balances.read" | "transactions.read",
+  resolveAccountId: (body: TRequest) => string | undefined,
+  load: (
+    access: AuthorizedBankingAccess,
+    body: TRequest,
+    signal: AbortSignal,
+  ) => Promise<TResponse | BankingErrorResponse>,
+) {
+  return command(
+    async (
+      { set },
+      args: BankingGatewayArgs<TRequest>,
+      signal: AbortSignal,
+    ): Promise<
+      { readonly status: 200; readonly body: TResponse } | BankingErrorResponse
+    > => {
+      set(writeDb$);
+      const accountId = resolveAccountId(args.body);
+      const auth = await set(
+        authorizeBankingAccess$,
+        args.auth,
+        action,
+        accountId,
+      );
+      signal.throwIfAborted();
+      if (!auth.ok) {
+        return auth.response;
+      }
+      if (accountId !== undefined && !auth.access.account) {
+        return forbidden("Banking account is not active");
+      }
+      const body = await load(auth.access, args.body, signal);
+      signal.throwIfAborted();
+      if (isBankingErrorResponse(body)) {
+        return body;
+      }
       await set(recordBankingAudit$, {
         orgId: args.auth.orgId,
         userId: args.auth.userId,
         runId: auth.access.runId,
-        action: "accounts.read",
+        action,
         status: "allowed",
         connectionId: auth.access.connectionId,
+        ...(accountId !== undefined ? { providerAccountId: accountId } : {}),
       });
       signal.throwIfAborted();
       return { status: 200 as const, body };
-    }
+    },
+  );
+}
 
+export const bankingAccounts$ = createAuthorizedBankingReadCommand<
+  Record<string, never>,
+  BankingAccountsResponse
+>(
+  "accounts.read",
+  () => {
+    return undefined;
+  },
+  async (access, _body, signal) => {
+    if (access.accounts.length === 0) {
+      return {
+        operation: "accounts",
+        provider: PROVIDER,
+        accounts: [],
+      };
+    }
     const providerResult = await fetchFinicityJson(
       `/aggregation/v1/customers/${encodeURIComponent(
-        auth.access.providerCustomerId,
+        access.providerCustomerId,
       )}/accounts`,
       signal,
     );
@@ -399,66 +421,43 @@ export const bankingAccounts$ = command(
     if (isBankingErrorResponse(providerResult)) {
       return providerResult;
     }
-
     const allowedAccountIds = new Set(
-      auth.access.accounts.map((account) => {
+      access.accounts.map((account) => {
         return account.providerAccountId;
       }),
     );
-    const providerAccounts = finicityAccounts(providerResult).filter(
-      (account) => {
-        const id = providerAccountId(account);
-        return id !== null && allowedAccountIds.has(id);
-      },
-    );
-    const body: BankingAccountsResponse = {
+    const providerAccounts = finicityCollection(
+      providerResult,
+      "accounts",
+    ).filter((account) => {
+      const id = providerRecordId(account);
+      return id !== null && allowedAccountIds.has(id);
+    });
+    return {
       operation: "accounts",
       provider: PROVIDER,
-      accounts: auth.access.accounts.map((row) => {
+      accounts: access.accounts.map((row) => {
         return toBankingAccount(
           row,
           accountById(providerAccounts, row.providerAccountId),
         );
       }),
     };
-
-    await set(recordBankingAudit$, {
-      orgId: args.auth.orgId,
-      userId: args.auth.userId,
-      runId: auth.access.runId,
-      action: "accounts.read",
-      status: "allowed",
-      connectionId: auth.access.connectionId,
-    });
-    signal.throwIfAborted();
-    return { status: 200 as const, body };
   },
 );
 
-export const bankingBalances$ = command(
-  async (
-    { set },
-    args: BankingGatewayArgs<BankingBalancesRequest>,
-    signal: AbortSignal,
-  ) => {
-    set(writeDb$);
-    const auth = await set(
-      authorizeBankingAccess$,
-      args.auth,
-      "balances.read",
-      args.body.accountId,
-    );
-    signal.throwIfAborted();
-    if (!auth.ok) {
-      return auth.response;
-    }
-    if (!auth.access.account) {
-      return forbidden("Banking account is not active");
-    }
-
+export const bankingBalances$ = createAuthorizedBankingReadCommand<
+  BankingBalancesRequest,
+  BankingBalancesResponse
+>(
+  "balances.read",
+  (body) => {
+    return body.accountId;
+  },
+  async (access, body, signal) => {
     const providerResult = await fetchFinicityJson(
       `/aggregation/v1/customers/${encodeURIComponent(
-        auth.access.providerCustomerId,
+        access.providerCustomerId,
       )}/accounts`,
       signal,
     );
@@ -466,104 +465,64 @@ export const bankingBalances$ = command(
     if (isBankingErrorResponse(providerResult)) {
       return providerResult;
     }
-
     const providerAccount = accountById(
-      finicityAccounts(providerResult),
-      args.body.accountId,
+      finicityCollection(providerResult, "accounts"),
+      body.accountId,
     );
-    if (!providerAccount) {
+    if (!providerAccount || !access.account) {
       return badGateway("Finicity account was not found", "FINICITY_NOT_FOUND");
     }
-
-    const body: BankingBalancesResponse = {
+    return {
       operation: "balances",
       provider: PROVIDER,
-      balance: toBankingBalance(auth.access.account, providerAccount),
+      balance: toBankingBalance(access.account, providerAccount),
     };
-
-    await set(recordBankingAudit$, {
-      orgId: args.auth.orgId,
-      userId: args.auth.userId,
-      runId: auth.access.runId,
-      action: "balances.read",
-      status: "allowed",
-      connectionId: auth.access.connectionId,
-      providerAccountId: args.body.accountId,
-    });
-    signal.throwIfAborted();
-    return { status: 200 as const, body };
   },
 );
 
-export const bankingTransactions$ = command(
-  async (
-    { set },
-    args: BankingGatewayArgs<BankingTransactionsRequest>,
-    signal: AbortSignal,
-  ) => {
-    set(writeDb$);
-    const auth = await set(
-      authorizeBankingAccess$,
-      args.auth,
-      "transactions.read",
-      args.body.accountId,
-    );
-    signal.throwIfAborted();
-    if (!auth.ok) {
-      return auth.response;
-    }
-    if (!auth.access.account) {
-      return forbidden("Banking account is not active");
-    }
-
-    const fromDate = epochSecondsForDateOnly(args.body.from, false);
-    const toDate = epochSecondsForDateOnly(args.body.to, true);
+export const bankingTransactions$ = createAuthorizedBankingReadCommand<
+  BankingTransactionsRequest,
+  BankingTransactionsResponse
+>(
+  "transactions.read",
+  (body) => {
+    return body.accountId;
+  },
+  async (access, body, signal) => {
+    const fromDate = epochSecondsForDateOnly(body.from, false);
+    const toDate = epochSecondsForDateOnly(body.to, true);
     if (fromDate > toDate) {
       return badRequest("from must be before or equal to to");
     }
-
     const params = new URLSearchParams({
       fromDate: String(fromDate),
       toDate: String(toDate),
       start: "1",
-      limit: String(args.body.limit),
+      limit: String(body.limit),
       sort: "desc",
       includePending: "false",
     });
     const providerResult = await fetchFinicityJson(
       `/aggregation/v3/customers/${encodeURIComponent(
-        auth.access.providerCustomerId,
-      )}/accounts/${encodeURIComponent(args.body.accountId)}/transactions?${params.toString()}`,
+        access.providerCustomerId,
+      )}/accounts/${encodeURIComponent(body.accountId)}/transactions?${params.toString()}`,
       signal,
     );
     signal.throwIfAborted();
     if (isBankingErrorResponse(providerResult)) {
       return providerResult;
     }
-
-    const body: BankingTransactionsResponse = {
+    return {
       operation: "transactions",
       provider: PROVIDER,
-      accountId: args.body.accountId,
-      transactions: finicityTransactions(providerResult).flatMap(
+      accountId: body.accountId,
+      transactions: finicityCollection(providerResult, "transactions").flatMap(
         (transaction) => {
-          const mapped = toBankingTransaction(args.body.accountId, transaction);
+          const mapped = toBankingTransaction(body.accountId, transaction);
           return mapped ? [mapped] : [];
         },
       ),
     };
-
-    await set(recordBankingAudit$, {
-      orgId: args.auth.orgId,
-      userId: args.auth.userId,
-      runId: auth.access.runId,
-      action: "transactions.read",
-      status: "allowed",
-      connectionId: auth.access.connectionId,
-      providerAccountId: args.body.accountId,
-    });
-    signal.throwIfAborted();
-    return { status: 200 as const, body };
   },
 );
 

@@ -28,7 +28,7 @@ def _register_and_report_large_urls(real_flow: RealFlowFactory, path: str, body:
         )
         parser = usage.create_connector_response_parser(flow, buffered_response=False)
         assert parser is not None
-        parser.feed(body)
+        list(parser.feed_steps(body))
         if parser.finish is not None:
             parser.finish()
         # Missing delivery context keeps this allocation check focused on URL
@@ -151,7 +151,7 @@ def test_x_response_hooks_preserve_billing_without_caching_runtime_urls(
     flow = make_x_pipeline_flow(
         real_flow,
         tmp_path,
-        path=f"{path}?{query}",
+        path=f"{path}{params}?{query}",
         original_url=f"https://api.x.com{path}{params}?{query}#fragment",
         permission=permission,
     )

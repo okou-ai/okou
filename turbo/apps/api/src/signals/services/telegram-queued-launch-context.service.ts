@@ -11,8 +11,24 @@ import { getOfficialTelegramBotConfig } from "../external/telegram-official";
 import { telegramDeliveryTargetSchema } from "./telegram-chat-callback-payload";
 import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  chatThreadOwnerJoinCondition,
+  createQueuedDelivery,
+  type IntegrationLaunchSource,
+  requireNonNullFields,
+} from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { buildTelegramPrompt } from "./telegram-prompt";
+
+const REQUIRED_TELEGRAM_LAUNCH_FIELDS = [
+  "messageText",
+  "threadContext",
+  "userLinkId",
+  "userLinkKind",
+  "chatType",
+] as const;
 
 type TelegramLaunchContextRow = Pick<
   typeof chatTelegramContext.$inferSelect,
@@ -37,44 +53,24 @@ type TelegramLaunchContextRow = Pick<
 function requiredTelegramLaunchContext(
   row: TelegramLaunchContextRow | undefined,
 ) {
+  const checked = requireNonNullFields(row, REQUIRED_TELEGRAM_LAUNCH_FIELDS);
+  // Self-hosted (custom) Telegram bots are retired; only the official shared
+  // bot can deliver queued launches.
   if (
-    !row ||
-    row.messageText === null ||
-    row.threadContext === null ||
-    row.userLinkId === null ||
-    row.userLinkKind === null ||
-    row.chatType === null
+    !checked ||
+    checked.userLinkKind !== "official" ||
+    checked.officialUserLinkId === null
   ) {
     return null;
   }
-  // Self-hosted (custom) Telegram bots are retired; only the official shared
-  // bot can deliver queued launches.
-  if (row.userLinkKind !== "official" || row.officialUserLinkId === null) {
-    return null;
-  }
-  return {
-    ...row,
-    messageText: row.messageText,
-    threadContext: row.threadContext,
-    userLinkId: row.userLinkId,
-    userLinkKind: row.userLinkKind,
-    chatType: row.chatType,
-  };
-}
-
-interface TelegramLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly contextId?: string;
+  return checked;
 }
 
 export type TelegramThreadContext = ReturnType<
   typeof requiredTelegramLaunchContext
 >;
 
-export function createTelegramLaunchContext(args: TelegramLaunchSource) {
+export function createTelegramLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<TelegramThreadContext> => {
     const db = get(db$);
     const [row] = await db
@@ -98,19 +94,12 @@ export function createTelegramLaunchContext(args: TelegramLaunchSource) {
       .from(chatEvents)
       .innerJoin(
         chatTelegramContext,
-        and(
-          eq(chatTelegramContext.id, chatEvents.contextId),
-          eq(chatTelegramContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatTelegramContext.id,
+          chatTelegramContext.chatThreadId,
         ),
       )
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
+      .innerJoin(chatThreads, chatThreadOwnerJoinCondition(args))
       .leftJoin(
         telegramOfficialUserLinks,
         and(
@@ -120,16 +109,7 @@ export function createTelegramLaunchContext(args: TelegramLaunchSource) {
           eq(telegramOfficialUserLinks.orgId, args.orgId),
         ),
       )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "telegram"),
-          args.contextId === undefined
-            ? undefined
-            : eq(chatTelegramContext.id, args.contextId),
-        ),
-      )
+      .where(chatEventLaunchWhere(args, "telegram", chatTelegramContext.id))
       .limit(1);
     return requiredTelegramLaunchContext(row);
   });
@@ -155,11 +135,9 @@ export function telegramDeliveryFromContext(
   });
 }
 
-export function createTelegramQueuedDelivery(args: TelegramLaunchSource) {
-  const context$ = createTelegramLaunchContext(args);
-  return computed(async (get) => {
-    const context = await get(context$);
-    return context && getOfficialTelegramBotConfig().botId !== null
+export function createTelegramQueuedDelivery(args: IntegrationLaunchSource) {
+  return createQueuedDelivery(createTelegramLaunchContext(args), (context) => {
+    return getOfficialTelegramBotConfig().botId !== null
       ? telegramDeliveryFromContext(context)
       : null;
   });

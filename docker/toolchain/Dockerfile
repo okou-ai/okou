@@ -182,7 +182,6 @@ FROM toolchain-rust AS development
 RUN apt-get update && apt-get install -y \
     sudo \
     zsh \
-    vim \
     gawk \
     ripgrep \
     && rm -rf /var/lib/apt/lists/*
@@ -199,11 +198,6 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | d
     && apt-get install -y gh \
     && rm -rf /var/lib/apt/lists/*
 
-# Install libnss3-tools (needed by Chromium NSS database)
-RUN apt-get update && apt-get install -y \
-    libnss3-tools \
-    && rm -rf /var/lib/apt/lists/*
-
 # Install 1Password CLI
 RUN curl -fsSL https://downloads.1password.com/linux/keys/1password.asc | gpg --dearmor --output /usr/share/keyrings/1password-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/1password-archive-keyring.gpg] https://downloads.1password.com/linux/debian/$(dpkg --print-architecture) stable main" | tee /etc/apt/sources.list.d/1password.list \
@@ -214,25 +208,6 @@ RUN curl -fsSL https://downloads.1password.com/linux/keys/1password.asc | gpg --
     && apt-get update \
     && apt-get install -y 1password-cli \
     && rm -rf /var/lib/apt/lists/*
-
-# Install agent-browser for browser automation
-RUN npm install -g agent-browser@0.22.0
-
-# Install Chromium via Playwright (supports both amd64 and arm64)
-# Use chrome-for-testing to ensure full browser (not just headless shell)
-# is downloaded, needed for headed mode (AGENT_BROWSER_HEADED=1)
-RUN npx -y playwright@1.59.1 install-deps chromium \
-    && npx -y playwright@1.59.1 install chrome-for-testing
-
-# Symlink Chromium binary to a stable path for agent-browser
-# Grant world read+execute so non-root users (e.g. vscode) can launch Chrome
-RUN CHROMIUM_PATH=$(find /root/.cache/ms-playwright/chromium-*/chrome-linux* -type f -name chrome 2>/dev/null | head -1) \
-    && test -n "$CHROMIUM_PATH" || { echo "ERROR: Chromium not found"; ls -laR /root/.cache/ms-playwright/; exit 1; } \
-    && ln -sf "$CHROMIUM_PATH" /usr/local/bin/playwright-chromium \
-    && chmod o+x /root /root/.cache /root/.cache/ms-playwright \
-    && chmod -R o+rX /root/.cache/ms-playwright/
-
-ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/playwright-chromium
 
 # Install AWS CLI v2
 RUN apt-get update && apt-get install -y unzip \
@@ -260,21 +235,26 @@ RUN existing_group="$(getent group 1000 | cut -d: -f1 || true)" \
     && if [ "$existing_user" = "vscode" ]; then usermod --shell /usr/bin/zsh --gid vscode vscode; fi \
     && echo "vscode ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/vscode \
     && chmod 0440 /etc/sudoers.d/vscode \
-    && mkdir -p /home/vscode/.local/share /home/vscode/.local/share/agent-browser /home/vscode/.cache /home/vscode/.config \
+    && mkdir -p /home/vscode/.local/share /home/vscode/.cache /home/vscode/.config \
     && chown -R vscode:vscode /home/vscode
 
-# Install Caddy web server with Cloudflare DNS module for automatic Let's Encrypt certificates
-# Uses xcaddy to build a custom Caddy binary with the caddy-dns/cloudflare plugin
-RUN GOLANG_VERSION=1.24.4 \
-    && ARCH=$(dpkg --print-architecture) \
-    && curl -fsSL "https://go.dev/dl/go${GOLANG_VERSION}.linux-${ARCH}.tar.gz" -o /tmp/go.tar.gz \
-    && tar -C /usr/local -xzf /tmp/go.tar.gz \
-    && export PATH="/usr/local/go/bin:$PATH" \
-    && export GOPATH="/tmp/gopath" \
-    && go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest \
-    && "$GOPATH/bin/xcaddy" build --with github.com/caddy-dns/cloudflare --output /usr/local/bin/caddy \
-    && chmod +x /usr/local/bin/caddy \
-    && rm -rf /tmp/go.tar.gz /tmp/gopath /usr/local/go
+# Install the official Caddy release used by the local development proxy.
+# Keep this version aligned with ansible/tasks/provision-runner-caddy.yml.
+ARG CADDY_VERSION=2.11.9
+ARG CADDY_AMD64_SHA256=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+ARG CADDY_ARM64_SHA256=5e377cff994fc9362a6fcf695c53f226cfca3a3ef85bd3a3687cf252d6310165
+RUN ARCH=$(dpkg --print-architecture) \
+    && case "$ARCH" in \
+        amd64) CADDY_SHA256="$CADDY_AMD64_SHA256" ;; \
+        arm64) CADDY_SHA256="$CADDY_ARM64_SHA256" ;; \
+        *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL --retry 3 "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/caddy.tar.gz \
+    && echo "${CADDY_SHA256}  /tmp/caddy.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/caddy.tar.gz -C /tmp caddy \
+    && install -m 0755 /tmp/caddy /usr/local/bin/caddy \
+    && rm -f /tmp/caddy.tar.gz /tmp/caddy \
+    && case "$(caddy version)" in "v${CADDY_VERSION} "*) ;; *) exit 1 ;; esac
 
 # Install Cloudflared tunnel client via apt (matches joedmck/devcontainer-features/cloudflared)
 RUN mkdir -p /usr/share/keyrings \
@@ -284,17 +264,6 @@ RUN mkdir -p /usr/share/keyrings \
     && apt-get install -y --no-install-recommends cloudflared \
     && rm -rf /var/lib/apt/lists/*
 
-# Install noVNC stack for remote browser viewing
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    xvfb \
-    x11vnc \
-    i3 \
-    novnc \
-    x11-xserver-utils \
-    && rm -rf /var/lib/apt/lists/* \
-    && sed -i "s/UI.initSetting('resize', 'off')/UI.initSetting('resize', 'remote')/" /usr/share/novnc/app/ui.js \
-    && sed -i "s/UI.initSetting('reconnect', false)/UI.initSetting('reconnect', true)/" /usr/share/novnc/app/ui.js
-
 # Install cargo-llvm-cov for Rust test coverage
 RUN cargo install cargo-llvm-cov --locked
 
@@ -303,11 +272,6 @@ RUN curl -s https://packages.stripe.dev/api/security/keypair/stripe-cli-gpg/publ
     && echo "deb [signed-by=/usr/share/keyrings/stripe.gpg] https://packages.stripe.dev/stripe-cli-debian-local stable main" | tee /etc/apt/sources.list.d/stripe.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends stripe \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install tmux for terminal multiplexing
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    tmux \
     && rm -rf /var/lib/apt/lists/*
 
 # Install PostgreSQL and pgvector for local development.

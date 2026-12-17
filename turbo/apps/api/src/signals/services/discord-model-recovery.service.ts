@@ -1,5 +1,3 @@
-import { waitUntil } from "../context/wait-until";
-import { continueIntegrationRecovery$ } from "./integration-recovery-continuation.service";
 import { command } from "ccstate";
 import { discordAccountMessage } from "../../lib/discord-interaction-messages";
 import type { DiscordComponentInteraction } from "@okouai/api-contracts/contracts/discord-interactions";
@@ -9,8 +7,8 @@ import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-
 import {
   loadIntegrationModelChoices$,
   MODEL_RECOVERY_STALE,
-  saveIntegrationModelChoice$,
 } from "./integration-model-recovery.service";
+import { saveAndContinueIntegrationModelChoice$ } from "./integration-recovery-continuation.service";
 import { requireDiscordConversationAccess$ } from "./discord-access.service";
 
 export const handleDiscordModelRecovery$ = command(
@@ -54,8 +52,8 @@ export const handleDiscordModelRecovery$ = command(
       return discordAccountMessage(MODEL_RECOVERY_STALE);
     }
     if (action === "ms" && interaction.data.component_type === 3) {
-      const saved = await set(
-        saveIntegrationModelChoice$,
+      const message = await set(
+        saveAndContinueIntegrationModelChoice$,
         {
           ...identity,
           model: interaction.data.values[0],
@@ -63,10 +61,7 @@ export const handleDiscordModelRecovery$ = command(
         },
         signal,
       );
-      if (saved.input) {
-        waitUntil(set(continueIntegrationRecovery$, saved.input, signal));
-      }
-      return discordAccountMessage(saved.message);
+      return discordAccountMessage(message);
     }
     const requestedPage = Number(pageText ?? "0");
     const page =

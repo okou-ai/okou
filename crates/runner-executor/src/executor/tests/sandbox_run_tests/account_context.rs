@@ -47,6 +47,7 @@ async fn runtime_account_binding_updates_the_private_guest_context() {
         source_id: Some(source_a.into()),
     }]);
     let policy = NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: vec![],
         deny: vec![],
         ask: vec![],

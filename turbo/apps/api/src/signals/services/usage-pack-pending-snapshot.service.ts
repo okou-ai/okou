@@ -18,7 +18,7 @@ import { command } from "ccstate";
 import { safeJsonParse, settle } from "../utils";
 import { writeDb$ } from "../external/db";
 import { nowDateSql } from "../../lib/time";
-import { retireMarketingMetadata } from "../../lib/marketing-metadata";
+import { stripAttributionMetadata } from "../../lib/attribution-metadata";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 
 import type {
@@ -88,7 +88,6 @@ export type UsagePackPendingSnapshotOperation =
       readonly kind: "synchronize";
       readonly orgId: string;
       readonly rootId: string;
-      readonly checkoutSessionId?: string;
       readonly subscription: UsagePackSubscriptionInput;
       readonly shape: {
         readonly tier: UsagePackContext["subscription"]["tier"];
@@ -250,9 +249,6 @@ function pendingSnapshotInput(operation: UsagePackPendingSnapshotOperation) {
         planPriceId: operation.shape.planPriceId,
         projectsOrgPlan: true,
         cancelAtPeriodEnd,
-        ...(operation.checkoutSessionId
-          ? { checkoutSessionId: operation.checkoutSessionId }
-          : {}),
       };
     }
     case "deactivate": {
@@ -262,7 +258,7 @@ function pendingSnapshotInput(operation: UsagePackPendingSnapshotOperation) {
         status: operation.status,
         projectsLimitedPlan: true,
         limits: ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"],
-        sourceMetadata: retireMarketingMetadata({
+        sourceMetadata: stripAttributionMetadata({
           ...operation.subscription.metadata,
           usagePackInvalidReason: operation.reason,
         }),

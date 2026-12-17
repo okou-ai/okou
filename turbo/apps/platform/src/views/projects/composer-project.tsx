@@ -1,8 +1,9 @@
+import { FolderDeviceMenu } from "./folder-device-menu.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Folder, FolderPlus, Laptop, X } from "lucide-react";
+import { ChevronDown, Folder, FolderPlus, Laptop, X } from "lucide-react";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -33,19 +34,29 @@ import {
 } from "../../signals/remote-devices.ts";
 import type { ComposerAddMenuItem } from "../okou-page/composer-add-menu.tsx";
 import { ComposerChoiceChip } from "../okou-page/composer-create.tsx";
-import { ProjectFolderIcon, projectNameParts } from "./project-icon.tsx";
 
 type LocalFolderAccessStatus = "allowed" | "needs-access" | "unavailable";
 
 interface ResolvedLocalFolderDevice {
-  readonly deviceName: string | null;
+  readonly device?: RemoteDeviceDirectoryItem;
   readonly status: LocalFolderAccessStatus;
 }
 
-function folderBasename(rawPath: string): string {
+export function folderBasename(rawPath: string): string {
   const trimmed = rawPath.trim().replace(/\/+$/, "");
   const parts = trimmed.split("/").filter(Boolean);
   return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
+}
+
+export function projectDevice(
+  devices: readonly RemoteDeviceDirectoryItem[] | undefined,
+  connectionId: string | null | undefined,
+) {
+  return devices?.find((device) => {
+    return device.connections.some((connection) => {
+      return connection.kind === "desktop" && connection.id === connectionId;
+    });
+  });
 }
 
 function resolveLocalFolderDevice(
@@ -53,16 +64,12 @@ function resolveLocalFolderDevice(
   connectionId: string,
   time: number,
 ): ResolvedLocalFolderDevice {
-  const matched = (devices ?? []).find((device) => {
-    return device.connections.some((connection) => {
-      return connection.kind === "desktop" && connection.id === connectionId;
-    });
-  });
+  const matched = projectDevice(devices, connectionId);
   if (!matched) {
-    return { deviceName: null, status: "unavailable" };
+    return { status: "unavailable" };
   }
   return {
-    deviceName: matched.displayName,
+    device: matched,
     status:
       matched.ownerAccess || deviceAccessAllowed(matched, time, "fs")
         ? "allowed"
@@ -70,7 +77,7 @@ function resolveLocalFolderDevice(
   };
 }
 
-function LocalFolderStatusDot({
+export function LocalFolderStatusDot({
   status,
 }: {
   readonly status: LocalFolderAccessStatus;
@@ -174,13 +181,8 @@ function ComposerProjectMenuItems({
                   disabled={current}
                   closeOnClick
                 >
-                  <ProjectFolderIcon
-                    name={item.name}
-                    folderClassName="text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {projectNameParts(item.name).text}
-                  </span>
+                  <Folder className="text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
                   <DropdownMenuRadioItemIndicator />
                 </DropdownMenuRadioItem>
               );
@@ -263,21 +265,18 @@ function ComposerSegmentedProjectChip({
           onClick={onRemove}
         >
           <span className="relative inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground">
-            <span
-              className="flex transition-opacity group-hover:opacity-0"
+            <Folder
+              size={16}
+              className="transition-opacity group-hover:opacity-0"
               aria-hidden
-            >
-              <ProjectFolderIcon name={project.name} />
-            </span>
+            />
             <X
               size={16}
               className="absolute opacity-0 transition-opacity group-hover:opacity-100"
               aria-hidden
             />
           </span>
-          <span className="max-w-36 truncate">
-            {projectNameParts(project.name).text}
-          </span>
+          <span className="max-w-36 truncate">{project.name}</span>
         </button>
         <TooltipProvider delay={200}>
           <Tooltip>
@@ -294,7 +293,7 @@ function ComposerSegmentedProjectChip({
             />
             <TooltipContent side="top">
               <LocalFolderTooltipBody
-                deviceName={resolved.deviceName}
+                deviceName={resolved.device?.displayName ?? null}
                 path={path}
                 status={resolved.status}
               />
@@ -339,8 +338,8 @@ function ComposerProjectChip({
     <>
       <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
       <ComposerChoiceChip
-        icon={<ProjectFolderIcon name={current.name} />}
-        label={projectNameParts(current.name).text}
+        icon={<Folder size={16} />}
+        label={current.name}
         labelClassName="max-w-40 truncate"
         removeLabel={t(
           ($) => {
@@ -354,10 +353,12 @@ function ComposerProjectChip({
   );
 }
 
-function ComposerReadOnlyLocalFolderPill({
+function ComposerLocalFolderPill({
+  signals,
   connectionId,
   path,
 }: {
+  readonly signals: ComposerSignals;
   readonly connectionId: string;
   readonly path: string;
 }) {
@@ -366,29 +367,48 @@ function ComposerReadOnlyLocalFolderPill({
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const resolved = resolveLocalFolderDevice(devices, connectionId, now());
   const folderName = folderBasename(path);
+  const { device } = resolved;
+  const interactive = Boolean(device && signals.threadId);
+  const pill = (
+    <span
+      data-testid="composer-project-local-folder"
+      className={cn(
+        "inline-flex h-8 min-w-0 max-w-full shrink-0 select-none items-center gap-1.5 rounded-lg border border-control-border bg-muted/30 px-2.5 text-[13px] font-normal leading-5 text-muted-foreground",
+        interactive && "hover:bg-state-hover",
+      )}
+    >
+      <Laptop size={14} className="shrink-0" aria-hidden />
+      <LocalFolderStatusDot status={resolved.status} />
+      <span className="max-w-40 truncate">{folderName}</span>
+      {interactive && (
+        <ChevronDown
+          size={13}
+          aria-hidden
+          className="group-data-[popup-open]:rotate-180"
+        />
+      )}
+    </span>
+  );
   return (
     <span ref={mountRemoteDirectory} className="inline-flex min-w-0 shrink-0">
       <TooltipProvider delay={200}>
         <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                data-testid="composer-project-local-folder"
-                className="inline-flex h-8 min-w-0 max-w-full shrink-0 cursor-default select-none items-center gap-1.5 rounded-lg border border-control-border bg-muted/30 px-2.5 text-[13px] font-normal leading-5 text-muted-foreground"
-              >
-                <Laptop
-                  size={14}
-                  className="shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <LocalFolderStatusDot status={resolved.status} />
-                <span className="max-w-40 truncate">{folderName}</span>
-              </span>
-            }
-          />
+          {device && signals.threadId ? (
+            <FolderDeviceMenu
+              signals={signals.folderAccess}
+              threadId={signals.threadId}
+              connectionId={connectionId}
+              device={device}
+              cwd={path}
+            >
+              {pill}
+            </FolderDeviceMenu>
+          ) : (
+            <TooltipTrigger render={pill} />
+          )}
           <TooltipContent side="top">
             <LocalFolderTooltipBody
-              deviceName={resolved.deviceName}
+              deviceName={resolved.device?.displayName ?? null}
               path={path}
               status={resolved.status}
             />
@@ -409,7 +429,8 @@ function ComposerThreadLocalFolderChip({
     return null;
   }
   return (
-    <ComposerReadOnlyLocalFolderPill
+    <ComposerLocalFolderPill
+      signals={signals}
       connectionId={localProject.connectionId}
       path={localProject.path}
     />
@@ -420,7 +441,7 @@ function ComposerThreadLocalFolderChip({
  * On a new chat in a Project, renders the removable Project chip (segmented
  * with a read-only local-folder badge when the Project binds a Desktop folder).
  * Inside an existing thread belonging to a local-folder Project, renders a
- * read-only local-folder pill in the same toolbar slot.
+ * local-folder menu in the same toolbar slot.
  */
 export function ComposerProjectControl({
   signals,

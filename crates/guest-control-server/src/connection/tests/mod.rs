@@ -57,6 +57,7 @@ fn operation_messages_count_as_real_host_work() {
         MSG_GUEST_DNS_READINESS,
         MSG_GUEST_STORAGE_MANIFEST,
         MSG_GUEST_STORAGE_MANIFEST_NEXT,
+        MSG_GUEST_STORAGE_MANIFEST_CONCURRENT,
         guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS,
         MSG_QUIESCE_OPERATIONS,
         MSG_RESUME_OPERATIONS,
@@ -73,4 +74,42 @@ fn stable_connection_resets_reconnect_attempt_streak_before_counting_failure() {
 #[test]
 fn unstable_connection_continues_reconnect_attempt_streak() {
     assert_eq!(next_reconnect_attempts(20, false), 21);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn should_prewarm_storage_apply_only_for_production_containment_and_program() {
+    assert!(should_prewarm_storage_apply(
+        ProcessContainmentMode::BuildConfigured,
+        &GuestStorageManifestProgram::production(),
+    ));
+    assert!(!should_prewarm_storage_apply(
+        ProcessContainmentMode::TestNoop,
+        &GuestStorageManifestProgram::production(),
+    ));
+    assert!(!should_prewarm_storage_apply(
+        ProcessContainmentMode::BuildConfigured,
+        &GuestStorageManifestProgram::for_test(std::path::PathBuf::from("/tmp/test-helper")),
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prewarm_binary_page_cache_reads_multi_chunk_and_empty_files_and_reports_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let multi_chunk = dir.path().join("helper-bin");
+    let expected_len = READ_BUFFER_SIZE * 2 + 137;
+    std::fs::write(&multi_chunk, vec![0x5Au8; expected_len]).unwrap();
+    assert_eq!(
+        prewarm_binary_page_cache(&multi_chunk).unwrap(),
+        expected_len as u64
+    );
+
+    let empty = dir.path().join("empty");
+    std::fs::write(&empty, b"").unwrap();
+    assert_eq!(prewarm_binary_page_cache(&empty).unwrap(), 0);
+
+    let missing = dir.path().join("missing");
+    let err = prewarm_binary_page_cache(&missing).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
 }

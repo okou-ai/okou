@@ -21,6 +21,9 @@ export function createFeishuCommand(platform: FeishuPlatform) {
     .addHelpText(
       "after",
       `
+Notes:
+  - For chats, DMs and replies see okou ${platform} message send --help. For files see okou ${platform} upload-file --help.
+
 Examples:
   Send to a chat:       okou ${platform} message send --to <chat-id> -t "Hello!"
   Send a DM:            okou ${platform} message send --to <open-id> -t "Hello!"
@@ -29,7 +32,12 @@ Examples:
   Download a file:      okou ${platform} download-file <message-id> <file-key> --type file`,
     );
   if (platform === "lark") {
-    command.addCommand(chatCommand);
+    command
+      .addCommand(chatCommand)
+      .addHelpText(
+        "after",
+        "\nFor Okou Official shared groups see okou lark chat list --help and okou lark message history --help. Follow nextCursor even after an empty page.",
+      );
   }
   return command;
 }

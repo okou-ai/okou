@@ -1,0 +1,254 @@
+package ai.okou.android.chat
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationCardTrackerTest {
+    @Test
+    fun activateAndDeactivateRefCountDuplicateMountedCards() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            assertFalse(tracker.isVisible("a"))
+            assertEquals(emptySet<String>(), tracker.visibleKeys)
+
+            assertTrue(tracker.activate("a"))
+            assertTrue(tracker.isVisible("a"))
+            assertEquals(setOf("a"), tracker.visibleKeys)
+
+            // Duplicate mount for the same key does not transition hidden -> visible again.
+            assertFalse(tracker.activate("a"))
+            assertFalse(tracker.deactivate("a"))
+            assertTrue(tracker.isVisible("a"))
+
+            // Last unmount transitions visible -> hidden.
+            assertTrue(tracker.deactivate("a"))
+            assertFalse(tracker.isVisible("a"))
+            assertEquals(emptySet<String>(), tracker.visibleKeys)
+            // Extra deactivate on an already hidden key stays idempotent.
+            assertTrue(tracker.deactivate("a"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun keyToEvictMaintainsBoundedLruAndEvictsImmediatelyWhenNotRetained() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope, maxRetained = 2)
+            assertEquals("drop", tracker.keyToEvict("drop", retain = false))
+
+            assertNull(tracker.keyToEvict("a", retain = true))
+            assertNull(tracker.keyToEvict("b", retain = true))
+            // Re-activating "a" removes it from the off-screen LRU queue.
+            assertTrue(tracker.activate("a"))
+            assertNull(tracker.keyToEvict("c", retain = true))
+            // Now off-screen queue has ["b", "c"]; marking "b" active leaves only ["c"].
+            tracker.markActive("b")
+            assertNull(tracker.keyToEvict("d", retain = true))
+            // Queue has ["c", "d"]; adding "e" evicts the oldest off-screen key ("c").
+            assertEquals("c", tracker.keyToEvict("e", retain = true))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun launchCoalescedRunsOneTrailingPassForOverlappingTriggers() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            tracker.activate("a")
+            val firstGate = CompletableDeferred<Unit>()
+            var runs = 0
+
+            val started =
+                tracker.launchCoalesced("a") {
+                    runs++
+                    if (runs == 1) firstGate.await()
+                }
+            assertTrue(started)
+            runCurrent()
+            assertEquals(1, runs)
+            assertTrue(tracker.hasJob("a"))
+
+            // Multiple overlapping triggers coalesce into a single pending flag.
+            assertFalse(tracker.launchCoalesced("a") { runs++ })
+            assertFalse(tracker.launchCoalesced("a") { runs++ })
+            assertTrue(tracker.hasPending("a"))
+
+            firstGate.complete(Unit)
+            runCurrent()
+            assertEquals(2, runs)
+            assertFalse(tracker.hasJob("a"))
+            assertFalse(tracker.hasPending("a"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun launchCoalescedMarksPendingWhenBusyAndStopsWhenShouldContinueReturnsFalse() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            tracker.activate("a")
+            var runs = 0
+
+            assertFalse(tracker.launchCoalesced("a", busy = true) { runs++ })
+            assertTrue(tracker.hasPending("a"))
+            assertEquals(0, runs)
+
+            val firstGate = CompletableDeferred<Unit>()
+            assertTrue(
+                tracker.launchCoalesced("a") {
+                    runs++
+                    if (runs == 1) firstGate.await()
+                },
+            )
+            runCurrent()
+            assertEquals(1, runs)
+            assertFalse(tracker.hasPending("a"))
+
+            // Queue a trailing pass, then deactivate before the first run completes.
+            assertFalse(tracker.launchCoalesced("a") { runs++ })
+            assertTrue(tracker.hasPending("a"))
+            tracker.deactivate("a")
+
+            firstGate.complete(Unit)
+            runCurrent()
+            assertEquals(1, runs)
+            assertTrue(tracker.hasPending("a"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cancelControlsWhetherPendingStateIsCleared() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            tracker.activate("a")
+            val gate = CompletableDeferred<Unit>()
+
+            assertTrue(tracker.launchCoalesced("a") { gate.await() })
+            runCurrent()
+            tracker.requestPending("a")
+            assertTrue(tracker.cancel("a", clearPending = false))
+            assertTrue(tracker.hasPending("a"))
+            assertFalse(tracker.hasJob("a"))
+            assertFalse(tracker.cancel("a", clearPending = true))
+            assertFalse(tracker.hasPending("a"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun launchExclusivePreventsOverlapAndGuardsFinallyAgainstStaleReplacement() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            val firstGate = CompletableDeferred<Unit>()
+            val secondGate = CompletableDeferred<Unit>()
+            var firstStarted = 0
+            var firstFinally = 0
+            var secondStarted = 0
+            var secondFinally = 0
+
+            assertTrue(
+                tracker.launchExclusive(
+                    "a",
+                    onStarted = { firstStarted++ },
+                    onFinally = { firstFinally++ },
+                ) {
+                    firstGate.await()
+                },
+            )
+            assertEquals(1, firstStarted)
+            assertFalse(tracker.launchExclusive("a") {})
+
+            // Cancel first job and immediately replace it before the first coroutine unwinds.
+            assertTrue(tracker.cancel("a"))
+            assertTrue(
+                tracker.launchExclusive(
+                    "a",
+                    onStarted = { secondStarted++ },
+                    onFinally = { secondFinally++ },
+                ) {
+                    secondGate.await()
+                },
+            )
+            runCurrent()
+            assertEquals(1, secondStarted)
+            assertEquals(0, firstFinally)
+            assertTrue(tracker.hasJob("a"))
+
+            secondGate.complete(Unit)
+            runCurrent()
+            assertEquals(1, secondFinally)
+            assertFalse(tracker.hasJob("a"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cancelledScopeRejectsNewLaunchesAndClearCancelsActiveJobs() = runTest {
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            val gate = CompletableDeferred<Unit>()
+            var cancelled = false
+            var finallyCalls = 0
+
+            tracker.activate("a")
+            assertTrue(
+                tracker.launchExclusive("a", onFinally = { finallyCalls++ }) {
+                    try {
+                        gate.await()
+                    } catch (cancelledException: CancellationException) {
+                        cancelled = true
+                        throw cancelledException
+                    }
+                },
+            )
+            runCurrent()
+            tracker.requestPending("a")
+            tracker.keyToEvict("b", retain = true)
+            assertTrue(tracker.hasJob("a"))
+            assertTrue(tracker.hasPending("a"))
+
+            tracker.clear()
+            runCurrent()
+            assertTrue(scope.isActive)
+            assertTrue(cancelled)
+            assertEquals(0, finallyCalls)
+            assertFalse(tracker.hasPending("a"))
+            assertFalse(tracker.hasJob("a"))
+            assertNull(tracker.keyToEvict("c", retain = true))
+
+            scope.cancel()
+            assertFalse(tracker.launchCoalesced("a") {})
+            assertFalse(tracker.launchExclusive("a") {})
+        } finally {
+            scope.cancel()
+        }
+    }
+}

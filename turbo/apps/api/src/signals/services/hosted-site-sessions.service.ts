@@ -76,6 +76,29 @@ const liveSession$ = command(
   },
 );
 
+const resolveSessionOrigin$ = command(
+  async (
+    { set },
+    args: { readonly siteId: string; readonly origin: string },
+    signal: AbortSignal,
+  ): Promise<{ readonly customDomainRevision: string | null } | null> => {
+    if (supportedOrigin(args.origin)) {
+      return { customDomainRevision: null };
+    }
+    const url = new URL(args.origin);
+    if (
+      url.origin !== args.origin ||
+      args.origin !== `https://${url.hostname}`
+    ) {
+      return null;
+    }
+    const binding = await set(resolveHostedCustomDomain$, url.hostname, signal);
+    return binding?.siteId === args.siteId
+      ? { customDomainRevision: binding.revision }
+      : null;
+  },
+);
+
 export const authorizeHostedSiteSession$ = command(
   async (
     { get, set },
@@ -87,18 +110,8 @@ export const authorizeHostedSiteSession$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const custom =
-      !supportedOrigin(args.origin) &&
-      new URL(args.origin).origin === args.origin &&
-      args.origin === `https://${new URL(args.origin).hostname}` &&
-      args.origin.startsWith("https://")
-        ? await set(
-            resolveHostedCustomDomain$,
-            new URL(args.origin).hostname,
-            signal,
-          )
-        : null;
-    if (!supportedOrigin(args.origin) && custom?.siteId !== args.siteId) {
+    const resolvedOrigin = await set(resolveSessionOrigin$, args, signal);
+    if (!resolvedOrigin) {
       return { status: "denied" as const };
     }
     const policy = await set(readHostedSitePolicy$, args.siteId, signal);
@@ -109,7 +122,7 @@ export const authorizeHostedSiteSession$ = command(
       4,
     );
     if (
-      !custom &&
+      resolvedOrigin.customDomainRevision === null &&
       !(await set(
         hostedSiteSessionOrigin$,
         {
@@ -135,10 +148,8 @@ export const authorizeHostedSiteSession$ = command(
     );
     signal.throwIfAborted();
     const identity = auth.identity;
-    if (!identity?.sessionId) {
-      return { status: "unauthenticated" as const };
-    }
     if (
+      !identity?.sessionId ||
       !(await set(
         liveSession$,
         { userId: identity.userId, clerkSessionId: identity.sessionId },
@@ -161,7 +172,7 @@ export const authorizeHostedSiteSession$ = command(
       .values({
         siteId: args.siteId,
         origin: args.origin,
-        customDomainRevision: custom ? custom.revision : null,
+        customDomainRevision: resolvedOrigin.customDomainRevision,
         userId: identity.userId,
         clerkSessionId: identity.sessionId,
         codeHash: hash(code),
@@ -187,20 +198,9 @@ export const exchangeHostedSiteSession$ = command(
     },
     signal: AbortSignal,
   ) => {
-    let customDomainRevision: string | null = null;
-    if (!supportedOrigin(args.origin)) {
-      const binding = await set(
-        resolveHostedCustomDomain$,
-        new URL(args.origin).hostname,
-        signal,
-      );
-      if (
-        args.origin !== `https://${new URL(args.origin).hostname}` ||
-        binding?.siteId !== args.siteId
-      ) {
-        return null;
-      }
-      customDomainRevision = binding.revision;
+    const resolvedOrigin = await set(resolveSessionOrigin$, args, signal);
+    if (!resolvedOrigin) {
+      return null;
     }
     const condition = and(
       eq(hostedSiteBrowserSessions.siteId, args.siteId),
@@ -220,7 +220,7 @@ export const exchangeHostedSiteSession$ = command(
     signal.throwIfAborted();
     if (
       !pending ||
-      pending.customDomainRevision !== customDomainRevision ||
+      pending.customDomainRevision !== resolvedOrigin.customDomainRevision ||
       !(await set(liveSession$, pending, signal))
     ) {
       return null;
@@ -228,7 +228,7 @@ export const exchangeHostedSiteSession$ = command(
     const sessionToken = `okou_site_${randomBytes(32).toString("hex")}`;
     const expiresAt = new Date(nowDate().getTime() + SESSION_LIFETIME_MS);
     // One atomic transition consumes the code; concurrent or replayed exchanges lose.
-    const [session] = await set(writeDb$)
+    const session = await set(writeDb$)
       .update(hostedSiteBrowserSessions)
       .set({
         codeHash: null,
@@ -236,10 +236,11 @@ export const exchangeHostedSiteSession$ = command(
         tokenHash: hash(sessionToken),
         expiresAt,
       })
-      .where(and(condition, gt(hostedSiteBrowserSessions.expiresAt, nowDate())))
-      .returning({ id: hostedSiteBrowserSessions.id });
+      .where(
+        and(condition, gt(hostedSiteBrowserSessions.expiresAt, nowDate())),
+      );
     signal.throwIfAborted();
-    return session
+    return session.rowCount
       ? { sessionToken, expiresAt: expiresAt.toISOString() }
       : null;
   },
@@ -265,20 +266,9 @@ export const hostedSiteSessionViewer$ = command(
     if (!token.success) {
       return undefined;
     }
-    let customDomainRevision: string | null = null;
-    if (!supportedOrigin(args.origin)) {
-      const binding = await set(
-        resolveHostedCustomDomain$,
-        new URL(args.origin).hostname,
-        signal,
-      );
-      if (
-        args.origin !== `https://${new URL(args.origin).hostname}` ||
-        binding?.siteId !== args.siteId
-      ) {
-        return undefined;
-      }
-      customDomainRevision = binding.revision;
+    const resolvedOrigin = await set(resolveSessionOrigin$, args, signal);
+    if (!resolvedOrigin) {
+      return undefined;
     }
     const [session] = await get(db$)
       .select()
@@ -293,7 +283,10 @@ export const hostedSiteSessionViewer$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!session || session.customDomainRevision !== customDomainRevision) {
+    if (
+      !session ||
+      session.customDomainRevision !== resolvedOrigin.customDomainRevision
+    ) {
       return undefined;
     }
     const live = await set(liveSession$, session, signal);

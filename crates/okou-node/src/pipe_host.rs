@@ -17,7 +17,6 @@ pub struct PipeWakeRequest {
     pub(crate) direct_link: Option<String>,
     pub(crate) exp: u64,
     pub(crate) delegated: bool,
-    pub(crate) web_rtc_token: Option<String>,
     pub(crate) desktop: Option<crate::node::desktop::Pairing>,
 }
 
@@ -29,7 +28,6 @@ struct RawPipeWakePayload {
     port: u16,
     exp: u64,
     host_sig: String,
-    web_rtc_token: Option<String>,
     mode: String,
     #[serde(default)]
     relay_url: Option<String>,
@@ -59,7 +57,7 @@ fn is_valid_pipe_subject(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Validates an Ably `pipeWake` event payload and builds the signed `role=host`
+/// Validates a `pipeWake` event payload and builds the signed `role=host`
 /// relay URL locally without logging any signature material.
 pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeRequest, String> {
     let raw: RawPipeWakePayload = match data {
@@ -108,15 +106,15 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         pairs.append_pair("exp", &raw.exp.to_string());
         pairs.append_pair("sig", &raw.host_sig);
     }
-    let managed = (17..=127).contains(&raw.port);
+    let direct_link = crate::node::policy::managed_link(&raw.sub, raw.port);
+    let managed = direct_link.is_some();
     Ok(PipeWakeRequest {
         pipe_id: raw.pipe_id,
         host_url: url.to_string(),
-        direct_link: managed.then(|| format!("relay:{}:{}", raw.sub, raw.port)),
+        direct_link,
         exp: raw.exp,
         managed: managed || raw.port == DELEGATED_PORT,
         delegated: raw.port == DELEGATED_PORT,
-        web_rtc_token: raw.web_rtc_token,
         desktop: raw.desktop,
     })
 }

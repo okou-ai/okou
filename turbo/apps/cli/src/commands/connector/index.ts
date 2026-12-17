@@ -36,10 +36,13 @@ Permission recovery
   Firewall permissions are shared across your Chats and accounts. Inspect
   whoami --permissions. Diagnose the exact failed URL and method with connector
   check. Use the permission-request command emitted for a deny/ask result.
+  Requesting approval does not grant access; when a user-requested task needs a
+  blocked operation and the user has not already declined it, generate and
+  return the approval link directly instead of asking whether to request it.
   Use provider OAuth scopes only in the provider's authorization flow.
   Custom connector permissions are managed in Connectors settings.
-  Add a callback only for exactly one access action in the current Web Chat.
-  Use ordinary links for multiple confirmations. Return each URL verbatim.
+  Web Chat permission requests require --callback-prompt with the next step
+  after approval. Use --batch-file for multiple permissions. Return the URL verbatim.
 
 Examples
   okou connector status builtin:github

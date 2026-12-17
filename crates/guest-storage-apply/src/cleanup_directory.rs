@@ -83,14 +83,36 @@ impl CleanupDirectory {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn is_ext(&self) -> bool {
+        rustix::fs::fstatfs(&self.0).is_ok_and(|stat| stat.f_type == libc::EXT4_SUPER_MAGIC)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn read_child_start(&self, name: &OsStr) {
+        use rustix::fs::{Mode, OFlags, RawDir, fstat, openat};
+        let flags = OFlags::RDONLY
+            | OFlags::DIRECTORY
+            | OFlags::NOFOLLOW
+            | OFlags::NOATIME
+            | OFlags::CLOEXEC;
+        // Avoid walking the index of a large directory for a speculative read.
+        if let Ok(fd) = openat(&self.0, name, flags, Mode::empty())
+            && fstat(&fd).is_ok_and(|stat| stat.st_size <= 4096)
+        {
+            let mut buf = [std::mem::MaybeUninit::uninit(); 64];
+            let _ = RawDir::new(fd, &mut buf).next();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn read_ext_directory<'a>(
         &'a self,
         entry_budget: usize,
         buffer: &'a mut [std::mem::MaybeUninit<u8>],
     ) -> Option<rustix::fs::RawDir<'a, &'a File>> {
-        use rustix::fs::{Access, AtFlags, RawDir, accessat, fstatfs};
+        use rustix::fs::{Access, AtFlags, RawDir, accessat};
 
-        if fstatfs(&self.0).ok()?.f_type != libc::EXT4_SUPER_MAGIC {
+        if !self.is_ext() {
             return None;
         }
         // Even a bounded listing can read cold index blocks from a sparse

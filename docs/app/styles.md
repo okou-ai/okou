@@ -716,6 +716,20 @@ Preserve consumer-specific interaction colors when extracting shared styles. The
 official workflow Configure button, for example, retains its existing
 `hover:bg-primary-hover active:bg-primary-pressed` overrides.
 
+### UI interaction contracts
+
+Keep keyboard navigation, selection, focus and dismissal with the owning
+control. Use form submission for forms and Tiptap or ProseMirror hooks for
+editor input. Scope shortcuts to their intended context. Enter during IME
+composition or candidate confirmation must never submit, navigate or trigger
+a destructive action. Account for browser differences in composition timing.
+
+Preserve modifier-key navigation and native link behavior. Cancel an event
+only where the action is owned. Explain changes to `preventDefault`,
+`stopPropagation`, explicit blur or focus restoration in code or the PR.
+Give intentional focus transfers a destination and preserve default focus
+return on ordinary dismissal.
+
 ### Semantic elements and Base UI composition
 
 Choose the final DOM element before choosing the styling or primitive:

@@ -5,7 +5,7 @@ import {
 } from "./artifact-editor-access";
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
-import { and, desc, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import type {
   HostedSiteAccessDecision,
   HostedSiteVisibility,
@@ -15,7 +15,7 @@ import {
   linkLayoutSegment,
 } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
-import { artifactShares } from "@okouai/db/schema/artifact-share";
+import { readArtifactViewerGrants$ } from "./artifact-email-invitations.service";
 import { hostedSites, hostedDeployments } from "@okouai/db/runtime/hosted-site";
 import {
   nullableDriverValueDecoder,
@@ -63,24 +63,115 @@ function sitePolicyRevision(
   );
 }
 
-export const readHostedSitePolicy$ = command(
-  async ({ get }, siteId: string, signal: AbortSignal) => {
-    const database = get(db$);
-    const [row] = await database
-      .select({
-        site: hostedSites,
-        directArtifactId: hostedSiteDirectArtifact.id,
-        directVisibility: hostedSiteDirectArtifact.visibility,
-        directXmin: sql`"hosted_site_direct_artifact"."xmin"::text`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
-        presentationArtifactId: hostedSitePresentationArtifact.id,
-        presentationVisibility: hostedSitePresentationArtifact.visibility,
-        presentationXmin:
-          sql`"hosted_site_presentation_artifact"."xmin"::text`.mapWith(
-            nullableDriverValueDecoder(pgTextDecoder),
-          ),
-      })
+export function sitePolicyColumns() {
+  return {
+    directArtifactId: hostedSiteDirectArtifact.id,
+    directVisibility: hostedSiteDirectArtifact.visibility,
+    directTitle: hostedSiteDirectArtifact.title,
+    directAuthorUserId: hostedSiteDirectArtifact.authorUserId,
+    directXmin: sql`"hosted_site_direct_artifact"."xmin"::text`.mapWith(
+      nullableDriverValueDecoder(pgTextDecoder),
+    ),
+    presentationArtifactId: hostedSitePresentationArtifact.id,
+    presentationVisibility: hostedSitePresentationArtifact.visibility,
+    presentationTitle: hostedSitePresentationArtifact.title,
+    presentationAuthorUserId: hostedSitePresentationArtifact.authorUserId,
+    presentationXmin:
+      sql`"hosted_site_presentation_artifact"."xmin"::text`.mapWith(
+        nullableDriverValueDecoder(pgTextDecoder),
+      ),
+  };
+}
+
+export function resolveSitePolicyRow(row: {
+  readonly site: typeof hostedSites.$inferSelect;
+  readonly directArtifactId: string | null;
+  readonly directVisibility: HostedSiteVisibility | null;
+  readonly directTitle: string | null;
+  readonly directAuthorUserId: string | null;
+  readonly directXmin: string | null;
+  readonly presentationArtifactId: string | null;
+  readonly presentationVisibility: HostedSiteVisibility | null;
+  readonly presentationTitle: string | null;
+  readonly presentationAuthorUserId: string | null;
+  readonly presentationXmin: string | null;
+}) {
+  const bannerTitle =
+    (row.directAuthorUserId === row.site.userId ? row.directTitle : null) ??
+    (row.presentationAuthorUserId === row.site.userId
+      ? row.presentationTitle
+      : null) ??
+    row.site.slug;
+  const artifactId = row.directArtifactId ?? row.presentationArtifactId;
+  const visibility = row.directArtifactId
+    ? row.directVisibility
+    : row.presentationVisibility;
+  const xmin = row.directArtifactId ? row.directXmin : row.presentationXmin;
+  if (artifactId && visibility && xmin) {
+    return {
+      site: row.site,
+      artifactId,
+      visibility,
+      revision: sitePolicyRevision(row.site.id, artifactId, visibility, xmin),
+      rawXmin: xmin,
+      bannerTitle,
+    };
+  }
+  return {
+    site: row.site,
+    artifactId: null,
+    visibility: "public" as const,
+    revision: null,
+    rawXmin: null,
+    bannerTitle,
+  };
+}
+
+export const isClerkOrgMember$ = command(
+  async (
+    { get },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly verifyOrgId?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const membership = await settle(
+      get(clerk$).organizations.getOrganizationMembershipList(
+        { organizationId: args.orgId, userId: [args.userId], limit: 1 },
+        undefined,
+        signal,
+      ),
+      signal,
+    );
+    if (!membership.ok) {
+      if (isClerkResourceNotFound(membership.error)) {
+        return false;
+      }
+      throw membership.error;
+    }
+    return membership.value.data.some((member) => {
+      return (
+        (!args.verifyOrgId || member.organization.id === args.orgId) &&
+        member.publicUserData?.userId === args.userId
+      );
+    });
+  },
+);
+
+const loadSitePolicies$ = command(
+  async (
+    { get },
+    args: {
+      readonly where: ReturnType<typeof and>;
+      readonly fallback: "preparing" | "unpublished" | "none";
+    },
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const rows = await db
+      .select({ site: hostedSites, ...sitePolicyColumns() })
       .from(hostedSites)
       .leftJoin(
         presentationArtifacts,
@@ -94,69 +185,153 @@ export const readHostedSitePolicy$ = command(
         hostedSitePresentationArtifact,
         hostedSitePresentationArtifactJoin({ activeOnly: true }),
       )
-      .where(and(eq(hostedSites.id, siteId), isNull(hostedSites.deletedAt)))
-      .limit(1);
+      .where(args.where);
     signal.throwIfAborted();
-    if (!row) {
+    const policies = rows.map(resolveSitePolicyRow);
+    if (args.fallback === "none") {
+      return policies;
+    }
+    // A deployment can carry prepared visibility before its catalog row exists.
+    const ids = policies.flatMap(({ artifactId, site }) => {
+      return !artifactId &&
+        (args.fallback === "preparing" || site.activeDeploymentId === null)
+        ? [site.id]
+        : [];
+    });
+    if (!ids.length) {
+      return policies;
+    }
+    const d = hostedDeployments;
+    const deployments = await db
+      .selectDistinctOn([d.siteId], {
+        siteId: d.siteId,
+        id: d.id,
+        manifest: d.manifest,
+        xmin: sql`"hosted_deployments"."xmin"::text`.mapWith(pgTextDecoder),
+      })
+      .from(d)
+      .where(
+        and(
+          inArray(d.siteId, ids),
+          args.fallback === "preparing"
+            ? sql`${d.manifest} ? 'visibility'`
+            : undefined,
+        ),
+      )
+      .orderBy(d.siteId, desc(d.createdAt));
+    signal.throwIfAborted();
+    const latest = new Map(
+      deployments.map((row) => {
+        return [row.siteId, row];
+      }),
+    );
+    return policies.map((policy) => {
+      const deployment = latest.get(policy.site.id);
+      const visibility = deployment?.manifest.visibility;
+      if (!deployment || !visibility) {
+        return policy;
+      }
+      return {
+        ...policy,
+        visibility,
+        rawXmin: deployment.xmin,
+        revision: sitePolicyRevision(
+          policy.site.id,
+          deployment.id,
+          visibility,
+          deployment.xmin,
+        ),
+      };
+    });
+  },
+);
+
+export const readHostedSitePolicies$ = command(
+  ({ set }, ids: readonly string[], signal: AbortSignal) => {
+    return set(
+      loadSitePolicies$,
+      {
+        where: and(inArray(hostedSites.id, ids), isNull(hostedSites.deletedAt)),
+        fallback: "unpublished",
+      },
+      signal,
+    );
+  },
+);
+
+export const readHostedSitePolicy$ = command(
+  async ({ set }, siteId: string, signal: AbortSignal) => {
+    const [policy] = await set(readHostedSitePolicies$, [siteId], signal);
+    if (!policy) {
       return null;
     }
-    const artifactId = row.directArtifactId ?? row.presentationArtifactId;
-    const visibility = row.directArtifactId
-      ? row.directVisibility
-      : row.presentationVisibility;
-    const xmin = row.directArtifactId ? row.directXmin : row.presentationXmin;
-    if (artifactId && visibility && xmin) {
-      return {
-        site: row.site,
-        artifactId,
-        visibility,
-        revision: sitePolicyRevision(row.site.id, artifactId, visibility, xmin),
-      };
-    }
-    // Unpublished sites carry prepared visibility on their latest uploading
-    // deployment manifest until completion creates the `artifacts` row.
-    if (row.site.activeDeploymentId === null) {
-      const [deployment] = await database
-        .select({
-          id: hostedDeployments.id,
-          manifest: hostedDeployments.manifest,
-          xmin: sql`"hosted_deployments"."xmin"::text`.mapWith(pgTextDecoder),
-        })
-        .from(hostedDeployments)
-        .where(eq(hostedDeployments.siteId, siteId))
-        .orderBy(desc(hostedDeployments.createdAt))
-        .limit(1);
-      signal.throwIfAborted();
-      const prepared = deployment?.manifest.visibility;
-      if (deployment && prepared) {
-        return {
-          site: row.site,
-          artifactId: null,
-          visibility: prepared,
-          revision: sitePolicyRevision(
-            row.site.id,
-            deployment.id,
-            prepared,
-            deployment.xmin,
-          ),
-        };
-      }
-    }
     return {
-      site: row.site,
-      artifactId: null,
-      visibility: "public" as const,
-      revision: null,
+      site: policy.site,
+      artifactId: policy.artifactId,
+      visibility: policy.visibility,
+      revision: policy.revision,
+      bannerTitle: policy.bannerTitle,
     };
   },
 );
 
-type SitePolicy = Awaited<ReturnType<typeof readHostedSitePolicy$.write>>;
+export type SitePolicy = Awaited<
+  ReturnType<typeof readHostedSitePolicy$.write>
+>;
 
-/** Evaluate the policy snapshot already read for this admission. */
+/** Evaluate the policy snapshots already read for this admission. */
+export const readableSiteIds$ = command(
+  async (
+    { set },
+    policies: readonly NonNullable<SitePolicy>[],
+    userId: string,
+    signal: AbortSignal,
+  ) => {
+    const granted = await set(
+      readArtifactViewerGrants$,
+      policies.flatMap((policy) => {
+        return policy.visibility !== "public" &&
+          policy.site.userId !== userId &&
+          policy.artifactId
+          ? [{ artifactId: policy.artifactId, orgId: policy.site.orgId }]
+          : [];
+      }),
+      userId,
+      signal,
+    );
+    const allowed = new Set<string>();
+    const byOrg = new Map<string, string[]>();
+    for (const policy of policies) {
+      const { site, artifactId, visibility } = policy;
+      if (
+        visibility === "public" ||
+        site.userId === userId ||
+        (artifactId && granted.has(artifactId))
+      ) {
+        allowed.add(site.id);
+      } else if (visibility === "organization") {
+        const ids = byOrg.get(site.orgId) ?? [];
+        ids.push(site.id);
+        byOrg.set(site.orgId, ids);
+      }
+    }
+    await Promise.all(
+      [...byOrg].map(async ([orgId, ids]) => {
+        if (await set(isClerkOrgMember$, { orgId, userId }, signal)) {
+          for (const id of ids) {
+            allowed.add(id);
+          }
+        }
+      }),
+    );
+    signal.throwIfAborted();
+    return allowed;
+  },
+);
+
 export const checkHostedSitePolicyAccess$ = command(
   async (
-    { get },
+    { set },
     policy: SitePolicy,
     userId: string | undefined,
     signal: AbortSignal,
@@ -170,46 +345,8 @@ export const checkHostedSitePolicyAccess$ = command(
     if (!userId) {
       return { allowed: false, decision: "authenticate" };
     }
-    if (userId === policy.site.userId) {
-      return { allowed: true, decision: "allow" };
-    }
-    if (policy.artifactId) {
-      const [share] = await get(db$)
-        .select({ userId: artifactShares.userId })
-        .from(artifactShares)
-        .where(
-          and(
-            eq(artifactShares.artifactId, policy.artifactId),
-            eq(artifactShares.orgId, policy.site.orgId),
-            eq(artifactShares.userId, userId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (share) {
-        return { allowed: true, decision: "allow" };
-      }
-    }
-    if (policy.visibility === "private") {
-      return { allowed: false, decision: "deny" };
-    }
-    const membership = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList(
-        { organizationId: policy.site.orgId, userId: [userId], limit: 1 },
-        undefined,
-        signal,
-      ),
-      signal,
-    );
-    if (!membership.ok) {
-      if (isClerkResourceNotFound(membership.error)) {
-        return { allowed: false, decision: "deny" };
-      }
-      throw membership.error;
-    }
-    return membership.value.data.some((member) => {
-      return member.publicUserData?.userId === userId;
-    })
+    const allowed = await set(readableSiteIds$, [policy], userId, signal);
+    return allowed.has(policy.site.id)
       ? { allowed: true, decision: "allow" }
       : { allowed: false, decision: "deny" };
   },
@@ -246,39 +383,13 @@ function publishedDeployment() {
   );
 }
 
-const readManageableSitePolicy$ = command(
-  async ({ get }, owner: Owner, signal: AbortSignal) => {
+export const readManageableSitePolicy$ = command(
+  async ({ get, set }, owner: Owner, signal: AbortSignal) => {
     const database = get(db$);
-    const [row] = await database
-      .select({
-        siteId: hostedSites.id,
-        directArtifactId: hostedSiteDirectArtifact.id,
-        directVisibility: hostedSiteDirectArtifact.visibility,
-        directXmin: sql`"hosted_site_direct_artifact"."xmin"::text`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
-        presentationArtifactId: hostedSitePresentationArtifact.id,
-        presentationVisibility: hostedSitePresentationArtifact.visibility,
-        presentationXmin:
-          sql`"hosted_site_presentation_artifact"."xmin"::text`.mapWith(
-            nullableDriverValueDecoder(pgTextDecoder),
-          ),
-      })
-      .from(hostedSites)
-      .leftJoin(
-        presentationArtifacts,
-        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
-      )
-      .leftJoin(
-        hostedSiteDirectArtifact,
-        hostedSiteDirectArtifactJoin({ activeOnly: true }),
-      )
-      .leftJoin(
-        hostedSitePresentationArtifact,
-        hostedSitePresentationArtifactJoin({ activeOnly: true }),
-      )
-      .where(
-        and(
+    const [policy] = await set(
+      loadSitePolicies$,
+      {
+        where: and(
           manageableSiteCondition(owner),
           owner.preparing
             ? undefined
@@ -289,65 +400,19 @@ const readManageableSitePolicy$ = command(
                   .where(publishedDeployment()),
               ),
         ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!row) {
+        fallback: owner.preparing ? "preparing" : "none",
+      },
+      signal,
+    );
+    if (!policy) {
       return null;
     }
-    const artifactId = row.directArtifactId ?? row.presentationArtifactId;
-    const visibility = row.directArtifactId
-      ? row.directVisibility
-      : row.presentationVisibility;
-    const xmin = row.directArtifactId ? row.directXmin : row.presentationXmin;
-    if (artifactId && visibility && xmin) {
-      return {
-        siteId: row.siteId,
-        artifactId,
-        visibility,
-        revision: sitePolicyRevision(row.siteId, artifactId, visibility, xmin),
-        rawXmin: xmin,
-      };
-    }
-    if (owner.preparing) {
-      const [deployment] = await database
-        .select({
-          id: hostedDeployments.id,
-          manifest: hostedDeployments.manifest,
-          xmin: sql`"hosted_deployments"."xmin"::text`.mapWith(pgTextDecoder),
-        })
-        .from(hostedDeployments)
-        .where(
-          and(
-            eq(hostedDeployments.siteId, owner.siteId),
-            sql`${hostedDeployments.manifest} ? 'visibility'`,
-          ),
-        )
-        .orderBy(desc(hostedDeployments.createdAt))
-        .limit(1);
-      signal.throwIfAborted();
-      const prepared = deployment?.manifest.visibility;
-      if (deployment && prepared) {
-        return {
-          siteId: row.siteId,
-          artifactId: null,
-          visibility: prepared,
-          revision: sitePolicyRevision(
-            row.siteId,
-            deployment.id,
-            prepared,
-            deployment.xmin,
-          ),
-          rawXmin: deployment.xmin,
-        };
-      }
-    }
     return {
-      siteId: row.siteId,
-      artifactId: null,
-      visibility: "public" as const,
-      revision: null,
-      rawXmin: null,
+      siteId: policy.site.id,
+      artifactId: policy.artifactId,
+      visibility: policy.visibility,
+      revision: policy.revision,
+      rawXmin: policy.rawXmin,
     };
   },
 );

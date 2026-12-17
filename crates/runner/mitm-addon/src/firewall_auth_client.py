@@ -85,6 +85,7 @@ class FirewallAuthRequest:
     vars_map: dict | None = None
     firewall_billable: bool = False
     matched_firewall: dict | None = None
+    mcp_request: dict | None = field(default=None, repr=False)
     network_admission: bool = False
     network_request: dict | None = None
     network_intent: dict | None = None
@@ -109,6 +110,8 @@ class FirewallAuthRequest:
             body["vars"] = self.vars_map
         if self.firewall_billable:
             body["firewallBillable"] = True
+        if self.mcp_request is not None:
+            body["mcpRequest"] = self.mcp_request
         if self.matched_firewall is not None:
             body["matchedFirewall"] = self.matched_firewall
         if self.network_admission:
@@ -143,8 +146,6 @@ class FirewallAuthPayload:
     base: str | None = None
     query: dict[str, str] | None = None
     aws_sigv4: AwsSigV4Credentials | None = None
-    # Explicit network-only requests populate this field, cached separately from app credentials.
-    network_admission: dict | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -295,7 +296,8 @@ def _parse_firewall_auth_success(
         raise _malformed_firewall_auth_success("headers is required")
 
     headers = _parse_string_map(decoded_map["headers"], "headers")
-    network_admission = None
+    if request.mcp_request is not None and decoded_map.get("mcpAdmitted") is not True:
+        raise _malformed_firewall_auth_success("missing MCP admission")
     if request.network_admission:
         value = decoded_map.get("networkAdmission")
         expected = request.network_request.get("intent") if request.network_request else None
@@ -306,7 +308,6 @@ def _parse_firewall_auth_success(
                 raise _malformed_firewall_auth_success("network intent changed")
         else:
             raise _malformed_firewall_auth_success("unsupported network admission")
-        network_admission = value
     elif "networkAdmission" in decoded_map:
         raise _malformed_firewall_auth_success("unsolicited network admission")
     expires_at = _parse_expires_at(decoded_map)
@@ -341,7 +342,6 @@ def _parse_firewall_auth_success(
 
     payload = FirewallAuthPayload(
         headers=headers,
-        network_admission=network_admission,
         resolved_secrets=resolved_secrets,
         base=base,
         query=query,

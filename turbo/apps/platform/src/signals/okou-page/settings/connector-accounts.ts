@@ -1,3 +1,4 @@
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -33,7 +34,6 @@ export async function readConnectorAccountPage(
   signal: AbortSignal,
   options: {
     readonly includeBuiltinScopeMismatch?: boolean;
-    readonly limit?: number;
   } = {},
 ) {
   const result = await accept(
@@ -41,7 +41,7 @@ export async function readConnectorAccountPage(
       query: {
         ...target,
         // The API returns the default separately. One row also detects saved accounts without a default.
-        limit: options.limit ?? 1,
+        limit: 1,
         ...(target.kind === "builtin" && options.includeBuiltinScopeMismatch
           ? { includeScopeMismatch: "true" as const }
           : {}),
@@ -100,20 +100,12 @@ export async function readConnectorAccountCompletion(
   return false;
 }
 
-export async function resolveCustomConnectorAccountMutation(
+export async function resolveDefaultConnectorAccountMutation(
   createClient: ApiClientFactory,
-  customConnectorId: string,
-  account: CustomConnectorAccountMutationIntent,
+  target: ConnectorAccountTarget,
   signal: AbortSignal,
 ): Promise<ConnectorAccountMutationIntent> {
-  if (account.intent !== "default") {
-    return account;
-  }
-  const page = await readConnectorAccountPage(
-    createClient,
-    { kind: "custom", customConnectorId },
-    signal,
-  );
+  const page = await readConnectorAccountPage(createClient, target, signal);
   signal.throwIfAborted();
   if (page.defaultConnection) {
     return {
@@ -122,11 +114,26 @@ export async function resolveCustomConnectorAccountMutation(
     };
   }
   if (page.connections.length > 0) {
-    throw new Error(
+    throw new ConnectorConnectionError(
       "This connector has saved accounts but no default. Choose an account in Connectors settings.",
     );
   }
   return { intent: "add" };
+}
+
+export async function resolveCustomConnectorAccountMutation(
+  createClient: ApiClientFactory,
+  customConnectorId: string,
+  account: CustomConnectorAccountMutationIntent,
+  signal: AbortSignal,
+): Promise<ConnectorAccountMutationIntent> {
+  return account.intent === "default"
+    ? await resolveDefaultConnectorAccountMutation(
+        createClient,
+        { kind: "custom", customConnectorId },
+        signal,
+      )
+    : account;
 }
 
 export async function readConnectorOAuthCompletion(
@@ -209,6 +216,9 @@ export function createConnectorAccountAccessSettingsSignals(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
+      if (policy !== "deny" && !(await set(reverify$, signal))) {
+        return;
+      }
       // A committed policy must refresh the Chat's cached overview even if
       // the account manager closes while the response is in flight.
       await accept(
@@ -227,10 +237,6 @@ export function createConnectorAccountAccessSettingsSignals(
   );
   return { policies$, open$, close$, updatePolicy$ };
 }
-
-const invalidateConnectorAccounts$ = command(({ set }, signal: AbortSignal) => {
-  set(settingsConnectorAccounts.reload$, signal);
-});
 
 export const readConnectorAccount$ = command(
   async (
@@ -273,7 +279,7 @@ export const renameConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(invalidateConnectorAccounts$, signal);
+    set(settingsConnectorAccounts.reload$, signal);
   },
 );
 
@@ -307,8 +313,8 @@ export const deleteConnectorAccount$ = command(
       readonly connectionId: string;
     },
     signal: AbortSignal,
-  ) => {
-    const result = await accept(
+  ): Promise<void> => {
+    await accept(
       get(apiClient$)(connectorAccountsContract).delete({
         params: { connectionId: args.connectionId },
         body: { target: args.target },
@@ -317,10 +323,9 @@ export const deleteConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(invalidateConnectorAccounts$, signal);
+    set(settingsConnectorAccounts.reload$, signal);
     set(invalidateConnectorAccountProjection$, args.target);
     set(reloadUserConnectedConnectors$);
-    return result.body;
   },
 );
 

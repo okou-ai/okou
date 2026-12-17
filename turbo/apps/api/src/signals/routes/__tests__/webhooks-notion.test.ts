@@ -160,9 +160,49 @@ async function completeNotionOauth(
   }
 }
 
+interface NotionAccountPolicy {
+  readonly connectionId: string;
+  readonly allowed: boolean;
+  readonly enabled: boolean;
+  readonly expiresAt: string | null;
+}
+
+function comparePolicyByConnectionId(
+  left: { readonly connectionId: string },
+  right: { readonly connectionId: string },
+): number {
+  if (left.connectionId < right.connectionId) {
+    return -1;
+  }
+  return left.connectionId > right.connectionId ? 1 : 0;
+}
+
+function expectAccountPoliciesByConnectionId(
+  actual: readonly NotionAccountPolicy[],
+  expected: readonly NotionAccountPolicy[],
+): void {
+  const expectedIds = new Set(
+    expected.map((policy) => {
+      return policy.connectionId;
+    }),
+  );
+  const actualIds = new Set(
+    actual.map((policy) => {
+      return policy.connectionId;
+    }),
+  );
+  expect(expectedIds.size).toBe(expected.length);
+  expect(actual).toHaveLength(expected.length);
+  expect(actualIds.size).toBe(expected.length);
+  expect([...actual].sort(comparePolicyByConnectionId)).toStrictEqual(
+    [...expected].sort(comparePolicyByConnectionId),
+  );
+}
+
 async function setupNotionChatAutomation(
   accountCount: number,
   options: {
+    readonly defaultPosition?: "first" | "last";
     readonly enableAccountAccessSwitch?: boolean;
     readonly pageTokenRules?: Readonly<Record<string, readonly string[]>>;
   } = {},
@@ -205,6 +245,32 @@ async function setupNotionChatAutomation(
       return completeNotionOauth(offset + 1, state);
     }),
   ]);
+
+  if (options.defaultPosition) {
+    const initialPolicies = await accept(
+      chatConnectorAccess.accountPolicies({
+        headers,
+        query: NOTION_TARGET,
+      }),
+      [200],
+    );
+    const targetIndex =
+      options.defaultPosition === "first" ? 0 : initialPolicies.body.length - 1;
+    const targetDefaultId = initialPolicies.body[targetIndex]?.connectionId;
+    if (initialPolicies.body.length !== accountCount || !targetDefaultId) {
+      throw new Error(
+        `Expected ${String(accountCount)} initial Notion account policies`,
+      );
+    }
+    await accept(
+      connectorAccounts.setDefault({
+        headers,
+        params: { connectionId: targetDefaultId },
+        body: { target: NOTION_TARGET },
+      }),
+      [200],
+    );
+  }
 
   const parentPageId = randomUUID();
   const [listed, automation] = await Promise.all([
@@ -285,81 +351,92 @@ async function readAutomationConnectorId(
 }
 
 describe("POST /api/webhooks/notion", () => {
-  it("webhooks-notion-021 does not reactivate a denied Notion default when deletion leaves no allowed account", async () => {
-    const { accountIds, automationId } = await setupNotionChatAutomation(2);
-    const [firstAccount, secondAccount] = accountIds;
-    if (!firstAccount || !secondAccount) {
-      throw new Error("Expected two Notion accounts");
-    }
+  it.each([
+    { position: "first" as const, expectedDefaultIndex: 0 },
+    { position: "last" as const, expectedDefaultIndex: 1 },
+  ])(
+    "webhooks-notion-021 does not reactivate a denied Notion default ($position in policy order) when deletion leaves no allowed account",
+    async ({ position, expectedDefaultIndex }) => {
+      const { accountIds, automationId } = await setupNotionChatAutomation(2, {
+        defaultPosition: position,
+      });
+      const [firstAccount, secondAccount] = accountIds;
+      if (!firstAccount || !secondAccount) {
+        throw new Error("Expected two Notion accounts");
+      }
 
-    await accept(
-      chatConnectorAccess.updateAccountPolicy({
-        headers,
-        params: { connectionId: firstAccount },
-        body: { target: NOTION_TARGET, policy: "deny" },
-      }),
-      [200],
-    );
-    const [policiesAfterDeny, listenerAfterDeny] = await Promise.all([
-      accept(
-        chatConnectorAccess.accountPolicies({
+      await accept(
+        chatConnectorAccess.updateAccountPolicy({
           headers,
-          query: NOTION_TARGET,
+          params: { connectionId: firstAccount },
+          body: { target: NOTION_TARGET, policy: "deny" },
         }),
         [200],
-      ),
-      readAutomationConnectorId(automationId),
-    ]);
-    expect(policiesAfterDeny.body).toStrictEqual([
-      {
-        connectionId: firstAccount,
-        allowed: false,
-        enabled: false,
-        expiresAt: null,
-      },
-      {
-        connectionId: secondAccount,
-        allowed: true,
-        enabled: true,
-        expiresAt: null,
-      },
-    ]);
-    expect(listenerAfterDeny).toBe(secondAccount);
+      );
+      const [policiesAfterDeny, listenerAfterDeny] = await Promise.all([
+        accept(
+          chatConnectorAccess.accountPolicies({
+            headers,
+            query: NOTION_TARGET,
+          }),
+          [200],
+        ),
+        readAutomationConnectorId(automationId),
+      ]);
+      expect(policiesAfterDeny.body[expectedDefaultIndex]?.connectionId).toBe(
+        firstAccount,
+      );
+      expectAccountPoliciesByConnectionId(policiesAfterDeny.body, [
+        {
+          connectionId: firstAccount,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+        {
+          connectionId: secondAccount,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+      expect(listenerAfterDeny).toBe(secondAccount);
 
-    await accept(
-      connectorAccounts.delete({
-        headers,
-        params: { connectionId: secondAccount },
-        body: { target: NOTION_TARGET },
-      }),
-      [200],
-    );
-
-    const [policiesAfterDelete] = await Promise.all([
-      accept(
-        chatConnectorAccess.accountPolicies({
+      await accept(
+        connectorAccounts.delete({
           headers,
-          query: NOTION_TARGET,
+          params: { connectionId: secondAccount },
+          body: { target: NOTION_TARGET },
         }),
         [200],
-      ),
-      accept(
-        workflowAutomations.enable({
-          headers,
-          params: { id: automationId },
-        }),
-        [400],
-      ),
-    ]);
-    expect(policiesAfterDelete.body).toStrictEqual([
-      {
-        connectionId: firstAccount,
-        allowed: false,
-        enabled: false,
-        expiresAt: null,
-      },
-    ]);
-  });
+      );
+
+      const [policiesAfterDelete] = await Promise.all([
+        accept(
+          chatConnectorAccess.accountPolicies({
+            headers,
+            query: NOTION_TARGET,
+          }),
+          [200],
+        ),
+        accept(
+          workflowAutomations.enable({
+            headers,
+            params: { id: automationId },
+          }),
+          [400],
+        ),
+      ]);
+      expect(policiesAfterDelete.body).toStrictEqual([
+        {
+          connectionId: firstAccount,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
 
   it("webhooks-notion-009 (1/2) moves the Notion automation to the new default account", async () => {
     const { accountIds, automationId } = await setupNotionChatAutomation(2);
@@ -555,59 +632,68 @@ describe("POST /api/webhooks/notion", () => {
     );
   });
 
-  it("webhooks-notion-019 (2/2) falls back to the allowed second Notion account after deleting the selected third account", async () => {
-    const { actor, accountIds, threadId, automationId } =
-      await setupNotionChatAutomation(3);
-    const [firstAccount, secondAccount, thirdAccount] = accountIds;
-    if (!firstAccount || !secondAccount || !thirdAccount) {
-      throw new Error("Expected three Notion accounts");
-    }
+  it.each([
+    { position: "first" as const, expectedDefaultIndex: 0 },
+    { position: "last" as const, expectedDefaultIndex: 1 },
+  ])(
+    "webhooks-notion-019 (2/2) falls back to the allowed second Notion account after deleting the selected third account (default $position in policy order)",
+    async ({ position, expectedDefaultIndex }) => {
+      const { actor, accountIds, threadId, automationId } =
+        await setupNotionChatAutomation(3, { defaultPosition: position });
+      const [firstAccount, secondAccount, thirdAccount] = accountIds;
+      if (!firstAccount || !secondAccount || !thirdAccount) {
+        throw new Error("Expected three Notion accounts");
+      }
 
-    await accept(
-      chatConnectorAccess.updateAccountPolicy({
-        headers,
-        params: { connectionId: firstAccount },
-        body: { target: NOTION_TARGET, policy: "deny" },
-      }),
-      [200],
-    );
-    await runSelections.select(actor, threadId, {
-      target: NOTION_TARGET,
-      connectionId: thirdAccount,
-    });
-    await accept(
-      connectorAccounts.delete({
-        headers,
-        params: { connectionId: thirdAccount },
-        body: { target: NOTION_TARGET },
-      }),
-      [200],
-    );
-
-    const [policies, listenerConnectorId] = await Promise.all([
-      accept(
-        chatConnectorAccess.accountPolicies({
+      await accept(
+        chatConnectorAccess.updateAccountPolicy({
           headers,
-          query: NOTION_TARGET,
+          params: { connectionId: firstAccount },
+          body: { target: NOTION_TARGET, policy: "deny" },
         }),
         [200],
-      ),
-      readAutomationConnectorId(automationId),
-    ]);
-    expect(policies.body).toStrictEqual([
-      {
-        connectionId: firstAccount,
-        allowed: false,
-        enabled: false,
-        expiresAt: null,
-      },
-      {
-        connectionId: secondAccount,
-        allowed: true,
-        enabled: true,
-        expiresAt: null,
-      },
-    ]);
-    expect(listenerConnectorId).toBe(secondAccount);
-  });
+      );
+      await runSelections.select(actor, threadId, {
+        target: NOTION_TARGET,
+        connectionId: thirdAccount,
+      });
+      await accept(
+        connectorAccounts.delete({
+          headers,
+          params: { connectionId: thirdAccount },
+          body: { target: NOTION_TARGET },
+        }),
+        [200],
+      );
+
+      const [policies, listenerConnectorId] = await Promise.all([
+        accept(
+          chatConnectorAccess.accountPolicies({
+            headers,
+            query: NOTION_TARGET,
+          }),
+          [200],
+        ),
+        readAutomationConnectorId(automationId),
+      ]);
+      expect(policies.body[expectedDefaultIndex]?.connectionId).toBe(
+        firstAccount,
+      );
+      expectAccountPoliciesByConnectionId(policies.body, [
+        {
+          connectionId: firstAccount,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+        {
+          connectionId: secondAccount,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+      expect(listenerConnectorId).toBe(secondAccount);
+    },
+  );
 });

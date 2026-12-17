@@ -2,17 +2,13 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import {
   publishCancelToRunnerGroup,
-  publishChatThreadUsageChangedSafely,
   publishDesktopShellAuthorizationChangedSafely,
   publishRunQueueChangedForOrgSafely,
 } from "../external/realtime";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
-import { processOrgUsageEvents$ } from "./credit-usage.service";
-import { settleDataRouterRun$ } from "./data-router-billing.service";
-
-import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
+import { reconcileTerminalRunBilling$ } from "./agent-webhook-complete.service";
 
 const L = logger("RunCancel");
 
@@ -78,9 +74,7 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
-    // Independent realtime/phone-use notifications run concurrently.
     await Promise.all([
-      set(notifyPhoneUseOwner$, result, signal),
       result.chatThreadId !== null
         ? publishDesktopShellAuthorizationChangedSafely(result.userId)
         : Promise.resolve(),
@@ -117,39 +111,19 @@ export const dispatchCancelSideEffects$ = command(
     // A fresh cancellation always came from pending or running, so the
     // cancelled run may have accumulated usage events. Billing reconciliation
     // is independent of terminal callback dispatch, so run both concurrently.
-    const billingTask = (async () => {
-      await tapError(
-        set(
-          settleDataRouterRun$,
-          {
-            runId: result.runId,
-            orgId: result.orgId,
-            userId: result.userId,
-            threadId: result.chatThreadId,
-          },
-          signal,
-        ),
-        (error) => {
-          L.error(
-            "Data Router cancellation billing failed; no retry scheduled",
-            {
-              runId: result.runId,
-              error,
-            },
-          );
-        },
-      );
-      signal.throwIfAborted();
-      await set(processOrgUsageEvents$, result.orgId, signal);
-      signal.throwIfAborted();
-      if (result.chatThreadId !== null) {
-        await publishChatThreadUsageChangedSafely({
-          userId: result.userId,
-          orgId: result.orgId,
-          threadId: result.chatThreadId,
-        });
-      }
-    })();
+    const billingTask = set(
+      reconcileTerminalRunBilling$,
+      {
+        runId: result.runId,
+        orgId: result.orgId,
+        userId: result.userId,
+        chatThreadId: result.chatThreadId,
+        settleDataRouter: true,
+        dataRouterFailureMessage:
+          "Data Router cancellation billing failed; no retry scheduled",
+      },
+      signal,
+    );
 
     await Promise.all([dispatchCallbacksTask, billingTask]);
     signal.throwIfAborted();

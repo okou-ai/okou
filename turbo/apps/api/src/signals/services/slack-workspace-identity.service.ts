@@ -170,46 +170,37 @@ export const removeSlackWorkspaceInstallation$ = command(
   async ({ set }, workspaceId: string, signal: AbortSignal) => {
     const db = set(writeDb$);
     const [installation] = await db
-      .select()
+      .select({
+        orgId: slackOrgInstallations.orgId,
+        slackWorkspaceName: slackOrgInstallations.slackWorkspaceName,
+      })
       .from(slackOrgInstallations)
       .where(eq(slackOrgInstallations.slackWorkspaceId, workspaceId))
       .limit(1);
     signal.throwIfAborted();
     if (installation?.orgId) {
-      const legacy = await db
-        .select()
-        .from(slackOrgConnections)
+      await db
+        .update(slackOrgConnections)
+        .set({
+          orgId: installation.orgId,
+          slackWorkspaceName: installation.slackWorkspaceName,
+        })
         .where(
           and(
             eq(slackOrgConnections.slackWorkspaceId, workspaceId),
             isNull(slackOrgConnections.orgId),
           ),
         );
-      signal.throwIfAborted();
-      for (const connection of legacy) {
-        await db
-          .update(slackOrgConnections)
-          .set({
-            orgId: installation.orgId,
-            slackWorkspaceName: installation.slackWorkspaceName,
-          })
-          .where(
-            and(
-              eq(slackOrgConnections.id, connection.id),
-              isNull(slackOrgConnections.orgId),
-            ),
-          );
-        signal.throwIfAborted();
-      }
+    } else {
+      await db
+        .delete(slackOrgConnections)
+        .where(
+          and(
+            eq(slackOrgConnections.slackWorkspaceId, workspaceId),
+            isNull(slackOrgConnections.orgId),
+          ),
+        );
     }
-    await db
-      .delete(slackOrgConnections)
-      .where(
-        and(
-          eq(slackOrgConnections.slackWorkspaceId, workspaceId),
-          isNull(slackOrgConnections.orgId),
-        ),
-      );
     signal.throwIfAborted();
     await db
       .delete(slackOrgInstallations)

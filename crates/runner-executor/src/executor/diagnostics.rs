@@ -44,13 +44,11 @@ pub(super) use exit::{
     should_collect_unattributed_sigkill_resource_diagnostics,
     should_log_agent_bootstrap_abnormal_exit_diagnostics,
 };
-pub(super) use guest_files::{
-    read_guest_cli_agent_session_id, read_guest_error_file, read_guest_failure_diagnostic_file,
-};
+pub(super) use guest_files::{read_guest_error_file, read_guest_failure_diagnostic_file};
 pub(super) use guest_logs::copy_guest_logs;
 #[cfg(test)]
 pub(super) use guest_logs::{GuestLogCopyFailureKind, guest_log_copy_failure_kind};
-pub(super) use network_auth::enrich_provider_oauth_reconnect;
+pub(super) use network_auth::{NetworkAuthEnrichment, enrich_provider_network_auth_failure};
 #[cfg(test)]
 pub(super) use oom::host_dmesg_indicates_oom;
 pub(super) use oom::{HostOomEvidenceSince, check_host_oom, host_oom_evidence_since_now};

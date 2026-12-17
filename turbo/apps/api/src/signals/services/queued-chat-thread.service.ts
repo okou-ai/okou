@@ -5,6 +5,7 @@ import { asc, eq, gt, isNull, lte, notExists, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
+import type { BootstrapEnvironmentSnapshot } from "./agent-run-context.signals";
 import type { EnqueuedChatPreparation } from "./chat-run-preparation-snapshot.signals";
 
 /** Fixed chat thread lease; neither publication nor the picker renews it. */
@@ -19,6 +20,7 @@ export interface PublishedChatThreadLease {
   readonly claimExpiresAt: Date;
   readonly queuedAt: Date;
   readonly preparation?: EnqueuedChatPreparation;
+  readonly environment?: BootstrapEnvironmentSnapshot;
 }
 
 /**

@@ -518,6 +518,44 @@ const ILLUSTRATION_STYLES: readonly IllustrationStyle[] = [
 const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
   Record<string, string>
 > = {
+  "swiss-modernism-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/15316df4-6ccd-4369-9705-579a374c8d28/template-card-illustration-swiss-modernism-poster-512.jpg",
+  "bauhaus-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/d12998a7-4bbd-479b-8cf3-602ca668f57e/template-card-illustration-bauhaus-poster-512.jpg",
+  "brutalist-design-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/01f2935a-bfc2-4aa6-898b-720c9033cc75/template-card-illustration-brutalist-design-poster-512.jpg",
+  "risograph-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/78310d30-b4c4-4732-8a5a-0c251c17b7a2/template-card-illustration-risograph-poster-512.jpg",
+  "art-deco-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/cfcff588-d28e-48cd-949f-ced1e1e35a1d/template-card-illustration-art-deco-poster-512.jpg",
+  "mid-century-modern-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/8cba3432-a55e-41aa-af3d-43d970c4978b/template-card-illustration-mid-century-modern-poster-512.jpg",
+  "punk-collage-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/08a24a3a-38ea-46ef-ad15-a0482fd2518c/template-card-illustration-punk-collage-poster-512.jpg",
+  "pop-art-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec246c3b-8d1a-43e1-be5a-ee39cfb3581c/template-card-illustration-pop-art-poster-512.jpg",
+  "japanese-minimalism-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/3f33c1d9-2eb6-4ff5-b1ca-6d39dc764820/template-card-illustration-japanese-minimalism-poster-512.jpg",
+  "ukiyo-e-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ac453a37-bb28-4acc-a581-59c6b681eef2/template-card-illustration-ukiyo-e-poster-512.jpg",
+  "surrealism-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b14d550d-a5fa-4c1c-9a9b-209c24f36f86/template-card-illustration-surrealism-poster-512.jpg",
+  "dark-gothic-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9f5c3c15-92b6-448d-a2dd-22f101a93eab/template-card-illustration-dark-gothic-poster-512.jpg",
+  "kinetic-type-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/eba8f8b3-2ae0-4fa3-9e1a-1d5a4807a990/template-card-illustration-kinetic-type-poster-512.jpg",
+  "cyanotype-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9e8a8f94-0ea2-4b2c-9da8-7478174e14a0/template-card-illustration-cyanotype-poster-512.jpg",
+  "exploded-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/50e8a532-f1c8-4a69-9b15-518b94c22a26/template-card-illustration-exploded-view-512.jpg",
+  "technical-blueprint":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/1aa37056-e63e-42fe-a00e-5fa0403b82a6/template-card-illustration-technical-blueprint-512.jpg",
+  "wireframe-3d":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/834c2ad0-2b76-4357-9bcc-54d8f3646898/template-card-illustration-wireframe-3d-512.jpg",
+  "cutaway-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
+  "flow-visualization":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -617,17 +655,149 @@ function illustrationTemplateCardPreviewImage(
 }
 
 export const ILLUSTRATION_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
-  ILLUSTRATION_STYLES.map((style) => {
-    return {
-      slug: style.slug,
-      title: style.title,
-      illustrationStyleId: `image-style:${style.slug}`,
-      previewImage: illustrationPreviewImage(style),
-      cardPreviewImage: illustrationTemplateCardPreviewImage(style),
-      previewImages: style.refs.map((ref) => {
-        return illustrationAssetUrl(`refs/${style.slug}/${ref}`);
-      }),
-      width: style.width,
-      height: style.height,
-    };
+  ILLUSTRATION_STYLES.map(illustrationTemplateItem);
+
+const POSTER_REFERENCE_SIZE = { width: 1086, height: 1448 };
+
+export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
+  singleReferenceTemplate(
+    "swiss-modernism-poster",
+    "Swiss Modernism",
+    "ref-alpine-express.png",
+  ),
+  singleReferenceTemplate("bauhaus-poster", "Bauhaus", "ref-full-sail.png"),
+  singleReferenceTemplate(
+    "brutalist-design-poster",
+    "Brutalism",
+    "ref-defy-gravity.png",
+  ),
+  singleReferenceTemplate(
+    "risograph-poster",
+    "Risograph",
+    "ref-lost-in-sound.png",
+  ),
+  singleReferenceTemplate("art-deco-poster", "Art Deco", "ref-ocean-queen.png"),
+  singleReferenceTemplate(
+    "mid-century-modern-poster",
+    "Mid-Century Modern",
+    "ref-the-good-life.png",
+  ),
+  singleReferenceTemplate(
+    "punk-collage-poster",
+    "Punk Collage",
+    "ref-cut-loose.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "pop-art-poster",
+    "Pop Art",
+    "ref-zest.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "japanese-minimalism-poster",
+    "Japanese Minimalism",
+    "ref-one-bowl.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "ukiyo-e-poster",
+    "Ukiyo-e",
+    "ref-red-sail.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "surrealism-poster",
+    "Surrealism",
+    "ref-elsewhere.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "dark-gothic-poster",
+    "Dark Gothic",
+    "ref-nocturne.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "kinetic-type-poster",
+    "Kinetic Type",
+    "ref-speed.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "cyanotype-poster",
+    "Cyanotype",
+    "ref-fern-studies.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+];
+
+const TECHNICAL_IMAGE_SIZE = { width: 1448, height: 1086 };
+
+export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
+  [
+    singleReferenceTemplate(
+      "exploded-view",
+      "Exploded View",
+      "ref-watch-movement.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "technical-blueprint",
+      "Technical Blueprint",
+      "ref-lunar-rover.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "wireframe-3d",
+      "Wireframe 3D",
+      "ref-rail-interchange.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "cutaway-view",
+      "Cutaway View",
+      "ref-polar-research-ship.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "flow-visualization",
+      "Flow Visualization",
+      "ref-slipstream.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+  ];
+
+function singleReferenceTemplate(
+  slug: string,
+  title: string,
+  image: string,
+  { width, height } = { width: 1440, height: 1920 },
+): IllustrationTemplateItem {
+  return illustrationTemplateItem({
+    slug,
+    title,
+    image,
+    cover: `refs/${slug}/${image}`,
+    width,
+    height,
+    refs: [image],
   });
+}
+
+function illustrationTemplateItem(
+  style: IllustrationStyle,
+): IllustrationTemplateItem {
+  return {
+    slug: style.slug,
+    title: style.title,
+    illustrationStyleId: `image-style:${style.slug}`,
+    previewImage: illustrationPreviewImage(style),
+    cardPreviewImage: illustrationTemplateCardPreviewImage(style),
+    previewImages: style.refs.map((ref) => {
+      return illustrationAssetUrl(`refs/${style.slug}/${ref}`);
+    }),
+    width: style.width,
+    height: style.height,
+  };
+}

@@ -1,3 +1,5 @@
+import { useAttachmentLink } from "./attachment-link.ts";
+import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import { attachmentOpenLabel } from "./attachment-preview.tsx";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
@@ -32,10 +34,7 @@ import type { ChatAttachment } from "../../signals/okou-page/chat-draft";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
-import {
-  attachmentDownloadProgress$,
-  downloadAttachment$,
-} from "../../signals/attachment-download.ts";
+import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -146,8 +145,6 @@ function ArtifactDialogGenericFileBody({
   const [downloadLoadable, downloadAttachment] =
     useLoadableSet(downloadAttachment$);
   const downloading = downloadLoadable.state === "loading";
-  const downloadPercent =
-    useGet(attachmentDownloadProgress$).get(preview.url) ?? null;
   const downloadMetadata = artifact ?? preview;
   return (
     <div className="flex w-full max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
@@ -186,11 +183,11 @@ function ArtifactDialogGenericFileBody({
         }}
       >
         {downloading ? (
-          <ProgressRing
+          <AttachmentDownloadProgress
             label={t(($) => {
               return $.artifacts.actions.download;
             })}
-            percent={downloadPercent}
+            url={preview.url}
             className="size-3.5"
           />
         ) : (
@@ -675,20 +672,35 @@ export function FileAttachmentChip({
       pageSignal,
     );
   }
-  return (
-    <button
-      type="button"
-      onClick={activate}
-      aria-label={label}
-      className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
+  const link = useAttachmentLink(
+    canPreview ? null : { filename, url, contentType },
+  );
+  const props = {
+    "aria-label": label,
+    className: `${FILE_CHIP_CLASSES} hover:bg-state-hover`,
+  };
+  const body = (
+    <FileChipBody
+      filename={filename}
+      contentType={
+        isDocument ? contentTypeForBodyPreviewKind(kind) : contentType
+      }
+      testId="attachment-chip-file-icon"
+    />
+  );
+  return link ? (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={link.onClick}
+      {...props}
     >
-      <FileChipBody
-        filename={filename}
-        contentType={
-          isDocument ? contentTypeForBodyPreviewKind(kind) : contentType
-        }
-        testId="attachment-chip-file-icon"
-      />
+      {body}
+    </a>
+  ) : (
+    <button type="button" onClick={activate} {...props}>
+      {body}
     </button>
   );
 }

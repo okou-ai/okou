@@ -261,11 +261,20 @@ runs:
           # GitHub Environment production overrides the same repository keys.
           add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
           add_var GCP_LLM_WORKLOAD_IDENTITY_PROVIDER GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-          add_var GCP_LLM_SERVICE_ACCOUNT_EMAIL GCP_LLM_SERVICE_ACCOUNT_EMAIL
           add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
           add_env ENV "$deploy_env"
+          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+            add_env OKOU_RELAY_ENV "production"
+            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PRODUCTION
+          elif [[ "$INPUT_JOB_REF" == "staging" ]]; then
+            add_env OKOU_RELAY_ENV "staging"
+            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING
+          else
+            add_env OKOU_RELAY_ENV "preview"
+            add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW
+          fi
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
           fi
@@ -372,8 +381,6 @@ runs:
           done
           add_doppler_config AXIOM_USAGE_QUERY_TOKEN
           add_doppler_config BILLING_FEEDBACK_WEBHOOK_SECRET
-          add_secret MARKETING_REWARDS_SETTLEMENT_SECRET MARKETING_REWARDS_SETTLEMENT_SECRET
-          add_secret MARKETING_REWARDS_PROJECTION_SECRET MARKETING_REWARDS_PROJECTION_SECRET
           if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
             add_secret APNS_PRIVATE_KEY_BASE64 APNS_PRIVATE_KEY_BASE64
             add_var APNS_KEY_ID APNS_KEY_ID
@@ -512,6 +519,7 @@ runs:
           PRICE_PRO
           PRICE_TEAM
           PRICE_USAGE_PACK_PLAN_PRO
+          PRICE_USAGE_PACK_PLAN_PRO_V2
           PRICE_USAGE_PACK_PLAN_TEAM
           PRICE_CUSTOM
           PRICE_USAGE_PACK_20
@@ -525,7 +533,6 @@ runs:
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
-        add_var ATOM_GRANT_PRICE ATOM_GRANT_PRICE
         if [[ "$INPUT_APP" == "api" ]]; then
           for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
             add_var "$key" "$key"

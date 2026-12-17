@@ -8,6 +8,12 @@
   "deferredTemplates": ["plain"],
   "templates": [
     {
+      "slug": "ambient",
+      "resourceId": "template:html-ppt-ambient-runbook",
+      "defaultColorSystem": "tide",
+      "storageId": "1c148832-63f3-5279-b98c-c19321e2bd42"
+    },
+    {
       "slug": "bloom",
       "resourceId": "template:html-ppt-bloom-pitch-runbook",
       "defaultColorSystem": "carnival",
@@ -20,6 +26,12 @@
       "storageId": "b8ef50ca-8ee4-415b-a71e-941668916400"
     },
     {
+      "slug": "bold-signal",
+      "resourceId": "template:html-ppt-bold-signal-runbook",
+      "defaultColorSystem": "bold-signal",
+      "storageId": "57dbc4a0-820b-5b09-897d-e21cb81bf0e2"
+    },
+    {
       "slug": "botane-organic",
       "resourceId": "template:html-ppt-botane-organic-runbook",
       "defaultColorSystem": "mauve_dusk",
@@ -30,6 +42,63 @@
       "resourceId": "template:html-ppt-business-data-runbook",
       "defaultColorSystem": "berry_pop",
       "storageId": "ed178a00-ce55-4ed2-a0fc-1cfc023b4360"
+    },
+    {
+      "slug": "chalkboard",
+      "resourceId": "template:html-ppt-chalkboard-runbook",
+      "defaultColorSystem": "chalkboard",
+      "storageId": "683ce919-d397-5d4e-a08d-a7f28413a58b",
+      "sourcePath": "../Template-Presentation-Lite/chalkboard/html",
+      "packageKind": "presentation-lite"
+    },
+    {
+      "slug": "cmf-anodized-aluminium",
+      "resourceId": "template:html-ppt-cmf-anodized-aluminium-runbook",
+      "defaultColorSystem": "cmf-anodized-aluminium",
+      "storageId": "952e174d-8ac0-5256-a2d1-8b77bcc635f0",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-brushed-steel",
+      "resourceId": "template:html-ppt-cmf-brushed-steel-runbook",
+      "defaultColorSystem": "cmf-brushed-steel",
+      "storageId": "5532110f-2c46-5a86-8813-e28b1cc62e0c",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-celadon-glaze",
+      "resourceId": "template:html-ppt-cmf-celadon-glaze-runbook",
+      "defaultColorSystem": "cmf-celadon-glaze",
+      "storageId": "cc52612b-f6f8-5497-abdc-deecb402595a",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-cnc-chamfer",
+      "resourceId": "template:html-ppt-cmf-cnc-chamfer-runbook",
+      "defaultColorSystem": "cmf-cnc-chamfer",
+      "storageId": "9fe14343-e037-5268-8dc4-c62cdf93a9a4",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-fluted-glass",
+      "resourceId": "template:html-ppt-cmf-fluted-glass-runbook",
+      "defaultColorSystem": "cmf-fluted-glass",
+      "storageId": "25771679-fe41-5755-b623-589396c8c82e",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-liquid-metal",
+      "resourceId": "template:html-ppt-cmf-liquid-metal-runbook",
+      "defaultColorSystem": "cmf-liquid-metal",
+      "storageId": "30098501-7d34-5928-8b90-67598f5c9e5c",
+      "packageKind": "presentation-cmf"
+    },
+    {
+      "slug": "cmf-smoked-titanium",
+      "resourceId": "template:html-ppt-cmf-smoked-titanium-runbook",
+      "defaultColorSystem": "cmf-smoked-titanium",
+      "storageId": "f094752d-01b0-525c-ac99-96be418cdc9b",
+      "packageKind": "presentation-cmf"
     },
     {
       "slug": "crayon",
@@ -50,6 +119,12 @@
       "storageId": "34447e8f-84c3-4fa4-9e51-2a4d4e35715d"
     },
     {
+      "slug": "editorial-luxury",
+      "resourceId": "template:html-ppt-editorial-luxury-runbook",
+      "defaultColorSystem": "editorial-luxury",
+      "storageId": "af477115-ed7c-5c94-b390-590fbda36d41"
+    },
+    {
       "slug": "editorial-magazine",
       "resourceId": "template:html-ppt-editorial-magazine-runbook",
       "defaultColorSystem": "warm_sand",
@@ -66,6 +141,12 @@
       "resourceId": "template:html-ppt-lumina-runbook",
       "defaultColorSystem": "prism",
       "storageId": "6f399d30-86a2-4139-b809-1607c667dda7"
+    },
+    {
+      "slug": "mediterranean",
+      "resourceId": "template:html-ppt-mediterranean-runbook",
+      "defaultColorSystem": "riviera",
+      "storageId": "6cd9aca3-6830-4ae3-93da-0b61e7862b91"
     },
     {
       "slug": "meridian",
@@ -108,6 +189,12 @@
       "resourceId": "template:html-ppt-playful-pop-runbook",
       "defaultColorSystem": "pop_art",
       "storageId": "a2e89563-3a8c-460a-8e42-036f0d5799b4"
+    },
+    {
+      "slug": "precision-minimal",
+      "resourceId": "template:html-ppt-precision-minimal-runbook",
+      "defaultColorSystem": "precision-minimal",
+      "storageId": "b5dc638a-8ff1-5725-9ece-856df42b8185"
     },
     {
       "slug": "prospectus",

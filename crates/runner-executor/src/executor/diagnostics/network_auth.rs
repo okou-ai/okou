@@ -1,20 +1,46 @@
-//! Restore API-confirmed personal-provider reconnect guidance lost by CLI
-//! discovery or bootstrap failures.
+//! Restore host-observed personal-provider auth failure classifications
+//! (`ReconnectRequired` and `FirewallAuthFailed`) lost by CLI discovery or
+//! bootstrap failures.
 
 use std::path::Path;
 
-use guest_contracts::diagnostics::{AgentFramework, FailureClass, FailureReason};
+use guest_contracts::diagnostics::{AgentFramework, FailureReason};
+use runner_network::proxy::MitmRunLogFlush;
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tracing::warn;
 
 use crate::executor::{ExecutionFailure, ExecutionFailureKind};
 
 const MAX_NETWORK_LOG_TAIL_BYTES: u64 = 128 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::executor) enum NetworkAuthEnrichment {
+    Ineligible,
+    Unchanged,
+    Reclassified(FailureReason),
+}
+
 #[derive(Clone, Copy)]
-enum ProviderReconnectKind {
+enum ProviderNetworkAuthKind {
     Codex,
     Antigravity,
+}
+
+impl ProviderNetworkAuthKind {
+    fn firewall_name(self) -> &'static str {
+        match self {
+            Self::Codex => "model-provider:codex-oauth-token",
+            Self::Antigravity => "model-provider:antigravity",
+        }
+    }
+
+    fn reconnect_firewall_error(self) -> &'static str {
+        match self {
+            Self::Codex => "codex_oauth_reconnect_required",
+            Self::Antigravity => "antigravity_oauth_reconnect_required",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -45,17 +71,11 @@ impl NetworkHttpEntry {
             && url.path() == "/backend-api/wham/accounts/check"
     }
 
-    fn requires_codex_reconnect(&self) -> bool {
-        self.status == 502
-            && self.firewall_name.as_deref() == Some("model-provider:codex-oauth-token")
-            && self.firewall_error.as_deref() == Some("codex_oauth_reconnect_required")
-    }
-
     /// Match credentialed Antigravity API bases configured in
     /// `MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity`. Denied-only requests
     /// (such as `oauth2.googleapis.com/token` or unlisted paths rejected with
     /// `action == "DENY"` before auth) never attempt token refresh and do not
-    /// supersede an earlier reconnect diagnostic.
+    /// supersede an earlier auth diagnostic.
     fn is_antigravity_credentialed_request(&self, url: &url::Url) -> bool {
         if self.action.as_deref() == Some("DENY")
             || url.scheme() != "https"
@@ -78,75 +98,85 @@ impl NetworkHttpEntry {
         }
     }
 
-    fn requires_antigravity_reconnect(&self) -> bool {
-        self.status == 502
-            && self.firewall_name.as_deref() == Some("model-provider:antigravity")
-            && self.firewall_error.as_deref() == Some("antigravity_oauth_reconnect_required")
-    }
-
-    fn matches_target(&self, kind: ProviderReconnectKind, url: &url::Url) -> bool {
+    fn matches_target(&self, kind: ProviderNetworkAuthKind, url: &url::Url) -> bool {
         match kind {
-            ProviderReconnectKind::Codex => self.is_codex_workspace_discovery(url),
-            ProviderReconnectKind::Antigravity => self.is_antigravity_credentialed_request(url),
+            ProviderNetworkAuthKind::Codex => self.is_codex_workspace_discovery(url),
+            ProviderNetworkAuthKind::Antigravity => self.is_antigravity_credentialed_request(url),
         }
     }
 
-    fn requires_reconnect(&self, kind: ProviderReconnectKind) -> bool {
-        match kind {
-            ProviderReconnectKind::Codex => self.requires_codex_reconnect(),
-            ProviderReconnectKind::Antigravity => self.requires_antigravity_reconnect(),
+    fn classify_auth_failure(&self, kind: ProviderNetworkAuthKind) -> Option<FailureReason> {
+        if self.firewall_name.as_deref() != Some(kind.firewall_name()) {
+            return None;
         }
+        if self.status == 502
+            && self.firewall_error.as_deref() == Some(kind.reconnect_firewall_error())
+        {
+            return Some(FailureReason::ReconnectRequired);
+        }
+        let local_firewall_auth_failure = self.action.as_deref() == Some("ALLOW")
+            && ((self.status == 502
+                && matches!(
+                    self.firewall_error.as_deref(),
+                    Some("auth_failed" | "invalid_auth_expiry" | "invalid_resolved_auth_header")
+                ))
+                || (self.status == 503
+                    && self.firewall_error.as_deref() == Some("firewall_auth_fetch_saturated")));
+        local_firewall_auth_failure.then_some(FailureReason::FirewallAuthFailed)
     }
 }
 
 /// Only supplement an eligible failure from this Run's host-owned network log.
 /// Missing or incomplete evidence preserves the failure.
-pub(in crate::executor) async fn enrich_provider_oauth_reconnect(
+pub(in crate::executor) async fn enrich_provider_network_auth_failure(
     failure: &mut ExecutionFailure,
     network_log_path: &Path,
-) {
+    mitm_log_flush: Option<&MitmRunLogFlush>,
+) -> NetworkAuthEnrichment {
     let Some(diagnostic) = failure.diagnostic.as_mut() else {
-        return;
+        return NetworkAuthEnrichment::Ineligible;
     };
     if failure.kind != ExecutionFailureKind::Generic
-        || diagnostic.failure_class != FailureClass::CliNonzero
+        || !diagnostic.eligible_for_provider_network_auth_classification(&failure.error)
     {
-        return;
+        return NetworkAuthEnrichment::Ineligible;
     }
 
     let kind = match diagnostic.framework {
-        AgentFramework::Codex
-            if diagnostic.failure_reason.is_none()
-                && failure.error.trim() == "workspace routing discovery failed" =>
-        {
-            ProviderReconnectKind::Codex
+        AgentFramework::Codex => ProviderNetworkAuthKind::Codex,
+        AgentFramework::Antigravity => ProviderNetworkAuthKind::Antigravity,
+        AgentFramework::ClaudeCode | AgentFramework::Pi => {
+            return NetworkAuthEnrichment::Ineligible;
         }
-        AgentFramework::Antigravity
-            if matches!(
-                diagnostic.failure_reason,
-                None | Some(FailureReason::InvalidCredentials | FailureReason::ProviderServerError)
-            ) =>
-        {
-            ProviderReconnectKind::Antigravity
-        }
-        _ => return,
     };
 
-    if read_provider_oauth_reconnect(network_log_path, kind)
-        .await
-        .unwrap_or(false)
+    if let Some(mitm_log_flush) = mitm_log_flush
+        && !mitm_log_flush.flush().await
     {
-        diagnostic.failure_reason = Some(FailureReason::ReconnectRequired);
+        warn!(
+            path = %network_log_path.display(),
+            "proxy network log flush did not complete before provider auth classification"
+        );
+    }
+
+    if let Some(reason) = read_provider_network_auth_failure(network_log_path, kind)
+        .await
+        .ok()
+        .flatten()
+    {
+        diagnostic.failure_reason = Some(reason);
         // The guest did not classify this reason from host API evidence. Do not
         // attribute the host's network evidence to guest output.
         diagnostic.failure_detail_source = None;
+        return NetworkAuthEnrichment::Reclassified(reason);
     }
+    NetworkAuthEnrichment::Unchanged
 }
 
-async fn read_provider_oauth_reconnect(
+async fn read_provider_network_auth_failure(
     path: &Path,
-    kind: ProviderReconnectKind,
-) -> std::io::Result<bool> {
+    kind: ProviderNetworkAuthKind,
+) -> std::io::Result<Option<FailureReason>> {
     let mut file = tokio::fs::File::open(path).await?;
     let start = file
         .metadata()
@@ -159,13 +189,13 @@ async fn read_provider_oauth_reconnect(
         .read_to_end(&mut bytes)
         .await?;
     if !bytes.ends_with(b"\n") {
-        return Ok(false);
+        return Ok(None);
     }
 
     // A bounded suffix may start inside a row. Only complete JSONL rows written
     // by the proxy can supply evidence; an unfinished suffix cannot establish
     // the latest outcome, and captured bodies are never interpreted.
-    let mut reconnect_required = false;
+    let mut classified = None;
     for line in bytes
         .split_inclusive(|byte| *byte == b'\n')
         .skip(usize::from(start != 0))
@@ -173,18 +203,18 @@ async fn read_provider_oauth_reconnect(
         match serde_json::from_slice::<NetworkLogEntry>(line) {
             Ok(NetworkLogEntry::Http(entry)) => {
                 let Ok(url) = url::Url::parse(&entry.url) else {
-                    reconnect_required = false;
+                    classified = None;
                     continue;
                 };
                 if entry.matches_target(kind, &url) {
-                    reconnect_required = entry.requires_reconnect(kind);
+                    classified = entry.classify_auth_failure(kind);
                 }
             }
             Ok(NetworkLogEntry::Other) => {}
             // A damaged row can be a later provider response. It breaks the
             // earlier evidence until a new confirmed provider row arrives.
-            Err(_) => reconnect_required = false,
+            Err(_) => classified = None,
         }
     }
-    Ok(reconnect_required)
+    Ok(classified)
 }

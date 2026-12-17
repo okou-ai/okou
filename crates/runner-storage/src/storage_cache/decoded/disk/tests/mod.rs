@@ -104,9 +104,9 @@ fn persisted_paths(
     let version_hash = hex::encode(Sha256::digest(version.as_bytes()));
     let name_hash = &name_hash[..16];
     let prefix = if rejected {
-        "decoded-rejected-p2-"
+        "decoded-rejected-p3-"
     } else {
-        "decoded-v2-"
+        "decoded-v3-"
     };
     let key = format!("{prefix}{}", &version_hash[..16]);
     (
@@ -477,7 +477,8 @@ fn orphaned_lock_collection_does_not_make_persistent_files_unreachable() {
                 storage_files::MAX_FILES
             )
             .unwrap()
-            .unwrap(),
+            .unwrap()
+            .files,
         files()
     );
     assert!(lock_path.is_file());
@@ -725,4 +726,348 @@ fn directory_and_component_limits_bound_real_disk_inodes() {
     assert!(!admitted_paths(&files));
     files[0].path = "a".repeat(256);
     assert!(!admitted_paths(&files));
+}
+
+#[test]
+fn batch_reader_skips_content_sha256_while_read_and_retire_archive_enforce_it() {
+    let (_root, home, entry, _) = setup();
+    let archive = seed_retirement_archive(&home);
+    // Same-length byte mutation in data.bin: foreground BatchReader trusts
+    // atomic publication and size/metadata bounds, while full read and
+    // destructive archive retirement still verify per-file SHA-256.
+    fs::write(entry.join("data.bin"), b"world").unwrap();
+    let cancel = CancellationToken::new();
+    let mut reader = BatchReader::new(&home, &cancel);
+    let ready = reader
+        .read(
+            "name",
+            "v1",
+            storage_files::MAX_STORAGE_BYTES,
+            storage_files::MAX_FILES,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(ready.files[0].content, b"world");
+    assert!(ready.archive_retirement_candidate);
+
+    assert_eq!(
+        read(&home, "name", "v1", &cancel).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        retire_archive(&home, "name", "v1", &cancel)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(fs::read(archive).unwrap(), b"retained compressed source");
+}
+
+#[test]
+fn batch_reader_still_rejects_uppercase_digest_missing_truncated_extended_and_links() {
+    let cancel = CancellationToken::new();
+    for mutation in [
+        "uppercase-digest",
+        "missing-data",
+        "truncated-data",
+        "extended-data",
+        "symlink-data",
+        "hardlink-data",
+        "symlink-index",
+        "symlink-version",
+    ] {
+        let (root, home, entry, _) = setup();
+        match mutation {
+            "uppercase-digest" => {
+                let index_path = entry.join("index.json");
+                let mut index: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+                let digest = &mut index["files"][0]["sha256"];
+                *digest = digest.as_str().unwrap().to_ascii_uppercase().into();
+                fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+            }
+            "missing-data" => fs::remove_file(entry.join("data.bin")).unwrap(),
+            "truncated-data" => fs::write(entry.join("data.bin"), b"hell").unwrap(),
+            "extended-data" => fs::write(entry.join("data.bin"), b"hello!").unwrap(),
+            "symlink-data" | "symlink-index" | "symlink-version" => {
+                let target = match mutation {
+                    "symlink-data" => entry.join("data.bin"),
+                    "symlink-index" => entry.join("index.json"),
+                    _ => entry.clone(),
+                };
+                let outside = root.path().join("outside");
+                fs::rename(&target, &outside).unwrap();
+                std::os::unix::fs::symlink(&outside, &target).unwrap();
+            }
+            "hardlink-data" => {
+                fs::hard_link(entry.join("data.bin"), root.path().join("link")).unwrap();
+            }
+            _ => panic!("unexpected mutation: {mutation}"),
+        }
+        let mut reader = BatchReader::new(&home, &cancel);
+        assert!(
+            reader
+                .read(
+                    "name",
+                    "v1",
+                    storage_files::MAX_STORAGE_BYTES,
+                    storage_files::MAX_FILES,
+                )
+                .is_err(),
+            "BatchReader accepted {mutation}"
+        );
+    }
+}
+
+#[test]
+fn batch_reader_reuses_storages_dir_rejects_mid_batch_symlink_and_handles_missing_root() {
+    let cancel = CancellationToken::new();
+    let empty_root = tempfile::tempdir().unwrap();
+    let empty_home = HomePaths::with_root(empty_root.path().to_owned());
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        read(&empty_home, "missing", "v1", &cancelled)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        is_rejected(&empty_home, "missing", "v1", &cancelled)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        BatchReader::new(&empty_home, &cancelled)
+            .read(
+                "missing",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    let mut empty_reader = BatchReader::new(&empty_home, &cancel);
+    assert!(
+        empty_reader
+            .read(
+                "missing",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap()
+            .is_none()
+    );
+    assert!(!empty_home.storages_dir().exists());
+    assert!(!empty_home.locks_dir().exists());
+
+    let (root, home, _, _) = setup();
+    let mut reader = BatchReader::new(&home, &cancel);
+    assert_eq!(
+        reader
+            .read(
+                "name",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap()
+            .unwrap()
+            .files,
+        files()
+    );
+    let moved = root.path().join("moved-storages");
+    fs::rename(home.storages_dir(), &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, home.storages_dir()).unwrap();
+    assert!(
+        reader
+            .read(
+                "name",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .is_err(),
+        "BatchReader must detect a mid-batch storages directory symlink replacement"
+    );
+}
+
+#[test]
+fn touch_throttles_fresh_entries_and_refreshes_stale_entries_within_gc_min_age() {
+    let (_root, home, entry, _) = setup();
+    let key = EntryKey::new("name", "v1", EntryKind::Positive);
+    let interval = key.touch_interval();
+    assert!(interval >= Duration::from_secs(4 * 60));
+    assert!(interval <= Duration::from_secs(8 * 60));
+    assert!(interval < Duration::from_secs(10 * 60));
+
+    // Verify deterministic jitter spreads distinct entries across the window.
+    let distinct: std::collections::HashSet<Duration> = (0..32)
+        .map(|i| EntryKey::new(&format!("skill-{i}"), "v1", EntryKind::Positive).touch_interval())
+        .collect();
+    assert!(distinct.len() > 8);
+
+    let dir = open_directory(&entry).unwrap();
+    let base = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    dir.set_modified(base).unwrap();
+
+    // Fresh entry (age < interval): must not write mtime.
+    key.touch_at(&home, &dir, base + interval - Duration::from_secs(1));
+    assert_eq!(fs::metadata(&entry).unwrap().modified().unwrap(), base);
+
+    // Future mtime (wall-clock step backward): must not write mtime.
+    key.touch_at(&home, &dir, base - Duration::from_secs(30));
+    assert_eq!(fs::metadata(&entry).unwrap().modified().unwrap(), base);
+
+    // Stale entry (age >= interval): must refresh mtime.
+    let stale_now = base + interval;
+    key.touch_at(&home, &dir, stale_now);
+    assert_eq!(fs::metadata(&entry).unwrap().modified().unwrap(), stale_now);
+}
+
+#[test]
+fn batch_reader_reports_archive_retirement_candidate_via_relative_stat() {
+    let (_root, home, _, _) = setup();
+    let cancel = CancellationToken::new();
+    let mut reader = BatchReader::new(&home, &cancel);
+    let initial = reader
+        .read(
+            "name",
+            "v1",
+            storage_files::MAX_STORAGE_BYTES,
+            storage_files::MAX_FILES,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!initial.archive_retirement_candidate);
+
+    seed_retirement_archive(&home);
+    let with_archive = reader
+        .read(
+            "name",
+            "v1",
+            storage_files::MAX_STORAGE_BYTES,
+            storage_files::MAX_FILES,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(with_archive.archive_retirement_candidate);
+
+    assert!(retire_archive(&home, "name", "v1", &cancel).unwrap());
+    let retired = reader
+        .read(
+            "name",
+            "v1",
+            storage_files::MAX_STORAGE_BYTES,
+            storage_files::MAX_FILES,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(!retired.archive_retirement_candidate);
+}
+
+#[test]
+fn scratch_reader_handles_empty_small_chunk_boundary_and_large_files() {
+    let root = tempfile::tempdir().unwrap();
+    let home = HomePaths::with_root(root.path().to_owned());
+    let cancel = CancellationToken::new();
+    let sizes = [
+        0usize,
+        1,
+        13,
+        SCRATCH_RETAIN_LIMIT - 1,
+        SCRATCH_RETAIN_LIMIT,
+        SCRATCH_RETAIN_LIMIT + 1,
+        SCRATCH_RETAIN_LIMIT * 2 + 17,
+    ];
+    let mixed: Vec<StorageFile> = sizes
+        .iter()
+        .enumerate()
+        .map(|(idx, &size)| StorageFile {
+            path: format!("f-{idx:02}.bin"),
+            mode: 0o640,
+            mtime: 1000 + idx as u64,
+            content: (0..size)
+                .map(|b| ((idx * 31 + b * 17) & 0xff) as u8)
+                .collect(),
+        })
+        .collect();
+    let empty_only = vec![StorageFile {
+        path: "empty.txt".into(),
+        mode: 0o644,
+        mtime: 1,
+        content: Vec::new(),
+    }];
+    let large_index_files: Vec<StorageFile> = (0..500)
+        .map(|idx| StorageFile {
+            path: format!("dir/{}/{idx:04}.txt", "p".repeat(120)),
+            mode: 0o640,
+            mtime: 2,
+            content: vec![b'z'; 4],
+        })
+        .collect();
+    publish(
+        &home,
+        "large-index",
+        "v1",
+        200_000,
+        Some(&large_index_files),
+        &cancel,
+    )
+    .unwrap();
+    publish(&home, "mixed", "v1", 200_000, Some(&mixed), &cancel).unwrap();
+    publish(&home, "empty-only", "v1", 100, Some(&empty_only), &cancel).unwrap();
+    assert!(
+        fs::metadata(paths(&home, "large-index", "v1").0.join("index.json"))
+            .unwrap()
+            .len() as usize
+            > SCRATCH_RETAIN_LIMIT
+    );
+
+    let mut reader = BatchReader::new(&home, &cancel);
+    assert_eq!(
+        reader
+            .read(
+                "large-index",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap()
+            .unwrap()
+            .files,
+        large_index_files
+    );
+    assert!(reader.scratch.capacity() <= SCRATCH_RETAIN_LIMIT);
+    assert_eq!(
+        reader
+            .read(
+                "mixed",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap()
+            .unwrap()
+            .files,
+        mixed
+    );
+    assert_eq!(
+        reader
+            .read(
+                "empty-only",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap()
+            .unwrap()
+            .files,
+        empty_only
+    );
+    assert!(reader.scratch.capacity() <= SCRATCH_RETAIN_LIMIT);
 }

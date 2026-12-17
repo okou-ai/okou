@@ -72,6 +72,7 @@ const dialogMaxWidthClasses = {
   "2xl": { base: "max-w-2xl", sm: "sm:max-w-2xl" },
   "3xl": { base: "max-w-3xl", sm: "sm:max-w-3xl" },
   "4xl": { base: "max-w-4xl", sm: "sm:max-w-4xl" },
+  "5xl": { base: "max-w-5xl", sm: "sm:max-w-5xl" },
   "6xl": { base: "max-w-6xl", sm: "sm:max-w-6xl" },
   "25rem": { base: "max-w-[25rem]", sm: "sm:max-w-[25rem]" },
   "26.5rem": { base: "max-w-[26.5rem]", sm: "sm:max-w-[26.5rem]" },
@@ -112,6 +113,8 @@ interface DialogContentProps extends Omit<
   DialogPrimitive.Popup.Props,
   "className" | "style" | "render"
 > {
+  /** Keep a stateful embed alive across dismissals. The closed viewport stays hidden. */
+  readonly keepMounted?: DialogPrimitive.Portal.Props["keepMounted"];
   readonly closeLabel?: string;
   /** Keep overlays inside a native fullscreen host when one owns the viewer. */
   readonly portalContainer?: DialogPrimitive.Portal.Props["container"];
@@ -153,6 +156,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
       contentClassName,
       closeLabel = "Close",
       portalContainer,
+      keepMounted,
       maxWidth = "lg",
       smMaxWidth,
       height = "content",
@@ -171,6 +175,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
     return (
       <DialogPortal
         container={portalContainer}
+        keepMounted={keepMounted}
         // Keep late-mounted page popovers below the modal. Nested portals stay
         // inside this context, above their owning dialog.
         className="relative z-50"
@@ -302,13 +307,8 @@ function DialogFlow({
 function DialogStep({
   onOpenChange,
   children,
-  contentClassName,
-  scrollable = true,
   ...standalone
-}: Pick<
-  DialogContentProps,
-  "children" | "contentClassName" | "scrollable" | "maxWidth" | "finalFocus"
-> & {
+}: Pick<DialogContentProps, "children" | "maxWidth" | "finalFocus"> & {
   readonly onOpenChange: DialogOpenChange;
 }) {
   const flow = React.useContext(DialogFlowContext);
@@ -321,8 +321,8 @@ function DialogStep({
         <DialogContent
           {...standalone}
           hideWhenNestedOpen
-          scrollable={scrollable}
-          contentClassName={contentClassName}
+          scrollable={false}
+          contentClassName="flex flex-col"
         >
           {children}
         </DialogContent>
@@ -332,12 +332,8 @@ function DialogStep({
   return (
     <DialogFlowContext.Provider value={null}>
       <DialogBody
-        scrollable={scrollable}
-        className={cn(
-          "grid gap-4 p-6",
-          contentClassName,
-          !scrollable && "overflow-hidden",
-        )}
+        scrollable={false}
+        className="grid gap-4 p-6 flex flex-col overflow-hidden"
       >
         {children}
       </DialogBody>

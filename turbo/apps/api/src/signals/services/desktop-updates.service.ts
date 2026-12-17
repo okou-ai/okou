@@ -249,14 +249,20 @@ function desktopReleasePageUrl(
 }
 
 function desktopDmgDownloadUrl(
-  release: DesktopUpdateManifest["releases"][string],
+  version: string,
+  zipUrl: string,
   request: DesktopUpdateFeedRequest,
 ): string {
-  const tagName = `${DESKTOP_RELEASE_TAG_PREFIX}${release.version}`;
-  const assetName = `${DESKTOP_ARTIFACT_NAME}-${request.platform}-${request.arch}-${release.version}.dmg`;
+  const base = `${DESKTOP_ARTIFACT_NAME}-${request.platform}-${request.arch}-${version}`;
+  // Only releases published as a verified pair have a DMG on the CDN.
+  const cdn = new URL(`releases/${base}`, DESKTOP_UPDATE_MANIFEST_URL);
+  if (zipUrl === `${cdn.href}.zip`) {
+    return `${cdn.href}.dmg`;
+  }
+  const tagName = `${DESKTOP_RELEASE_TAG_PREFIX}${version}`;
   return `${DESKTOP_RELEASE_DOWNLOAD_URL_PREFIX}/${encodeURIComponent(
     tagName,
-  )}/${encodeURIComponent(assetName)}`;
+  )}/${encodeURIComponent(base)}.dmg`;
 }
 
 function selectDesktopRelease(
@@ -490,5 +496,11 @@ export async function loadDesktopDmgDownloadUrl(
 ): Promise<string | null> {
   const manifest = await loadDesktopUpdateManifest(request.line, signal);
   const selected = selectDesktopRelease(manifest, request);
-  return selected ? desktopDmgDownloadUrl(selected.release, request) : null;
+  return selected
+    ? desktopDmgDownloadUrl(
+        selected.release.version,
+        selected.asset.url,
+        request,
+      )
+    : null;
 }

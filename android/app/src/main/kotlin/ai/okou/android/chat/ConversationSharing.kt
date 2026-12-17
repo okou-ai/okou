@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -13,6 +12,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAud
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.writeDidNotExecute
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -146,6 +146,7 @@ internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsP
 private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
     val block = this[index]
     when (block.kind) {
+        HistoryBlockKind.Voice,
         HistoryBlockKind.Unsupported -> true
         HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
         HistoryBlockKind.Feedback -> block.feedback?.note?.needsPreviewWarning() == true
@@ -493,7 +494,7 @@ internal class ConversationShareVisit(
                         else -> ConversationShareProblem.CreateFailed
                     }
                 if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
-                else if (editingAccess && !error.definitivelyRejectedWrite()) {
+                else if (editingAccess && !error.writeDidNotExecute()) {
                     val state = mutable.value
                     mutable.value =
                         state.copy(

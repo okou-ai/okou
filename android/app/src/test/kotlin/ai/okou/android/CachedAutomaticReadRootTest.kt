@@ -32,6 +32,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
+    private val unreadRow =
+        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread")
+
     private fun chatsModel() = compose.runOnIdle {
         checkNotNull(
                 ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
@@ -45,43 +48,82 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
         }
     }
 
+    private fun awaitHistoryReady() {
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
+        }
+    }
+
+    private fun awaitReadRequests(fixture: ChatListApiFixture, count: Int) {
+        compose.waitUntil(5_000) { compose.runOnIdle { fixture.readRequests.get() == count } }
+    }
+
+    private fun unreadIndicators(timestamp: String?) =
+        if (timestamp != null) {
+            jsonResponse(
+                """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$timestamp"}}""",
+            )
+        } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+
+    private fun withCachedFixture(
+        warm: Boolean = true,
+        setup: (ChatListApiFixture) -> Unit = {},
+        block:
+            (
+                ChatListApplication,
+                ChatListApiFixture,
+                (CountDownLatch, CountDownLatch?) -> Unit,
+            ) -> Unit,
+    ) {
+        val app = compose.activity.application as ChatListApplication
+        val fixture = app.fixture
+        val rowsResponse = fixture.historyRows
+        val snapshotResponse = fixture.historySnapshot
+        val markReadResponse = fixture.historyMarkRead
+        val activeGates = mutableListOf<CountDownLatch>()
+        setup(fixture)
+        app.responseGate.countDown()
+        awaitListAndNames()
+        if (warm) awaitHistoryWarmed()
+        try {
+            block(app, fixture) { gate, requested ->
+                activeGates += gate
+                fixture.historySnapshot = {
+                    requested?.countDown()
+                    gate.await()
+                    snapshotResponse()
+                }
+                fixture.historyRows = { request ->
+                    requested?.countDown()
+                    gate.await()
+                    rowsResponse(request)
+                }
+            }
+        } finally {
+            activeGates.forEach { it.countDown() }
+            fixture.historyRows = rowsResponse
+            fixture.historySnapshot = snapshotResponse
+            fixture.historyMarkRead = markReadResponse
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun compactQuickBackFromWarmedUnreadChatClearsUnreadBeforeHistorySyncFinishes() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
         val syncRequested = CountDownLatch(1)
         val syncGate = CountDownLatch(1)
-        val rowsResponse = fixture.historyRows
-        val snapshotResponse = fixture.historySnapshot
         val unread = AtomicBoolean(true)
-        fixture.indicators = {
-            if (unread.get()) {
-                jsonResponse(
-                    """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                )
-            } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
-        }
-        val markReadResponse = fixture.historyMarkRead
-        fixture.historyMarkRead = {
-            unread.set(false)
-            markReadResponse()
-        }
-        app.responseGate.countDown()
-        awaitListAndNames()
-        awaitHistoryWarmed()
-        try {
-            fixture.historySnapshot = {
-                syncRequested.countDown()
-                syncGate.await()
-                snapshotResponse()
-            }
-            fixture.historyRows = { request ->
-                syncRequested.countDown()
-                syncGate.await()
-                rowsResponse(request)
-            }
-
+        withCachedFixture(
+            setup = { fixture ->
+                fixture.indicators = { unreadIndicators(CHAT_DATE.takeIf { unread.get() }) }
+                val markRead = fixture.historyMarkRead
+                fixture.historyMarkRead = {
+                    unread.set(false)
+                    markRead()
+                }
+            },
+        ) { _, fixture, gateHistory ->
+            gateHistory(syncGate, syncRequested)
             compose.onNodeWithContentDescription("Filter").performClick()
             compose.onNodeWithText("Unread").performClick()
             setResearchExpanded(true)
@@ -99,134 +141,99 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             row.assertDoesNotExist()
 
             syncGate.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
-            }
+            awaitHistoryReady()
             compose.waitForIdle()
             assertEquals(1, fixture.readRequests.get())
-        } finally {
-            syncGate.countDown()
-            fixture.historyRows = rowsResponse
-            fixture.historySnapshot = snapshotResponse
-            fixture.historyMarkRead = markReadResponse
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
     fun twoPaneWarmedUnreadChatClearsDotAndProjectCountBeforeHistorySyncAndReceiptFinish() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
         val syncGate = CountDownLatch(1)
         val receiptRequested = CountDownLatch(1)
         val receiptGate = CountDownLatch(1)
         val unread = AtomicBoolean(true)
-        fixture.indicators = {
-            if (unread.get()) {
-                jsonResponse(
-                    """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                )
-            } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
-        }
-        val markReadResponse = fixture.historyMarkRead
-        fixture.historyMarkRead = {
-            receiptRequested.countDown()
-            receiptGate.await()
-            unread.set(false)
-            markReadResponse()
-        }
-        val rowsResponse = fixture.historyRows
-        val snapshotResponse = fixture.historySnapshot
-        app.responseGate.countDown()
-        awaitListAndNames()
-        awaitHistoryWarmed()
         try {
-            fixture.historySnapshot = {
-                syncGate.await()
-                snapshotResponse()
-            }
-            fixture.historyRows = { request ->
-                syncGate.await()
-                rowsResponse(request)
-            }
+            withCachedFixture(
+                setup = { fixture ->
+                    fixture.indicators = { unreadIndicators(CHAT_DATE.takeIf { unread.get() }) }
+                    val markRead = fixture.historyMarkRead
+                    fixture.historyMarkRead = {
+                        receiptRequested.countDown()
+                        receiptGate.await()
+                        unread.set(false)
+                        markRead()
+                    }
+                },
+            ) { _, fixture, gateHistory ->
+                gateHistory(syncGate, null)
+                val unreadCount =
+                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1")
+                val project =
+                    compose
+                        .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                        .assert(unreadCount)
+                setResearchExpanded(true)
+                val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
+                projectChat.assert(unreadRow).performClick()
 
-            val unreadCount =
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1")
-            val unreadRow =
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread")
-            val project =
-                compose
-                    .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
-                    .assert(unreadCount)
-            setResearchExpanded(true)
-            val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
-            projectChat.assert(unreadRow).performClick()
-
-            compose.waitUntilExactlyOneExists(hasText("Native history", substring = true), 5_000)
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    receiptRequested.count == 0L &&
-                        !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
+                compose.waitUntilExactlyOneExists(
+                    hasText("Native history", substring = true),
+                    5_000,
+                )
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        receiptRequested.count == 0L &&
+                            !chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT)
+                    }
                 }
-            }
-            assertNull(chatsModel().history.uiState.value.confirmation)
-            projectChat.assertIsDisplayed().assert(!unreadRow)
-            setResearchExpanded(false)
-            project.assert(!unreadCount)
+                assertNull(chatsModel().history.uiState.value.confirmation)
+                projectChat.assertIsDisplayed().assert(!unreadRow)
+                setResearchExpanded(false)
+                project.assert(!unreadCount)
 
-            receiptGate.countDown()
-            syncGate.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle {
-                    chatsModel().history.uiState.value.phase == HistoryPhase.Ready &&
-                        chatsModel().uiState.value.indicators?.unreadAt?.isEmpty() == true
+                receiptGate.countDown()
+                syncGate.countDown()
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        chatsModel().history.uiState.value.phase == HistoryPhase.Ready &&
+                            chatsModel().uiState.value.indicators?.unreadAt?.isEmpty() == true
+                    }
                 }
+                compose.waitForIdle()
+                assertEquals(1, fixture.readRequests.get())
             }
-            compose.waitForIdle()
-            assertEquals(1, fixture.readRequests.get())
         } finally {
             receiptGate.countDown()
-            syncGate.countDown()
-            fixture.historyRows = rowsResponse
-            fixture.historySnapshot = snapshotResponse
-            fixture.historyMarkRead = markReadResponse
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
     fun staleCachedTranscriptPreservesUnreadUntilNewerReplyArrives() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
         val newer = "2026-11-13T00:00:01.000Z"
         val newerEventId = "88888888-8888-4888-8888-888888888889"
         val syncGate = CountDownLatch(1)
         val unreadAt = AtomicBoolean(false)
         val readSettled = AtomicBoolean(false)
-        fixture.indicators = {
-            when {
-                readSettled.get() -> jsonResponse("""{"threads":{},"unreadAt":{}}""")
-                unreadAt.get() ->
-                    jsonResponse(
-                        """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$newer"}}""",
+        withCachedFixture(
+            setup = { fixture ->
+                fixture.indicators = {
+                    unreadIndicators(
+                        when {
+                            readSettled.get() -> null
+                            unreadAt.get() -> newer
+                            else -> CHAT_DATE
+                        },
                     )
-                else ->
-                    jsonResponse(
-                        """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                    )
-            }
-        }
-        val markReadResponse = fixture.historyMarkRead
-        fixture.historyMarkRead = {
-            readSettled.set(true)
-            jsonResponse("""{"lastReadAt":"$newer"}""")
-        }
-        val rowsResponse = fixture.historyRows
-        val snapshotResponse = fixture.historySnapshot
-        app.responseGate.countDown()
-        awaitListAndNames()
-        awaitHistoryWarmed()
-        try {
+                }
+                fixture.historyMarkRead = {
+                    readSettled.set(true)
+                    jsonResponse("""{"lastReadAt":"$newer"}""")
+                }
+            },
+        ) { _, fixture, gateHistory ->
             unreadAt.set(true)
             fixture.setHistoryEvents(
                 CHAT_IN_PROJECT,
@@ -270,14 +277,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                     ),
                 ),
             )
-            fixture.historySnapshot = {
-                syncGate.await()
-                snapshotResponse()
-            }
-            fixture.historyRows = { request ->
-                syncGate.await()
-                rowsResponse(request)
-            }
+            gateHistory(syncGate, null)
 
             compose.runOnIdle { chatsModel().refreshIndicators() }
             compose.waitUntil(5_000) {
@@ -286,8 +286,6 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                 }
             }
 
-            val unreadRow =
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread")
             setResearchExpanded(true)
             val projectChat = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
             projectChat.assert(unreadRow).performClick()
@@ -303,26 +301,18 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
             compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() == 1 } }
             assertFalse(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
             projectChat.assert(!unreadRow)
-        } finally {
-            syncGate.countDown()
-            fixture.historyRows = rowsResponse
-            fixture.historySnapshot = snapshotResponse
-            fixture.historyMarkRead = markReadResponse
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun scrolledUpCachedUnreadChatPreservesUnreadAndMarksReadOnNewReplyJumpBeforeSyncFinishes() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
         val longRows =
             (1..12).flatMap { turn ->
                 val inputSeq = turn * 2L - 1
                 val replySeq = turn * 2L
                 val turnRun = "99999999-9999-4999-8999-${turn.toString().padStart(12, '0')}"
                 val promptText = if (turn == 1) "First turn question" else "Question $turn"
-                val id = "00000000-0000-4000-8000-${replySeq.toString().padStart(12, '0')}"
                 listOf(
                     historyEventWire(
                         "00000000-0000-4000-8000-${inputSeq.toString().padStart(12, '0')}",
@@ -333,7 +323,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                         run = turnRun,
                     ),
                     historyEventWire(
-                        id,
+                        "00000000-0000-4000-8000-${replySeq.toString().padStart(12, '0')}",
                         replySeq,
                         CHAT_IN_PROJECT,
                         payload =
@@ -350,32 +340,24 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                     "null",
                     run = "99999999-9999-4999-8999-000000000012",
                 )
-        fixture.setHistoryEvents(CHAT_IN_PROJECT, longRows)
         val unread = AtomicBoolean(false)
-        fixture.indicators = {
-            if (unread.get()) {
-                jsonResponse(
-                    """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                )
-            } else jsonResponse("""{"threads":{},"unreadAt":{}}""")
-        }
-        val rowsResponse = fixture.historyRows
-        val snapshotResponse = fixture.historySnapshot
-        val markReadResponse = fixture.historyMarkRead
-        fixture.historyMarkRead = {
-            unread.set(false)
-            markReadResponse()
-        }
         val syncGate = CountDownLatch(1)
-        app.responseGate.countDown()
-        awaitListAndNames()
-        try {
+        withCachedFixture(
+            warm = false,
+            setup = { fixture ->
+                fixture.setHistoryEvents(CHAT_IN_PROJECT, longRows)
+                fixture.indicators = { unreadIndicators(CHAT_DATE.takeIf { unread.get() }) }
+                val markRead = fixture.historyMarkRead
+                fixture.historyMarkRead = {
+                    unread.set(false)
+                    markRead()
+                }
+            },
+        ) { app, fixture, gateHistory ->
             setResearchExpanded(true)
             compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
-            }
-            compose.waitUntil(5_000) { compose.runOnIdle { fixture.readRequests.get() == 1 } }
+            awaitHistoryReady()
+            awaitReadRequests(fixture, 1)
 
             // Scroll away from the latest reply so a reading anchor is persisted.
             compose
@@ -395,15 +377,7 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
                 compose.runOnIdle { chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT) }
             }
 
-            fixture.historySnapshot = {
-                syncGate.await()
-                snapshotResponse()
-            }
-            fixture.historyRows = { request ->
-                syncGate.await()
-                rowsResponse(request)
-            }
-
+            gateHistory(syncGate, null)
             compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
             val newReply = hasText(app.getString(R.string.conversation_new_reply))
             compose.waitUntilExactlyOneExists(newReply, 10_000)
@@ -413,21 +387,14 @@ internal class CachedAutomaticReadRootTest : ChatListRootTestFixture() {
 
             // Jumping to the latest cached reply marks read immediately while sync is still gated.
             compose.onNode(newReply).performClick()
-            compose.waitUntil(5_000) { compose.runOnIdle { fixture.readRequests.get() == 2 } }
+            awaitReadRequests(fixture, 2)
             assertFalse(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
             assertNull(chatsModel().history.uiState.value.confirmation)
 
             syncGate.countDown()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { chatsModel().history.uiState.value.phase == HistoryPhase.Ready }
-            }
+            awaitHistoryReady()
             compose.waitForIdle()
             assertEquals(2, fixture.readRequests.get())
-        } finally {
-            syncGate.countDown()
-            fixture.historyRows = rowsResponse
-            fixture.historySnapshot = snapshotResponse
-            fixture.historyMarkRead = markReadResponse
         }
     }
 }

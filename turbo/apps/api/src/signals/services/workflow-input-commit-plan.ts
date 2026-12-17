@@ -1,15 +1,9 @@
-import {
-  copyWorkflowTaskFact,
-  workflowRewardQueuedEventInsert,
-} from "./workflow-reward-source-publication";
+import { workflowTaskQueuedEventInsert } from "./workflow-task-events";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import { randomUUID } from "node:crypto";
+
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
+
 import { DrizzleQueryError, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { number, object, uuid } from "zod";
@@ -27,21 +21,16 @@ import type {
   WorkflowAutomationBinding,
   WorkflowSourceAdmissionPlan,
 } from "./workflow-input-queue.service";
-import type { threadModelReplacementWritePlan } from "./chat-input-model.service";
-import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
+
 import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 
 export const workflowInputCommitRowSchema = object({
   eventId: uuid(),
-  marketingRewardEventId: uuid().nullable(),
+  getStartedTaskEventId: uuid().nullable(),
   tickCount: number().int().nonnegative(),
   guard: number().int(),
 });
-
-type ModelEventScope = ReturnType<
-  typeof threadModelReplacementWritePlan
->["eventScope"];
 
 /** One input plus SQL-discovered revocations share the existing sequence row. */
 function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
@@ -51,7 +40,7 @@ function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
   return sql`
     input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
         "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
@@ -115,7 +104,7 @@ function pendingTickInputSql(
   currentTime: Date,
 ) {
   return sql`SELECT gen_random_uuid(), ${chatThreadId}::uuid,
-    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer,
+    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer, NULL::boolean,
     NULL::uuid, target.id, 'control.revoke', NULL::jsonb, NULL::jsonb,
     NULL::text, NULL::uuid[], target.context_type, target.context_id,
     NULL::integer, NULL::text,
@@ -123,43 +112,6 @@ function pendingTickInputSql(
       date_trunc('milliseconds', target.created_at) + interval '1 millisecond'),
     row_number() OVER (ORDER BY target.seq_id)::integer
     FROM workflow_pending_ticks AS target`;
-}
-
-function modelReplacementCtes(statement: SQL, scope: ModelEventScope) {
-  const { replacement, updatedAt, tierChanged } = scope;
-  const count = tierChanged ? 2 : 1;
-  const rows = [
-    sql`(${randomUUID()}::uuid, 'model_selection_updated'::chat_thread_event_kind,
-    ${replacement.selectedModel}::text, NULL::text, 0)`,
-  ];
-  if (tierChanged) {
-    rows.push(sql`(${randomUUID()}::uuid, 'service_tier_updated'::chat_thread_event_kind,
-      NULL::text, ${chatThreadServiceTierFromCodex(replacement.codexServiceTier)}::text, 1)`);
-  }
-  return [
-    sql`workflow_replaced_thread AS (${statement})`,
-    sql`workflow_model_reserved AS (
-      INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      SELECT ${replacement.userId}, ${replacement.orgId}, ${count}
-      FROM workflow_replaced_thread
-      ON CONFLICT (user_id, org_id) DO UPDATE
-        SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + EXCLUDED.last_seq_id
-      RETURNING last_seq_id
-    )`,
-    sql`workflow_model_events AS (
-      INSERT INTO ${chatThreadEvents} (
-        id, user_id, org_id, seq_id, chat_thread_id, kind,
-        selected_model, service_tier, created_at
-      ) SELECT event.id, ${replacement.userId}, ${replacement.orgId},
-        reserved.last_seq_id - ${count} + event.ordinal + 1,
-        ${replacement.chatThreadId}::uuid, event.kind,
-        event.selected_model, event.service_tier, ${updatedAt.toISOString()}::timestamp
-      FROM workflow_model_reserved AS reserved
-      CROSS JOIN (VALUES ${sql.join(rows, sql`, `)})
-        AS event(id, kind, selected_model, service_tier, ordinal)
-      ON CONFLICT (id) DO NOTHING RETURNING id
-    )`,
-  ];
 }
 
 /**
@@ -178,11 +130,8 @@ export function workflowInputCommitSql(args: {
     readonly claim: WorkflowRecurringScheduleClaim;
   };
   readonly queueStatement: SQL;
-  readonly replacement?: {
-    readonly statement: SQL;
-    readonly eventScope: ModelEventScope;
-  };
-  readonly rewardSource: Parameters<typeof workflowRewardQueuedEventInsert>[0];
+  readonly replacement?: SQL;
+  readonly rewardSource: Parameters<typeof workflowTaskQueuedEventInsert>[0];
 }) {
   const { plan, source, currentTime } = args;
   const chatThreadId = plan.context.chatThreadId;
@@ -259,23 +208,15 @@ export function workflowInputCommitSql(args: {
     }
   }
   if (args.replacement) {
-    ctes.push(
-      ...modelReplacementCtes(
-        args.replacement.statement,
-        args.replacement.eventScope,
-      ),
-    );
+    ctes.push(args.replacement);
   }
   ctes.push(sql`workflow_queued AS (${args.queueStatement})`);
   ctes.push(
-    sql`workflow_reward_source AS (${workflowRewardQueuedEventInsert(args.rewardSource, accepted)})`,
-  );
-  ctes.push(
-    sql`workflow_task_fact AS (${copyWorkflowTaskFact("workflow_reward_source")})`,
+    sql`workflow_task_source AS (${workflowTaskQueuedEventInsert(args.rewardSource, accepted)})`,
   );
   return sql`WITH ${sql.join(ctes, sql`, `)}
     SELECT (SELECT id FROM inserted) AS "eventId",
-      (SELECT id FROM workflow_reward_source) AS "marketingRewardEventId",
+      (SELECT id FROM workflow_task_source) AS "getStartedTaskEventId",
       ${args.replacePendingTicks ? sql`(SELECT count(*)::integer FROM workflow_pending_ticks)` : sql`0`} AS "tickCount",
       (CASE ${sql.join(guards, sql` `)} ELSE '0' END)::integer AS guard`;
 }

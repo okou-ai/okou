@@ -59,6 +59,15 @@ function pathTo({ content }: AutomationDisabledEvent) {
 }
 
 function showEvent(item: PlatformEvent) {
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, {
+      unreadCount: 0,
+      hasUnread: false,
+      ...(isPurchasedCreditExpiryEvent(item)
+        ? { firstItem: null, firstCreditExpiryReminder: item }
+        : { firstItem: item }),
+    });
+  });
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(
       200,
@@ -167,7 +176,9 @@ test("platform-feed-events-010 an unrecognized workspace is redacted in the dest
 test("platform-feed-events-012 retrying a failed event dismissal clears the card", async () => {
   const item = pausedEvent();
   let available = false;
-  context.mocks.api(feedContract.dismiss, ({ params, respond }) => {
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(feedContract.dismiss, async ({ params, respond }) => {
+    await release.promise;
     return available && params.id === item.id
       ? respond(204)
       : respond(503, { error: { code: "UNAVAILABLE", message: "Try later" } });
@@ -176,7 +187,12 @@ test("platform-feed-events-012 retrying a failed event dismissal clears the card
   const card = await screen.findByRole("article", {
     name: "Automation paused",
   });
-  click(await findFastControl("button", "Dismiss", card));
+  try {
+    click(await findFastControl("button", "Dismiss", card));
+    await screen.findByText("All caught up");
+  } finally {
+    release.resolve();
+  }
   await within(card).findByRole("alert");
   expect(
     within(card).getByRole("heading", { name: "Automation paused" }),
@@ -255,7 +271,7 @@ test("platform-feed-events-006 ordinary workflow tabs preserve the hourly automa
   expect(settings).toHaveAttribute("aria-selected", "true");
   const name = await screen.findByDisplayValue("Warehouse report");
   expect(name).toHaveAttribute("name", "displayName");
-  click(await findFastControl("tab", "Automations"));
+  click(await findFastControl("tab", "Overview"));
   const toggle = await screen.findByRole("switch");
   expect(toggle).not.toBeChecked();
   await screen.findByText(/Every (1 )?hour/i);

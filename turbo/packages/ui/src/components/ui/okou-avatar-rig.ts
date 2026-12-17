@@ -79,9 +79,8 @@ const mapArt = (
   newX: number,
   newY: number,
   sx = UNIT,
-  sy = UNIT,
 ): string => {
-  return `translate(${newX} ${newY}) scale(${sx} ${sy}) translate(${-oldX} ${-oldY})`;
+  return `translate(${newX} ${newY}) scale(${sx} ${UNIT}) translate(${-oldX} ${-oldY})`;
 };
 const LEGACY_MAP = mapArt(259, 441.35, HEAD_X, HEAD_Y);
 const EYE_MAP = mapArt(

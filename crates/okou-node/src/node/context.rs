@@ -1,6 +1,5 @@
 //! Shared node state used by the HTTP services, tunnel sessions, and control.
 
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -46,27 +45,37 @@ pub struct Permissions {
 #[derive(Debug, Clone, Default)]
 pub struct NodeState {
     pub node_id: Option<String>,
+    pub endpoint_id: Option<String>,
     pub workspaces: Vec<Workspace>,
     pub permissions: Option<Permissions>,
 }
 
 pub struct NodeContext {
     pub kind: NodeKind,
-    pub node_version: String,
+    worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
     pub fs_index: Arc<WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
+    pub(crate) native_screen: watch::Sender<bool>,
     pub(crate) desktops: super::desktop::Pairings,
-    shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
+    shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
-    port: AtomicU16,
     revoke: Mutex<CancellationToken>,
+    pub(super) control_revocations: watch::Sender<()>,
+    pub(super) network_revocations: watch::Sender<()>,
     pub(super) agent_revocations: watch::Sender<()>,
-    pub(super) resources: super::resources::Resources,
+    pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
     shutdown: CancellationToken,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct WorkerCaches {
+    pub fs_index: Arc<WorkspaceFileIndex>,
+    pub shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
+    pub resources: Arc<super::resources::Resources>,
 }
 
 pub struct NodeContextOptions {
@@ -79,25 +88,31 @@ pub struct NodeContextOptions {
 
 impl NodeContext {
     pub fn new(options: NodeContextOptions) -> Arc<Self> {
+        Self::with_caches(options, WorkerCaches::default())
+    }
+
+    pub(super) fn with_caches(options: NodeContextOptions, caches: WorkerCaches) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            node_version: crate::config::NODE_VERSION.to_string(),
+            worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
-            fs_index: Arc::new(WorkspaceFileIndex::default()),
+            fs_index: caches.fs_index,
             terminals: Default::default(),
+            native_screen: watch::channel(false).0,
             desktops: Default::default(),
-            shell_env: tokio::sync::OnceCell::new(),
+            shell_env: caches.shell_env,
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
-            port: AtomicU16::new(0),
+            control_revocations: watch::channel(()).0,
+            network_revocations: watch::channel(()).0,
             agent_revocations: watch::channel(()).0,
-            resources: Default::default(),
+            resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
             goaway,
             shutdown,
@@ -134,12 +149,24 @@ impl NodeContext {
         self.state().node_id
     }
 
-    pub fn set_port(&self, port: u16) {
-        self.port.store(port, Ordering::Release);
+    pub fn endpoint_id(&self) -> Option<String> {
+        self.state().endpoint_id
     }
 
-    pub fn port(&self) -> u16 {
-        self.port.load(Ordering::Acquire)
+    pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
+        *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
+    }
+    pub(super) fn worker(&self) -> Option<Arc<super::worker::Worker>> {
+        self.worker
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+    pub fn node_version(&self) -> String {
+        self.worker().map_or_else(
+            || crate::config::NODE_VERSION.into(),
+            |worker| worker.version.clone(),
+        )
     }
 
     pub async fn verify_ticket(&self, ticket: &str) -> Result<TicketClaims, TicketError> {
@@ -157,7 +184,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"
@@ -189,8 +216,12 @@ impl NodeContext {
         self.goaway.send_replace(Some(reason.to_string()));
     }
 
+    pub fn active_sessions(&self) -> usize {
+        self.goaway.receiver_count()
+    }
+
     pub fn has_active_sessions(&self) -> bool {
-        self.goaway.receiver_count() > 0
+        self.active_sessions() > 0
     }
 
     pub fn shutdown(&self) {
@@ -205,5 +236,34 @@ impl NodeContext {
 
     pub fn services(&self) -> Vec<&'static str> {
         crate::node::registry::services()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    #[test]
+    fn with_caches_shares_fs_index_shell_env_and_resources() {
+        let caches = WorkerCaches::default();
+        let make = || {
+            NodeContext::with_caches(
+                NodeContextOptions {
+                    kind: NodeKind::Standalone,
+                    desktop_version: None,
+                    keys: TicketKeys::from_static(HashMap::new()),
+                    directories: Arc::new(DirectoryBrowser::new(PathBuf::from("/"))),
+                    node_id: Some("node-1".to_owned()),
+                },
+                caches.clone(),
+            )
+        };
+        let first = make();
+        let second = make();
+        assert!(Arc::ptr_eq(&first.fs_index, &second.fs_index));
+        assert!(Arc::ptr_eq(&first.shell_env, &second.shell_env));
+        assert!(Arc::ptr_eq(&first.resources, &second.resources));
     }
 }

@@ -5,6 +5,7 @@ thread copies a small projection and prunes expired runs under the same lock.
 Flow handles freeze attribution; reads never initialize a run or resolve an IP.
 """
 
+import re
 import threading
 import time
 from collections import deque
@@ -23,6 +24,8 @@ from usage.quantities import MAX_USAGE_QUANTITY, is_usage_quantity
 from usage.sse import SseUsageScanner
 
 MAX_RUNS = 256
+MAX_CONNECTORS = 32
+MAX_CONNECTOR_LENGTH = 64
 MAX_RESPONSES_PER_RUN = 4096
 MAX_RESPONSES = 32768
 MAX_ID_BYTES = 1024
@@ -48,6 +51,7 @@ type Reason = Literal[
 @dataclass(slots=True)
 class _Run:
     run_id: str
+    connectors: dict[str, None] = field(default_factory=dict)
     responses: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     totals: dict[str, int] = field(default_factory=lambda: dict.fromkeys(MODEL_USAGE_CATEGORIES, 0))
     pending: set[str] = field(default_factory=set)
@@ -125,6 +129,7 @@ class _Flow:
     flow_id: str
     websocket: bool
     partitioned_input: bool
+    pending_response_id: str | None = None
     response_key: tuple[str, str] | None = None
     finished: bool = False
     started: int = 0
@@ -224,6 +229,22 @@ def is_tracking(flow: http.HTTPFlow) -> bool:
     return _state(flow) is not None
 
 
+def observe_connector(run_id: str, connector: str) -> None:
+    """Retain first-use order within the activity panel's wire limits."""
+    if len(connector) > MAX_CONNECTOR_LENGTH or not re.fullmatch(r"[a-z0-9:-]+", connector):
+        return
+    with _lock:
+        run = _runs.get(run_id)
+        if (
+            run
+            and run.diagnostics
+            and connector not in run.connectors
+            and len(run.connectors) < MAX_CONNECTORS
+        ):
+            run.connectors[connector] = None
+            run.revision += 1
+
+
 def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
     """Capture one model request before upstream dispatch, without charging it."""
     if _FLOW_STATE in flow.metadata:
@@ -319,7 +340,10 @@ def observe(
         if not state.websocket and state.response_key is not None and key != state.response_key:
             _mark(run, "ambiguous_response")
             return
-        state.response_key = key
+        # A late snapshot can update its own totals without supplying usage
+        # for the response that is still pending on this socket.
+        if state.pending_response_id is None or state.pending_response_id == candidate:
+            state.response_key = key
         previous = run.responses.get(key)
         if previous is None:
             if len(run.responses) >= MAX_RESPONSES_PER_RUN or _response_count >= MAX_RESPONSES:
@@ -333,7 +357,10 @@ def observe(
             merge_partitioned_model_usage(updated, selected)
         else:
             updated = previous | selected
-        if sum(updated.values()) < sum(previous.values()):
+        # Timing counts output once per response. More input cannot offset
+        # a drop in output, even when the total stays the same or grows.
+        output_decreased = updated.get("tokens.output", 0) < previous.get("tokens.output", 0)
+        if output_decreased or sum(updated.values()) < sum(previous.values()):
             _mark(run, "ambiguous_response")
             return
         totals = {
@@ -351,7 +378,7 @@ def observe(
             run.revision += 1
 
 
-def mark_websocket_pending(flow: http.HTTPFlow) -> None:
+def mark_websocket_pending(flow: http.HTTPFlow, *, response_id: str | None = None) -> None:
     with _lock:
         state = _state(flow)
         if state is None:
@@ -366,13 +393,23 @@ def mark_websocket_pending(flow: http.HTTPFlow) -> None:
                 state.first = state.calls = state.deltas = 0
             run.pending.add(state.flow_id)
             run.revision += 1
+        if response_id is not None and response_id != state.pending_response_id:
+            # Keep the created ID even if prewarm correlation becomes ambiguous.
+            state.pending_response_id = response_id
+            state.response_key = None
 
 
-def terminal_response(flow: http.HTTPFlow) -> None:
+def terminal_response(flow: http.HTTPFlow, *, response_id: str | None = None) -> None:
     """Settle one response without turning absent usage into provider zero."""
     with _lock:
         state = _state(flow)
         if state is None:
+            return
+        if (
+            response_id is not None
+            and state.pending_response_id is not None
+            and response_id != state.pending_response_id
+        ):
             return
         quantities = state.run.responses.get(state.response_key) if state.response_key else None
         if quantities is None:
@@ -400,6 +437,7 @@ def terminal_response(flow: http.HTTPFlow) -> None:
                     run.calibrated_tokens += output
                     run.measured_deltas += state.deltas
         if state.websocket:
+            state.pending_response_id = None
             state.response_key = None
         else:
             state.finished = True
@@ -458,6 +496,7 @@ def snapshot(run_id: str) -> dict[str, object]:
                 if run.diagnostics
                 else {}
             ),
+            **({"connectors": list(run.connectors)} if run.connectors else {}),
             "totals": {
                 "input": run.totals["tokens.input"],
                 "cacheRead": run.totals["tokens.cache_read"],
@@ -473,17 +512,23 @@ _MAX_ITEM_BYTES = 4096
 _KIND = ScalarField("string", max_bytes=80, overflow_policy="discard")
 _FIRST = FIRST_ARRAY_ELEMENT
 _CHAT: Path = ("choices", _FIRST, "delta")
-_PART: Path = ("candidates", _FIRST, "content", "parts", _FIRST)
-_CALLS: tuple[Path, ...] = (
-    (*_CHAT, "tool_calls", _FIRST, "id"),
-    (*_PART, "functionCall"),
-    ("response", *_PART, "functionCall"),
-)
-_CONTENT: tuple[Path, ...] = (
+_CHAT_TOOL: Path = (*_CHAT, "tool_calls", _FIRST)
+_CHAT_TOOL_ID: Path = (*_CHAT_TOOL, "id")
+_CHAT_CONTENT: tuple[Path, ...] = (
     (*_CHAT, "content"),
     (*_CHAT, "reasoning"),
     (*_CHAT, "reasoning_content"),
-    (*_CHAT, "tool_calls"),
+    (*_CHAT_TOOL, "function", "name"),
+    (*_CHAT_TOOL, "function", "arguments"),
+    (*_CHAT_TOOL, "custom", "name"),
+    (*_CHAT_TOOL, "custom", "input"),
+)
+_PART: Path = ("candidates", _FIRST, "content", "parts", _FIRST)
+_GEMINI_CALLS: tuple[Path, ...] = (
+    (*_PART, "functionCall"),
+    ("response", *_PART, "functionCall"),
+)
+_GEMINI_CONTENT: tuple[Path, ...] = (
     (*_PART, "text"),
     ("response", *_PART, "text"),
 )
@@ -528,8 +573,9 @@ class _OutputEvents:
                 ("type",): _KIND,
                 ("item", "type"): _KIND,
                 ("content_block", "type"): _KIND,
+                **dict.fromkeys((*_CHAT_CONTENT, _CHAT_TOOL_ID), ScalarField("nonempty_string")),
             },
-            value_presence_paths=(*_CALLS, *_CONTENT),
+            value_presence_paths=(*_GEMINI_CALLS, *_GEMINI_CONTENT),
             max_work_units=16384,
         )
 
@@ -564,14 +610,16 @@ class _OutputEvents:
                 kind == "response.output_item.added"
                 and result.values.get(("item", "type")) in ("function_call", "custom_tool_call")
             )
-            or any(k in result.value_present for k in _CALLS)
+            or result.values.get(_CHAT_TOOL_ID) is True
+            or any(k in result.value_present for k in _GEMINI_CALLS)
         )
         if (
             tool
             or (
                 isinstance(kind, str) and (kind.endswith(".delta") or kind == "content_block_delta")
             )
-            or any(k in result.value_present for k in _CONTENT)
+            or any(result.values.get(k) for k in _CHAT_CONTENT)
+            or any(k in result.value_present for k in _GEMINI_CONTENT)
         ):
             _output(self.state, self.timestamp, tool)
 

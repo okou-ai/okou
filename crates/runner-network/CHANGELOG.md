@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.14.1](https://github.com/okou-ai/okou/compare/runner-network-v0.14.0...runner-network-v0.14.1) (2026-12-17)
+
+## [0.14.0](https://github.com/okou-ai/okou/compare/runner-network-v0.13.7...runner-network-v0.14.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+## [0.13.7](https://github.com/okou-ai/okou/compare/runner-network-v0.13.6...runner-network-v0.13.7) (2026-12-16)
+
+## [0.13.6](https://github.com/okou-ai/okou/compare/runner-network-v0.13.5...runner-network-v0.13.6) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.13.5](https://github.com/okou-ai/okou/compare/runner-network-v0.13.4...runner-network-v0.13.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+## [0.13.4](https://github.com/okou-ai/okou/compare/runner-network-v0.13.3...runner-network-v0.13.4) (2026-12-16)
+
+## [0.13.3](https://github.com/okou-ai/okou/compare/runner-network-v0.13.2...runner-network-v0.13.3) (2026-12-16)
+
+## [0.13.2](https://github.com/okou-ai/okou/compare/runner-network-v0.13.1...runner-network-v0.13.2) (2026-12-15)
+
+## [0.13.1](https://github.com/okou-ai/okou/compare/runner-network-v0.13.0...runner-network-v0.13.1) (2026-12-15)
+
+## [0.13.0](https://github.com/okou-ai/okou/compare/runner-network-v0.12.8...runner-network-v0.13.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+## [0.12.8](https://github.com/okou-ai/okou/compare/runner-network-v0.12.7...runner-network-v0.12.8) (2026-12-15)
+
+## [0.12.7](https://github.com/okou-ai/okou/compare/runner-network-v0.12.6...runner-network-v0.12.7) (2026-12-15)
+
+## [0.12.6](https://github.com/okou-ai/okou/compare/runner-network-v0.12.5...runner-network-v0.12.6) (2026-12-14)
+
+
+### Bug Fixes
+
+* **runner:** stamp host _time on debug events before axiom batching ([#56255](https://github.com/okou-ai/okou/issues/56255)) ([afd67c3](https://github.com/okou-ai/okou/commit/afd67c3f95bafd5eb01da5530b001ed6b68349d8))
+
+## [0.12.5](https://github.com/okou-ai/okou/compare/runner-network-v0.12.4...runner-network-v0.12.5) (2026-12-14)
+
+## [0.12.4](https://github.com/okou-ai/okou/compare/runner-network-v0.12.3...runner-network-v0.12.4) (2026-12-14)
+
 ## [0.12.3](https://github.com/okou-ai/okou/compare/runner-network-v0.12.2...runner-network-v0.12.3) (2026-12-13)
 
 ## [0.12.2](https://github.com/okou-ai/okou/compare/runner-network-v0.12.1...runner-network-v0.12.2) (2026-12-13)

@@ -76,60 +76,66 @@ function discordBindingAccessResult(
   };
 }
 
-export const requireDiscordBinding$ = command(
+export const fetchDiscordOrgMemberships$ = command(
   async (
     { get },
+    args: { readonly orgId: string; readonly userId: string },
+    signal?: AbortSignal,
+  ) => {
+    signal?.throwIfAborted();
+    const membership = await settle(
+      get(clerk$).organizations.getOrganizationMembershipList({
+        organizationId: args.orgId,
+        userId: [args.userId],
+        limit: 1,
+      }),
+    );
+    signal?.throwIfAborted();
+    if (!membership.ok) {
+      if (isClerkResourceNotFound(membership.error)) {
+        return null;
+      }
+      throw membership.error;
+    }
+    return membership.value.data;
+  },
+);
+
+export const requireDiscordBinding$ = command(
+  async (
+    { get, set },
     args: { orgId: string; userId: string; guildId?: string },
     signal: AbortSignal,
   ): Promise<DiscordBindingAccess> => {
     signal.throwIfAborted();
-    const access = await (async () => {
-      const config = getDiscordAppConfig();
-      if (!config) {
-        return discordBindingAccessResult(args, config, null);
-      }
-      const readPlan = discordUserBindingReadPlan(args);
-      if (!getDiscordAppConfig()) {
-        return discordBindingAccessResult(args, config, null);
-      }
-      const db = get(db$);
-      const rows = await db
-        .select(readPlan.columns)
-        .from(readPlan.from)
-        .innerJoin(readPlan.join, readPlan.joinCondition)
-        .where(readPlan.where);
-      const verified: DiscordVerifiedBinding[] = [];
-      for (const row of rows) {
-        const membership = await settle(
-          get(clerk$).organizations.getOrganizationMembershipList({
-            organizationId: row.orgId,
-            userId: [row.userId],
-            limit: 1,
-          }),
-        );
-        if (!membership.ok) {
-          if (isClerkResourceNotFound(membership.error)) {
-            continue;
-          }
-          throw membership.error;
-        }
-        const binding = discordBindingFromMemberships(
-          row,
-          membership.value.data,
-        );
-        if (binding) {
-          verified.push(binding);
-        }
-      }
-      const [binding] = verified;
-      const scopedBinding =
-        binding?.userId === args.userId && binding.orgId === args.orgId
-          ? binding
-          : null;
-      return discordBindingAccessResult(args, config, scopedBinding);
-    })();
+    const config = getDiscordAppConfig();
+    if (!config) {
+      return discordBindingAccessResult(args, config, null);
+    }
+    const readPlan = discordUserBindingReadPlan(args);
+    const rows = await get(db$)
+      .select(readPlan.columns)
+      .from(readPlan.from)
+      .innerJoin(readPlan.join, readPlan.joinCondition)
+      .where(readPlan.where);
     signal.throwIfAborted();
-    return access;
+    const verified: DiscordVerifiedBinding[] = [];
+    for (const row of rows) {
+      const memberships = await set(fetchDiscordOrgMemberships$, row, signal);
+      if (!memberships) {
+        continue;
+      }
+      const binding = discordBindingFromMemberships(row, memberships);
+      if (binding) {
+        verified.push(binding);
+      }
+    }
+    const [binding] = verified;
+    const scopedBinding =
+      binding?.userId === args.userId && binding.orgId === args.orgId
+        ? binding
+        : null;
+    return discordBindingAccessResult(args, config, scopedBinding);
   },
 );
 
@@ -182,7 +188,6 @@ async function loadDiscordPromptAccess(
     measureApiDispatchTiming(
       timing,
       "api_dispatch_discord_prompt_provider",
-      "nested",
       () => {
         return resolveDiscordProviderConversationAccess(
           {
@@ -200,7 +205,6 @@ async function loadDiscordPromptAccess(
       ? measureApiDispatchTiming(
           timing,
           "api_dispatch_discord_prompt_capability",
-          "nested",
           () => {
             return discordClient.fetchDiscordCurrentApplication(
               binding,
@@ -342,23 +346,16 @@ export const requireDiscordConversationAccess$ = command(
     if (access.kind === "denied") {
       return access;
     }
-    if (args.mode === "write" || access.channel.type === 1) {
-      return {
-        ...current,
-        binding: {
-          ...current.binding,
-          guildId: access.channel.guild_id ?? current.binding.guildId,
-        },
-        channel: access.channel,
-        messageContentEnabled: false,
-      };
-    }
-    const application = await discordClient.fetchDiscordCurrentApplication(
-      current,
-      signal,
-    );
-    if (application.kind !== "ok") {
-      return { kind: "denied", response: discordApiFailure(application) };
+    let messageContentEnabled = false;
+    if (args.mode !== "write" && access.channel.type !== 1) {
+      const application = await discordClient.fetchDiscordCurrentApplication(
+        current,
+        signal,
+      );
+      if (application.kind !== "ok") {
+        return { kind: "denied", response: discordApiFailure(application) };
+      }
+      messageContentEnabled = application.data.messageContentEnabled;
     }
     return {
       ...current,
@@ -367,7 +364,7 @@ export const requireDiscordConversationAccess$ = command(
         guildId: access.channel.guild_id ?? current.binding.guildId,
       },
       channel: access.channel,
-      messageContentEnabled: application.data.messageContentEnabled,
+      messageContentEnabled,
     };
   },
 );

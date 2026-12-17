@@ -1341,11 +1341,7 @@ describe("thin MCP Web adapters", () => {
           {
             runId: runner.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `mcp-recalled-${runner.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${runner.sandboxToken}` },
           [200],

@@ -21,9 +21,7 @@ use guest_contracts::diagnostics::{
     CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
     WorkloadResourceLimitDiagnostic,
 };
-use guest_contracts::home_cache_history::{
-    HOME_CACHE_HISTORY_VERIFY_COMMAND, HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
-};
+use guest_contracts::stdout_framing::{CompletionOwner, MEMORY_PUBLISHED_MARKER};
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_error, log_info, log_warn};
 use std::path::Path;
@@ -32,15 +30,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
-
-fn finalization_failure_reason(error: &AgentError) -> Option<FailureReason> {
-    matches!(
-        error,
-        AgentError::SessionHistoryTooLarge { .. }
-            | AgentError::SessionHistoryEncodedTooLarge { .. }
-    )
-    .then_some(FailureReason::SessionHistoryLimit)
-}
 
 fn main() {
     if let Some(exit_code) = helper_exit_code_from_args() {
@@ -96,16 +85,6 @@ fn helper_exit_code_from_args() -> Option<i32> {
     let _program = args.next()?;
     let command = args.next()?;
     match command.to_str()? {
-        #[cfg(target_os = "linux")]
-        guest_contracts::ephemeral_exec::EPHEMERAL_EXEC_COMMAND => {
-            if args.next().is_some() {
-                return Some(2);
-            }
-            Some(guest_agent::ephemeral_exec::run_from_stdio())
-        }
-        guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_COMMAND => {
-            Some(guest_agent::subscription_usage::run_from_args(args))
-        }
         "recover-disk-space" => {
             let filesystem = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                 Some("home") => guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home,
@@ -132,19 +111,18 @@ fn helper_exit_code_from_args() -> Option<i32> {
                 }
             })
         }
-        HOME_CACHE_HISTORY_VERIFY_COMMAND => {
+        #[cfg(target_os = "linux")]
+        action @ ("stage-home-session" | "install-home-session") => {
             if args.next().is_some() {
-                return Some(HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST);
+                return Some(2);
             }
-            Some(match guest_agent::home_cache_history::verify_from_stdin() {
-                Ok(report) => match serde_json::to_string(&report) {
-                    Ok(json) => {
-                        println!("{json}");
-                        0
-                    }
-                    Err(_) => 1,
-                },
-                Err(_) => HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
+            // Never report a path, a native ID or a parser error from a Session.
+            Some(match guest_agent::session_recovery::run_helper(action) {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
+                Err(_) => 1,
             })
         }
         "prepare-for-reuse" | "prepare-for-cache" => {
@@ -272,7 +250,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // flush with output finalization. The EOF-consuming final flush runs below,
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
-    let (exit_code, memory_published) = execute(
+    let (exit_code, hints) = execute(
         start,
         Some(heartbeat_status_rx),
         &telemetry,
@@ -295,19 +273,26 @@ async fn run(runtime: GuestRuntime) -> i32 {
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Sandbox finished successfully");
-        if memory_published {
-            // The executor reads this from the existing terminal stdout stream.
-            // A failed hint must leave the successful Run result intact.
-            use std::io::Write as _;
-            let mut stdout = std::io::stdout().lock();
-            let _ = stdout
-                .write_all(guest_contracts::stdout_framing::MEMORY_PUBLISHED_MARKER.as_bytes());
-        }
     } else {
         log_info!(LOG_TAG, "✗ Sandbox failed (exit code {exit_code})");
     }
 
+    // No result data or credentials belong in the host stream log.
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    if hints.memory_published {
+        let _ = stdout.write_all(MEMORY_PUBLISHED_MARKER.as_bytes());
+    }
+    if let Some(owner) = hints.owner {
+        let _ = stdout.write_all(owner.marker());
+    }
     exit_code
+}
+
+#[derive(Default)]
+struct TerminalHints {
+    memory_published: bool,
+    owner: Option<CompletionOwner>,
 }
 
 struct ExecutionControls {
@@ -334,7 +319,7 @@ async fn execute(
     telemetry: &Telemetry,
     controls: ExecutionControls,
     runtime: &GuestRuntime,
-) -> (i32, bool) {
+) -> (i32, TerminalHints) {
     let ExecutionControls {
         active_input,
         cli_cancellation,
@@ -365,7 +350,7 @@ async fn execute(
             ),
         );
         record_sandbox_op("working_dir_setup", wd_start.elapsed(), false, Some(&msg));
-        return (1, false);
+        return (1, TerminalHints::default());
     }
     record_sandbox_op("working_dir_setup", wd_start.elapsed(), true, None);
 
@@ -393,7 +378,7 @@ async fn execute(
                 FailureClass::CliExecutionError,
             ),
         );
-        return (1, false);
+        return (1, TerminalHints::default());
     }
 
     // Memory is mounted directly through manifest.artifacts[] at the
@@ -425,6 +410,17 @@ async fn execute(
         start,
     )
     .await;
+    #[cfg(target_os = "linux")]
+    if let Some(source) = session_metadata.captured().and_then(|facts| facts.source())
+        && guest_agent::session_recovery::remember(
+            &config.run_id,
+            runtime_paths.runtime_dir(),
+            source,
+        )
+        .is_err()
+    {
+        log_warn!(LOG_TAG, "Session recovery observation unavailable");
+    }
     if let Some(codex_startup) = codex_startup.as_ref() {
         codex_startup.record_failure();
     }
@@ -668,14 +664,11 @@ fn record_persistence_failure(
     if failure.wrote_failure_diagnostic {
         return;
     }
-    let mut diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
+    let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
         config,
         FailureClass::FinalizationFailed,
     )
     .with_cli_exit_code(failure.cli_exit_code);
-    if let Some(reason) = finalization_failure_reason(failure.error) {
-        diagnostic = diagnostic.with_failure_reason(reason);
-    }
     let diagnostic = diagnostic.with_session_history_status(
         failure_diagnostics::diagnostic_session_history_status_for_config(config, session_metadata),
     );
@@ -695,12 +688,12 @@ struct CompletionState<'a> {
 
 async fn complete_execution(
     cli_exit_code: i32,
-    mut exit_code: i32,
+    exit_code: i32,
     cli_elapsed: Duration,
     mut state: CompletionState<'_>,
     telemetry: &Telemetry,
     runtime: &GuestRuntime,
-) -> (i32, bool) {
+) -> (i32, TerminalHints) {
     let config = &runtime.config;
     let runtime_paths = &runtime.paths;
     let http = &runtime.http;
@@ -734,161 +727,94 @@ async fn complete_execution(
         .as_ref()
         .and_then(|diagnostic| diagnostic.cli_termination.as_ref())
         .is_some_and(|termination| termination.reason == CliTerminationReason::UserCancellation);
-    let mut guest_completion_reported = false;
-    let mut memory_published = false;
-
-    // Finalization on success (skip when no API — local/test mode). The
-    // pre-finalization flush runs in `tokio::join!` with the snapshot work so
-    // its ~1s upload overlaps the ~4s finalization. The EOF-consuming final
-    // pass runs from the top-level shutdown path after telemetry producers
-    // stop, so it can safely catch finalization and `/complete` logs.
     let agent_type = config.framework.agent_type();
-    if should_finalize_success(exit_code) && http.has_api() {
+    let success = should_finalize_success(exit_code);
+    if success {
         log_info!(LOG_TAG, "{agent_type} completed successfully");
-
-        log_info!(LOG_TAG, "▷ Finalization");
-        let finalization_start = Instant::now();
-        let finalization = async {
-            let session_metadata = state.session_metadata.ok_or_else(|| {
-                AgentError::Finalization("No valid CLI session ID was captured".to_string())
-            })?;
-            finalization::prepare_finalization_for_runtime(runtime, session_metadata).await
-        };
-        let (finalization_result, _) =
-            tokio::join!(finalization, telemetry.flush(UploadMode::Live),);
-        match finalization_result {
-            Ok(finalization) => {
-                let published = finalization.memory_published();
-                // Persist the prepared finalization and terminal state together
-                // before returning to the top-level final telemetry pass. See
-                // the `complete` module docs for the runner's idempotent fallback
-                // and provider-specific finalization ordering.
-                log_info!(LOG_TAG, "▷ Cleanup");
-                let result = complete::report_finalization_for_run(
-                    runtime,
-                    0,
-                    None,
-                    false,
-                    state.last_event_sequence,
-                    finalization,
-                )
-                .await;
-                match result {
-                    Ok(()) => {
-                        guest_completion_reported = true;
-                        memory_published = published;
-                        log_info!(
-                            LOG_TAG,
-                            "✓ Finalization complete ({}s)",
-                            finalization_start.elapsed().as_secs()
-                        );
-                    }
-                    Err(e) => {
-                        record_persistence_failure(
-                            PersistenceFailure {
-                                label: "Finalization",
-                                error: &e,
-                                elapsed: finalization_start.elapsed(),
-                                cli_exit_code,
-                                wrote_failure_diagnostic,
-                            },
-                            runtime,
-                            state.session_metadata,
-                        );
-                        exit_code = 1;
-                    }
-                }
-            }
-            Err(e) => {
-                record_persistence_failure(
-                    PersistenceFailure {
-                        label: "Finalization",
-                        error: &e,
-                        elapsed: finalization_start.elapsed(),
-                        cli_exit_code,
-                        wrote_failure_diagnostic,
-                    },
-                    runtime,
-                    state.session_metadata,
-                );
-                exit_code = 1;
-
-                // Failure path: don't call /complete from guest. The runner's
-                // provider.complete() fallback posts exitCode=1, triggering
-                // the route's "missing completion outputs → failed" branch.
-                log_info!(LOG_TAG, "▷ Cleanup");
-            }
-        }
-    } else {
-        if exit_code == 0 {
-            log_info!(LOG_TAG, "{agent_type} completed successfully");
-        } else if cli_exit_code != 0 {
-            log_info!(
-                LOG_TAG,
-                "{agent_type} failed with exit code {cli_exit_code}"
-            );
-        }
-
-        if http.has_api() {
-            if let Some(session_metadata) = state.session_metadata {
-                log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
-                match finalization::prepare_recovery_finalization_for_runtime(
-                    runtime,
-                    session_metadata,
-                )
-                .await
-                {
-                    Ok(finalization) => {
-                        match complete::report_finalization_for_run(
-                            runtime,
-                            exit_code,
-                            state
-                                .failure_diagnostic
-                                .as_ref()
-                                .and_then(|diagnostic| diagnostic.failure_reason),
-                            user_cancelled,
-                            state.last_event_sequence,
-                            finalization,
-                        )
-                        .await
-                        {
-                            Ok(()) => {
-                                guest_completion_reported = true;
-                                log_info!(LOG_TAG, "Recovery finalization created");
-                            }
-                            Err(e) => {
-                                log_warn!(LOG_TAG, "Recovery finalization skipped: {e}");
-                            }
-                        }
-                    }
-                    Err(e) => log_warn!(LOG_TAG, "Recovery finalization skipped: {e}"),
-                }
-            } else {
-                log_warn!(
-                    LOG_TAG,
-                    "Recovery finalization skipped because no valid CLI session ID was captured"
-                );
-            }
-        }
-
+    } else if cli_exit_code != 0 {
+        log_info!(
+            LOG_TAG,
+            "{agent_type} failed with exit code {cli_exit_code}"
+        );
+    }
+    if !http.has_api() {
         log_info!(LOG_TAG, "▷ Cleanup");
+        return (exit_code, TerminalHints::default());
     }
 
-    if user_cancelled && !guest_completion_reported {
-        complete::report_user_cancellation_for_run(
-            http,
-            &config.run_id,
-            &config.sandbox_id,
-            state.last_event_sequence,
-            config
-                .user_env
-                .get("OKOU_LIVE_AGENT_CONTEXT")
-                .is_some_and(|v| v == "1"),
-        )
-        .await;
-    }
+    let finalization_start = Instant::now();
+    let prepared = if success {
+        // Overlap the live telemetry upload with output preparation. The
+        // shutdown flush still collects finalization and completion logs.
+        log_info!(LOG_TAG, "▷ Finalization");
+        let finalization = finalization::prepare_finalization_for_runtime(runtime);
+        tokio::join!(finalization, telemetry.flush(UploadMode::Live)).0
+    } else {
+        log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
+        finalization::prepare_recovery_finalization_for_runtime(runtime).await
+    };
 
-    (exit_code, memory_published)
+    log_info!(LOG_TAG, "▷ Cleanup");
+    let published = success && prepared.as_ref().is_ok_and(|f| f.memory_published());
+    let defer_for_host_classification = should_defer_completion_for_host_classification(
+        config,
+        exit_code,
+        user_cancelled,
+        state.failure_diagnostic.as_ref(),
+        failure_message,
+    );
+    let (owner, result) = complete::finish_run(
+        runtime,
+        complete::RunCompletion {
+            exit_code,
+            failure_reason: state
+                .failure_diagnostic
+                .as_ref()
+                .and_then(|d| d.failure_reason),
+            cancelled: user_cancelled,
+            last_event_sequence: state.last_event_sequence,
+            defer_for_host_classification,
+        },
+        prepared,
+    )
+    .await;
+    let hints = TerminalHints {
+        owner,
+        memory_published: published && result.is_ok(),
+    };
+
+    match result {
+        Ok(()) => {
+            if success {
+                log_info!(
+                    LOG_TAG,
+                    "✓ Finalization complete ({}s)",
+                    finalization_start.elapsed().as_secs()
+                );
+            } else {
+                log_info!(LOG_TAG, "Recovery finalization created");
+            }
+            (exit_code, hints)
+        }
+        Err(error) if success => {
+            record_persistence_failure(
+                PersistenceFailure {
+                    label: "Finalization",
+                    error: &error,
+                    elapsed: finalization_start.elapsed(),
+                    cli_exit_code,
+                    wrote_failure_diagnostic,
+                },
+                runtime,
+                state.session_metadata,
+            );
+            (1, hints)
+        }
+        Err(error) => {
+            log_warn!(LOG_TAG, "Recovery finalization skipped: {error}");
+            (exit_code, hints)
+        }
+    }
 }
 
 async fn stop_background_and_flush_final_telemetry(
@@ -942,6 +868,24 @@ async fn stop_heartbeat(handle: tokio::task::JoinHandle<()>) {
 
 fn should_finalize_success(exit_code: i32) -> bool {
     exit_code == 0
+}
+
+fn should_defer_completion_for_host_classification(
+    config: &env::GuestConfig,
+    exit_code: i32,
+    user_cancelled: bool,
+    failure_diagnostic: Option<&FailureDiagnostic>,
+    failure_message: Option<&str>,
+) -> bool {
+    exit_code != 0
+        && !user_cancelled
+        && !config.api_url.is_empty()
+        && !config.api_token.is_empty()
+        && failure_diagnostic.is_some_and(|diagnostic| {
+            diagnostic.eligible_for_provider_network_auth_classification(
+                failure_message.unwrap_or_default(),
+            )
+        })
 }
 
 fn setup_working_dir(path: impl AsRef<Path>) -> std::io::Result<()> {

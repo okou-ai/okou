@@ -124,6 +124,7 @@ readonly AGENT_RUN_HEARTBEAT_DROP_PATH=turbo/packages/db/src/migrations/1259_dro
 readonly PERSONAL_SUBSCRIPTION_ACCOUNT_ONLY_PATH=turbo/packages/db/src/migrations/1260_personal_subscription_account_only.sql
 readonly CHAT_THREAD_SNAPSHOT_JSONB_DROP_PATH=turbo/packages/db/src/migrations/1261_drop_chat_thread_snapshot_jsonb.sql
 readonly STRIPE_PORTAL_PURPOSE_ONLY_PATH=.github/rollback-floors/stripe-portal-purpose-only
+readonly STRIPE_ONLY_REWARDS_PATH=.github/rollback-floors/stripe-only-external-rewards
 readonly CHAT_EVENT_SCHEMA_HEADER_RETIRED_PATH=.github/rollback-floors/chat-event-schema-header-retired
 readonly CHAT_EVENT_V8_PATH=.github/rollback-floors/chat-event-v8
 # #41860 always reads Agent instructions from the DB, without the retired
@@ -186,6 +187,7 @@ readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
 readonly CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-legacy-columns-independent-api
+readonly CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH=.github/rollback-floors/chat-thread-framework-session-retired-api
 readonly BILLING_LEDGER_AGENT_RUNS_INDEPENDENT_API_PATH=.github/rollback-floors/billing-ledger-agent-runs-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
@@ -195,6 +197,7 @@ readonly DATA_ROUTER_RESPONSE_ID_PATH=.github/rollback-floors/data-router-respon
 readonly DESKTOP_MANIFEST_R2_READER_PATH=.github/rollback-floors/desktop-manifest-r2-reader
 readonly DATA_ROUTER_STATELESS_MCP_API_PATH=.github/rollback-floors/data-router-stateless-mcp-api
 readonly HOME_CACHE_CAPACITY_READER_PATH=.github/rollback-floors/home-cache-capacity-reader
+readonly HOME_CACHE_SLIM_METADATA_READER_PATH=.github/rollback-floors/home-cache-slim-metadata-reader
 readonly WORKFLOW_ATTACHMENTS_DIRECT_PATH=.github/rollback-floors/workflow-attachments-direct
 readonly WORKFLOW_PUBLICATION_BRIDGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql
 readonly STORAGE_DEBUG_CONTRACTS_PATH=.github/rollback-floors/storage-debug-contracts
@@ -227,6 +230,7 @@ readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
+readonly WORKFLOW_TASK_FACT_READER_PATH=.github/rollback-floors/workflow-task-fact-reader-api
 
 fail() {
   echo "::error::$*" >&2
@@ -371,6 +375,17 @@ wechat_workflows_only_commit=$(git log --reverse --first-parent --diff-filter=A 
   origin/main -- "$WECHAT_WORKFLOWS_ONLY_PATH" | sed -n '1p')
 if [[ ! "$wechat_workflows_only_commit" =~ ^[0-9a-f]{40}$ ]]; then
   fail "Cannot resolve the merged WeChat Workflows-only receiver on main."
+fi
+
+# Luna jobs retain their mainline model; older APIs always charge GPT-4.1.
+# Resolve the preparation marker on main so squash merges preserve the floor.
+openai_image_accounting_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- .github/rollback-floors/openai-image-mainline-accounting-api | sed -n '1p')
+if [[ ! "$openai_image_accounting_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged OpenAI image accounting preparation on main."
+fi
+if ! git merge-base --is-ancestor "$openai_image_accounting_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates model-aware OpenAI image accounting: ${openai_image_accounting_commit}."
 fi
 
 # New-only Workflow edits leave legacy Storage packages stale. Resolve the
@@ -599,6 +614,16 @@ if [[ ! "$stripe_portal_purpose_only_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$stripe_portal_purpose_only_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Stripe Portal purpose-only cutover: ${stripe_portal_purpose_only_commit}."
+fi
+
+# Earlier API artifacts reopen retired reward callbacks and invoice parsing.
+stripe_only_rewards_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$STRIPE_ONLY_REWARDS_PATH" | sed -n '1p')
+if [[ ! "$stripe_only_rewards_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Stripe-only external reward cutover on main."
+fi
+if ! git merge-base --is-ancestor "$stripe_only_rewards_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Stripe-only external reward cutover: ${stripe_only_rewards_commit}."
 fi
 
 # Header-free Chat Event clients stop sending X-Chat-Event-Schema-Version.
@@ -1215,6 +1240,24 @@ if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" "$TARGET_C
   fail "Rollback target predates the chat-thread legacy columns retirement: ${chat_thread_legacy_columns_floor}."
 fi
 
+# #57068 drops chat_threads.{framework, framework_session_id,
+# framework_session_run_id}, sends storage-only Guest completions and stops
+# rewriting framework Memory paths in Runner. #57102 accepts that completion,
+# writes the shared Memory path and names none of those columns. Its Runner
+# version also postdates #56988, which no longer needs the fallback envelope.
+if ! chat_thread_framework_session_floor=$(git show "origin/main:${CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH}"); then
+  fail "Cannot read the chat-thread framework session rollback floor from main."
+fi
+if [[ ! "$chat_thread_framework_session_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid chat-thread framework session rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" origin/main; then
+  fail "Chat-thread framework session rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the chat-thread framework session retirement: ${chat_thread_framework_session_floor}."
+fi
+
 # #55487 stopped all SQL reads and writes of billing_run_attribution,
 # usage_event.{billing_run_id, billing_anchor_at, billing_context}, and
 # usage_event_hourly_rollup.{run_id, billing_run_id, billing_anchor_at,
@@ -1438,6 +1481,20 @@ if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" "$TA
   fail "Rollback target predates anchor-free template diagnostics readers: ${template_guidance_bundle_writer_commit}."
 fi
 
+# Native Workflow writers no longer leave background-job anchors for old APIs.
+# Resolve the preparation on main, independently of the artifact being restored.
+workflow_task_fact_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$WORKFLOW_TASK_FACT_READER_PATH" | sed -n '1p')
+if [[ ! "$workflow_task_fact_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Workflow task-fact reader on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" origin/main; then
+  fail "Workflow task-fact reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Workflow task-fact reader: ${workflow_task_fact_reader_commit}."
+fi
+
 # Reference-only claims require the corrected archive reader. Keep the API
 # producer floor independent of the selected Runner reader artifact.
 content_bundle_archive_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
@@ -1459,6 +1516,19 @@ if [[ ! "$decoded_storage_capacity_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" origin/main; then
   fail "Decoded storage capacity reader rollback floor is not on main."
+fi
+
+# Slim 8-field Home cache metadata.json files survive Runner rollback on host
+# disk. Pre-#57162 Runners reject them under strict 18-field decoding; read
+# main's floor before provider access, then check the resolved Runner tag below.
+if ! home_cache_slim_metadata_reader_commit=$(git show "origin/main:${HOME_CACHE_SLIM_METADATA_READER_PATH}"); then
+  fail "Cannot read the home cache slim metadata reader rollback floor from main."
+fi
+if [[ ! "$home_cache_slim_metadata_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid home cache slim metadata reader rollback floor."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" origin/main; then
+  fail "Home cache slim metadata reader rollback floor is not on main."
 fi
 
 # Router generates billing request IDs after removing its legacy header input.
@@ -1861,6 +1931,37 @@ if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" "$TARGET_COMMIT"
   fail "Rollback API target predates the artifact URL scanner fix: ${artifact_url_scanner_floor}."
 fi
 
+# Migration 1788 drops the six people-search campaign tables created by #57298.
+# PR #57310 (shipped in #57349) read and wrote those tables, and #57367 removed
+# all campaign API/CLI callers and the peopleCampaign feature switch. Pin the
+# floor to #57367 so rollback cannot select an API that still queries them.
+if ! campaign_tables_dropped_floor=$(git show origin/main:.github/rollback-floors/campaign-tables-dropped-api); then
+  fail "Cannot read the campaign tables dropped rollback floor from main."
+fi
+if [[ ! "$campaign_tables_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid campaign tables dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$campaign_tables_dropped_floor" origin/main; then
+  fail "Campaign tables dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$campaign_tables_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the campaign table retirement: ${campaign_tables_dropped_floor}."
+fi
+
+# API 3.70.1 removed the last readers and writers of both Phone Use tables.
+if ! phone_use_independent_floor=$(git show origin/main:.github/rollback-floors/phone-use-independent-api); then
+  fail "Cannot read the Phone Use API rollback floor from main."
+fi
+if [[ ! "$phone_use_independent_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Phone Use API rollback floor."
+fi
+if ! git merge-base --is-ancestor "$phone_use_independent_floor" origin/main; then
+  fail "Phone Use API rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
@@ -2017,6 +2118,9 @@ fi
 
 if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates the decoded storage capacity reader: ${decoded_storage_capacity_reader_commit}."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates the home cache slim metadata reader: ${home_cache_slim_metadata_reader_commit}."
 fi
 if ! git merge-base --is-ancestor "$workflow_attachments_direct_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates verified Workflow attachment delivery: ${workflow_attachments_direct_commit}."

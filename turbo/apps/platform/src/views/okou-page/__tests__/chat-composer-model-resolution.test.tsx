@@ -56,7 +56,6 @@ test("chat-composer-model-resolution-003 an unavailable saved model is repaired 
   await expect(repair.promise).resolves.toMatchObject({ modelSelection: null });
   const send = await sent.promise;
   expect(send).not.toHaveProperty("model", expect.any(String));
-  expect(send).not.toHaveProperty("modelSelection.selectedModel");
 });
 test.each([
   ["004", null],
@@ -102,5 +101,4 @@ test("chat-composer-model-resolution-007 sending in the existing Opus conversati
   const body = await sent.promise;
   expect(body).toHaveProperty("threadId", RUN_THREAD_ID);
   expect(body).not.toHaveProperty("model", expect.any(String));
-  expect(body).not.toHaveProperty("modelSelection.selectedModel");
 });

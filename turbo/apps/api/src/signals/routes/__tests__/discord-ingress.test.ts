@@ -951,7 +951,7 @@ describe("canonical Discord ingress runs", () => {
       expect(execution.prompt).toContain("relay retry task");
       expect(projection).not.toContain(actor.connectionId);
       expect(projection).not.toContain("MESSAGE_CONTENT");
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.prompt).toContain(
         "Discord MESSAGE_CONTENT is unavailable",
       );
     },
@@ -1479,11 +1479,7 @@ describe("internal Discord run callbacks", () => {
           return event.sequenceNumber;
         }),
       ),
-      completion: {
-        cliAgentType: "claude-code" as const,
-        cliAgentSessionId: `bdd-cli-${args.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only" as const,
-      },
+      completion: {},
     };
     await webhooks.requestAgentComplete(body, headers, [200]);
     await flushWaitUntilForTest();

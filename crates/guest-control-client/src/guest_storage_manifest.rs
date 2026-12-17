@@ -5,13 +5,18 @@ use sandbox::{
     StorageManifestGuestTiming, StorageManifestPayload, StorageManifestPipelineContinuation,
     StorageManifestPipelineGate, StorageManifestRequestTiming, StorageManifestResources,
 };
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use guest_control_proto::{
     ExecTermination, MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT, RawMessage,
-    decode_guest_storage_manifest_result, encode_guest_storage_manifest_next_request_frame_into,
+    decode_guest_storage_manifest_result,
+    encode_guest_storage_manifest_concurrent_request_frame_into,
+    encode_guest_storage_manifest_concurrent_request_frame_parts,
+    encode_guest_storage_manifest_next_request_frame_into,
     encode_guest_storage_manifest_next_request_frame_parts,
     encode_guest_storage_manifest_request_frame_into,
     encode_guest_storage_manifest_request_frame_parts,
@@ -45,8 +50,20 @@ pub struct GuestStorageManifestPipelineRequest<'a> {
     pub runtime_dir: &'a str,
     /// Guest-side helper timeout in milliseconds.
     pub process_timeout_ms: u32,
-    /// Host end-to-end budget covering frame write and terminal response wait.
+    /// Host timeout, separate from the Guest helper's [`Self::process_timeout_ms`].
+    /// A primary request (`0x18`) shares one budget across the frame write and
+    /// the wait for the terminal response.
+    ///
+    /// For a prefetched successor, this timeout bounds the frame write. After
+    /// the predecessor succeeds, the host promotes a serial (`0x2A`) or
+    /// still-pending concurrent (`0x2B`) successor. At promotion the host
+    /// starts a fresh response wait with the full budget, so the response
+    /// can arrive more than `request_timeout` after the write began.
     pub request_timeout: Duration,
+    /// Transmit this batch via `0x2B` so Guest may execute it concurrently with
+    /// its immediate predecessor after verifying mount disjointness. Ignored at
+    /// index 0 or when the predecessor has already completed.
+    pub allow_concurrent_with_predecessor: bool,
 }
 
 /// Terminal outcome and host-measured duration for one pipelined batch.
@@ -231,13 +248,14 @@ impl GuestControlClient {
             runtime_dir,
             process_timeout_ms,
             request_timeout,
+            allow_concurrent_with_predecessor: false,
         };
         let response = normal_request_on_shared_with_timing_frame_builder(
             &self.shared,
             TERMINAL_MSG_TYPES,
             request_timeout,
             FrameWriteObserver::noop(),
-            |seq| build_storage_manifest_frame(seq, None, &request),
+            |seq| build_storage_manifest_frame(seq, FollowupMode::Primary, &request),
             timing.as_deref_mut().map(|timing| &mut timing.host),
         )
         .await?;
@@ -250,20 +268,37 @@ impl GuestControlClient {
         result
     }
 
-    /// Apply a sequence of bounded storage manifests in order using bounded
-    /// 1-deep pipelining (`0x18` for the first batch, `0x2A` for each successor).
+    /// Apply bounded storage manifests using 1-deep pipelining.
+    ///
+    /// The first batch uses `0x18`. A serial successor (`0x2A`) runs only after
+    /// its predecessor succeeds in Guest. With `allow_concurrent_with_predecessor`
+    /// (`0x2B`), Guest may run an eligible successor concurrently after verifying
+    /// that the batches have disjoint mounts, or fall back to serial execution.
+    ///
+    /// Returns outcomes in request order through the first failed batch,
+    /// regardless of reply order. An omitted concurrent successor may already
+    /// have run. The pipeline does not roll back its effects.
     ///
     /// At most two batches are in flight at any time (`active = i`,
-    /// `prefetched = i + 1`). Each returned outcome anchors `duration` right
+    /// `followup = i + 1`). Each returned outcome anchors `duration` right
     /// before that batch's request write through result decode so
     /// `duration >= guest_duration_ms`.
     ///
     /// Stops at the first transport/protocol error or non-zero helper exit.
-    /// If a predecessor receives a terminal failure reply while its successor
-    /// was already sent, the successor's terminal reply is drained so the
-    /// normal-operation tracker returns to `Idle` and the connection remains
-    /// parkable. If writing a successor fails, the already-transmitted
-    /// predecessor is still awaited before returning.
+    /// If writing a successor fails, the already-transmitted predecessor is
+    /// still awaited before returning.
+    ///
+    /// If the predecessor's reply reports failure while a sent successor is
+    /// still pending, the pipeline tries to drain the successor's terminal
+    /// reply. It waits up to the successor's `request_timeout`, capped at five
+    /// seconds for a serial successor. A concurrent successor gets the full
+    /// timeout because its helper may already be running.
+    ///
+    /// A terminal reply lets the tracker return to `Idle` if no other operations
+    /// remain. Abandoning the sent successor without that reply can leave the
+    /// connection `NotParkable`. Either way, the outcomes end with the
+    /// predecessor's failure. Before parking, use
+    /// [`Self::try_fence_normal_operations`] to check readiness.
     pub async fn guest_storage_manifest_pipeline(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
@@ -274,17 +309,24 @@ impl GuestControlClient {
             .outcomes
     }
 
-    /// Apply a sequence of bounded storage manifests with an optional
-    /// readiness gate before transmitting `gate.batch_index`.
+    /// Apply storage manifests with an optional gate. No batch at or beyond
+    /// `gate.batch_index` is transmitted until `gate.ready` resolves to `true`.
+    ///
+    /// Once admitted, the suffix follows the same execution and reporting
+    /// rules as [`Self::guest_storage_manifest_pipeline`].
     ///
     /// When `gate.ready` resolves to `true` while batch `gate.batch_index - 1`
     /// is still in flight, batch `gate.batch_index` is transmitted immediately
-    /// over `0x2A` (`after_seq = predecessor.seq`). If `gate.ready` resolves to
-    /// `false` or drops while the predecessor is in flight, the predecessor is
-    /// still awaited to completion and no gated batch is transmitted. If the
+    /// over `0x2A` or `0x2B` (`after_seq = predecessor.seq`) depending on
+    /// `allow_concurrent_with_predecessor`. If `gate.ready` resolves to `false`
+    /// or drops while the predecessor is in flight, the predecessor is still
+    /// awaited to completion and no gated batch is transmitted. If the
     /// predecessor finishes before `gate.ready`, a failed predecessor returns
     /// immediately while a succeeded predecessor awaits `gate.ready` and starts
     /// batch `gate.batch_index` with a fresh `0x18` frame on `Ok(true)`.
+    ///
+    /// See [`Self::guest_storage_manifest_pipeline`] for drain limits and
+    /// parking rules when a predecessor fails after its successor was sent.
     pub async fn guest_storage_manifest_pipeline_with_gate(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
@@ -320,25 +362,29 @@ impl GuestControlClient {
         };
 
         let mut outcomes = Vec::with_capacity(requests.len());
-        let first =
-            match send_pipeline_batch(&self.shared, 0, first_request, None, timings.first_mut())
-                .await
-            {
-                Ok(inflight) => inflight,
-                Err((error, duration)) => {
-                    outcomes.push(GuestStorageManifestPipelineOutcome {
-                        result: Err(error),
-                        duration,
-                    });
-                    return GuestStorageManifestGatedPipelineResult {
-                        outcomes,
-                        continuation: StorageManifestPipelineContinuation::Completed,
-                    };
-                }
-            };
+        let first = match send_pipeline_batch(
+            &self.shared,
+            0,
+            first_request,
+            FollowupMode::Primary,
+            timings.first_mut(),
+        )
+        .await
+        {
+            Ok(inflight) => inflight,
+            Err((error, duration)) => {
+                outcomes.push(GuestStorageManifestPipelineOutcome {
+                    result: Err(error),
+                    duration,
+                });
+                return GuestStorageManifestGatedPipelineResult {
+                    outcomes,
+                    continuation: StorageManifestPipelineContinuation::Completed,
+                };
+            }
+        };
 
         let mut active = Some(first);
-        let mut prefetched: Option<InFlightStorageBatch> = None;
         let mut continuation = StorageManifestPipelineContinuation::Completed;
 
         while let Some(current) = active.take() {
@@ -348,12 +394,12 @@ impl GuestControlClient {
             };
             let next_idx = current_idx + 1;
 
+            let mut prefetched: Option<InFlightStorageBatch> = None;
             let mut prefetch_write_error: Option<(io::Error, Duration)> = None;
             let mut gate_stop: Option<StorageManifestPipelineContinuation> = None;
 
-            let (outcome, received_wire_reply) = if prefetched.is_none()
-                && let Some(mut active_gate) =
-                    gate.take_if(|active_gate| active_gate.batch_index == next_idx)
+            let (outcome, received_wire_reply) = if let Some(mut active_gate) =
+                gate.take_if(|active_gate| active_gate.batch_index == next_idx)
             {
                 let Some(next_req) = requests.get(next_idx) else {
                     break;
@@ -403,7 +449,7 @@ impl GuestControlClient {
                                     &self.shared,
                                     next_idx,
                                     next_req,
-                                    None,
+                                    FollowupMode::Primary,
                                     timings.get_mut(next_idx),
                                 )
                                 .await
@@ -430,17 +476,24 @@ impl GuestControlClient {
                         continue;
                     }
                     GateRace::GateResolved(gate_result) => {
+                        let mut concurrent: Option<InFlightStorageBatch> = None;
                         match gate_result {
                             Ok(true) => {
+                                let mode = followup_mode(current_seq, next_req);
                                 match send_pipeline_batch(
                                     &self.shared,
                                     next_idx,
                                     next_req,
-                                    Some(current_seq),
+                                    mode,
                                     timings.get_mut(next_idx),
                                 )
                                 .await
                                 {
+                                    Ok(next_inflight)
+                                        if next_req.allow_concurrent_with_predecessor =>
+                                    {
+                                        concurrent = Some(next_inflight);
+                                    }
                                     Ok(next_inflight) => prefetched = Some(next_inflight),
                                     Err(error) => prefetch_write_error = Some(error),
                                 }
@@ -450,6 +503,42 @@ impl GuestControlClient {
                             }
                             Err(_) => {
                                 gate_stop = Some(StorageManifestPipelineContinuation::Lost);
+                            }
+                        }
+
+                        if let Some(concurrent) = concurrent {
+                            let pair_ctx = ActivePairContext {
+                                index: current_idx,
+                                run_id: current_req.run_id,
+                                write_started: current_write_started,
+                                response_wait_started: current_response_wait_started,
+                                _pending_guard,
+                            };
+                            let next_state = settle_concurrent_pair(
+                                pair_ctx,
+                                current_response,
+                                concurrent,
+                                next_req.run_id,
+                                timings,
+                                &mut outcomes,
+                            )
+                            .await;
+                            match advance_after_concurrent_pair(
+                                &self.shared,
+                                next_state,
+                                requests,
+                                &mut gate,
+                                timings,
+                                &mut outcomes,
+                                &mut continuation,
+                            )
+                            .await
+                            {
+                                Some(next_active) => {
+                                    active = Some(next_active);
+                                    continue;
+                                }
+                                None => break,
                             }
                         }
 
@@ -466,20 +555,72 @@ impl GuestControlClient {
                     }
                 }
             } else {
-                if prefetched.is_none()
-                    && let Some(next_req) = requests.get(next_idx)
-                {
+                let mut concurrent: Option<InFlightStorageBatch> = None;
+                if let Some(next_req) = requests.get(next_idx) {
+                    let mode = followup_mode(current.seq, next_req);
                     match send_pipeline_batch(
                         &self.shared,
                         next_idx,
                         next_req,
-                        Some(current.seq),
+                        mode,
                         timings.get_mut(next_idx),
                     )
                     .await
                     {
+                        Ok(next_inflight) if next_req.allow_concurrent_with_predecessor => {
+                            concurrent = Some(next_inflight);
+                        }
                         Ok(next_inflight) => prefetched = Some(next_inflight),
                         Err(error) => prefetch_write_error = Some(error),
+                    }
+                }
+                if let Some(concurrent) = concurrent
+                    && let Some(next_req) = requests.get(next_idx)
+                {
+                    let InFlightStorageBatch {
+                        index: _,
+                        seq: _,
+                        request_timeout: _,
+                        budget: current_budget,
+                        rx: current_rx,
+                        _pending_guard,
+                        write_started: current_write_started,
+                        response_wait_started: current_response_wait_started,
+                    } = current;
+                    let current_response = await_pending_response(current_rx, &current_budget);
+                    tokio::pin!(current_response);
+                    let pair_ctx = ActivePairContext {
+                        index: current_idx,
+                        run_id: current_req.run_id,
+                        write_started: current_write_started,
+                        response_wait_started: current_response_wait_started,
+                        _pending_guard,
+                    };
+                    let next_state = settle_concurrent_pair(
+                        pair_ctx,
+                        current_response,
+                        concurrent,
+                        next_req.run_id,
+                        timings,
+                        &mut outcomes,
+                    )
+                    .await;
+                    match advance_after_concurrent_pair(
+                        &self.shared,
+                        next_state,
+                        requests,
+                        &mut gate,
+                        timings,
+                        &mut outcomes,
+                        &mut continuation,
+                    )
+                    .await
+                    {
+                        Some(next_active) => {
+                            active = Some(next_active);
+                            continue;
+                        }
+                        None => break,
                     }
                 }
                 finish_pipeline_batch(current, current_req.run_id, timings.get_mut(current_idx))
@@ -527,6 +668,177 @@ impl GuestControlClient {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FollowupMode {
+    Primary,
+    Serial(u32),
+    Concurrent(u32),
+}
+
+fn followup_mode(
+    after_seq: u32,
+    next_req: &GuestStorageManifestPipelineRequest<'_>,
+) -> FollowupMode {
+    if next_req.allow_concurrent_with_predecessor {
+        FollowupMode::Concurrent(after_seq)
+    } else {
+        FollowupMode::Serial(after_seq)
+    }
+}
+
+struct ActivePairContext<'a> {
+    index: usize,
+    run_id: &'a str,
+    write_started: Instant,
+    response_wait_started: Instant,
+    _pending_guard: PendingRequestGuard,
+}
+
+enum ConcurrentPairNext {
+    Stop,
+    AdvanceTo(usize),
+}
+
+async fn settle_concurrent_pair(
+    current: ActivePairContext<'_>,
+    mut current_response: Pin<&mut impl Future<Output = io::Result<RawMessage>>>,
+    mut concurrent: InFlightStorageBatch,
+    concurrent_run_id: &str,
+    timings: &mut [StorageManifestRequestTiming],
+    outcomes: &mut Vec<GuestStorageManifestPipelineOutcome>,
+) -> ConcurrentPairNext {
+    enum ConcurrentRace {
+        CurrentFinished(io::Result<RawMessage>),
+        ConcurrentFinished(Result<RawMessage, oneshot::error::RecvError>),
+    }
+
+    let next_idx = concurrent.index;
+    let race = tokio::select! {
+        biased;
+        response = &mut current_response => ConcurrentRace::CurrentFinished(response),
+        response = &mut concurrent.rx => ConcurrentRace::ConcurrentFinished(response),
+    };
+
+    match race {
+        ConcurrentRace::CurrentFinished(response) => {
+            let (current_outcome, received_wire_reply) = decode_pipeline_response(
+                response,
+                current.run_id,
+                current.write_started,
+                current.response_wait_started,
+                timings.get_mut(current.index),
+            );
+            drop(current._pending_guard);
+            let current_succeeded = pipeline_outcome_succeeded(&current_outcome);
+            outcomes.push(current_outcome);
+            if !current_succeeded {
+                drain_concurrent_after_primary_failure(received_wire_reply, concurrent).await;
+                return ConcurrentPairNext::Stop;
+            }
+            let promoted = match promote_prefetched_batch(concurrent) {
+                Ok(promoted) => promoted,
+                Err((error, duration)) => {
+                    outcomes.push(GuestStorageManifestPipelineOutcome {
+                        result: Err(error),
+                        duration,
+                    });
+                    return ConcurrentPairNext::Stop;
+                }
+            };
+            let (concurrent_outcome, _) =
+                finish_pipeline_batch(promoted, concurrent_run_id, timings.get_mut(next_idx)).await;
+            let concurrent_succeeded = pipeline_outcome_succeeded(&concurrent_outcome);
+            outcomes.push(concurrent_outcome);
+            if concurrent_succeeded {
+                ConcurrentPairNext::AdvanceTo(next_idx + 1)
+            } else {
+                ConcurrentPairNext::Stop
+            }
+        }
+        ConcurrentRace::ConcurrentFinished(concurrent_raw) => {
+            let concurrent_response = concurrent_raw
+                .map_err(|_| io::Error::new(io::ErrorKind::ConnectionReset, "connection closed"));
+            let (concurrent_outcome, _) = decode_pipeline_response(
+                concurrent_response,
+                concurrent_run_id,
+                concurrent.write_started,
+                concurrent.response_wait_started,
+                timings.get_mut(next_idx),
+            );
+            drop(concurrent._pending_guard);
+
+            let current_raw = current_response.await;
+            let (current_outcome, _) = decode_pipeline_response(
+                current_raw,
+                current.run_id,
+                current.write_started,
+                current.response_wait_started,
+                timings.get_mut(current.index),
+            );
+            drop(current._pending_guard);
+
+            let current_succeeded = pipeline_outcome_succeeded(&current_outcome);
+            outcomes.push(current_outcome);
+            if !current_succeeded {
+                return ConcurrentPairNext::Stop;
+            }
+            let concurrent_succeeded = pipeline_outcome_succeeded(&concurrent_outcome);
+            outcomes.push(concurrent_outcome);
+            if concurrent_succeeded {
+                ConcurrentPairNext::AdvanceTo(next_idx + 1)
+            } else {
+                ConcurrentPairNext::Stop
+            }
+        }
+    }
+}
+
+async fn advance_after_concurrent_pair<'a>(
+    shared: &Arc<Shared>,
+    next_state: ConcurrentPairNext,
+    requests: &[GuestStorageManifestPipelineRequest<'a>],
+    gate: &mut Option<StorageManifestPipelineGate>,
+    timings: &mut [StorageManifestRequestTiming],
+    outcomes: &mut Vec<GuestStorageManifestPipelineOutcome>,
+    continuation: &mut StorageManifestPipelineContinuation,
+) -> Option<InFlightStorageBatch> {
+    let ConcurrentPairNext::AdvanceTo(resume_idx) = next_state else {
+        return None;
+    };
+    let resume_req = requests.get(resume_idx)?;
+    if let Some(active_gate) = gate.take_if(|active_gate| active_gate.batch_index == resume_idx) {
+        match active_gate.ready.await {
+            Ok(true) => {}
+            Ok(false) => {
+                *continuation = StorageManifestPipelineContinuation::Declined;
+                return None;
+            }
+            Err(_) => {
+                *continuation = StorageManifestPipelineContinuation::Lost;
+                return None;
+            }
+        }
+    }
+    match send_pipeline_batch(
+        shared,
+        resume_idx,
+        resume_req,
+        FollowupMode::Primary,
+        timings.get_mut(resume_idx),
+    )
+    .await
+    {
+        Ok(inflight) => Some(inflight),
+        Err((error, duration)) => {
+            outcomes.push(GuestStorageManifestPipelineOutcome {
+                result: Err(error),
+                duration,
+            });
+            None
+        }
+    }
+}
+
 struct InFlightStorageBatch {
     index: usize,
     seq: u32,
@@ -540,11 +852,11 @@ struct InFlightStorageBatch {
 
 fn build_storage_manifest_frame<'a>(
     seq: u32,
-    after_seq: Option<u32>,
+    mode: FollowupMode,
     request: &GuestStorageManifestPipelineRequest<'a>,
 ) -> io::Result<OutboundFrame<'a>> {
-    match (after_seq, request.payload) {
-        (None, StorageManifestPayload::Json(manifest_json)) => {
+    match (mode, request.payload) {
+        (FollowupMode::Primary, StorageManifestPayload::Json(manifest_json)) => {
             let mut frame = Vec::new();
             encode_guest_storage_manifest_request_frame_into(
                 &mut frame,
@@ -557,7 +869,7 @@ fn build_storage_manifest_frame<'a>(
             .map_err(protocol_error::invalid_input)?;
             Ok(OutboundFrame::bytes(frame))
         }
-        (None, StorageManifestPayload::Binary(input)) => {
+        (FollowupMode::Primary, StorageManifestPayload::Binary(input)) => {
             encode_guest_storage_manifest_request_frame_parts(
                 seq,
                 request.process_timeout_ms,
@@ -568,7 +880,7 @@ fn build_storage_manifest_frame<'a>(
             .map(OutboundFrame::StorageManifest)
             .map_err(protocol_error::invalid_input)
         }
-        (Some(after_seq), StorageManifestPayload::Json(manifest_json)) => {
+        (FollowupMode::Serial(after_seq), StorageManifestPayload::Json(manifest_json)) => {
             let mut frame = Vec::new();
             encode_guest_storage_manifest_next_request_frame_into(
                 &mut frame,
@@ -582,8 +894,34 @@ fn build_storage_manifest_frame<'a>(
             .map_err(protocol_error::invalid_input)?;
             Ok(OutboundFrame::bytes(frame))
         }
-        (Some(after_seq), StorageManifestPayload::Binary(input)) => {
+        (FollowupMode::Serial(after_seq), StorageManifestPayload::Binary(input)) => {
             encode_guest_storage_manifest_next_request_frame_parts(
+                seq,
+                after_seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                input,
+            )
+            .map(OutboundFrame::StorageManifest)
+            .map_err(protocol_error::invalid_input)
+        }
+        (FollowupMode::Concurrent(after_seq), StorageManifestPayload::Json(manifest_json)) => {
+            let mut frame = Vec::new();
+            encode_guest_storage_manifest_concurrent_request_frame_into(
+                &mut frame,
+                seq,
+                after_seq,
+                request.process_timeout_ms,
+                request.run_id,
+                request.runtime_dir,
+                manifest_json,
+            )
+            .map_err(protocol_error::invalid_input)?;
+            Ok(OutboundFrame::bytes(frame))
+        }
+        (FollowupMode::Concurrent(after_seq), StorageManifestPayload::Binary(input)) => {
+            encode_guest_storage_manifest_concurrent_request_frame_parts(
                 seq,
                 after_seq,
                 request.process_timeout_ms,
@@ -601,7 +939,7 @@ async fn send_pipeline_batch<'a>(
     shared: &Arc<Shared>,
     index: usize,
     request: &GuestStorageManifestPipelineRequest<'a>,
-    after_seq: Option<u32>,
+    mode: FollowupMode,
     mut timing: Option<&mut StorageManifestRequestTiming>,
 ) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
     let write_started = Instant::now();
@@ -627,7 +965,7 @@ async fn send_pipeline_batch<'a>(
         write_request_frame_with_builder_and_progress(
             shared,
             seq,
-            |seq| build_storage_manifest_frame(seq, after_seq, request),
+            |seq| build_storage_manifest_frame(seq, mode, request),
             &budget,
             || mark_pending_normal_operation_possible_guest_write(shared, route_id),
             &progress,
@@ -678,12 +1016,25 @@ async fn drain_aborted_prefetch(
     }
 }
 
+async fn drain_concurrent_after_primary_failure(
+    received_wire_reply: bool,
+    concurrent: InFlightStorageBatch,
+) {
+    if received_wire_reply && let Ok(drain_budget) = RequestBudget::new(concurrent.request_timeout)
+    {
+        // Unlike serial 0x2A, a 0x2B follow-up may already be executing a helper
+        // concurrently in Guest. Drain up to its full request_timeout so
+        // NormalOperationToken[i+1] settles and the connection returns to Idle.
+        let _ = await_pending_response(concurrent.rx, &drain_budget).await;
+    }
+}
+
 fn promote_prefetched_batch(
     mut next: InFlightStorageBatch,
 ) -> Result<InFlightStorageBatch, (io::Error, Duration)> {
-    // Batch `next` only starts its Guest execution timer when predecessor
-    // `current` finishes, so give `next` its full response-wait budget from
-    // promotion rather than prefetch time.
+    // Give both modes a full host response budget at promotion. A serial
+    // 0x2A waits for its predecessor, but an eligible 0x2B helper may already
+    // be running in the Guest.
     match RequestBudget::new(next.request_timeout) {
         Ok(promoted_budget) => {
             next.budget = promoted_budget;

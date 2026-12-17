@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
+import { createHmac } from "node:crypto";
+import { timingSafeTextEqual } from "./signed-token";
 import { now } from "./time";
 
 interface SlackSignatureHeaders {
@@ -42,7 +42,5 @@ export function verifySlackSignature(args: {
     .update(baseString)
     .digest("hex")}`;
 
-  const actual = Buffer.from(args.signature);
-  const expected = Buffer.from(expectedSignature);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+  return timingSafeTextEqual(expectedSignature, args.signature);
 }

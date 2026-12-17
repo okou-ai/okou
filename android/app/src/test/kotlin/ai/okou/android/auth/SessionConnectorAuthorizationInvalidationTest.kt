@@ -14,7 +14,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,14 +29,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() {
     @Test
-    fun transcriptAndMailInvalidateSharedOptionsWhenAccountsArriveFirst() =
-        verifySharedOptionsInvalidation(accountsFirst = true)
+    fun transcriptAndMailInvalidateSharedDirectoryWhenAccountsArriveFirst() =
+        verifySharedDirectoryInvalidation(accountsFirst = true)
 
     @Test
-    fun transcriptAndMailInvalidateSharedOptionsWhenDetailArrivesFirst() =
-        verifySharedOptionsInvalidation(accountsFirst = false)
+    fun transcriptAndMailInvalidateSharedDirectoryWhenDetailArrivesFirst() =
+        verifySharedDirectoryInvalidation(accountsFirst = false)
 
-    private fun verifySharedOptionsInvalidation(accountsFirst: Boolean) {
+    private fun verifySharedDirectoryInvalidation(accountsFirst: Boolean) {
         ConnectorApiFixture().use { fixture ->
             check(
                 configure = {
@@ -44,13 +47,25 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                 runCurrent()
                 val ready = checkNotNull(model.uiState.value.ready)
                 val directory = checkNotNull(ready.connectors)
-                val transcript = checkNotNull(ready.connectorConversation).authorization
-                val mail = checkNotNull(ready.mailDrafts?.authorization)
-                val revision = directory.chatOptions.state.value.revision
+                val transcript =
+                    checkNotNull(ready.actionCards?.connectors?.authorization).authorization
+                val mail = checkNotNull(ready.actionCards.mailDrafts?.authorization)
+                assertSame(transcript, mail)
+                assertNotSame(directory, transcript)
                 for ((index, authorization) in listOf(transcript, mail).withIndex()) {
                     val slug = if (index == 0) CONNECTOR_CALENDAR else "gmail"
                     val id =
                         if (index == 0) CONNECTOR_CALENDAR_SECONDARY else CONNECTOR_GMAIL_ACCOUNT
+                    directory.setOpen(true, loadBrowse = false)
+                    directory.select(slug)
+                    directory.uiState.first {
+                        it.slug == slug && it.accounts.data != null && it.connected.data != null
+                    }
+                    directory.setOpen(false)
+                    assertNotNull(directory.uiState.value.accounts.data)
+                    if (index == 0) {
+                        assertNotNull(directory.uiState.value.connected.data?.get(slug))
+                    }
                     authorization.setOpen(true, loadBrowse = false)
                     authorization.selectAndAwaitBothReads(slug, fixture, accountsFirst)
                     authorization.startAuthorization(id.takeIf { index == 0 }, "oauth", emptyMap())
@@ -70,7 +85,8 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                             it.action?.result == ConnectorResult.Authorized
                         }
                     assertEquals(id, authorized.action?.target?.connectionId)
-                    assertEquals(revision + index + 1, directory.chatOptions.state.value.revision)
+                    assertNull(directory.uiState.value.accounts.data)
+                    assertNull(directory.uiState.value.connected.data?.get(slug))
                     authorization.setOpen(false)
                 }
             }

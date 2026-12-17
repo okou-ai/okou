@@ -21,15 +21,12 @@ export function initializePiSessionResourceRegistry(): void {
 }
 
 /** Bootstrap only the captured model; callers own credentials and session policy. */
-export async function createPiModelRuntime(
-  args: {
-    readonly model: NonNullable<ReturnType<typeof resolvePiAgentModel>>;
-    readonly config: PiAgentModelConfig;
-    readonly credentials?: InMemoryCredentialStore;
-    readonly imageHistory?: PiImageHistory;
-  },
-  signal?: AbortSignal,
-): Promise<ModelRuntime> {
+export async function createPiModelRuntime(args: {
+  readonly model: NonNullable<ReturnType<typeof resolvePiAgentModel>>;
+  readonly config: PiAgentModelConfig;
+  readonly credentials?: InMemoryCredentialStore;
+  readonly imageHistory?: PiImageHistory;
+}): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
     allowModelNetwork: false,
     modelsPath: null,
@@ -37,7 +34,6 @@ export async function createPiModelRuntime(
     ...(args.credentials === undefined
       ? {}
       : { credentials: args.credentials }),
-    ...(signal === undefined ? {} : { signal }),
   });
   // Preserve the caller's resolved model, including maintenance-only metadata
   // corrections. Resolving the catalog again would discard those corrections.

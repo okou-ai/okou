@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.57.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.0...sandbox-firecracker-v0.57.1) (2026-12-17)
+
+## [0.57.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.27...sandbox-firecracker-v0.57.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.56.27](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.26...sandbox-firecracker-v0.56.27) (2026-12-16)
+
+## [0.56.26](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.25...sandbox-firecracker-v0.56.26) (2026-12-16)
+
+## [0.56.25](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.24...sandbox-firecracker-v0.56.25) (2026-12-16)
+
+## [0.56.24](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.23...sandbox-firecracker-v0.56.24) (2026-12-16)
+
+## [0.56.23](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.22...sandbox-firecracker-v0.56.23) (2026-12-16)
+
+## [0.56.22](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.21...sandbox-firecracker-v0.56.22) (2026-12-15)
+
+## [0.56.21](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.20...sandbox-firecracker-v0.56.21) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.56.20](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.19...sandbox-firecracker-v0.56.20) (2026-12-15)
+
+## [0.56.19](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.18...sandbox-firecracker-v0.56.19) (2026-12-15)
+
+## [0.56.18](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.17...sandbox-firecracker-v0.56.18) (2026-12-15)
+
+## [0.56.17](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.16...sandbox-firecracker-v0.56.17) (2026-12-15)
+
+## [0.56.16](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.15...sandbox-firecracker-v0.56.16) (2026-12-15)
+
+## [0.56.15](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.14...sandbox-firecracker-v0.56.15) (2026-12-14)
+
+## [0.56.14](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.13...sandbox-firecracker-v0.56.14) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.56.13](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.12...sandbox-firecracker-v0.56.13) (2026-12-13)
 
 ## [0.56.12](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.11...sandbox-firecracker-v0.56.12) (2026-12-13)

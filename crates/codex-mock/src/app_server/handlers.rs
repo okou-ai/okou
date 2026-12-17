@@ -119,6 +119,38 @@ impl AppServerState {
         Ok(ServerAction::Continue)
     }
 
+    pub(super) fn handle_thread_list<W: Write>(
+        &mut self,
+        id: Value,
+        params: &Value,
+        output: &mut W,
+    ) -> io::Result<ServerAction> {
+        let mut latest = None;
+        for path in crate::session::session_files(&crate::session::codex_home())? {
+            let records = crate::session::read_session_file(&path)?;
+            let Some(meta) = records.first().and_then(|row| row.get("payload")) else {
+                continue;
+            };
+            if let (Some(cwd), Some(filter)) = (meta.get("cwd"), params.get("cwd"))
+                && cwd != filter
+            {
+                continue;
+            }
+            let modified = path.metadata()?.modified()?;
+            if let Some(id) = meta.get("id")
+                && latest.as_ref().is_none_or(|(time, _)| modified > *time)
+            {
+                latest = Some((modified, json!({"id":id})));
+            }
+        }
+        let data = latest
+            .map(|(_, entry)| entry)
+            .into_iter()
+            .collect::<Vec<_>>();
+        write_success(output, id, json!({"data":data}))?;
+        Ok(ServerAction::Continue)
+    }
+
     pub(super) fn handle_thread_start<W: Write>(
         &mut self,
         id: Value,
@@ -493,6 +525,28 @@ impl AppServerState {
             }
             write_json_line(output, &turn_started_notification(&thread_id, &turn_id))?;
         }
+        if self.scenario == Scenario::RuntimeImageBeforeSteer {
+            for image_id in ["first", "second"] {
+                write_json_line(
+                    output,
+                    &json!({
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": thread_id,
+                            "turnId": turn_id,
+                            "completedAtMs": 100,
+                            "item": {
+                                "type": "imageGeneration",
+                                "id": image_id,
+                                "status": "completed",
+                                "savedPath": format!("/tmp/{image_id}.png"),
+                                "result": "mock-image"
+                            }
+                        }
+                    }),
+                )?;
+            }
+        }
         if self.scenario.waits_for_turn_interrupt() {
             write_json_line(
                 output,
@@ -865,7 +919,10 @@ impl AppServerState {
         if self.scenario == Scenario::RuntimeTurnCompleteAfterSteer {
             write_turn_notifications(output, &thread_id, &active_turn_id, &response_text)?;
         }
-        if self.scenario == Scenario::RuntimeTurnStartedBeforeSteer {
+        if matches!(
+            self.scenario,
+            Scenario::RuntimeTurnStartedBeforeSteer | Scenario::RuntimeImageBeforeSteer
+        ) {
             write_turn_completion_notifications(
                 output,
                 &thread_id,

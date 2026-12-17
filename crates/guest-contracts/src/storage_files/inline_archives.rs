@@ -5,7 +5,7 @@ use super::{
     STAGED_ARCHIVE_DIR, VectoredBuilder, VectoredStorageInput, borrowed_groups_stats, bytes,
     encode_groups_into, encode_header, number, put_bytes,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
 
@@ -259,16 +259,17 @@ fn borrowed_sources_stats(sources: &[(&str, &[u8])]) -> (usize, usize) {
     (bytes, sources.len())
 }
 
-/// Check the inline archive frame bounds without copying any archive bytes.
+/// Check frame bounds and staging path uniqueness without copying any archive bytes.
 pub fn encoded_payload_len<'a>(
     sources: impl ExactSizeIterator<Item = (&'a str, &'a [u8])>,
 ) -> Option<usize> {
     if !(1..=MAX_STAGED_ARCHIVES).contains(&sources.len()) {
         return None;
     }
+    let mut paths = HashSet::with_capacity(sources.len());
     let mut size = ARCHIVE_TAG.len() + size_of::<u32>();
     for (path, content) in sources {
-        if !is_staging_path(path) || content.is_empty() {
+        if !is_staging_path(path) || content.is_empty() || !paths.insert(path) {
             return None;
         }
         size = size.checked_add(2 * size_of::<u32>() + path.len())?;

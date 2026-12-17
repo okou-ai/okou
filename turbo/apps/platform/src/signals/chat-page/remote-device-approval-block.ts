@@ -1,7 +1,11 @@
+import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
-  remoteDeviceApprovalSchema,
-  type RemoteService,
+  currentServiceAction,
+  parseApprovalParams,
+  deviceApprovalKey,
+  remoteApprovalScope,
+  type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -21,10 +25,8 @@ import {
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
-import {
-  chatActionCallbackFromUrl,
-  runChatActionCallback$,
-} from "./action-callback.ts";
+import { computers$ } from "../computer-signals.ts";
+import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -38,7 +40,7 @@ import {
 } from "./trusted-platform-url.ts";
 
 export interface RemoteDeviceApprovalDescriptor {
-  readonly service?: RemoteService;
+  readonly service?: ApprovalService;
   readonly originalUrl: string;
   readonly deviceId: string;
   readonly actionId: string;
@@ -52,33 +54,73 @@ export function parseRemoteDeviceApprovalUrl(
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
   const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
-  if (!threadId || !url.searchParams.has("remoteConnectionApproval")) {
+  if (!threadId || !url.searchParams.has(deviceApprovalKey)) {
     return { status: "unrelated" };
   }
-  const parsed = remoteDeviceApprovalSchema.safeParse({
-    deviceId: url.searchParams.get("remoteConnectionApproval")?.toLowerCase(),
-    actionId: url.searchParams.get("actionId")?.toLowerCase(),
-    reason: url.searchParams.get("reason"),
-    service: url.searchParams.get("remoteService") ?? undefined,
-  });
-  const callback = context ? chatActionCallbackFromUrl(url, context) : null;
+  const parsed = parseApprovalParams(url.searchParams);
+  const callbackPrompt = url.searchParams.get("callbackPrompt");
+  const queryThreadIds = url.searchParams.getAll("threadId");
   if (
     !context ||
     !chatActionIdMatches(threadId, context.threadId) ||
-    !parsed.success ||
-    !callback
+    !parsed ||
+    callbackPrompt?.trim() === "" ||
+    queryThreadIds.length > 1 ||
+    (queryThreadIds[0] !== undefined &&
+      (callbackPrompt === null ||
+        !chatActionIdMatches(queryThreadIds[0], context.threadId)))
   ) {
     return { status: "invalid", originalUrl: value };
   }
   return {
     status: "valid",
     descriptor: {
-      ...parsed.data,
+      ...parsed,
       originalUrl: value,
       threadId: context.threadId,
-      callbackPrompt: callback.callbackPrompt,
+      callbackPrompt,
     },
   };
+}
+
+function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
+  return computed(async (get) => {
+    const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
+      return id === action.deviceId;
+    });
+    const computer = device?.connections.find((connection) => {
+      return connection.kind === "desktop";
+    });
+    let offline = false;
+    const signals = computer && (await get(computers$)).get(computer.id);
+    if (signals) {
+      offline = (await get(signals.online$)) === false;
+    }
+    if (!device || !device.services) {
+      return offline || !device || action.service
+        ? ({ device: undefined, allowed: false, scope: undefined } as const)
+        : ({
+            device,
+            allowed: deviceAccessAllowed(device, now()),
+            scope: undefined,
+          } as const);
+    }
+    const scope = remoteApprovalScope(device, action.service);
+    const time = now();
+    if (
+      offline ||
+      !scope ||
+      scope.services.some((item) => {
+        return currentServiceAction(item, time) === "deny";
+      })
+    ) {
+      return { device: undefined, allowed: false, scope: undefined } as const;
+    }
+    const allowed = scope.services.every((item) => {
+      return currentServiceAction(item, time) === "allow";
+    });
+    return { device, scope, allowed } as const;
+  });
 }
 
 function createRemoteDeviceApprovalSignals(
@@ -86,28 +128,7 @@ function createRemoteDeviceApprovalSignals(
 ) {
   const cancelled$ = state(false);
   const needsContinuation$ = state(false);
-  const status$ = computed(async (get) => {
-    const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
-      return id === action.deviceId;
-    });
-    const policy = device?.services?.find((item) => {
-      return device.unifiedAccess
-        ? !action.service
-        : item.service === action.service;
-    });
-    if (
-      !device ||
-      (device.services
-        ? !policy || policy.action === "deny"
-        : Boolean(action.service))
-    ) {
-      return { device: undefined, allowed: false } as const;
-    }
-    return {
-      device,
-      allowed: deviceAccessAllowed(device, now(), action.service),
-    } as const;
-  });
+  const status$ = approvalStatus(action);
   const cancel$ = command(({ get, set }) => {
     if (!get(cancelled$)) {
       set(cancelled$, true);
@@ -123,7 +144,10 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      const service = current.device.unifiedAccess ? "mac" : action.service;
+      if (!(await set(reverify$, signal))) {
+        return;
+      }
+      const service = current.scope?.target;
       if (service) {
         await accept(
           get(apiClient$)(remoteDevicesContract).setServiceAccess({
@@ -172,9 +196,6 @@ function createRemoteDeviceApprovalSignals(
       set(needsContinuation$, false);
     }
   });
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(subscribeRemoteDevicesChanged$, signal);
-  });
   return {
     action,
     status$,
@@ -186,7 +207,6 @@ function createRemoteDeviceApprovalSignals(
     }),
     cancel$,
     confirm$,
-    subscribe$,
   };
 }
 
@@ -200,23 +220,23 @@ export function createRemoteDeviceApprovalRegistry() {
       return action.originalUrl;
     },
     createRemoteDeviceApprovalSignals,
-    (signals) => {
-      return signals.subscribe$;
-    },
+    subscribeRemoteDevicesChanged$,
   );
 }
 
 export const remoteDeviceApprovalLink$ = computed((get) => {
   const threadId = get(currentLeftThread$)?.threadId;
   const params = get(searchParams$);
-  if (!threadId || !params.has("remoteConnectionApproval")) {
+  if (!threadId || !params.has(deviceApprovalKey)) {
     return null;
   }
   const link = parseTrustedPlatformLink(
     `${get(pathname$)}?${params.toString()}`,
   );
   const result = link && parseRemoteDeviceApprovalUrl(link, { threadId });
-  return result?.status === "valid" ? result.descriptor : null;
+  return result?.status === "valid"
+    ? result.descriptor
+    : ({ invalid: true, originalUrl: params.toString() } as const);
 });
 
 const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
@@ -227,11 +247,11 @@ export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
 export const mountRemoteDeviceApprovalLink$ = onRef(
   command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
     const action = get(remoteDeviceApprovalLink$);
-    if (!action) {
+    if (!action || "invalid" in action) {
       return;
     }
     const signals = createRemoteDeviceApprovalSignals(action);
-    set(signals.subscribe$, signal);
+    set(subscribeRemoteDevicesChanged$, signal);
     set(linkSignals$, signals);
     signal.addEventListener(
       "abort",
@@ -248,7 +268,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
 export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   for (const key of [
-    "remoteConnectionApproval",
+    deviceApprovalKey,
     "remoteService",
     "reason",
     "actionId",

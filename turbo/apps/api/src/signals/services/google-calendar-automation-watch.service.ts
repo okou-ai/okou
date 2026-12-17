@@ -14,6 +14,7 @@ import {
   and,
   count,
   eq,
+  getTableColumns,
   gte,
   inArray,
   isNotNull,
@@ -33,18 +34,18 @@ import {
 } from "zod";
 
 import { apiBackendUrl } from "../../lib/api-backend-url";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
-  googleWatchResponse,
   googleCalendarFetchJson,
-  type GoogleWatchResult,
+  googleWatchFetchNoContent,
+  hasEnabledWorkflowAutomationConsumer$,
 } from "./google-watch-http.service";
 import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
 import { db$, writeDb$ } from "../external/db";
 import { onRejection, tapError } from "../utils";
 import { loadBuiltinConnectorCredentialConnection$ } from "./builtin-connector-credential-runtime.service";
-import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import {
   GOOGLE_CALENDAR_EVENT_TYPES,
   GOOGLE_CALENDAR_PRIMARY_ID,
@@ -91,9 +92,6 @@ type GoogleCalendarWatchReconcileResult =
     }
   | {
       readonly kind: "renewed";
-    }
-  | {
-      readonly kind: "stopped";
     }
   | {
       readonly kind: "failed";
@@ -181,32 +179,21 @@ function googleCalendarWebhookUrl(): string {
   return new URL("/api/webhooks/google-calendar", apiBackendUrl()).toString();
 }
 
+const CALENDAR_PROVIDER_REASONS: Readonly<Record<number, string>> = {
+  0: "request_failed",
+  400: "invalid_request",
+  401: "unauthorized",
+  403: "forbidden",
+  404: "not_found",
+  409: "conflict",
+  429: "rate_limited",
+};
+
 function googleCalendarProviderReason(status: number): string {
-  if (status === 0) {
-    return "request_failed";
-  }
-  if (status === 400) {
-    return "invalid_request";
-  }
-  if (status === 401) {
-    return "unauthorized";
-  }
-  if (status === 403) {
-    return "forbidden";
-  }
-  if (status === 404) {
-    return "not_found";
-  }
-  if (status === 409) {
-    return "conflict";
-  }
-  if (status === 429) {
-    return "rate_limited";
-  }
-  if (status >= 500) {
-    return "provider_unavailable";
-  }
-  return "provider_error";
+  return (
+    CALENDAR_PROVIDER_REASONS[status] ??
+    (status >= 500 ? "provider_unavailable" : "provider_error")
+  );
 }
 
 function calendarWatchProviderFailure(
@@ -233,31 +220,6 @@ function logCalendarWatchProviderFailure(
   });
 }
 
-async function googleCalendarFetchNoContent(args: {
-  readonly accessToken: string;
-  readonly url: string;
-  readonly init: RequestInit;
-}): Promise<GoogleWatchResult<null>> {
-  const response = await tapError(
-    googleWatchResponse(args.accessToken, args.url, args.init, [204]),
-  );
-  if (!response) {
-    return {
-      kind: "error",
-      status: 0,
-      message: "Google Calendar request failed",
-    };
-  }
-  if (!response.ok) {
-    return {
-      kind: "error",
-      status: response.status,
-      message: await response.text(),
-    };
-  }
-  return { kind: "ok", value: null };
-}
-
 function mintChannelToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -271,33 +233,6 @@ function watchExpirationDate(
     return new Date(millis);
   }
   return new Date(currentTime.getTime() + WATCH_TTL_SECONDS * 1000);
-}
-
-async function watchCalendarEvents(
-  args: {
-    readonly accessToken: string;
-    readonly calendarId: string;
-    readonly channelId: string;
-    readonly channelToken: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof calendarWatchResponseSchema>>> {
-  return await googleCalendarFetchJson(
-    calendarWatchResponseSchema,
-    args.accessToken,
-    `${calendarEventsUrl(args.calendarId)}/watch`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        id: args.channelId,
-        type: "web_hook",
-        address: googleCalendarWebhookUrl(),
-        token: args.channelToken,
-        params: { ttl: String(WATCH_TTL_SECONDS) },
-      }),
-    },
-    signal,
-  );
 }
 
 async function probeExactCalendarTarget(
@@ -327,17 +262,17 @@ async function stopCalendarChannel(args: {
   readonly channelId: string;
   readonly resourceId: string;
 }): Promise<boolean> {
-  const result = await googleCalendarFetchNoContent({
-    accessToken: args.accessToken,
-    url: calendarApiUrl("/channels/stop"),
-    init: {
+  const result = await googleWatchFetchNoContent(
+    args.accessToken,
+    calendarApiUrl("/channels/stop"),
+    {
       method: "POST",
       body: JSON.stringify({
         id: args.channelId,
         resourceId: args.resourceId,
       }),
     },
-  });
+  );
   if (result.kind !== "ok") {
     if (result.status === 404) {
       return true;
@@ -593,27 +528,38 @@ export const upsertCalendarEventSnapshots$ = command(
   },
 );
 
-const publishCalendarBaselineCursor$ = command(
+export const saveCalendarSyncProgress$ = command(
   async (
     { set },
     args: {
-      readonly state: GoogleCalendarWatchStateRow;
+      readonly watchStateId: string;
+      readonly events: readonly GoogleCalendarEvent[];
       readonly syncToken: string;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
-    await db
+    const currentTime = nowDate();
+    await set(
+      upsertCalendarEventSnapshots$,
+      {
+        watchStateId: args.watchStateId,
+        events: args.events,
+        currentTime,
+      },
+      signal,
+    );
+    await set(writeDb$)
       .update(googleCalendarWatchStates)
       .set({
         syncToken: args.syncToken,
         needsRewatch: false,
-        updatedAt: nowDate(),
+        updatedAt: currentTime,
       })
       .where(
         and(
-          eq(googleCalendarWatchStates.id, args.state.id),
+          eq(googleCalendarWatchStates.id, args.watchStateId),
           isNull(googleCalendarWatchStates.actionRequiredReason),
+          isNull(googleCalendarWatchStates.actionRequiredAt),
         ),
       );
     signal.throwIfAborted();
@@ -707,7 +653,7 @@ function logCalendarWatchActionRequiredRecovery(args: {
 
 export const hasEnabledGoogleCalendarConsumer$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -716,14 +662,11 @@ export const hasEnabledGoogleCalendarConsumer$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const db = get(db$);
-    const [consumer] = await db
-      .select({ id: workflowAutomations.id })
-      .from(workflowAutomations)
-      .where(enabledCalendarWatchConsumerCondition(args))
-      .limit(1);
-    signal.throwIfAborted();
-    return consumer !== undefined;
+    return await set(
+      hasEnabledWorkflowAutomationConsumer$,
+      enabledCalendarWatchConsumerCondition(args),
+      signal,
+    );
   },
 );
 
@@ -828,6 +771,20 @@ function enabledCalendarWatchConsumerCondition(args: CalendarAutomationTarget) {
   );
 }
 
+function calendarWatchStateHasConsumerSql() {
+  return sql`EXISTS (
+    SELECT 1 FROM ${workflowAutomations}
+    WHERE ${workflowAutomations.orgId} = ${googleCalendarWatchStates.orgId}
+      AND ${workflowAutomations.ownerUserId} = ${googleCalendarWatchStates.userId}
+      AND ${workflowAutomations.eventConnectorId} = ${googleCalendarWatchStates.connectorId}
+      AND ${workflowAutomations.kind} = 'event'
+      AND ${inArray(workflowAutomations.eventType, [...GOOGLE_CALENDAR_EVENT_TYPES])}
+      AND ${workflowAutomations.eventConfig}->>'calendarId' = ${googleCalendarWatchStates.calendarId}
+      AND ${workflowAutomations.enabled}
+      AND ${workflowAutomationBoundConnectorEligibleSql("google-calendar")}
+  )`.mapWith(pgBooleanDecoder);
+}
+
 const publishGoogleCalendarWatch$ = command(
   async (
     { set },
@@ -918,28 +875,6 @@ const publishGoogleCalendarWatch$ = command(
   },
 );
 
-const cleanupUnpublishedCalendarWatch$ = command(
-  async (
-    { get },
-    args: {
-      readonly accessToken: string;
-      readonly channel: GoogleCalendarChannelIdentity;
-    },
-  ): Promise<void> => {
-    const db = get(db$);
-    // A commit error is not proof that publication failed. Read authority first;
-    // failed reads leave the unreferenced channel to expire.
-    const [published] = await db
-      .select({ id: googleCalendarWatchStates.id })
-      .from(googleCalendarWatchStates)
-      .where(eq(googleCalendarWatchStates.channelId, args.channel.channelId))
-      .limit(1);
-    if (!published) {
-      await stopCalendarChannelWithLifecycleOwnership(args);
-    }
-  },
-);
-
 async function prepareCalendarWatchCandidate(
   args: {
     readonly accessToken: string;
@@ -980,8 +915,20 @@ async function prepareCalendarWatchCandidate(
 
   const channelId = randomUUID();
   const channelToken = mintChannelToken();
-  const watch = await watchCalendarEvents(
-    { ...target, channelId, channelToken },
+  const watch = await googleCalendarFetchJson(
+    calendarWatchResponseSchema,
+    target.accessToken,
+    `${calendarEventsUrl(target.calendarId)}/watch`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        id: channelId,
+        type: "web_hook",
+        address: googleCalendarWebhookUrl(),
+        token: channelToken,
+        params: { ttl: String(WATCH_TTL_SECONDS) },
+      }),
+    },
     signal,
   );
   signal.throwIfAborted();
@@ -998,7 +945,7 @@ async function prepareCalendarWatchCandidate(
 
 const ensureGoogleCalendarWatchForUserInternal$ = command(
   async (
-    { set },
+    { get, set },
     args: EnsureGoogleCalendarWatchArgs & {
       readonly allowStagedTarget?: boolean;
     },
@@ -1069,27 +1016,31 @@ const ensureGoogleCalendarWatchForUserInternal$ = command(
         signal,
       ),
       async () => {
-        await set(cleanupUnpublishedCalendarWatch$, cleanup);
+        // A commit error is not proof that publication failed. Read authority first;
+        // failed reads leave the unreferenced channel to expire.
+        const [published] = await get(db$)
+          .select({ id: googleCalendarWatchStates.id })
+          .from(googleCalendarWatchStates)
+          .where(
+            eq(googleCalendarWatchStates.channelId, cleanup.channel.channelId),
+          )
+          .limit(1);
+        if (!published) {
+          await stopCalendarChannelWithLifecycleOwnership(cleanup);
+        }
       },
     );
     signal.throwIfAborted();
     if (baseline !== null) {
       await set(
-        upsertCalendarEventSnapshots$,
+        saveCalendarSyncProgress$,
         {
           watchStateId: state.id,
           events: baseline.events,
-          currentTime: nowDate(),
+          syncToken: baseline.nextSyncToken,
         },
         signal,
       );
-      signal.throwIfAborted();
-      await set(
-        publishCalendarBaselineCursor$,
-        { state, syncToken: baseline.nextSyncToken },
-        signal,
-      );
-      signal.throwIfAborted();
     }
     if (observed) {
       const episode = calendarWatchActionRequiredEpisode(observed);
@@ -1203,34 +1154,18 @@ const persistLegacyPrimaryCalendarMigration$ = command(
           eq(googleCalendarWatchStates.userId, args.userId),
         ),
       );
-    if (signal.aborted) {
-      // Preserve the original invalid preflight's null result before aborting.
-      const legacy = verifiedLegacyPrimaryCalendarMigrationState(
-        states.find((state) => {
-          return state.calendarId === args.legacyCalendarId;
-        }),
-        states.find((state) => {
-          return state.calendarId === GOOGLE_CALENDAR_PRIMARY_ID;
-        }),
-        nowDate(),
-      );
-      if (legacy === null) {
-        return null;
-      }
-      signal.throwIfAborted();
-    }
-    const observedLegacy = states.find((state) => {
-      return state.calendarId === args.legacyCalendarId;
-    });
-    const primary = states.find((state) => {
-      return state.calendarId === GOOGLE_CALENDAR_PRIMARY_ID;
-    });
+    signal.throwIfAborted();
     const currentTime = nowDate();
     const legacy = verifiedLegacyPrimaryCalendarMigrationState(
-      observedLegacy,
-      primary,
+      states.find((state) => {
+        return state.calendarId === args.legacyCalendarId;
+      }),
+      states.find((state) => {
+        return state.calendarId === GOOGLE_CALENDAR_PRIMARY_ID;
+      }),
       currentTime,
     );
+    // Preserve the original invalid preflight's null result before aborting.
     if (legacy === null) {
       return null;
     }
@@ -1324,7 +1259,7 @@ const deleteInactiveCalendarWatch$ = command(
       .select({ id: workflowAutomations.id })
       .from(workflowAutomations)
       .where(enabledCalendarWatchConsumerCondition(args.state));
-    const [deleted] = await db
+    const deleted = await db
       .delete(googleCalendarWatchStates)
       .where(
         and(
@@ -1332,10 +1267,9 @@ const deleteInactiveCalendarWatch$ = command(
           eq(googleCalendarWatchStates.channelId, args.state.channelId),
           args.forceStop ? undefined : notExists(consumers),
         ),
-      )
-      .returning({ id: googleCalendarWatchStates.id });
+      );
     signal.throwIfAborted();
-    return deleted !== undefined;
+    return Boolean(deleted.rowCount);
   },
 );
 
@@ -1355,6 +1289,71 @@ function logCalendarWatchActionRequiredRetry(args: {
   });
 }
 
+const reconcileMissingCalendarWatchTarget$ = command(
+  async (
+    { set },
+    args: {
+      readonly access: GoogleCalendarAccess;
+      readonly state: GoogleCalendarWatchStateRow;
+      readonly episode?: GoogleCalendarWatchActionRequiredEpisode;
+      readonly providerFailure?: GoogleCalendarProviderFailure;
+    },
+    signal: AbortSignal,
+  ): Promise<GoogleCalendarWatchReconcileResult> => {
+    const isPrimary = args.state.calendarId === GOOGLE_CALENDAR_PRIMARY_ID;
+    if (!isPrimary) {
+      const migrated = await set(
+        migrateLegacyPrimaryCalendarWatch$,
+        {
+          access: args.access,
+          legacyCalendarId: args.state.calendarId,
+          orgId: args.state.orgId,
+          userId: args.state.userId,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (migrated) {
+        if (args.episode) {
+          logCalendarWatchActionRequiredRecovery({
+            watchStateId: args.state.id,
+            episode: args.episode,
+            targetType: "verified_legacy_primary_alias",
+          });
+        } else if (args.providerFailure) {
+          log.debug("Workflow watch legacy primary alias recovered", {
+            provider: "google_calendar",
+            action: "migrate_primary",
+            result: "ok",
+            stage: args.providerFailure.stage,
+            status: args.providerFailure.status,
+            reason: args.providerFailure.reason,
+            watchStateId: args.state.id,
+            targetType: "verified_legacy_primary_alias",
+          });
+        }
+        return { kind: "renewed" };
+      }
+    }
+    await set(
+      transitionCalendarWatchToActionRequired$,
+      {
+        state: args.state,
+        reason: isPrimary ? "reconnect_required" : "calendar_not_found",
+      },
+      signal,
+    );
+    if (args.episode) {
+      logCalendarWatchActionRequiredRetry({
+        state: args.state,
+        episode: args.episode,
+        result: "target_missing",
+      });
+    }
+    return { kind: "failed" };
+  },
+);
+
 const reconcileActionRequiredNonPrimaryCalendarWatch$ = command(
   async (
     { set },
@@ -1373,6 +1372,9 @@ const reconcileActionRequiredNonPrimaryCalendarWatch$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (exactTarget === "missing") {
+      return await set(reconcileMissingCalendarWatchTarget$, args, signal);
+    }
     if (exactTarget === "readable") {
       const ensured = await set(
         ensureGoogleCalendarWatchForUser$,
@@ -1389,108 +1391,19 @@ const reconcileActionRequiredNonPrimaryCalendarWatch$ = command(
       if (ensured.kind === "ok") {
         return { kind: "renewed" };
       }
-      logCalendarWatchActionRequiredRetry({
-        state: args.state,
-        episode: args.episode,
-        result: "provider_error",
-      });
-      return { kind: "failed" };
     }
-    if (exactTarget === "retryable") {
-      logCalendarWatchActionRequiredRetry({
-        state: args.state,
-        episode: args.episode,
-        result: "provider_error",
-      });
-      return { kind: "failed" };
-    }
-    const migrated = await set(
-      migrateLegacyPrimaryCalendarWatch$,
-      {
-        access: args.access,
-        legacyCalendarId: args.state.calendarId,
-        orgId: args.state.orgId,
-        userId: args.state.userId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (migrated) {
-      logCalendarWatchActionRequiredRecovery({
-        watchStateId: args.state.id,
-        episode: args.episode,
-        targetType: "verified_legacy_primary_alias",
-      });
-      return { kind: "renewed" };
-    }
-    await set(
-      transitionCalendarWatchToActionRequired$,
-      { state: args.state, reason: "calendar_not_found" },
-      signal,
-    );
     logCalendarWatchActionRequiredRetry({
       state: args.state,
       episode: args.episode,
-      result: "target_missing",
+      result: "provider_error",
     });
-    return { kind: "failed" };
-  },
-);
-
-const reconcileConfirmedMissingCalendarWatch$ = command(
-  async (
-    { set },
-    args: {
-      readonly access: GoogleCalendarAccess;
-      readonly state: GoogleCalendarWatchStateRow;
-      readonly providerFailure: GoogleCalendarProviderFailure;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleCalendarWatchReconcileResult> => {
-    if (args.state.calendarId !== GOOGLE_CALENDAR_PRIMARY_ID) {
-      const migrated = await set(
-        migrateLegacyPrimaryCalendarWatch$,
-        {
-          access: args.access,
-          legacyCalendarId: args.state.calendarId,
-          orgId: args.state.orgId,
-          userId: args.state.userId,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (migrated) {
-        log.debug("Workflow watch legacy primary alias recovered", {
-          provider: "google_calendar",
-          action: "migrate_primary",
-          result: "ok",
-          stage: args.providerFailure.stage,
-          status: args.providerFailure.status,
-          reason: args.providerFailure.reason,
-          watchStateId: args.state.id,
-          targetType: "verified_legacy_primary_alias",
-        });
-        return { kind: "renewed" };
-      }
-    }
-    await set(
-      transitionCalendarWatchToActionRequired$,
-      {
-        state: args.state,
-        reason:
-          args.state.calendarId === GOOGLE_CALENDAR_PRIMARY_ID
-            ? "reconnect_required"
-            : "calendar_not_found",
-      },
-      signal,
-    );
     return { kind: "failed" };
   },
 );
 
 export const reconcileGoogleCalendarWatchState$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly connectorId: string;
       readonly calendarId: string;
@@ -1499,13 +1412,25 @@ export const reconcileGoogleCalendarWatchState$ = command(
     },
     signal: AbortSignal,
   ): Promise<GoogleCalendarWatchReconcileResult> => {
-    const state = await set(loadCalendarWatchState$, args, signal);
-    if (!state) {
+    const [loaded] = await get(db$)
+      .select({
+        ...getTableColumns(googleCalendarWatchStates),
+        hasConsumer: calendarWatchStateHasConsumerSql(),
+      })
+      .from(googleCalendarWatchStates)
+      .where(
+        and(
+          eq(googleCalendarWatchStates.connectorId, args.connectorId),
+          eq(googleCalendarWatchStates.calendarId, args.calendarId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!loaded) {
       return { kind: "unchanged" };
     }
-    const hasConsumer =
-      !args.forceStop &&
-      (await set(hasEnabledGoogleCalendarConsumer$, state, signal));
+    const { hasConsumer: hasEnabledConsumer, ...state } = loaded;
+    const hasConsumer = !args.forceStop && hasEnabledConsumer;
     if (!hasConsumer) {
       const access = await set(
         resolveGoogleCalendarAccess$,
@@ -1526,7 +1451,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
           channel: state,
         });
       }
-      return { kind: "stopped" };
+      return { kind: "unchanged" };
     }
 
     if (
@@ -1572,7 +1497,7 @@ export const reconcileGoogleCalendarWatchState$ = command(
       );
       if (exactTarget === "missing") {
         return await set(
-          reconcileConfirmedMissingCalendarWatch$,
+          reconcileMissingCalendarWatchTarget$,
           {
             access: access.access,
             state,
@@ -1598,58 +1523,6 @@ export const reconcileGoogleCalendarWatchesForUser$ = command(
       readonly connectorId?: string;
       readonly calendarId?: string;
       readonly renewBefore?: Date;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const db = get(db$);
-    let succeeded = await set(
-      repairAndEnsureGoogleCalendarWatchesForOwner$,
-      args,
-      signal,
-    );
-    const states = await db
-      .select({
-        connectorId: googleCalendarWatchStates.connectorId,
-        calendarId: googleCalendarWatchStates.calendarId,
-      })
-      .from(googleCalendarWatchStates)
-      .where(
-        and(
-          eq(googleCalendarWatchStates.orgId, args.orgId),
-          eq(googleCalendarWatchStates.userId, args.userId),
-          ...(args.connectorId === undefined
-            ? []
-            : [eq(googleCalendarWatchStates.connectorId, args.connectorId)]),
-          ...(args.calendarId === undefined
-            ? []
-            : [eq(googleCalendarWatchStates.calendarId, args.calendarId)]),
-        ),
-      );
-    signal.throwIfAborted();
-    for (const state of states) {
-      const result = await set(
-        reconcileGoogleCalendarWatchState$,
-        {
-          connectorId: state.connectorId,
-          calendarId: state.calendarId,
-          renewBefore: args.renewBefore,
-        },
-        signal,
-      );
-      succeeded &&= result.kind !== "failed";
-    }
-    return succeeded;
-  },
-);
-
-const repairAndEnsureGoogleCalendarWatchesForOwner$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId?: string;
-      readonly calendarId?: string;
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
@@ -1682,15 +1555,18 @@ const repairAndEnsureGoogleCalendarWatchesForOwner$ = command(
       );
     signal.throwIfAborted();
     const existingByKey = new Map(
-      existingStates.map((state) => {
-        return [`${state.connectorId}\n${state.calendarId}`, state] as const;
+      existingStates.map((state): [string, (typeof existingStates)[number]] => {
+        return [`${state.connectorId}\n${state.calendarId}`, state];
       }),
     );
+    const statesToReconcile = new Map<
+      string,
+      { readonly connectorId: string; readonly calendarId: string }
+    >(existingByKey);
     let succeeded = true;
     for (const target of targets) {
-      const existing = existingByKey.get(
-        `${target.connectorId}\n${target.calendarId}`,
-      );
+      const key = `${target.connectorId}\n${target.calendarId}`;
+      const existing = existingByKey.get(key);
       if (existing && !watchNeedsRefresh(existing, nowDate())) {
         continue;
       }
@@ -1705,7 +1581,23 @@ const repairAndEnsureGoogleCalendarWatchesForOwner$ = command(
         signal,
       );
       signal.throwIfAborted();
-      succeeded &&= ensured.kind === "ok";
+      if (ensured.kind === "ok") {
+        statesToReconcile.set(key, target);
+      } else {
+        succeeded = false;
+      }
+    }
+    for (const state of statesToReconcile.values()) {
+      const result = await set(
+        reconcileGoogleCalendarWatchState$,
+        {
+          connectorId: state.connectorId,
+          calendarId: state.calendarId,
+          renewBefore: args.renewBefore,
+        },
+        signal,
+      );
+      succeeded &&= result.kind !== "failed";
     }
     return succeeded;
   },
@@ -1727,24 +1619,20 @@ export const repairGoogleCalendarAutomationProjections$ = command(
   },
 );
 
-const loadEnabledGoogleCalendarTargets$ = command(
+export const loadEnabledGoogleCalendarTargets$ = command(
   async (
     { get },
     args: {
-      readonly orgId: string;
-      readonly userId: string;
+      readonly orgId?: string;
+      readonly userId?: string;
       readonly connectorId?: string;
       readonly calendarId?: string;
     },
-  ): Promise<
-    readonly {
-      readonly connectorId: string;
-      readonly calendarId: string;
-    }[]
-  > => {
-    const db = get(db$);
-    const consumers = await db
+  ): Promise<readonly CalendarAutomationTarget[]> => {
+    const consumers = await get(db$)
       .select({
+        orgId: workflowAutomations.orgId,
+        userId: workflowAutomations.ownerUserId,
         connectorId: workflowAutomations.eventConnectorId,
         eventType: workflowAutomations.eventType,
         eventConfig: workflowAutomations.eventConfig,
@@ -1752,8 +1640,12 @@ const loadEnabledGoogleCalendarTargets$ = command(
       .from(workflowAutomations)
       .where(
         and(
-          eq(workflowAutomations.orgId, args.orgId),
-          eq(workflowAutomations.ownerUserId, args.userId),
+          args.orgId === undefined
+            ? undefined
+            : eq(workflowAutomations.orgId, args.orgId),
+          args.userId === undefined
+            ? undefined
+            : eq(workflowAutomations.ownerUserId, args.userId),
           eq(workflowAutomations.enabled, true),
           eq(workflowAutomations.kind, "event"),
           isNotNull(workflowAutomations.eventConnectorId),
@@ -1762,21 +1654,12 @@ const loadEnabledGoogleCalendarTargets$ = command(
           ]),
         ),
       );
-    const targets = new Map<
-      string,
-      {
-        readonly connectorId: string;
-        readonly calendarId: string;
-      }
-    >();
+    const targets = new Map<string, CalendarAutomationTarget>();
     for (const consumer of consumers) {
       if (consumer.connectorId === null) {
         continue;
       }
-      const config = parseGoogleCalendarEventAutomationConfig({
-        eventType: consumer.eventType,
-        eventConfig: consumer.eventConfig,
-      });
+      const config = parseGoogleCalendarEventAutomationConfig(consumer);
       if (
         !config ||
         (args.connectorId !== undefined &&
@@ -1786,6 +1669,8 @@ const loadEnabledGoogleCalendarTargets$ = command(
         continue;
       }
       const target = {
+        orgId: consumer.orgId,
+        userId: consumer.userId,
         connectorId: consumer.connectorId,
         calendarId: config.calendarId,
       };
@@ -1795,30 +1680,28 @@ const loadEnabledGoogleCalendarTargets$ = command(
   },
 );
 
-export function parseGoogleCalendarEventAutomationConfig(
-  automation: Pick<AutomationRow, "eventType" | "eventConfig">,
-): {
+const CALENDAR_EVENT_CONFIG_SCHEMAS = {
+  "google-calendar-event-created": googleCalendarEventCreatedEventConfigSchema,
+  "google-calendar-event-updated": googleCalendarEventUpdatedEventConfigSchema,
+  "google-calendar-event-cancelled":
+    googleCalendarEventCancelledEventConfigSchema,
+} as const;
+
+export function parseGoogleCalendarEventAutomationConfig(automation: {
+  readonly eventType: string | null;
+  readonly eventConfig: unknown;
+}): {
   readonly calendarId: string;
 } | null {
-  if (automation.eventType === "google-calendar-event-created") {
-    const config = googleCalendarEventCreatedEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? { calendarId: config.data.calendarId } : null;
-  }
-  if (automation.eventType === "google-calendar-event-updated") {
-    const config = googleCalendarEventUpdatedEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? { calendarId: config.data.calendarId } : null;
-  }
-  if (automation.eventType === "google-calendar-event-cancelled") {
-    const config = googleCalendarEventCancelledEventConfigSchema.safeParse(
-      automation.eventConfig,
-    );
-    return config.success ? { calendarId: config.data.calendarId } : null;
-  }
-  return null;
+  const schema =
+    automation.eventType &&
+    automation.eventType in CALENDAR_EVENT_CONFIG_SCHEMAS
+      ? CALENDAR_EVENT_CONFIG_SCHEMAS[
+          automation.eventType as keyof typeof CALENDAR_EVENT_CONFIG_SCHEMAS
+        ]
+      : null;
+  const config = schema?.safeParse(automation.eventConfig);
+  return config?.success ? { calendarId: config.data.calendarId } : null;
 }
 
 export interface PendingGoogleCalendarWatchStop {
@@ -1872,36 +1755,6 @@ export const normalizeGoogleCalendarIdForConnector$ = command(
     return normalizeGoogleCalendarId(
       args.calendarId,
       loaded.connection.externalEmail,
-    );
-  },
-);
-
-export const reconcileGoogleCalendarWatchTarget$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorId: string;
-      readonly calendarId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const result = await set(reconcileGoogleCalendarWatchState$, args, signal);
-    return result.kind !== "failed";
-  },
-);
-
-export const releaseStagedGoogleCalendarWatchTarget$ = command(
-  async (
-    { set },
-    args: {
-      readonly stagedTarget: StagedGoogleCalendarWatchTarget;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    return await set(
-      reconcileGoogleCalendarWatchTarget$,
-      { ...args.stagedTarget },
-      signal,
     );
   },
 );

@@ -1,108 +1,84 @@
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { cn, surfaceVariants } from "@okouai/ui";
-import { useTranslation } from "react-i18next";
 import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
-import {
-  groupEventsByDay,
-  type AuditPageSize,
-} from "../../signals/audit-page/audit-page-model.ts";
+import { groupEventsByDay } from "../../signals/audit-page/audit-page-model.ts";
 import { AuditEventRow } from "./audit-event-row.tsx";
 import { formatAuditDayHeading } from "./audit-labels.ts";
-import { AuditPaginationFooter } from "./audit-shared.tsx";
 
 export function AuditResourceView({
+  fadeBelow,
   events,
   formatters,
-  activeRowId,
-  pageIndex,
-  limit,
-  hasNext,
-  loading,
-  onSelectEvent,
-  onPrevious,
-  onNext,
-  onPageSizeChange,
+  onFilterByRun,
 }: {
+  readonly fadeBelow: boolean;
   readonly events: readonly AuditEvent[];
   readonly formatters: AuditFormatters;
-  readonly activeRowId: string | null;
-  readonly pageIndex: number;
-  readonly limit: AuditPageSize;
-  readonly hasNext: boolean;
-  readonly loading: boolean;
-  readonly onSelectEvent: (eventId: string, trigger: HTMLElement) => void;
-  readonly onPrevious: () => void;
-  readonly onNext: () => void;
-  readonly onPageSizeChange: (size: AuditPageSize) => void;
+  readonly onFilterByRun: (runId: string) => void;
 }) {
-  const { t } = useTranslation();
   const current = nowDate();
   const sections = groupEventsByDay(events, (date) => {
     return formatters.dayKey.format(date);
   });
 
   return (
-    <div
-      data-audit-layout="resource"
-      className={surfaceVariants({
-        className: "flex min-h-[420px] flex-col overflow-clip",
-      })}
-    >
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex-1">
-          {sections.map((section, index) => {
-            const heading = formatAuditDayHeading(
-              section.sampleDate,
-              current,
-              formatters,
-            );
-            return (
-              <div key={section.dayKey}>
-                <p
-                  className={cn(
-                    "px-4 pb-2.5 text-xs text-muted-foreground",
-                    index === 0 ? "pt-4" : "border-t border-divider/50 pt-4",
-                  )}
-                >
-                  {index === 0
-                    ? t(
-                        ($) => {
-                          return $.auditHistory.dates.dayWithZone;
-                        },
-                        { day: heading, zone: formatters.zoneLabel },
-                      )
-                    : heading}
-                </p>
-                {section.events.map((event) => {
-                  return (
+    <div data-audit-layout="resource" className="flex flex-col gap-6">
+      {sections.map((section) => {
+        return (
+          <section key={section.dayKey}>
+            {/* The artifact library's day heading and the workflow list's
+              inset rows, divided by hairlines that stop short of the edge. */}
+            <h3 className="mb-3 text-sm font-medium text-muted-foreground">
+              {formatAuditDayHeading(section.sampleDate, current, formatters)}
+            </h3>
+            <div
+              className={surfaceVariants({
+                className: "overflow-hidden p-2 max-sm:p-1",
+              })}
+            >
+              {section.events.map((event, index) => {
+                return (
+                  <div key={event.id}>
+                    {index > 0 ? (
+                      <div className="mx-3 h-px bg-divider/50 max-sm:mx-2.5" />
+                    ) : null}
                     <AuditEventRow
-                      key={event.id}
                       event={event}
                       formatters={formatters}
-                      selected={activeRowId === event.id}
-                      onSelect={onSelectEvent}
+                      onFilterByRun={onFilterByRun}
                     />
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-auto">
-          <AuditPaginationFooter
-            pageIndex={pageIndex}
-            limit={limit}
-            count={events.length}
-            hasNext={hasNext}
-            loading={loading}
-            compact
-            onPrevious={onPrevious}
-            onNext={onNext}
-            onPageSizeChange={onPageSizeChange}
-          />
-        </div>
-      </div>
+                  </div>
+                );
+              })}
+              {fadeBelow && section === sections.at(-1) && (
+                <div
+                  aria-hidden="true"
+                  className="mask-b-from-0% mask-b-to-100%"
+                >
+                  {["w-2/5", "w-1/4"].map((width) => {
+                    return (
+                      <div
+                        key={width}
+                        className="flex items-center gap-3 border-t border-divider/40 px-4 py-3"
+                      >
+                        <div className="size-6 rounded-md bg-muted-foreground/20" />
+                        <div
+                          className={cn(
+                            "h-2.5 rounded-full bg-muted-foreground/20",
+                            width,
+                          )}
+                        />
+                        <div className="ml-auto h-2 w-16 rounded-full bg-muted-foreground/20" />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

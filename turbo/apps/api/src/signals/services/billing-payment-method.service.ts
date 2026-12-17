@@ -1,7 +1,13 @@
+import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
+import { command } from "ccstate";
+import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
+import { nowDate } from "../../lib/time";
+import { db$, writeDb$ } from "../external/db";
 import { getStripeClient } from "../external/stripe-client";
 import {
   billingPreviewExpiresAt,
   createBillingPaymentMethodPreviewToken,
+  parseBillingPaymentMethodPreviewToken,
   type BillingPaymentMethodPreviewToken,
 } from "./billing-purchase-preview-token.service";
 
@@ -14,72 +20,74 @@ interface BillingSubscriptionOrg {
   readonly stripeSubscriptionId: string | null;
 }
 
-function stripeObjectId(value: unknown): string | null {
+function unknownStripeObjectId(value: unknown): string | null {
   if (typeof value === "string") {
     return value;
   }
-  if (typeof value !== "object" || value === null || !("id" in value)) {
-    return null;
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string"
+  ) {
+    return value.id;
   }
-
-  const record = value as { readonly id?: unknown };
-  return typeof record.id === "string" ? record.id : null;
+  return null;
 }
 
-function subscriptionPaymentMethods(subscription: unknown): {
+function readPaymentMethods(
+  target: unknown,
+  getDefaultPaymentMethod: (
+    record: Readonly<Record<string, unknown>>,
+  ) => unknown,
+): {
   readonly defaultPaymentMethodId: string | null;
   readonly defaultSourceId: string | null;
 } {
-  if (typeof subscription !== "object" || subscription === null) {
+  if (
+    typeof target !== "object" ||
+    target === null ||
+    ("deleted" in target && target.deleted === true)
+  ) {
     return { defaultPaymentMethodId: null, defaultSourceId: null };
   }
-  const record = subscription as {
-    readonly default_payment_method?: unknown;
-    readonly default_source?: unknown;
-  };
+  const record = target as Readonly<Record<string, unknown>>;
   return {
-    defaultPaymentMethodId: stripeObjectId(record.default_payment_method),
-    defaultSourceId: stripeObjectId(record.default_source),
-  };
-}
-
-function customerPaymentMethods(customer: unknown): {
-  readonly defaultPaymentMethodId: string | null;
-  readonly defaultSourceId: string | null;
-} {
-  if (typeof customer !== "object" || customer === null) {
-    return { defaultPaymentMethodId: null, defaultSourceId: null };
-  }
-  if ("deleted" in customer && customer.deleted === true) {
-    return { defaultPaymentMethodId: null, defaultSourceId: null };
-  }
-
-  const record = customer as {
-    readonly invoice_settings?: {
-      readonly default_payment_method?: unknown;
-    } | null;
-    readonly default_source?: unknown;
-  };
-  return {
-    defaultPaymentMethodId: stripeObjectId(
-      record.invoice_settings?.default_payment_method,
+    defaultPaymentMethodId: unknownStripeObjectId(
+      getDefaultPaymentMethod(record),
     ),
-    defaultSourceId: stripeObjectId(record.default_source),
+    defaultSourceId: unknownStripeObjectId(record.default_source),
   };
+}
+
+function subscriptionPaymentMethods(subscription: unknown) {
+  return readPaymentMethods(subscription, (record) => {
+    return record.default_payment_method;
+  });
+}
+
+function customerPaymentMethods(customer: unknown) {
+  return readPaymentMethods(customer, (record) => {
+    const settings = record.invoice_settings;
+    return typeof settings === "object" && settings !== null
+      ? (settings as { readonly default_payment_method?: unknown })
+          .default_payment_method
+      : null;
+  });
 }
 
 function subscriptionCustomerId(
-  org: BillingSubscriptionOrg,
+  customerId: string | null,
   subscription: unknown,
 ): string | null {
-  if (org.stripeCustomerId) {
-    return org.stripeCustomerId;
+  if (customerId) {
+    return customerId;
   }
-  if (typeof subscription !== "object" || subscription === null) {
-    return null;
-  }
-  const record = subscription as { readonly customer?: unknown };
-  return stripeObjectId(record.customer);
+  return typeof subscription === "object" && subscription !== null
+    ? unknownStripeObjectId(
+        (subscription as { readonly customer?: unknown }).customer,
+      )
+    : null;
 }
 
 export async function billingDefaultPaymentMethodStatus(args: {
@@ -89,7 +97,6 @@ export async function billingDefaultPaymentMethodStatus(args: {
 }): Promise<{ readonly ready: boolean; readonly customerId: string | null }> {
   const route = await resolveBillingPurchaseRoute({
     stripe: args.stripe,
-    supportsInAppPreview: true,
     customerId: args.org.stripeCustomerId,
     subscriptionId: args.org.stripeSubscriptionId,
     subscription: args.subscription,
@@ -138,25 +145,15 @@ export async function setStripeSubscriptionPaymentMethod(
   signal.throwIfAborted();
 }
 
-type BillingPurchasePreviewRoute = {
-  readonly kind: "preview";
-  readonly paymentMethodPreviewToken?: string;
-};
-
 export async function resolveBillingPurchaseRoute(
   args: {
     readonly stripe: ReturnType<typeof getStripeClient>;
-    readonly supportsInAppPreview: boolean;
     readonly customerId: string | null;
     readonly subscriptionId?: string | null;
     readonly subscription?: unknown;
   },
   signal?: AbortSignal,
 ): Promise<BillingPurchaseRoute> {
-  if (!args.supportsInAppPreview) {
-    return { kind: "checkout", customerId: args.customerId };
-  }
-
   const subscription = args.subscriptionId
     ? (args.subscription ??
       (await args.stripe.subscriptions.retrieve(args.subscriptionId)))
@@ -164,13 +161,7 @@ export async function resolveBillingPurchaseRoute(
   signal?.throwIfAborted();
   const subscriptionMethods = subscriptionPaymentMethods(subscription);
   const customerId = subscription
-    ? subscriptionCustomerId(
-        {
-          stripeCustomerId: args.customerId,
-          stripeSubscriptionId: args.subscriptionId ?? null,
-        },
-        subscription,
-      )
+    ? subscriptionCustomerId(args.customerId, subscription)
     : args.customerId;
   if (subscriptionMethods.defaultPaymentMethodId && customerId) {
     return {
@@ -236,21 +227,19 @@ export async function routeBillingPurchasePreview(
     readonly returnUrl: string;
   },
   signal: AbortSignal,
-): Promise<BillingPurchasePreviewRoute> {
+): Promise<{ readonly paymentMethodPreviewToken?: string }> {
   const route = await resolveBillingPurchaseRoute(
     {
       stripe: args.stripe,
-      supportsInAppPreview: true,
       customerId: args.customerId,
       subscriptionId: args.subscriptionId,
     },
     signal,
   );
   if (route.kind === "checkout") {
-    return { kind: "preview" };
+    return {};
   }
   return {
-    kind: "preview",
     paymentMethodPreviewToken: createBillingPaymentMethodPreviewToken({
       version: 1,
       operation: args.operation,
@@ -265,47 +254,178 @@ export async function routeBillingPurchasePreview(
   };
 }
 
-type RevalidatedBillingPurchase =
-  | ({ readonly kind: "preview" } & BillingPurchasePaymentMethod)
-  | { readonly kind: "hosted_invoice" }
-  | { readonly kind: "invalid_preview" };
+export type RevalidatedBillingPaymentMethodPreview =
+  | { readonly kind: "invalid_preview" }
+  | {
+      readonly kind: "continue";
+      readonly paymentMethod?: BillingPurchasePaymentMethod;
+    };
 
-export async function revalidateBillingPurchase(
+export async function revalidateBillingPaymentMethodPreview(
   args: {
     readonly stripe: ReturnType<typeof getStripeClient>;
     readonly orgId: string;
-    readonly customerId: string;
-    readonly subscriptionId: string;
-    readonly paymentMethodId: string;
     readonly operation: BillingPaymentMethodPreviewToken["operation"];
     readonly operationId: string;
-    readonly returnUrl: string;
+    readonly subscriptionId: string;
+    readonly expectedCustomerId?: string;
+    readonly token: string;
   },
   signal: AbortSignal,
-): Promise<RevalidatedBillingPurchase> {
+): Promise<RevalidatedBillingPaymentMethodPreview> {
+  const preview = parseBillingPaymentMethodPreviewToken(args.token);
+  if (
+    !preview ||
+    preview.operation !== args.operation ||
+    preview.operationId !== args.operationId ||
+    preview.orgId !== args.orgId ||
+    preview.subscriptionId !== args.subscriptionId ||
+    (args.expectedCustomerId !== undefined &&
+      preview.customerId !== args.expectedCustomerId) ||
+    new Date(preview.expiresAt) <= nowDate()
+  ) {
+    return { kind: "invalid_preview" };
+  }
   const route = await resolveBillingPurchaseRoute(
     {
       stripe: args.stripe,
-      supportsInAppPreview: true,
-      customerId: args.customerId,
-      subscriptionId: args.subscriptionId,
+      customerId: preview.customerId,
+      subscriptionId: preview.subscriptionId,
     },
     signal,
   );
-  if (route.customerId !== args.customerId) {
+  if (route.customerId !== preview.customerId) {
     return { kind: "invalid_preview" };
   }
   if (route.kind === "checkout") {
-    return { kind: "hosted_invoice" };
+    return { kind: "continue" };
   }
-  return route.paymentMethodId === args.paymentMethodId
+  return route.paymentMethodId === preview.paymentMethodId
     ? {
-        kind: "preview",
-        paymentMethodId: route.paymentMethodId,
-        paymentMethodType: route.paymentMethodType,
+        kind: "continue",
+        paymentMethod: {
+          paymentMethodId: route.paymentMethodId,
+          paymentMethodType: route.paymentMethodType,
+        },
       }
     : { kind: "invalid_preview" };
 }
+
+export const loadActiveUsagePackBilling$ = command(
+  async (
+    { get, set },
+    args: { readonly orgId: string; readonly useWriteDb?: boolean },
+    signal: AbortSignal,
+  ) => {
+    const db = args.useWriteDb ? set(writeDb$) : get(db$);
+    const [subscription] = await db
+      .select({
+        usagePackSubscriptionId: usagePackSubscriptions.id,
+        stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
+        stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
+      })
+      .from(usagePackSubscriptions)
+      .where(
+        and(
+          eq(usagePackSubscriptions.orgId, args.orgId),
+          isNotNull(usagePackSubscriptions.stripeSubscriptionId),
+          notInArray(usagePackSubscriptions.subscriptionStatus, [
+            "canceled",
+            "incomplete_expired",
+            "checkout_expired",
+          ]),
+        ),
+      )
+      .orderBy(desc(usagePackSubscriptions.updatedAt))
+      .limit(1);
+    signal.throwIfAborted();
+    return subscription?.stripeSubscriptionId
+      ? {
+          usagePackSubscriptionId: subscription.usagePackSubscriptionId,
+          stripeCustomerId: subscription.stripeCustomerId,
+          stripeSubscriptionId: subscription.stripeSubscriptionId,
+        }
+      : null;
+  },
+);
+
+export const routeUsagePackPaymentPreview$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: BillingPaymentMethodPreviewToken["operation"];
+      readonly operationId: string;
+      readonly returnUrl: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "not_found" }
+    | { readonly kind: "ok"; readonly paymentMethodPreviewToken?: string }
+  > => {
+    const billing = await set(
+      loadActiveUsagePackBilling$,
+      { orgId: args.orgId, useWriteDb: true },
+      signal,
+    );
+    if (!billing) {
+      return { kind: "not_found" };
+    }
+    const route = await routeBillingPurchasePreview(
+      {
+        stripe: getStripeClient(),
+        orgId: args.orgId,
+        customerId: billing.stripeCustomerId,
+        subscriptionId: billing.stripeSubscriptionId,
+        operation: args.operation,
+        operationId: args.operationId,
+        returnUrl: args.returnUrl,
+      },
+      signal,
+    );
+    return {
+      kind: "ok",
+      ...(route.paymentMethodPreviewToken
+        ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
+        : {}),
+    };
+  },
+);
+
+export const revalidateUsagePackPaymentPreview$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly operation: BillingPaymentMethodPreviewToken["operation"];
+      readonly operationId: string;
+      readonly token: string;
+      readonly useWriteDb?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<RevalidatedBillingPaymentMethodPreview> => {
+    const billing = await set(
+      loadActiveUsagePackBilling$,
+      { orgId: args.orgId, useWriteDb: args.useWriteDb },
+      signal,
+    );
+    if (!billing) {
+      return { kind: "invalid_preview" };
+    }
+    return await revalidateBillingPaymentMethodPreview(
+      {
+        stripe: getStripeClient(),
+        orgId: args.orgId,
+        operation: args.operation,
+        operationId: args.operationId,
+        subscriptionId: billing.stripeSubscriptionId,
+        expectedCustomerId: billing.stripeCustomerId,
+        token: args.token,
+      },
+      signal,
+    );
+  },
+);
 
 export async function createBillingSetupCheckout(args: {
   readonly stripe: ReturnType<typeof getStripeClient>;
@@ -318,7 +438,6 @@ export async function createBillingSetupCheckout(args: {
   readonly subscriptionId: string;
   readonly returnUrl: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly idempotencyKey?: string;
 }): Promise<string> {
   const metadata = {
     purpose: args.purpose,
@@ -326,7 +445,7 @@ export async function createBillingSetupCheckout(args: {
     subscriptionId: args.subscriptionId,
     ...args.metadata,
   };
-  const params = {
+  const session = await args.stripe.checkout.sessions.create({
     mode: "setup",
     customer: args.customerId,
     currency: "usd",
@@ -334,12 +453,7 @@ export async function createBillingSetupCheckout(args: {
     cancel_url: args.returnUrl,
     metadata,
     setup_intent_data: { metadata },
-  } as const;
-  const session = args.idempotencyKey
-    ? await args.stripe.checkout.sessions.create(params, {
-        idempotencyKey: args.idempotencyKey,
-      })
-    : await args.stripe.checkout.sessions.create(params);
+  });
 
   if (!session.url) {
     throw new Error("Stripe checkout session did not return a URL");

@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { mockNow } from "../../../lib/time.ts";
 import {
   setupPage,
   click,
@@ -366,7 +367,7 @@ function conversation(id: string) {
     return link!;
   });
 }
-async function rowMenu(id: string) {
+async function rowMenuTrigger(id: string) {
   const link = await conversation(id);
   const row =
     link.closest<HTMLElement>("[data-chat-thread-id]") ??
@@ -377,9 +378,42 @@ async function rowMenu(id: string) {
       '[data-chat-thread-id="' + id + '"] button[aria-label="Open chat menu"]',
     );
   expect(trigger).toBeVisible();
-  click(trigger!);
+  return trigger!;
+}
+async function rowMenu(id: string) {
+  click(await rowMenuTrigger(id));
   click(await screen.findByText("Move to Project", { exact: true }));
 }
+
+test("Switching between a chat and a Project menu moves only the last chosen chat", async () => {
+  const ws = await membershipPage(context);
+  const first = await rowMenuTrigger(ws.outside.id);
+  click(first);
+  await screen.findByText("Move to Project", { exact: true });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(first).toHaveFocus();
+  });
+
+  const projectMenu = await findFastControl("button", "Options for Launch");
+  click(projectMenu);
+  await screen.findByRole("menu");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(projectMenu).toHaveFocus();
+  });
+
+  await rowMenu(ws.member.id);
+  const picker = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Research", picker));
+  await ws.received;
+  ws.save.resolve();
+  expect(ws.requests).toStrictEqual([
+    { chat: ws.member.id, project: ws.research.id },
+  ]);
+  expect(location.pathname).toBe(ws.path);
+});
+
 test("projects-028 Creating Campaign on a conversation keeps exactly one membership across navigation and project confirmation", async () => {
   const w = await workspace("create");
   await rowMenu(w.member.id);
@@ -706,4 +740,56 @@ test("projects-026 Deleting a Project closes the dialog optimistically and leave
   await findFastControl("link", "Planning outside Launch");
   checkLocation("Planning outside Launch", null);
   expect(location.pathname).toBe(ws.path);
+});
+
+test("After cursor expiry, deleting Research instead of Launch returns Research notes to the ordinary chat list", async () => {
+  const createdAt = "2026-08-21T11:00:00Z";
+  const start = Date.parse(createdAt);
+  mockNow(start, context.signal);
+  const ws = await membershipPage(context);
+  function deletion(projectId: string, seqId: number): ProjectEvent {
+    return {
+      id: crypto.randomUUID(),
+      seqId,
+      kind: "deleted",
+      name: null,
+      projectId,
+      createdAt,
+    };
+  }
+  const first = deletion(ws.launch.id, 1);
+  const next = deletion(ws.research.id, 3);
+  let expired = false;
+  context.mocks.api(projectsContract.events, ({ query, respond }) => {
+    if (expired && query.sinceSeqId === 1) {
+      return respond(410, {
+        error: { code: "CURSOR_EXPIRED", message: "Expired sequence" },
+      });
+    }
+    const event = expired ? next : first;
+    const events = event.seqId > query.sinceSeqId ? [event] : [];
+    return respond(200, { events, hasMore: false });
+  });
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    checkLocation(ws.member.title!, null);
+  });
+
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [ws.research],
+      latestSeqId: 2,
+      latestEventId: crypto.randomUUID(),
+    });
+  });
+  expired = true;
+  // Let the second refresh start outside the thread-list throttle window.
+  mockNow(start + 1000, context.signal);
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    checkLocation(ws.review.title!, null);
+  });
+  expect(
+    queryFastControl("button", "Show or hide chats in Research"),
+  ).toBeNull();
 });

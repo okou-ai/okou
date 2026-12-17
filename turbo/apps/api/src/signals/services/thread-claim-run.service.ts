@@ -1,7 +1,5 @@
-import {
-  copyWorkflowTaskFact,
-  workflowRewardRunEventInsert,
-} from "./workflow-reward-source-publication";
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
@@ -93,7 +91,7 @@ import { recordTemplateUsage } from "../../lib/template-usage-log";
 import { monotonicNow, now, nowDate, nowDateSql } from "../../lib/time";
 import {
   publishChatIndicatorsChangedSafely,
-  publishThreadListChangedSafely,
+  publishThreadListChanged,
 } from "../external/realtime";
 
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
@@ -109,6 +107,7 @@ import {
   isOfficialRunnerGroup,
   runnerReuseKey,
 } from "./runner-reuse-preference";
+import type { DirectRunTarget } from "./direct-run-ownership.service";
 import type {
   AdmittedRunLaunch,
   DirectRunInput,
@@ -142,17 +141,12 @@ import {
   type QueuedUserMessage,
   type QueuedUserMessageContextType,
 } from "./chat-queued-event.service";
-import { randomUUID } from "node:crypto";
-import {
-  chatThreadEventSequences,
-  chatThreadEvents,
-} from "@okouai/db/schema/chat-thread-event";
+
 import {
   type QueuedChatPromptData,
   type QueuedLaunchMaterial,
   type QueuedPromptLaunchContext,
   deliverQueuedPromptRejection$,
-  deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
 } from "./internal-chat-run-callback.service";
 import {
@@ -185,6 +179,7 @@ import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
 } from "./chat-queue-run-assembly";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
 import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
@@ -193,8 +188,6 @@ import { WechatLaunchUnavailableError } from "./wechat-context.service";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
@@ -258,7 +251,6 @@ import { isWebChatContextId } from "./web-chat-queue-context.service";
 
 import {
   EVENT_POLICY,
-  type WorkflowAutomationEventPayload,
   workflowAutomationEventTypeSchema,
 } from "./workflow-automation-context.service";
 import type { ThreadAutomationTarget } from "./thread-automation-context.service";
@@ -285,6 +277,7 @@ export interface ThreadClaim {
 const queueHeadRejectionResultSchema = strictObject({
   rejected: boolean(),
   assistantEventId: uuid().nullable(),
+  threadHidden: boolean().nullable(),
 });
 const queueRejectionLeaseFailureSchema = object({
   code: literal("23502"),
@@ -304,25 +297,6 @@ function queueRejectionLeaseCte(lease: ThreadClaim | undefined): SQL {
       eq(queuedChatThreads.claimId, lease.claimId),
     )} AND (SELECT ${count()} FROM reserved) >= 0
     RETURNING true AS released
-  )`;
-}
-
-function queueRejectionSortCtes(eventId: string): SQL {
-  return sql`thread_reserved AS (
-    INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-    SELECT touched.user_id, touched.org_id, 1
-    FROM touched
-    ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + 1
-    RETURNING user_id, org_id, last_seq_id
-  ), sort_inserted AS (
-    INSERT INTO ${chatThreadEvents}
-      (id, user_id, org_id, seq_id, chat_thread_id, kind, created_at)
-    SELECT ${eventId}::uuid, thread_reserved.user_id, thread_reserved.org_id,
-      thread_reserved.last_seq_id, touched.id, 'sort_touched',
-      date_trunc('milliseconds', touched.last_message_at)
-    FROM touched CROSS JOIN thread_reserved
-    ON CONFLICT (id) DO NOTHING RETURNING id
   )`;
 }
 
@@ -347,20 +321,27 @@ function queueHeadRejectionSql(args: {
     ),
     sequenceOffset: sql`input.ordinal + 1`,
   });
+  const mutation = chatThreadMutation({
+    kind: "update",
+    name: "touched",
+    from: sql`assistant`,
+    set: {
+      lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt},assistant.created_at)`,
+    },
+    where: eq(chatThreads.id, args.threadId),
+    events: [
+      {
+        kind: "sort_touched",
+        createdAt: sql`date_trunc('milliseconds',t.last_message_at)`,
+      },
+    ],
+  });
   return sql`WITH ${canonicalChatEventInputCtes(args.events)},
     ${queueRejectionLeaseCte(args.lease)},
     rejected AS (${rejection}), assistant AS (${assistant}),
-    touched AS (
-      UPDATE ${chatThreads}
-      SET last_message_at = GREATEST(${chatThreads.lastMessageAt}, assistant.created_at)
-      FROM assistant
-      WHERE ${eq(chatThreads.id, args.threadId)}
-      RETURNING ${chatThreads.id} AS id, ${chatThreads.userId} AS user_id,
-        ${chatThreads.orgId} AS org_id,
-        ${chatThreads.lastMessageAt} AS last_message_at
-    ), ${queueRejectionSortCtes(randomUUID())}
+    ${mutation.sql}
     SELECT ${exists(sql`(SELECT 1 FROM rejected)`)} AS rejected,
-      (SELECT id FROM assistant) AS "assistantEventId"`;
+      (SELECT id FROM assistant) AS "assistantEventId", (SELECT hidden FROM touched) AS "threadHidden"`;
 }
 
 class QueuedPromptInputInvalidError extends Error {}
@@ -484,34 +465,6 @@ type AutonomyBudgetResult =
 
 type LaunchAutomation = ThreadAutomationTarget["automation"];
 
-function buildWorkflowAutomationQueuedLaunchMaterial(args: {
-  readonly workflowName: string | null;
-  readonly eventType: string | null;
-  readonly eventPayload: WorkflowAutomationEventPayload | null;
-}): WorkflowAutomationQueuedLaunchMaterial | null {
-  if (
-    args.workflowName === null ||
-    args.eventType === null ||
-    args.eventPayload === null
-  ) {
-    return null;
-  }
-  const eventType = workflowAutomationEventTypeSchema.parse(args.eventType);
-  return {
-    ...EVENT_POLICY[eventType],
-  };
-}
-
-function workflowAutomationRunMetadata(
-  automation: LaunchAutomation,
-  autonomyBudget: number,
-) {
-  return {
-    workflowAutomationId: automation.id,
-    autonomyBudget,
-  };
-}
-
 type RejectedQueueRunAssembly = Extract<
   ChatQueueRunAssembly,
   { readonly kind: "rejected" }
@@ -537,7 +490,6 @@ function isDirectSendContext(contextType: string | null): boolean {
 
 interface RunPlan {
   readonly args: ThreadRunArgs;
-  readonly integrationContext?: string;
   readonly runner: ThreadRunnerFacts;
   readonly persisted: ThreadRunPersistenceContext;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
@@ -547,13 +499,7 @@ interface RunPlan {
 function unreadyQueueHeadRejection(
   head: ChatQueueHeadContext,
 ): ChatQueueHeadRejection {
-  return {
-    userId: head.userId,
-    error: {
-      code: "INTERNAL_ERROR",
-      message: "The input could not be started",
-    },
-  };
+  return { userId: head.userId, error: ABANDONED_HEAD_ERROR };
 }
 
 function claimAssemblyRejection(
@@ -590,6 +536,7 @@ interface ThreadRunContext {
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
   readonly launchRecord: ClaimLaunchRecord;
+  readonly optimisticIsFirstRun: boolean;
 }
 
 interface RunResourcePreparation {
@@ -599,24 +546,61 @@ interface RunResourcePreparation {
   readonly candidateSnapshot: Promise<Awaited<DirectRunCandidateSnapshotRead> | null>;
 }
 
-function claimCommitArguments(
-  args: ThreadRunPersistenceArgs,
-): ThreadRunContext["input"]["args"] {
-  return {
-    userId: args.userId,
-    orgId: args.orgId,
-    triggerSource: args.triggerSource,
-    apiStartTime: args.apiStartTime,
-    chatThreadId: args.chatThreadId,
-    agentRunMetadata: args.agentRunMetadata,
-    modelSelection: args.modelSelection,
-    codexServiceTier: args.codexServiceTier,
-    timingDimensions: args.timingDimensions,
-    threadContinuation: {
-      expected: args.threadContinuation.expected,
-      admission: args.threadContinuation.admission,
-    },
-  };
+const PENDING_PREPARATION = Symbol("pending-preparation");
+
+async function settledPreparationValue<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | typeof PENDING_PREPARATION> {
+  const settled = await settle(
+    Promise.race([promise, Promise.resolve(PENDING_PREPARATION)]),
+    signal,
+  );
+  return settled.ok ? settled.value : PENDING_PREPARATION;
+}
+
+interface FoldedInitialOwnerInput {
+  readonly sendOwned: boolean;
+  readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
+  readonly memoryArchive: RunResourcePreparation["memoryArchive"];
+  readonly memoryEmpty: boolean;
+  readonly bundleUrls: ExecutionBundleUrlsRead;
+}
+
+async function resolveFoldedInitialOwner(
+  args: FoldedInitialOwnerInput,
+  signal: AbortSignal,
+): Promise<DirectRunTarget | null> {
+  if (!args.sendOwned) {
+    return null;
+  }
+  const [earlyCandidates, settledBundleUrls, settledMemoryArchive] =
+    await Promise.all([
+      args.candidateSnapshot,
+      settledPreparationValue(args.bundleUrls, signal),
+      args.memoryEmpty
+        ? null
+        : settledPreparationValue(args.memoryArchive, signal),
+    ]);
+  signal.throwIfAborted();
+  // Only fold initial ownership when execution preparation has no pending
+  // external URL signing, so pre-dispatch cancel/delete still sees pending.
+  const executionResourcesReady =
+    settledBundleUrls !== PENDING_PREPARATION &&
+    settledBundleUrls !== null &&
+    (args.memoryEmpty ||
+      (settledMemoryArchive !== PENDING_PREPARATION &&
+        settledMemoryArchive !== null));
+  const initialCandidate = executionResourcesReady
+    ? earlyCandidates?.initialCandidate
+    : undefined;
+  return initialCandidate
+    ? {
+        runnerId: initialCandidate.runnerId,
+        heartbeatGeneration: initialCandidate.heartbeatGeneration,
+        hostname: initialCandidate.hostname,
+      }
+    : null;
 }
 
 /** Bind prepared launch facts to this admission's pending persistence. */
@@ -655,42 +639,10 @@ type ClaimLaunchRecord =
       readonly disableClaimedOnceSchedule: boolean;
     };
 
-interface WorkflowAutomationQueuedLaunchMaterial {
-  readonly recordLastRunId: boolean;
-  readonly recordLastRunAt: boolean;
-}
-
-function claimCommitInput(input: RunPlan): ThreadRunContext["input"] {
-  return {
-    args: claimCommitArguments(input.args),
-    context: input.persisted,
-  };
-}
-
-function claimLaunchRecord(
-  record: ClaimLaunchRecord,
-  integrationContext: string | undefined,
-): ClaimLaunchRecord {
-  if (record.kind === "automation") {
-    return record;
-  }
-  const { triggerSource } = record.context;
-  return {
-    ...record,
-    context: {
-      ...record.context,
-      integrationContext:
-        triggerSource === "web" || triggerSource === "agent"
-          ? undefined
-          : integrationContext,
-    },
-  };
-}
-
 type PendingClaimRun = {
   readonly kind: "pending";
   readonly admittedLaunch: AdmittedRunLaunch;
-  readonly marketingRewardEventId: string | null;
+  readonly getStartedTaskEventId: string | null;
   readonly threadHidden: boolean;
   readonly apiStartTime: number;
   readonly head: ChatQueueHeadContext;
@@ -792,7 +744,7 @@ export function createThreadClaimRunObjects(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChangedSafely({
+      await publishThreadListChanged({
         userId: head.userId,
         orgId: head.orgId,
       });
@@ -1160,27 +1112,10 @@ export function createThreadClaimRunObjects(
       if (!session) {
         throw new Error("A valid prompt model is missing session preparation");
       }
-      const parts = (await get(queuedInput$))?.userMessage.parts.filter(
-        (part) => {
-          return (
-            part.type !== "model" &&
-            part.type !== "source" &&
-            !isImageModelContext(part) &&
-            !isPresentationPreferenceContext(part)
-          );
-        },
-      );
-      const voiceClipFileIds =
-        parts?.length &&
-        parts.every((part) => {
-          return part.type === "voice";
-        })
-          ? parts.flatMap((part) => {
-              return part.clips.map((clip) => {
-                return clip.fileId;
-              });
-            })
-          : undefined;
+      const event = await get(queuedInput$);
+      if (!event) {
+        throw new Error("Prompt assembly lost its selected input");
+      }
       return {
         kind: "assembled",
         source: "prompt",
@@ -1209,11 +1144,12 @@ export function createThreadClaimRunObjects(
             userId: head.userId,
             orgId: args.orgId,
             threadId: args.threadId,
-            prompt: runPrompt.titlePrompt,
-            voiceClipFileIds,
+            prompt: runPrompt.estimatePrompt,
+            incompleteRequests: runPrompt.incompleteRequests,
+            userMessage: event.userMessage,
             triggerSource,
             channel,
-            titled: (await get(pickedEvent$))?.thread.titled ?? false,
+            titled: event.thread.titled,
           },
         },
       };
@@ -1384,12 +1320,12 @@ export function createThreadClaimRunObjects(
           },
         };
       }
-      const material = buildWorkflowAutomationQueuedLaunchMaterial({
-        workflowName: event.workflowName,
-        eventType: event.eventType,
-        eventPayload: await get(threadContext.automationPayload$),
-      });
-      if (!material) {
+      const eventPayload = await get(threadContext.automationPayload$);
+      if (
+        event.workflowName === null ||
+        event.eventType === null ||
+        eventPayload === null
+      ) {
         return {
           kind: "rejected",
           rejection: {
@@ -1401,6 +1337,8 @@ export function createThreadClaimRunObjects(
           },
         };
       }
+      const material =
+        EVENT_POLICY[workflowAutomationEventTypeSchema.parse(event.eventType)];
       if (autonomyBudget.kind === "invalid") {
         return {
           kind: "rejected",
@@ -1455,10 +1393,10 @@ export function createThreadClaimRunObjects(
           chatThreadId,
           codexServiceTier: model.codexServiceTier,
           reasoningEffort: model.reasoningEffort ?? null,
-          agentRunMetadata: workflowAutomationRunMetadata(
-            automation,
-            launch.autonomyBudget,
-          ),
+          agentRunMetadata: {
+            workflowAutomationId: automation.id,
+            autonomyBudget: launch.autonomyBudget,
+          },
         },
         runPrompt,
         rejection: { userId: automation.ownerUserId },
@@ -1551,6 +1489,7 @@ export function createThreadClaimRunObjects(
         args,
         runPrompt: assembly.runPrompt,
         pricedBuiltInRoute: model.pricedBuiltInRoute,
+        creditSteerThreshold: model.creditSteerThreshold,
       }
     );
   });
@@ -1651,34 +1590,26 @@ export function createThreadClaimRunObjects(
     if (!event) {
       throw new Error("Run integration requires its selected input");
     }
-    let integration: string | undefined;
     switch (event.contextType) {
       case "web":
       case "agent_run": {
-        integration = "web";
-        break;
+        return "web";
       }
       case "automation": {
-        integration = undefined;
-        break;
+        return undefined;
       }
       case "feishu": {
-        integration = (await get(feishuContext$))?.platform;
-        break;
+        return (await get(feishuContext$))?.platform;
       }
       case "agentphone": {
-        integration =
-          (await get(agentPhoneContext$))?.channel === "whatsapp"
-            ? "whatsapp"
-            : "phone";
-        break;
+        return (await get(agentPhoneContext$))?.channel === "whatsapp"
+          ? "whatsapp"
+          : "phone";
       }
       default: {
-        integration = event.contextType ?? undefined;
+        return event.contextType ?? undefined;
       }
     }
-
-    return integration;
   });
   const runPlan$ = computed(
     async (get): Promise<RunPlan | CreateRunErrorResult | null> => {
@@ -1754,6 +1685,9 @@ export function createThreadClaimRunObjects(
       };
       const launchSnapshot = {
         schemaVersion: 5 as const,
+        ...(input.creditSteerThreshold !== undefined
+          ? { creditSteerThreshold: input.creditSteerThreshold }
+          : {}),
         framework: runtime.framework,
         runnerProfile: DEFAULT_PROFILE,
       };
@@ -1766,7 +1700,6 @@ export function createThreadClaimRunObjects(
       const finalizedAt = performance.now();
       return {
         args,
-        integrationContext: runPrompt.systemPromptVariables.integrationContext,
         networkPolicyInputs: connector.networkPolicyInputs,
         timingDimensions: {
           run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
@@ -1780,11 +1713,10 @@ export function createThreadClaimRunObjects(
           content,
           selectedImageModel: runPrompt.selectedImageModel,
           launchSnapshot,
-          modelProvider: persistedModelProvider(modelProvider),
+          modelProvider,
         },
         runner: {
-          nativeContinuation:
-            args.threadContinuation.executionSnapshot.nativeContinuation,
+          continueSession: args.threadContinuation.continueSession,
           realAgentInPreview: args.realAgentInPreview,
           profile: launchSnapshot.runnerProfile,
           featureSwitchContext,
@@ -1796,6 +1728,7 @@ export function createThreadClaimRunObjects(
             modelProviderPermissions: runtime.providerPermissions,
             connectorEnvironment: connector.environment,
             userTimezone: runPrompt.userTimezone,
+            runContext: runPrompt.runContext,
           },
           apiStartTime,
           chatThreadId: args.chatThreadId,
@@ -1824,7 +1757,7 @@ export function createThreadClaimRunObjects(
         readonly lease?: ThreadClaim;
       },
       signal: AbortSignal,
-    ): Promise<string | null> => {
+    ) => {
       const source = await get(queuedInput$);
       signal.throwIfAborted();
       if (!source) {
@@ -1890,7 +1823,10 @@ export function createThreadClaimRunObjects(
       if (result.assistantEventId === null) {
         throw new Error("Failed to append queued input rejection");
       }
-      return result.assistantEventId;
+      return {
+        assistantEventId: result.assistantEventId,
+        threadHidden: result.threadHidden,
+      };
     },
   );
 
@@ -1923,15 +1859,16 @@ export function createThreadClaimRunObjects(
                 signal,
               );
       signal.throwIfAborted();
-      const assistantEventId = await set(
+      const committed = await set(
         commitQueueHeadRejection$,
         { errorMarker: error.code.toLowerCase(), displayError, lease },
         signal,
       );
       signal.throwIfAborted();
-      if (assistantEventId === null) {
+      if (committed === null) {
         return;
       }
+      const { assistantEventId, threadHidden } = committed;
       // Business rejections already have durable input.rejected/output.error
       // events. Only internal failures need an additional operational warning.
       if (
@@ -1953,32 +1890,30 @@ export function createThreadClaimRunObjects(
           signal,
         );
       }
-      await set(publishChatQueueHeadConsumed$, head, signal);
-      const delivery = rejection.delivery
-        ? set(
+      if (threadHidden === false) {
+        await set(publishChatQueueHeadConsumed$, head, signal);
+      }
+      const deliveryTarget =
+        rejection.delivery ??
+        (error.code === "INTERNAL_ERROR"
+          ? { kind: "source" as const, head }
+          : undefined);
+      if (deliveryTarget) {
+        await tapError(
+          set(
             deliverQueuedPromptRejection$,
-            rejection.delivery,
+            deliveryTarget,
             assistantEventId,
             signal,
-          )
-        : error.code === "INTERNAL_ERROR"
-          ? set(
-              deliverUnexpectedQueuedPromptRejection$,
-              {
-                head,
-                assistantEventId,
-              },
-              signal,
-            )
-          : undefined;
-      if (delivery) {
-        await tapError(delivery, (deliveryError) => {
-          log.warn("Failed to deliver queued input rejection", {
-            chatThreadId: head.chatThreadId,
-            eventId: head.id,
-            error: deliveryError,
-          });
-        });
+          ),
+          (deliveryError) => {
+            log.warn("Failed to deliver queued input rejection", {
+              chatThreadId: head.chatThreadId,
+              eventId: head.id,
+              error: deliveryError,
+            });
+          },
+        );
       }
     },
   );
@@ -1999,7 +1934,7 @@ export function createThreadClaimRunObjects(
     ]);
     return ready && validSource;
   });
-  // The pick captured Memory alongside the predecessor session binding.
+  // The pick captured Memory alongside the predecessor placement.
   const memoryHead$ = computed(async (get) => {
     return decodeMemberMemoryHead((await get(preparation$)).memoryHead);
   });
@@ -2093,6 +2028,7 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
+        nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
         disabledPaidTools,
         limitsPresentationSlides:
@@ -2360,6 +2296,12 @@ export function createThreadClaimRunObjects(
       }
       const { input, runnerLaunch, assembly } = resources;
       const { runId } = get(runIds$);
+      const pickedEvent = await get(pickedEvent$);
+      signal.throwIfAborted();
+      const optimisticIsFirstRun =
+        pickedEvent !== null &&
+        pickedEvent.thread.predecessorRunId === null &&
+        pickedEvent.preparation.promptHistory === "no_run_events";
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
         "nested",
@@ -2380,15 +2322,13 @@ export function createThreadClaimRunObjects(
           return Promise.resolve(
             finalizeClaimRunContext(
               {
-                input: claimCommitInput(input),
+                input: { args: input.args, context: input.persisted },
                 identity: { runId },
                 launch: runnerLaunch,
                 networkPolicyInputs: input.networkPolicyInputs,
                 head,
-                launchRecord: claimLaunchRecord(
-                  assembly.launchRecord,
-                  input.integrationContext,
-                ),
+                launchRecord: assembly.launchRecord,
+                optimisticIsFirstRun,
               },
               timing.run,
             ),
@@ -2435,7 +2375,7 @@ export function createThreadClaimRunObjects(
       return {
         kind: "pending",
         admittedLaunch: committed.result.admittedLaunch,
-        marketingRewardEventId: committed.result.marketingRewardEventId,
+        getStartedTaskEventId: committed.result.getStartedTaskEventId,
         threadHidden: committed.result.threadHidden,
         apiStartTime: input.args.apiStartTime,
         head: context.head,
@@ -2452,11 +2392,13 @@ export function createThreadClaimRunObjects(
         context,
         timing,
         dispatchInput,
+        foldedOwner,
       }: {
         readonly claim: ThreadClaim;
         readonly context: ThreadRunContext;
         readonly timing: ClaimRunTiming;
         readonly dispatchInput: DirectRunInput;
+        readonly foldedOwner: FoldedInitialOwnerInput;
       },
       signal: AbortSignal,
     ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
@@ -2485,12 +2427,16 @@ export function createThreadClaimRunObjects(
       if (context.head.contextType === "proactive" && !proactive) {
         return null;
       }
-      const { enqueueCapacityLimit } = await get(preparation$);
+      const [{ enqueueCapacityLimit }, initialOwner] = await Promise.all([
+        get(preparation$),
+        resolveFoldedInitialOwner(foldedOwner, signal),
+      ]);
       signal.throwIfAborted();
       const preparedCommit: PreparedThreadLaunchCommit = {
         ...commit,
         persistence: context.persistence,
         dispatchInput,
+        initialOwner,
         admissionTiming,
         poolCapture,
       };
@@ -2763,7 +2709,7 @@ export function createThreadClaimRunObjects(
       }
       return warmCapturedDirectRunCandidates(
         runnerCandidates,
-        pickedEvent.thread.frameworkSessionRunId,
+        pickedEvent.thread.predecessorRunId,
       );
     })();
     const context = (async () => {
@@ -2812,7 +2758,19 @@ export function createThreadClaimRunObjects(
         const committed = await settle(
           set(
             createRun$,
-            { claim, context, timing: get(claimRunTiming$), dispatchInput },
+            {
+              claim,
+              context,
+              timing: get(claimRunTiming$),
+              dispatchInput,
+              foldedOwner: {
+                sendOwned: requestInput?.id === context.head.id,
+                candidateSnapshot,
+                memoryArchive,
+                memoryEmpty: context.launch.memoryMount.head.isEmpty,
+                bundleUrls,
+              },
+            },
             signal,
           ),
           signal,
@@ -2854,6 +2812,9 @@ export function createThreadClaimRunObjects(
                   }
                   return snapshot;
                 })(),
+                earlyOffer: {
+                  optimisticIsFirstRun: context.optimisticIsFirstRun,
+                },
               },
               signal,
             )
@@ -2882,7 +2843,7 @@ interface LaunchRunIdentity {
 
 interface PersistedAtomicLaunchRows {
   readonly kind: "pending";
-  readonly marketingRewardEventId: string | null;
+  readonly getStartedTaskEventId: string | null;
   readonly createdAt: Date;
   readonly isFirstRun: boolean;
   readonly threadHidden: boolean;
@@ -2904,7 +2865,7 @@ interface QueueFirstRunClaimLost {
 type AtomicLaunchCommitResult =
   | {
       readonly kind: "pending";
-      readonly marketingRewardEventId: string | null;
+      readonly getStartedTaskEventId: string | null;
       readonly threadHidden: boolean;
       readonly admittedLaunch: AdmittedRunLaunch;
       readonly publicationReturnedAt: number;
@@ -2923,10 +2884,7 @@ const queueFirstAdmissionOutcome = Object.freeze({
   "org-full": "org_full",
 } as const);
 
-type PendingThreadContinuation = Pick<
-  ChatThreadContinuation,
-  "expected" | "admission"
->;
+type PendingThreadContinuation = Pick<ChatThreadContinuation, "admission">;
 /** Explicit facts the atomic launch persists; owners assemble them privately. */
 interface ThreadRunPersistenceArgs {
   readonly userId: string;
@@ -3013,16 +2971,7 @@ function modelLaunchMetadataValues(
   };
 }
 
-function agentRunLaunchMetadataInput(metadata: AgentRunMetadata): {
-  readonly autonomyBudget: number | undefined;
-} {
-  return {
-    autonomyBudget: metadata.autonomyBudget,
-  };
-}
-
 function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
-  const metadata = args.agentRunMetadata;
   const modelPin = args.modelSelection;
   const exactSubscriptionId = isPersonalSubscriptionProviderType(
     args.modelProvider.type,
@@ -3031,7 +2980,7 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
     : undefined;
   return normalizeRunMetadata({
     triggerSource: args.content.triggerSource,
-    ...agentRunLaunchMetadataInput(metadata),
+    autonomyBudget: args.agentRunMetadata.autonomyBudget,
     modelProvider: modelPin.modelProviderType,
     modelProviderId: exactSubscriptionId ?? modelPin.modelProviderId,
     modelProviderCredentialScope: modelPin.modelProviderCredentialScope,
@@ -3060,26 +3009,6 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
   });
 }
 
-function preparedLaunchRowsArgs(
-  commit: ThreadLaunchCommitInput,
-): LaunchRunRowsArgs {
-  return {
-    userId: commit.createArgs.userId,
-    orgId: commit.createArgs.orgId,
-    identity: commit.identity,
-    content: commit.context.content,
-    memoryMount: commit.launch.memoryMount.mount,
-    modelProvider: commit.context.modelProvider,
-    modelSelection: commit.createArgs.modelSelection,
-    selectedImageModel: commit.context.selectedImageModel,
-    chatThreadId: commit.createArgs.chatThreadId,
-    agentRunMetadata: commit.createArgs.agentRunMetadata,
-    apiStartTime: commit.createArgs.apiStartTime,
-    runnerGroup: commit.launch.runnerGroup,
-    launchSnapshot: commit.context.launchSnapshot,
-  };
-}
-
 interface PreparedAtomicLaunchRows {
   readonly rowsArgs: LaunchRunRowsArgs;
   readonly metadata: RunMetadataValues;
@@ -3094,6 +3023,7 @@ interface PreparedAtomicLaunchPersistence {
 
 interface PreparedThreadLaunchCommit extends ThreadLaunchCommitInput {
   readonly dispatchInput: DirectRunInput;
+  readonly initialOwner: DirectRunTarget | null;
   readonly persistence: PreparedAtomicLaunchPersistence;
   readonly admissionTiming: AdmissionAttemptTiming;
   readonly poolCapture: PgPoolAcquisitionCapture;
@@ -3102,7 +3032,21 @@ interface PreparedThreadLaunchCommit extends ThreadLaunchCommitInput {
 function prepareAtomicLaunchPersistence(
   commit: ThreadLaunchCommitInput,
 ): PreparedAtomicLaunchPersistence {
-  const rowsArgs = preparedLaunchRowsArgs(commit);
+  const rowsArgs: LaunchRunRowsArgs = {
+    userId: commit.createArgs.userId,
+    orgId: commit.createArgs.orgId,
+    identity: commit.identity,
+    content: commit.context.content,
+    memoryMount: commit.launch.memoryMount.mount,
+    modelProvider: commit.context.modelProvider,
+    modelSelection: commit.createArgs.modelSelection,
+    selectedImageModel: commit.context.selectedImageModel,
+    chatThreadId: commit.createArgs.chatThreadId,
+    agentRunMetadata: commit.createArgs.agentRunMetadata,
+    apiStartTime: commit.createArgs.apiStartTime,
+    runnerGroup: commit.launch.runnerGroup,
+    launchSnapshot: commit.context.launchSnapshot,
+  };
   return {
     rows: { rowsArgs, metadata: launchRunMetadataValues(rowsArgs) },
     diagnosticRegistrationPayload: {
@@ -3124,7 +3068,7 @@ function launchThreadBindingCte({
   createArgs,
   identity,
 }: ThreadLaunchCommitInput) {
-  const { expected, admission } = createArgs.threadContinuation;
+  const { admission } = createArgs.threadContinuation;
   if (admission.runId !== identity.runId) {
     throw new Error("Captured predecessor facts do not match launch identity");
   }
@@ -3137,10 +3081,6 @@ function launchThreadBindingCte({
           eq(chatThreads.id, createArgs.chatThreadId),
           eq(chatThreads.userId, createArgs.userId),
           chatThreadOrganizationCondition(createArgs.orgId),
-          sql`${chatThreads.framework} IS NOT DISTINCT FROM ${expected.framework}::text`,
-          sql`${chatThreads.frameworkSessionId} IS NOT DISTINCT FROM ${expected.frameworkSessionId}::text`,
-          sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${expected.frameworkSessionRunId}::uuid`,
-          sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${admission.finalizingSourceRunId}::uuid`,
         ),
       ),
   );
@@ -3233,22 +3173,6 @@ function recordAtomicLaunchTiming(args: {
     triggerSource: args.createArgs.triggerSource,
   });
 }
-// --- Thread-private implementation: model provider environment ---
-
-function persistedModelProvider({
-  id,
-  type,
-  upstreamModel,
-  builtInModelRuntimeRoute,
-}: ResolvedModelProviderEnvironment): RunPlan["persisted"]["modelProvider"] {
-  return {
-    id,
-    type,
-    upstreamModel,
-    builtInModelRuntimeRoute,
-  };
-}
-
 // Thread input preparation.
 
 /** The owner a claimed queue head runs as: its user in its organization. */
@@ -3284,8 +3208,9 @@ interface ThreadRunnerFacts {
     | "modelProviderPermissions"
     | "connectorEnvironment"
     | "userTimezone"
+    | "runContext"
   >;
-  readonly nativeContinuation: ChatThreadContinuation["executionSnapshot"]["nativeContinuation"];
+  readonly continueSession: boolean;
   readonly realAgentInPreview?: boolean;
   readonly profile: string;
   readonly apiStartTime: number | undefined;
@@ -3296,6 +3221,7 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
+  readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly limitsPresentationSlides: boolean;
@@ -3303,11 +3229,22 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
+    ...(isFeatureEnabled(
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      args.featureSwitchContext,
+    )
+      ? { workspaceMcpOnly: true }
+      : {}),
     debugRun: isFeatureEnabled(
       FeatureSwitchKey.OkouDebug,
       args.featureSwitchContext,
     ),
-    nativeContinuation: args.nativeContinuation,
+    continueSession: args.continueSession,
+    nodeAccess: input.nodeAccess,
+    piDelegation: isFeatureEnabled(
+      FeatureSwitchKey.PiDelegation,
+      args.featureSwitchContext,
+    ),
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides
@@ -3320,19 +3257,19 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
+      agentLiveProgress: isFeatureEnabled(
+        FeatureSwitchKey.ChatRunActivity,
+        args.featureSwitchContext,
+      ),
     },
   };
   return {
     chatThreadId: args.chatThreadId,
-    runnerGroup: preparedRunnerGroup(),
+    runnerGroup: officialRunnerGroup(optionalEnv("RUNNER_DEFAULT_GROUP")),
     profile: args.profile,
     reuseKey: runnerReuseKey(args.chatThreadId),
     facts,
   };
-}
-
-function preparedRunnerGroup(): string {
-  return officialRunnerGroup(optionalEnv("RUNNER_DEFAULT_GROUP"));
 }
 
 function forbidden(message: string): ApiErrorResponse<403, "FORBIDDEN"> {
@@ -3347,8 +3284,8 @@ function isRouteError(value: unknown): value is CreateRunErrorResult {
     typeof value === "object" &&
     value !== null &&
     "status" in value &&
-    typeof (value as { readonly status: unknown }).status === "number" &&
-    (value as { readonly status: number }).status !== 201
+    typeof value.status === "number" &&
+    value.status !== 201
   );
 }
 
@@ -3413,7 +3350,9 @@ function buildThreadRunArgs(
     orgId: command.owner.orgId,
     userId: command.owner.userId,
     codexServiceTier: command.codexServiceTier,
-    prompt: prompt.userPrompt,
+    prompt: args.threadContinuation.recoverHistory
+      ? `${NATIVE_CONTEXT_RECOVERY_PROMPT}\n\n${prompt.userPrompt}`
+      : prompt.userPrompt,
     realAgentInPreview: command.realAgentInPreview,
     captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
@@ -3526,12 +3465,17 @@ async function pendingLaunchCommitResult(
   }
   return {
     kind: "pending",
-    marketingRewardEventId: persisted.marketingRewardEventId,
+    getStartedTaskEventId: persisted.getStartedTaskEventId,
     threadHidden: persisted.threadHidden,
     admittedLaunch: {
       ...args.dispatchInput,
-      run: { ...args.dispatchInput.run, isFirstRun: persisted.isFirstRun },
+      run: {
+        ...args.dispatchInput.run,
+        isFirstRun: persisted.isFirstRun,
+        threadHidden: persisted.threadHidden,
+      },
       createdAt: persisted.createdAt,
+      initialOwner: args.initialOwner,
     },
     publicationReturnedAt,
   };
@@ -3572,7 +3516,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
     profile: args.launch.profile,
     reuseKey: args.launch.reuseKey,
     predecessorRunId:
-      args.input.args.threadContinuation.expected.frameworkSessionRunId,
+      args.input.args.threadContinuation.admission.finalizingSourceRunId,
   };
 }
 
@@ -3582,7 +3526,7 @@ const pendingLaunchRowSchema = discriminatedUnion("kind", [
     createdAt: pgTimestampWithoutTimezoneToDateSchema,
     isFirstRun: boolean(),
     threadHidden: boolean(),
-    marketingRewardEventId: uuid().nullable(),
+    getStartedTaskEventId: uuid().nullable(),
   }),
   object({ kind: literal("claim-lost") }),
   object({ kind: literal("org-full") }),
@@ -3607,7 +3551,7 @@ function pendingAtomicLaunchPlan(
   const rewardSource = new QueryBuilder()
     .$with("launch_workflow_source", {})
     .as(
-      workflowRewardRunEventInsert(
+      workflowTaskRunEventInsert(
         {
           orgId: context.rowsArgs.orgId,
           userId: context.rowsArgs.userId,
@@ -3619,10 +3563,7 @@ function pendingAtomicLaunchPlan(
         sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
       ),
     );
-  const taskFact = new QueryBuilder()
-    .$with("launch_task_fact", {})
-    .as(copyWorkflowTaskFact("launch_workflow_source"));
-  const ctes = [...context.ctes, rewardSource, taskFact];
+  const ctes = [...context.ctes, rewardSource];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
@@ -3666,7 +3607,7 @@ function pendingAtomicLaunchPlan(
       WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
       ELSE 'claim-lost' END AS kind,
-      (SELECT id FROM launch_workflow_source) AS "marketingRewardEventId",
+      (SELECT id FROM launch_workflow_source) AS "getStartedTaskEventId",
       (SELECT ${returnedCteColumn(context.launchRun, "created_at")} FROM ${context.launchRun})::text AS "createdAt",
       CASE WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN
         ${notExists(earlierRunEvents)}
@@ -3698,7 +3639,7 @@ function launchQueueEligibility({
     sql`(SELECT id FROM launch_queue_head)`,
     claimedInput.revokesEventId,
   );
-  const limit = claim.enqueueCapacityLimit;
+  const limit = claim.proactive ? undefined : claim.enqueueCapacityLimit;
   if (limit === undefined) {
     return {
       capacityCte: sql.empty(),
@@ -3787,6 +3728,8 @@ function pendingLaunchActivePublication(
   const id = sql`CASE WHEN ${barrier} >= 0
     THEN ${returnedCteId(context.launchRun)} ELSE NULL END`;
   const { metadata } = args.commit.persistence.rows;
+  const { initialOwner } = args.commit;
+  const activeAt = sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`;
   return pendingLaunchInsertSql(
     activeAgentRuns,
     {
@@ -3794,11 +3737,21 @@ function pendingLaunchActivePublication(
       orgId: args.commit.createArgs.orgId,
       userId: args.commit.createArgs.userId,
       chatThreadId: args.commit.createArgs.chatThreadId,
+      countsTowardConcurrency: !args.claim.proactive,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
-      lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,
+      lastHeartbeatAt: activeAt,
       createdAt: sql`CASE WHEN ${barrier} >= 0 THEN ${context.createdAt.toISOString()}::timestamp ELSE NULL END`,
-      status: "pending",
+      status: initialOwner ? "running" : "pending",
+      ...(initialOwner
+        ? {
+            startedAt: activeAt,
+            runnerId: initialOwner.runnerId,
+            runnerHeartbeatGeneration: initialOwner.heartbeatGeneration,
+            runnerHostname: initialOwner.hostname,
+            cancellationRecoveryCompleted: false,
+          }
+        : {}),
       triggerSource: metadata.triggerSource,
       autonomyBudget: metadata.autonomyBudget,
       storageMounts: [context.rowsArgs.memoryMount],
@@ -3816,7 +3769,7 @@ function pendingLaunchActivePublication(
       builtInModelKeyId: metadata.builtInModelKeyId,
       selectedImageModel: metadata.selectedImageModel,
     },
-    ["runId"],
+    initialOwner ? ["runId", "chatThreadId"] : ["runId"],
     sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
   );
 }

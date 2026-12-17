@@ -63,6 +63,7 @@ const creditGrantSchema = object({
   label: string(),
   amount: number(),
   remaining: number(),
+  overdraftApplied: number().int().positive().optional(),
   createdAt: string(),
   expiresAt: string(),
 });
@@ -118,6 +119,7 @@ const billingStatusResponseSchema = object({
   creditExpiry: creditExpirySchema,
   creditBreakdown: array(creditBreakdownSegmentSchema),
   creditGrants: array(creditGrantSchema),
+  proPlanConcurrencyLimit: number().int().nonnegative().optional(),
   concurrencyLimit: number().int().nonnegative(),
   concurrencySubscriptions: array(concurrencySubscriptionSchema),
 });
@@ -136,9 +138,31 @@ const subscriptionPurchasePreviewBaseSchema = object({
   previewToken: string().min(1),
 });
 
+const appliedDiscountSchema = object({
+  percentOff: number().positive().max(100).optional(),
+  name: string().optional(),
+  amountCents: number().int().positive(),
+  duration: zEnum(["once", "forever", "repeating"]).optional(),
+  months: number().int().positive().optional(),
+});
+export type AppliedDiscount = zInfer<typeof appliedDiscountSchema>;
+
+const purchasePromotionSchema = object({
+  percentOff: number().positive().max(100).optional(),
+  code: string().min(1),
+  subtotalCents: number().int().nonnegative(),
+  discountCents: number().int().positive(),
+  duration: zEnum(["once", "repeating", "forever"]),
+  months: number().int().positive().nullable(),
+});
+
 const usagePackPurchasePreviewResponseSchema =
   subscriptionPurchasePreviewBaseSchema.extend({
     purchaseType: literal("usage_pack"),
+    promotionCodesEnabled: literal(true).optional(),
+    promotion: purchasePromotionSchema.optional(),
+    appliedDiscounts: array(appliedDiscountSchema).optional(),
+    subtotalCents: number().int().optional(),
   });
 
 const billingPurchaseConfirmResponseSchema = discriminatedUnion("status", [
@@ -179,6 +203,7 @@ const usagePackCatalogItemSchema = object({
 });
 
 const usagePackCatalogResponseSchema = object({
+  teamBasePriceUsd: number().positive().optional(),
   usagePacks: array(usagePackCatalogItemSchema),
   supportsFreeMembers: literal(true),
 });
@@ -217,6 +242,7 @@ export type MemberUsagePack = zInfer<typeof memberUsagePackSchema>;
 export type UsagePackCatalogItem = zInfer<typeof usagePackCatalogItemSchema>;
 
 const usagePackCheckoutRequestSchema = object({
+  promotionCode: string().trim().min(1).max(100).optional(),
   tier: zEnum(["pro", "team"]),
   supportsInAppPreview: boolean().optional(),
   previewToken: string().min(1).optional(),
@@ -249,7 +275,28 @@ const managedUsagePackAllocationSchema = object({
   pendingChange: usagePackPendingChangeSchema.nullable(),
 });
 
+const renewalSchema = object({
+  lines: array(
+    object({
+      kind: zEnum(["plan", "slots", "packages", "other"]),
+      quantity: number().int().nullable(),
+      amountCents: number().int(),
+    }),
+  ),
+  subtotalCents: number().int(),
+  appliedDiscounts: array(appliedDiscountSchema),
+  totalCents: number().int(),
+  amountDueCents: number().int(),
+});
+export type BillingRenewal = zInfer<typeof renewalSchema>;
 const usagePackManagementResponseSchema = object({
+  currentPricing: object({
+    renewal: renewalSchema.optional(),
+    subtotalCents: number().int().optional(),
+    monthlyAmountCents: number().int().nonnegative(),
+    currency: string().length(3),
+    appliedDiscounts: array(appliedDiscountSchema),
+  }).optional(),
   tier: zEnum(["pro", "team"]),
   currentPeriodEnd: iso.datetime().nullable(),
   supportsMemberAdditions: boolean().optional(),
@@ -292,6 +339,7 @@ const usagePackChangeConfirmResponseSchema = union([
 ]);
 
 const usagePackSubscriptionChangePreviewRequestSchema = object({
+  promotionCode: string().trim().min(1).max(100).optional(),
   targetTier: zEnum(["pro", "team"]),
   memberUsagePacks: array(memberUsagePackSchema).min(1).max(1000),
   supportsInAppPreview: boolean().optional(),
@@ -299,6 +347,12 @@ const usagePackSubscriptionChangePreviewRequestSchema = object({
 });
 
 const usagePackSubscriptionChangePreviewResponseSchema = object({
+  promotionCodesEnabled: literal(true).optional(),
+  promotion: purchasePromotionSchema.optional(),
+  nextBillingDate: iso.datetime().optional(),
+  concurrencySubtotalCents: number().int().optional(),
+  appliedDiscounts: array(appliedDiscountSchema).optional(),
+  subtotalCents: number().int().optional(),
   changeId: uuid(),
   sourceTier: zEnum(["pro", "team"]),
   targetTier: zEnum(["pro", "team"]),
@@ -421,6 +475,7 @@ const concurrencyCheckoutRequestSchema = object({
 });
 
 const concurrencyCheckoutPreviewRequestSchema = object({
+  promotionCode: string().trim().min(1).max(100).optional(),
   quantity: number().int().min(1).max(1000),
   supportsInAppPreview: boolean().optional(),
   returnUrl: stripeRedirectUrlSchema.optional(),
@@ -438,6 +493,10 @@ const concurrencySubscriptionChangePreviewRequestSchema = object({
 });
 
 const concurrencySubscriptionChangePreviewResponseSchema = object({
+  promotionCodesEnabled: literal(true).optional(),
+  promotion: purchasePromotionSchema.optional(),
+  appliedDiscounts: array(appliedDiscountSchema).optional(),
+  subtotalCents: number().int().optional(),
   currentQuantity: number().int().min(0).max(1000),
   targetQuantity: number().int().min(1).max(1000),
   immediateAmountCents: number().int().nonnegative(),
@@ -665,6 +724,7 @@ export const billingUsagePackManagementContract = c.router({
     method: "GET",
     path: "/api/billing/usage-pack-subscription",
     headers: authHeadersSchema,
+    query: object({ pricing: literal("renewal").optional() }),
     responses: {
       200: usagePackManagementResponseSchema,
       401: apiErrorSchema,

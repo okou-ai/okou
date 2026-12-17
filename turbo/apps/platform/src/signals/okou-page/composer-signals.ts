@@ -1,3 +1,5 @@
+import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
+import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
   type GoogleDrivePickerSignals,
@@ -16,20 +18,21 @@ import {
   type ComposerVoiceInputSignals,
 } from "./composer-voice-input.ts";
 import type {
-  GenerationTemplateRequest,
   ImageAnnotation,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   checkPaidToolForCreation$,
+  disabledPaidTools$,
   templatePaidTool,
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import { composerImageModelForRun$ } from "./composer-image-model.ts";
 import {
-  createComposerImageModelPicker,
-  composerImageModelForRun$,
-} from "./composer-image-model.ts";
+  createImageModelUpgradeDialogSignals,
+  type ImageModelUpgradeDialogSignals,
+} from "./image-model-picker.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
@@ -52,11 +55,7 @@ import {
   subscribeProjectSkillsRealtime$,
 } from "../projects/project-skills.ts";
 import { projects$ } from "../projects/projects.ts";
-import {
-  MAX_MENTION_SUGGESTIONS,
-  rankMentionMatches,
-  type ChatThreadSuggestionRange,
-} from "./chat-thread-suggestion-domain.ts";
+import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -104,6 +103,7 @@ import {
 type ComposerEditorSignals = Pick<
   WorkflowComposerSignals,
   | "editor"
+  | "deviceChips$"
   | "setContainerRef$"
   | "focus$"
   | "hasInput$"
@@ -153,6 +153,7 @@ type ComposerSuggestionSignals = Pick<
   | "measureSlashMenuSide$"
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
+  | "setComputerMentionHintMenuRef$"
   | "setMentionHintMenuRef$"
   | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
@@ -166,6 +167,7 @@ type ComposerSuggestionSignals = Pick<
    * waiting for the Project's artifacts. The menu shows them while artifact
    * candidates or a directory search are still pending.
    */
+  readonly computers$: ReturnType<typeof createComputerSuggestions>;
   readonly localChatThreadSuggestions$: WorkflowComposerSignals["chatThreadSuggestions$"];
   /** The query's Project artifacts are part of the @ menu's results. */
   readonly artifactMentionsActive$: Computed<boolean>;
@@ -185,7 +187,6 @@ type ComposerTemplateUiSignals = ComposerUiSignalGroups["template"];
 
 export interface ComposerSubmission {
   readonly prompt: string;
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
 }
 
@@ -275,11 +276,6 @@ interface ComposerQueueSignals {
 
 interface ComposerTemplateSignals
   extends ComposerTemplateEditorSignals, ComposerTemplateUiSignals {
-  readonly generationTemplate$: Computed<GenerationTemplateRequest | undefined>;
-  readonly setGenerationTemplate$: Command<
-    void,
-    [GenerationTemplateRequest | undefined]
-  >;
   readonly selectTemplateAndSave$: ReturnType<
     typeof createComposerTemplateSelection
   >;
@@ -289,17 +285,19 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
+  readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
-  readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
+  readonly blockedPaidTools$: Computed<Promise<readonly AvailablePaidToolId[]>>;
   readonly create: ComposerCreateSignals;
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
-  readonly imageModelPicker: ReturnType<typeof createComposerImageModelPicker>;
+  readonly imageModelUpgrade: ImageModelUpgradeDialogSignals;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
+  readonly activeProject$: Computed<Project | null>;
   /** The active local-folder Project for this thread or new-chat composer, if any. */
   readonly localProject$: Computed<Project | null>;
   readonly editor: ComposerEditorSignals;
@@ -395,6 +393,7 @@ function composerEditorSignals(
     singleLineOnMobile: options.singleLineOnMobile,
     forwardComposer: options.forwardComposer,
     editor: composer.editor,
+    deviceChips$: composer.deviceChips$,
     setContainerRef$: composer.setContainerRef$,
     focus$: composer.focus$,
     hasInput$: composer.hasInput$,
@@ -406,7 +405,7 @@ function composerEditorSignals(
   };
 }
 
-function createActiveLocalProjectSignal(
+function createActiveProjectSignal(
   options: Pick<CreateComposerSignalsOptions, "threadId" | "project">,
 ): Computed<Project | null> {
   return computed((get): Project | null => {
@@ -421,10 +420,7 @@ function createActiveLocalProjectSignal(
     const project = get(projects$).find((item) => {
       return item.id === projectId;
     });
-    if (!project?.connectionId || !project.path) {
-      return null;
-    }
-    return project;
+    return project ?? null;
   });
 }
 
@@ -458,6 +454,9 @@ function composerSuggestionSignals(
   artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
   workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
 ): ComposerSuggestionSignals {
+  const computers$ = createComputerSuggestions(
+    composer.activeChatThreadSuggestionRange$,
+  );
   const localChatThreadSuggestions$ = computed(async (get) => {
     const scopeKey = get(artifacts.scopeKey$);
     const range = get(composer.activeChatThreadSuggestionRange$);
@@ -465,40 +464,17 @@ function composerSuggestionSignals(
     if (!range) {
       return { ...legacy, scopeKey };
     }
-    const fileRows = get(workspaceFiles.rows$);
-    return {
-      query: range.query,
-      scopeKey,
-      chatThreads: [
-        ...fileRows,
-        ...rankMentionMatches(
-          legacy.chatThreads,
-          range.query,
-          MAX_MENTION_SUGGESTIONS,
-        ),
-      ].slice(0, MAX_MENTION_SUGGESTIONS),
-    };
+    return { ...legacy, scopeKey, files: get(workspaceFiles.rows$) };
   });
   const chatThreadSuggestions$ = computed(async (get) => {
-    const scopeKey = get(artifacts.scopeKey$);
-    const range = get(composer.activeChatThreadSuggestionRange$);
-    const legacy = await get(composer.chatThreadSuggestions$);
-    if (!range) {
-      return { ...legacy, scopeKey };
+    const local = await get(localChatThreadSuggestions$);
+    if (local.query === null) {
+      return local;
     }
-    const fileRows = get(workspaceFiles.rows$);
     const candidates = await get(artifacts.suggestions$);
     return {
-      query: range.query,
-      scopeKey,
-      chatThreads: [
-        ...fileRows,
-        ...rankMentionMatches(
-          [...legacy.chatThreads, ...candidates.rows],
-          range.query,
-          MAX_MENTION_SUGGESTIONS,
-        ),
-      ].slice(0, MAX_MENTION_SUGGESTIONS),
+      ...local,
+      artifacts: candidates.rows,
       artifactsPending: candidates.pending,
     };
   });
@@ -538,6 +514,7 @@ function composerSuggestionSignals(
     activeSlashRange$: composer.activeSlashRange$,
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
+    computers$,
     localChatThreadSuggestions$,
     artifactMentionsActive$: artifacts.active$,
     chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
@@ -553,6 +530,7 @@ function composerSuggestionSignals(
     measureSlashMenuSide$: composer.measureSlashMenuSide$,
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
+    setComputerMentionHintMenuRef$: composer.setComputerMentionHintMenuRef$,
     setMentionHintMenuRef$: composer.setMentionHintMenuRef$,
     setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
@@ -633,28 +611,29 @@ function createComposerVoiceInput(
   );
 }
 
-function createPaidToolHints(
+function createBlockedPaidTools(
   create: ComposerCreateSignals,
-  draft: DraftSignals,
   composer: WorkflowComposerSignals,
 ) {
-  return computed((get) => {
+  return computed(async (get) => {
     const mode = get(create.mode$);
     const tools = new Set<AvailablePaidToolId>();
     if (mode === "image") {
       tools.add("image-generation");
     }
-    const selectedTemplate = get(draft.generationTemplate$);
-    const templates = get(composer.templateRequests$);
-    for (const template of selectedTemplate
-      ? [...templates, selectedTemplate]
-      : templates) {
+    for (const template of get(composer.templateRequests$)) {
       const tool = templatePaidTool(template);
       if (tool) {
         tools.add(tool);
       }
     }
-    return [...tools];
+    if (tools.size === 0) {
+      return [];
+    }
+    const disabled = await get(disabledPaidTools$);
+    return [...tools].filter((tool) => {
+      return disabled.includes(tool);
+    });
   });
 }
 
@@ -688,7 +667,11 @@ export function createComposerSignals(
   const eventSignals = createComposerChatEventSignals(options.eventSignals);
   const draft = options.draft.signals;
   const ui = createComposerUiSignals();
-  const localProject$ = createActiveLocalProjectSignal(options);
+  const activeProject$ = createActiveProjectSignal(options);
+  const localProject$ = computed((get) => {
+    const project = get(activeProject$);
+    return project?.connectionId && project.path ? project : null;
+  });
   const mentionSources = createComposerMentionSources(options, localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
@@ -732,7 +715,9 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    activeProject$,
     localProject$,
+    folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
@@ -743,12 +728,12 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
+    blockedPaidTools$: createBlockedPaidTools(create, workflowComposer),
     create,
     addMenu: ui.addMenu,
     googleDrivePicker,
     taskChips,
-    imageModelPicker: createComposerImageModelPicker(taskChips),
+    imageModelUpgrade: createImageModelUpgradeDialogSignals(),
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,
@@ -792,8 +777,6 @@ export function createComposerSignals(
       ),
       ...composerTemplateSignals(workflowComposer),
       ...ui.template,
-      generationTemplate$: draft.generationTemplate$,
-      setGenerationTemplate$: draft.setGenerationTemplate$,
     },
     ...annotation,
     setLifecycleRef$: createComposerLifecycleRef(
@@ -1160,7 +1143,6 @@ function createSubmitCurrentInput({
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
-        generationTemplate: get(draft.generationTemplate$),
         editorDocument,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {

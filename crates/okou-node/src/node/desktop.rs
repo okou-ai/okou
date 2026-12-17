@@ -1,4 +1,4 @@
-//! A dedicated, single-use encrypted byte stream to local Screen Sharing.
+//! A dedicated, single-use encrypted byte stream to the native screen helper.
 //! The private wake and HTTPS response pair the two endpoints independently
 //! of the Yamux carrier. Never put pairing material in the ticket or relay URL.
 use aws_lc_rs::{
@@ -13,7 +13,6 @@ use serde::Deserialize;
 use std::{collections::HashMap, fmt, io, sync::Mutex, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpStream,
     sync::Notify,
     time::{Instant, timeout},
 };
@@ -166,18 +165,65 @@ async fn handshake(
     Ok((rx, tx))
 }
 
+/// A native session never listens on a port. Authenticate before launching
+/// capture and close the private stream on either transport or helper exit.
 pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     secret: [u8; 32],
-    opened: impl FnOnce(),
+    iroh_conn: Option<iroh::endpoint::Connection>,
+    opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
-    let (rx, tx, socket) = timeout(Duration::from_secs(10), async {
-        let (rx, tx) = handshake(&mut stream, secret, b"okou-vnc-v1").await?;
-        let socket = TcpStream::connect(("127.0.0.1", 5900)).await?;
-        Ok::<_, io::Error>((rx, tx, socket))
-    })
+    let (rx, tx) = timeout(
+        Duration::from_secs(10),
+        handshake(&mut stream, secret, b"okou-screen-v2"),
+    )
     .await??;
-    opened();
+    let (client, host) = tokio::io::duplex(64 * 1024);
+    let (sender, streams) = tokio::sync::mpsc::channel(1);
+    opened(sender);
+    tokio::select! {
+        result = bridge(stream, rx, tx, client) => result,
+        result = super::screen::serve(host, streams, secret, iroh_conn) => result,
+    }
+}
+
+// Run at most one clipboard helper at a time. Capture termination drops this
+// future, including the child and any queued stream. Each new control interval
+// proves the pairing again with fresh ephemeral keys and a distinct HKDF label.
+pub(super) async fn clipboard(
+    mut streams: tokio::sync::mpsc::Receiver<super::session::TunnelStream>,
+    secret: [u8; 32],
+) {
+    while let Some(stream) = streams.recv().await {
+        // EOF, rejected pairing and helper exit only close this optional
+        // stream. The viewer reports failure without losing desktop input.
+        let _ = clipboard_link(stream, secret).await;
+    }
+}
+
+async fn clipboard_link(
+    mut stream: super::session::TunnelStream,
+    secret: [u8; 32],
+) -> io::Result<()> {
+    use std::process::Stdio;
+    let (rx, tx) = timeout(
+        Duration::from_secs(10),
+        handshake(&mut stream, secret, b"okou-clipboard-v1"),
+    )
+    .await??;
+    // The clipboard can outlive an individual paste. Keep staging files
+    // private until control ends, including on cancellation or helper failure.
+    let staging = tempfile::tempdir()?;
+    let mut child = super::screen::clipboard_helper()?
+        .arg(staging.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let socket = tokio::io::join(
+        child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?,
+        child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?,
+    );
     bridge(stream, rx, tx, socket).await
 }
 

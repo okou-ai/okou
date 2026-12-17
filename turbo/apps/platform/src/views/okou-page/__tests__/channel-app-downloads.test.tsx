@@ -1,5 +1,4 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import jsQR from "jsqr";
 import { expect, test } from "vitest";
@@ -15,28 +14,20 @@ import {
 const context = testContext();
 const browser = createChatLifecycleHelpers(context);
 
-async function openChannels(enabled: boolean) {
-  await setupPage({
-    context,
-    path: "/works",
-    featureSwitches: { [FeatureSwitchKey.ChannelAppDownloads]: enabled },
-  });
+async function openChannels() {
+  await setupPage({ context, path: "/works" });
 }
 
-test("Channels keeps its existing content when app downloads are disabled", async () => {
-  await openChannels(false);
-  await screen.findByText("Connect with Okou through these channels");
-  expect(screen.getByText("Slack")).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Okou apps" })).toBeNull();
-});
-
 test("A user opens the iOS download QR code only when they need it", async () => {
-  await openChannels(true);
+  await openChannels();
+  await screen.findByText(
+    "Use the Okou apps or connect through your favorite channels",
+  );
   const apps = await screen.findByRole("region", { name: "Okou apps" });
   expect(
-    within(apps).getByText("Use apps, run commands, and handle local files"),
+    within(apps).getByText("Run commands and work with local files"),
   ).toBeInTheDocument();
-  const download = await findAction("link", "Download for macOS", apps);
+  const download = await findAction("link", "macOS", apps);
   expect(download).toHaveAttribute(
     "href",
     "http://localhost:3000/api/desktop/updates/stable/darwin/arm64/dmg",
@@ -75,7 +66,7 @@ test("A user opens the iOS download QR code only when they need it", async () =>
 
 test("An Intel Mac user sees the compatibility requirement instead of an incompatible installer", async () => {
   browser.mockMacUserAgentData("x86");
-  await openChannels(true);
+  await openChannels();
   const apps = await screen.findByRole("region", { name: "Okou apps" });
   const requirement = await findAction(
     "button",
@@ -83,6 +74,25 @@ test("An Intel Mac user sees the compatibility requirement instead of an incompa
     apps,
   );
   expect(requirement).toBeDisabled();
-  expect(queryAction("link", "Download for macOS", apps)).toBeNull();
+  expect(queryAction("link", "macOS", apps)).toBeNull();
   expect(getAction("button", "Get for iOS", apps)).toBeEnabled();
+});
+
+test("A user can open and copy the Linux install command from the computer card", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openChannels();
+  const apps = await screen.findByRole("region", { name: "Okou apps" });
+  expect(
+    within(apps).getByRole("heading", { name: "Okou for computer" }),
+  ).toBeInTheDocument();
+  expect(within(apps).queryByText(/Apple silicon/)).toBeNull();
+  const command = "curl -fsSL https://node.okou.ai | sh";
+  expect(screen.queryByText(command)).toBeNull();
+  click(getAction("button", "Linux", apps));
+  const dialog = await screen.findByRole("dialog", { name: "Linux" });
+  expect(within(dialog).getByText(command)).toBeInTheDocument();
+  click(getAction("button", "Copy command", dialog));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([command]);
+  });
 });

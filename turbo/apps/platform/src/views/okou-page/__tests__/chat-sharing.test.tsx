@@ -278,6 +278,65 @@ test("chat-sharing-006 a new prompt makes the previously selected group mixed", 
   );
   await expect(payload.promise).resolves.toStrictEqual([first, second]);
 });
+
+test("deselecting a merged prompt group excludes a previously selected follow-up from the link", async () => {
+  const runId = crypto.randomUUID();
+  const pending = promptEvent({
+    id: crypto.randomUUID(),
+    seqId: 2,
+    text: "Include May",
+  });
+  const answerId = crypto.randomUUID();
+  const events = [
+    promptEvent({
+      id: crypto.randomUUID(),
+      runId,
+      seqId: 1,
+      text: "April count",
+    }),
+    pending,
+    assistantEvent({ id: answerId, runId, seqId: 3, text: "Inventory total" }),
+    {
+      ...pending,
+      id: crypto.randomUUID(),
+      runId,
+      revokesEventId: pending.id,
+      seqId: 4,
+      createdAt: "2026-08-01T10:00:04.000Z",
+    },
+  ];
+  createChatRunFixtures(context).installRunChat({
+    activeRunIds: [runId],
+    chatEvents: events,
+  });
+  context.mocks.browser.clipboardWriteText();
+  const payload = context.mocks.deferred<string[]>();
+  context.mocks.api(
+    sharedThreadVisibilityContract.create,
+    ({ body, respond }) => {
+      payload.resolve(body.eventIds);
+      return respond(201, { id: crypto.randomUUID() });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  click(await findFastControl("button", "Share messages"));
+  click(messageGroup("Include May").getByRole("checkbox"));
+  await screen.findAllByText("1 of 3 selected");
+
+  events.push(completedEvent({ id: crypto.randomUUID(), runId, seqId: 5 }));
+  publishRunUpdate();
+  await screen.findAllByText("1 of 2 selected");
+  const prompts = messageGroup("April count").getByRole("checkbox");
+  expect(prompts).toBePartiallyChecked();
+  click(prompts);
+  expect(prompts).toBeChecked();
+  click(prompts);
+  await screen.findAllByText("0 of 2 selected");
+  click(messageGroup("Inventory total").getByRole("checkbox"));
+  click(await findFastControl("button", "Create link"));
+  await expect(payload.promise).resolves.toStrictEqual([answerId]);
+});
+
 function selectionPopup() {
   return document.querySelector<HTMLElement>(
     "[data-chat-selection-interaction]",

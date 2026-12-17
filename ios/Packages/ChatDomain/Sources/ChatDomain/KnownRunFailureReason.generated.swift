@@ -16,6 +16,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
   case invalidCredentials = "invalid_credentials"
   case termsAcceptanceRequired = "terms_acceptance_required"
   case accountVerificationRequired = "account_verification_required"
+  case googleAccountVerificationRequired = "google_account_verification_required"
   case contextWindowExceeded = "context_window_exceeded"
   case inputTooLarge = "input_too_large"
   case providerImageTooLarge = "provider_image_too_large"
@@ -52,6 +53,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
     private let invalidCredentials: Value
     private let termsAcceptanceRequired: Value
     private let accountVerificationRequired: Value
+    private let googleAccountVerificationRequired: Value
     private let contextWindowExceeded: Value
     private let inputTooLarge: Value
     private let providerImageTooLarge: Value
@@ -87,6 +89,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       invalidCredentials: Value,
       termsAcceptanceRequired: Value,
       accountVerificationRequired: Value,
+      googleAccountVerificationRequired: Value,
       contextWindowExceeded: Value,
       inputTooLarge: Value,
       providerImageTooLarge: Value,
@@ -121,6 +124,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       self.invalidCredentials = invalidCredentials
       self.termsAcceptanceRequired = termsAcceptanceRequired
       self.accountVerificationRequired = accountVerificationRequired
+      self.googleAccountVerificationRequired = googleAccountVerificationRequired
       self.contextWindowExceeded = contextWindowExceeded
       self.inputTooLarge = inputTooLarge
       self.providerImageTooLarge = providerImageTooLarge
@@ -158,6 +162,7 @@ public enum KnownRunFailureReason: String, CaseIterable, Sendable {
       case .invalidCredentials: invalidCredentials
       case .termsAcceptanceRequired: termsAcceptanceRequired
       case .accountVerificationRequired: accountVerificationRequired
+      case .googleAccountVerificationRequired: googleAccountVerificationRequired
       case .contextWindowExceeded: contextWindowExceeded
       case .inputTooLarge: inputTooLarge
       case .providerImageTooLarge: providerImageTooLarge

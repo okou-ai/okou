@@ -20,7 +20,6 @@ import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-trans
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
-  reserveRunnerDispatch,
   runnerDispatchEncoding,
   warmRunnerDispatchOrigin,
   type RunnerDispatchPreparationTiming,
@@ -30,9 +29,11 @@ import {
   completeDirectRunPreparation,
   prepareDirectRunContext$,
   type AdmittedRunLaunch,
+  type CompletedDirectRunPreparation,
   type DirectRunInput,
   type DirectRunCachePublication,
   type ExecutionBundleUrlsRead,
+  type PreparedDirectRunContext,
 } from "./direct-run-preparation.service";
 import type { ExecutionRuntimeResources } from "./execution-runtime-context";
 import {
@@ -41,18 +42,18 @@ import {
   type DirectRunTarget,
 } from "./direct-run-ownership.service";
 import {
-  rankDirectRunCandidates,
+  selectDirectRunCandidate,
   readDirectRunCandidateSnapshot$,
   observeDirectRunCandidates,
+  type DirectRunCandidate,
   type DirectRunCandidateRows,
   type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
-import { joinAll, safeSync, settleIncludingAbort } from "../utils";
+import { joinAll, settleIncludingAbort } from "../utils";
 import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
 
-type DirectRunCandidates = ReturnType<typeof rankDirectRunCandidates>;
 const MAX_HOME_DEFERRAL_MS = 1000;
 const FINAL_HOME_DELIVERY_MARGIN_MS = 1000;
 type UnacceptedRunResult =
@@ -109,13 +110,15 @@ function warmDirectRunCandidateSnapshot(
   createdAt: Date | null,
 ) {
   const { observedAt } = snapshot.value;
-  const first = rankDirectRunCandidates(
+  const first = selectDirectRunCandidate(
     snapshot.value,
     { predecessorRunId, createdAt: createdAt ?? observedAt },
     observedAt,
-  )[0];
+  );
   return {
     ...snapshot,
+    hasCandidate: first !== undefined,
+    initialCandidate: first,
     warmCandidate: first ? warmRunnerDispatchOrigin(first.hostname) : undefined,
   };
 }
@@ -141,19 +144,200 @@ interface DirectRunPreparationResources {
   readonly bundleUrls: ExecutionBundleUrlsRead;
   readonly resources: ExecutionRuntimeResources;
   readonly candidateSnapshot?: DirectRunCandidateSnapshotRead;
+  readonly earlyOffer?: { readonly optimisticIsFirstRun: boolean };
+}
+
+interface PreEncodedWireOffer {
+  readonly body: string | Uint8Array<ArrayBuffer>;
+  readonly bodyBytes: number;
+  readonly gzipEncodeMs?: number;
+}
+
+interface PreEncodedFirstOffer {
+  readonly target: DirectRunTarget;
+  readonly window: DeliveryWindow;
+  readonly body: SerializedDispatch;
+  readonly wire: Promise<PreEncodedWireOffer>;
+  readonly getSettledWire: () => PreEncodedWireOffer | undefined;
+}
+
+interface PreparedPreCommitOffer {
+  readonly target: DirectRunTarget;
+  readonly isFirstRun: boolean;
+  readonly threadHidden: boolean;
+  readonly preparedBeforeMs: number;
+  readonly window: DeliveryWindow;
+  readonly completion: CompletedDirectRunPreparation;
+  readonly offer: PreEncodedFirstOffer | undefined;
+}
+
+interface EarlyPreCommitOffer {
+  readonly prepared: Promise<PreparedPreCommitOffer | null>;
+}
+
+function isSameTarget(a: DirectRunTarget, b: DirectRunTarget): boolean {
+  return (
+    a.runnerId === b.runnerId && a.heartbeatGeneration === b.heartbeatGeneration
+  );
+}
+
+function networkPolicyGrantsUnchanged(
+  networkPolicyInputs: PreparedDirectRunContext["prepared"]["networkPolicyInputs"],
+  preparedBeforeMs: number,
+  checkedAtMs: number,
+): boolean {
+  if (!networkPolicyInputs) {
+    return true;
+  }
+  const low = Math.min(preparedBeforeMs, checkedAtMs);
+  const high = Math.max(preparedBeforeMs, checkedAtMs);
+  return networkPolicyInputs.grants.every(({ expiresAt }) => {
+    if (expiresAt === null) {
+      return true;
+    }
+    const expiresAtMs = expiresAt.getTime();
+    return expiresAtMs <= low || expiresAtMs > high;
+  });
+}
+
+function startPreCommitOffer(
+  args: {
+    readonly input: DirectRunInput;
+    readonly snapshot: Awaited<DirectRunCandidateSnapshotRead>;
+    readonly context: PreparedDirectRunContext;
+    readonly optimisticIsFirstRun: boolean;
+    readonly apiStartTime: number;
+  },
+  signal: AbortSignal,
+): EarlyPreCommitOffer | undefined {
+  const first = args.snapshot.initialCandidate;
+  const firstPreference =
+    first?.reuse.kind === "preference" ? first.reuse : undefined;
+  if (!first || hasPreferredHomeWait(firstPreference)) {
+    return undefined;
+  }
+  const target: DirectRunTarget = {
+    runnerId: first.runnerId,
+    heartbeatGeneration: first.heartbeatGeneration,
+    hostname: first.hostname,
+  };
+  const prepared = (async (): Promise<PreparedPreCommitOffer | null> => {
+    const outcome = await settleIncludingAbort(async () => {
+      // Yield once so commitThreadLaunch$ flushes its SQL query before
+      // synchronous context assembly and JSON serialization run on the event loop.
+      await setImmediate();
+      if (signal.aborted) {
+        return null;
+      }
+      const window = createDeliveryWindow(args.apiStartTime);
+      if (remainingDelivery(window) <= 0) {
+        return null;
+      }
+      const threadHidden = false;
+      const preparedBeforeMs = now();
+      const completion = completeDirectRunPreparation(
+        {
+          ...args.input,
+          run: {
+            ...args.input.run,
+            isFirstRun: args.optimisticIsFirstRun,
+            threadHidden,
+          },
+        },
+        args.context,
+      );
+      const body = serializeDispatch({
+        runnerId: target.runnerId,
+        heartbeatGeneration: target.heartbeatGeneration,
+        profile: args.input.profile,
+        notAfter: window.notAfter,
+        executionContext: completion.executionContext,
+      });
+      if (
+        body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES ||
+        remainingDelivery(window) <= 0
+      ) {
+        return {
+          target,
+          isFirstRun: args.optimisticIsFirstRun,
+          threadHidden,
+          preparedBeforeMs,
+          window,
+          completion,
+          offer: undefined,
+        };
+      }
+      if (runnerDispatchEncoding(body.bodyBytes) === "identity") {
+        const settled: PreEncodedWireOffer = {
+          body: body.body,
+          bodyBytes: body.bodyBytes,
+        };
+        return {
+          target,
+          isFirstRun: args.optimisticIsFirstRun,
+          threadHidden,
+          preparedBeforeMs,
+          window,
+          completion,
+          offer: {
+            target,
+            window,
+            body,
+            wire: Promise.resolve(settled),
+            getSettledWire: () => {
+              return settled;
+            },
+          },
+        };
+      }
+      let settled: PreEncodedWireOffer | undefined;
+      const wire = (async () => {
+        const encoded = await encodeWireBody(body, window);
+        settled = encoded;
+        return encoded;
+      })();
+      waitUntil(wire);
+      return {
+        target,
+        isFirstRun: args.optimisticIsFirstRun,
+        threadHidden,
+        preparedBeforeMs,
+        window,
+        completion,
+        offer: {
+          target,
+          window,
+          body,
+          wire,
+          getSettledWire: () => {
+            return settled;
+          },
+        },
+      };
+    });
+    return outcome.ok ? outcome.value : null;
+  })();
+  waitUntil(prepared);
+  return { prepared };
 }
 
 /** Begin preparation without a durable Run or any delivery side effects. */
 export const prepareDirectRunInputs$ = command(
   (
-    { set },
+    { get, set },
     input: DirectRunInput,
     createdAt: Date | null,
-    { bundleUrls, resources, candidateSnapshot }: DirectRunPreparationResources,
+    {
+      bundleUrls,
+      resources,
+      candidateSnapshot,
+      earlyOffer,
+    }: DirectRunPreparationResources,
     signal: AbortSignal,
   ) => {
-    return settleIncludingAbort(
-      joinAll([
+    const apiStartTime = earlyOffer ? get(apiStartTime$) : undefined;
+    return settleIncludingAbort(async () => {
+      const [snapshot, context] = await joinAll([
         candidateSnapshot ??
           set(prepareDirectRunCandidates$, input, createdAt, signal),
         timedPreparation(() => {
@@ -165,8 +349,22 @@ export const prepareDirectRunInputs$ = command(
             signal,
           );
         }),
-      ]),
-    );
+      ]);
+      const preEncode =
+        earlyOffer !== undefined && apiStartTime !== undefined
+          ? startPreCommitOffer(
+              {
+                input,
+                snapshot,
+                context: context.value,
+                optimisticIsFirstRun: earlyOffer.optimisticIsFirstRun,
+                apiStartTime,
+              },
+              signal,
+            )
+          : undefined;
+      return [snapshot, context, preEncode] as const;
+    });
   },
 );
 
@@ -197,15 +395,10 @@ export const prepareDirectRunDispatch$ = command(
       if (!preparation.ok) {
         throw preparation.error;
       }
-      const [snapshot, context] = preparation.value;
+      const [snapshot, context, preEncode] = preparation.value;
       let placement = snapshot;
-      let candidates = rankDirectRunCandidates(
-        placement.value,
-        input,
-        early ? nowDate() : placement.value.observedAt,
-      );
       // An empty early observation can miss a Runner becoming ready during commit.
-      if (early && candidates.length === 0) {
+      if (early && !snapshot.hasCandidate) {
         placement = await set(
           prepareDirectRunCandidates$,
           input,
@@ -213,17 +406,34 @@ export const prepareDirectRunDispatch$ = command(
           signal,
         );
         signal.throwIfAborted();
-        candidates = rankDirectRunCandidates(
-          placement.value,
-          input,
-          placement.value.observedAt,
-        );
       }
+      const preEncoded = preEncode ? await preEncode.prepared : null;
+      signal.throwIfAborted();
+      const completionValid =
+        preEncoded !== null &&
+        preEncoded.isFirstRun === input.run.isFirstRun &&
+        preEncoded.threadHidden === input.run.threadHidden &&
+        networkPolicyGrantsUnchanged(
+          context.value.prepared.networkPolicyInputs,
+          preEncoded.preparedBeforeMs,
+          now(),
+        );
+      const completion = completionValid
+        ? preEncoded.completion
+        : completeDirectRunPreparation(input, context.value);
+      const preEncodedFirstOffer =
+        completionValid &&
+        preEncoded.offer !== undefined &&
+        remainingDelivery(preEncoded.window) > 0
+          ? preEncoded.offer
+          : undefined;
       return {
         input,
-        ...completeDirectRunPreparation(input, context.value),
-        candidates,
+        ...completion,
+        candidateSnapshot: placement.value,
         warmCandidate: placement.warmCandidate,
+        preEncodedFirstOffer,
+        preEncodeAttempted: preEncode !== undefined,
         preparationTiming: {
           candidateStartedAt: placement.startedAt,
           candidateReadyAt: placement.readyAt,
@@ -238,7 +448,7 @@ export const prepareDirectRunDispatch$ = command(
     if (!prepared.ok) {
       const terminal = await set(
         failUnacceptedRun$,
-        failureInput(input, null),
+        failureInput(input, input.initialOwner),
         signal,
       );
       return {
@@ -388,22 +598,46 @@ function failureInput(input: AdmittedRunLaunch, owner: DirectRunTarget | null) {
   };
 }
 
+async function encodeWireBody(
+  body: SerializedDispatch,
+  window: DeliveryWindow,
+): Promise<PreEncodedWireOffer> {
+  if (
+    runnerDispatchEncoding(body.bodyBytes) === "identity" ||
+    remainingDelivery(window) <= 0
+  ) {
+    return body;
+  }
+  const gzip = await gzipRunnerDispatchBody(body.body, body.bodyBytes);
+  return {
+    bodyBytes: body.bodyBytes,
+    body: gzip.bytes ?? body.body,
+    gzipEncodeMs: gzip.elapsedMs,
+  };
+}
+
+function attachBusyRetry(
+  wire: PreEncodedWireOffer,
+  preference: PlacementPreference | undefined,
+): WireDispatchOffer {
+  if (!preference) {
+    return wire;
+  }
+  return {
+    ...wire,
+    busyRetry: {
+      until: Date.parse(preference.expiresAt),
+      retryAtExpiry: false,
+    },
+  };
+}
+
 async function encodeDispatchOffer(
   offer: DispatchOffer,
   window: DeliveryWindow,
 ): Promise<WireDispatchOffer> {
-  if (
-    runnerDispatchEncoding(offer.bodyBytes) === "identity" ||
-    remainingDelivery(window) <= 0
-  ) {
-    return offer;
-  }
-  const gzip = await gzipRunnerDispatchBody(offer.body, offer.bodyBytes);
-  return {
-    ...offer,
-    body: gzip.bytes ?? offer.body,
-    gzipEncodeMs: gzip.elapsedMs,
-  };
+  const wire = await encodeWireBody(offer, window);
+  return offer.busyRetry ? { ...wire, busyRetry: offer.busyRetry } : wire;
 }
 
 function startFirstOfferEncoding(
@@ -422,26 +656,6 @@ function startFirstOfferEncoding(
   );
 }
 
-function reserveFirstOffer(
-  target: DirectRunTarget,
-  {
-    input,
-    warmCandidate,
-  }: Pick<PreparedRunDelivery, "input" | "warmCandidate">,
-  bodyBytes: number,
-  signal: AbortSignal,
-) {
-  safeSync(() => {
-    reserveRunnerDispatch(
-      target,
-      input.run.id,
-      signal,
-      runnerDispatchEncoding(bodyBytes),
-      warmCandidate,
-    );
-  });
-}
-
 function busyRetryRemaining(
   observation: keyof typeof mayHaveTakenCustody,
   busyRetry: DispatchOffer["busyRetry"],
@@ -455,12 +669,40 @@ function busyRetryRemaining(
   return remaining > 0 ? remaining : busyRetry.retryAtExpiry ? 0 : undefined;
 }
 
+async function resolveWireOffer(args: {
+  readonly body: SerializedDispatch;
+  readonly preference: PlacementPreference | undefined;
+  readonly preparedFirstOffer: WireDispatchOffer | undefined;
+  readonly window: DeliveryWindow;
+  readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
+}) {
+  if (args.preparedFirstOffer !== undefined) {
+    return {
+      offer: args.preparedFirstOffer,
+      preparationTiming: args.preparationTiming,
+    };
+  }
+  const encodeStartedAt = monotonicNow();
+  const offer = await encodeDispatchOffer(
+    createDispatchOffer(args.body, args.preference, args.window),
+    args.window,
+  );
+  return {
+    offer,
+    preparationTiming: args.preparationTiming && {
+      ...args.preparationTiming,
+      offerEncodeWaitMs: monotonicNow() - encodeStartedAt,
+    },
+  };
+}
+
 /** One process retains every ambiguous attempt until this original window ends. */
 const offerToProcess$ = command(
   async (
     { set },
     args: {
-      readonly target: DirectRunCandidates[number];
+      readonly target: DirectRunCandidate;
+      readonly preference: PlacementPreference | undefined;
       readonly runId: string;
       readonly body: SerializedDispatch;
       readonly preparedFirstOffer: WireDispatchOffer | undefined;
@@ -476,14 +718,10 @@ const offerToProcess$ = command(
     signal.throwIfAborted();
     let uncertain = false;
     let retry = 0;
-    let preparationTiming = args.preparationTiming;
-    const offer =
-      args.preparedFirstOffer ??
-      (await encodeDispatchOffer(
-        createDispatchOffer(args.body, args.target.preference, args.window),
-        args.window,
-      ));
+    const resolved = await resolveWireOffer(args);
     signal.throwIfAborted();
+    const { offer } = resolved;
+    let preparationTiming = resolved.preparationTiming;
     let gzipEncodeMs = offer.gzipEncodeMs;
     // The first assignment is the final owner observation before its first POST.
     // The Runner reconciles any cancellation committed after that write.
@@ -513,6 +751,7 @@ const offerToProcess$ = command(
           serviceToken: args.token,
           timeoutMs: Math.min(15_000, remaining),
           firstRankedTarget: args.preparationTiming !== undefined,
+          homeWaitUntil: busyRetry?.retryAtExpiry ? busyRetry.until : undefined,
           preparationTiming,
           warmCandidate: args.warmCandidate,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
@@ -553,11 +792,13 @@ const offerToProcess$ = command(
 interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
-  readonly candidates: DirectRunCandidates;
+  readonly candidateSnapshot: ReturnType<typeof observeDirectRunCandidates>;
   readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
+  readonly preEncodedFirstOffer: PreEncodedFirstOffer | undefined;
+  readonly preEncodeAttempted: boolean;
   readonly preparationTiming: Omit<
     RunnerDispatchPreparationTiming,
-    "ownerWriteMs"
+    "ownerWriteMs" | "ownerFolded" | "offerEncodeSource" | "offerEncodeWaitMs"
   >;
   readonly contextSnapshot: Omit<
     Parameters<typeof recordRunContextSnapshot>[0],
@@ -600,76 +841,359 @@ function firstOwnerSnapshotScheduler({
   };
 }
 
+function* dispatchCandidates({
+  candidateSnapshot,
+  input,
+}: PreparedRunDelivery) {
+  // Preferences can expire during preparation or a previous offer. Choose
+  // each owner at dispatch time from the same snapshot and admission clock.
+  const attempted = new Set<string>();
+  while (attempted.size < candidateSnapshot.rows.length) {
+    const target = selectDirectRunCandidate(
+      candidateSnapshot,
+      input,
+      nowDate(),
+      attempted,
+    );
+    if (!target) {
+      return;
+    }
+    yield target;
+    attempted.add(target.runnerId);
+  }
+}
+
+function timedOfferEncoding(args: {
+  readonly usePreEncoded: boolean;
+  readonly preEncodedFirstOffer: PreEncodedFirstOffer | undefined;
+  readonly body: SerializedDispatch;
+  readonly preference: PlacementPreference | undefined;
+  readonly window: DeliveryWindow;
+  readonly firstAttempt: boolean;
+}) {
+  if (args.usePreEncoded && args.preEncodedFirstOffer !== undefined) {
+    const { preEncodedFirstOffer, preference } = args;
+    return timedPreparation(async () => {
+      return attachBusyRetry(await preEncodedFirstOffer.wire, preference);
+    });
+  }
+  const encoding = startFirstOfferEncoding(
+    args.body,
+    args.preference,
+    args.window,
+    args.firstAttempt,
+  );
+  return encoding === undefined
+    ? undefined
+    : timedPreparation(() => {
+        return encoding;
+      });
+}
+
+async function resolveFoldedFirstOffer(
+  args: {
+    readonly target: DirectRunCandidate;
+    readonly preference: PlacementPreference | undefined;
+    readonly delivery: RunDelivery;
+    readonly body: SerializedDispatch;
+    readonly window: DeliveryWindow;
+    readonly firstAttempt: boolean;
+    readonly usePreEncoded: boolean;
+  },
+  signal: AbortSignal,
+) {
+  const {
+    target,
+    preference,
+    delivery,
+    body,
+    window,
+    firstAttempt,
+    usePreEncoded,
+  } = args;
+  const preEncoded = usePreEncoded ? delivery.preEncodedFirstOffer : undefined;
+  const settledWire = preEncoded?.getSettledWire();
+  if (settledWire !== undefined) {
+    return {
+      preparedFirstOffer: attachBusyRetry(settledWire, preference),
+      offerEncodeWaitMs: 0,
+      warmCandidate: undefined,
+    };
+  }
+  const needsAsyncEncode =
+    preEncoded !== undefined ||
+    runnerDispatchEncoding(body.bodyBytes) === "gzip";
+  const warmCandidate =
+    firstAttempt && needsAsyncEncode
+      ? warmRunnerDispatchOrigin(target.hostname)
+      : undefined;
+  const encodeWaitStartedAt = monotonicNow();
+  if (preEncoded !== undefined) {
+    const preparedFirstOffer = attachBusyRetry(
+      await preEncoded.wire,
+      preference,
+    );
+    signal.throwIfAborted();
+    return {
+      preparedFirstOffer,
+      offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
+      warmCandidate,
+    };
+  }
+  const encoding = startFirstOfferEncoding(
+    body,
+    preference,
+    window,
+    firstAttempt,
+  );
+  if (encoding === undefined) {
+    return {
+      preparedFirstOffer: undefined,
+      offerEncodeWaitMs: 0,
+      warmCandidate,
+    };
+  }
+  const preparedFirstOffer = await encoding;
+  signal.throwIfAborted();
+  return {
+    preparedFirstOffer,
+    offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
+    warmCandidate,
+  };
+}
+
+const prepareTargetOwnershipAndOffer$ = command(
+  async (
+    { set },
+    args: {
+      readonly target: DirectRunCandidate;
+      readonly preference: PlacementPreference | undefined;
+      readonly owner: DirectRunTarget | null;
+      readonly delivery: RunDelivery;
+      readonly body: SerializedDispatch;
+      readonly window: DeliveryWindow;
+      readonly firstAttempt: boolean;
+      readonly usePreEncoded: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const {
+      target,
+      preference,
+      owner,
+      delivery,
+      body,
+      window,
+      firstAttempt,
+      usePreEncoded,
+    } = args;
+    const ownershipFolded = owner !== null && isSameTarget(owner, target);
+    if (ownershipFolded) {
+      const encoded = await resolveFoldedFirstOffer(
+        {
+          target,
+          preference,
+          delivery,
+          body,
+          window,
+          firstAttempt,
+          usePreEncoded,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return {
+        selected: true as const,
+        owner: target,
+        ownerFolded: true,
+        ownerWriteMs: 0,
+        ...encoded,
+      };
+    }
+    const warmCandidate = firstAttempt
+      ? warmRunnerDispatchOrigin(target.hostname)
+      : undefined;
+    const [encodedOffer, selected] = await joinAll([
+      timedOfferEncoding({
+        usePreEncoded,
+        preEncodedFirstOffer: delivery.preEncodedFirstOffer,
+        body,
+        preference,
+        window,
+        firstAttempt,
+      }),
+      timedPreparation(() => {
+        return set(
+          selectDirectRunOwner$,
+          {
+            runId: delivery.input.run.id,
+            userId: delivery.input.run.userId,
+            orgId: delivery.input.run.orgId,
+            target,
+            previous: owner,
+          },
+          signal,
+        );
+      }),
+    ]);
+    signal.throwIfAborted();
+    if (!selected.value) {
+      return { selected: false as const };
+    }
+    return {
+      selected: true as const,
+      owner: target,
+      ownerFolded: false,
+      ownerWriteMs: selected.readyAt - selected.startedAt,
+      preparedFirstOffer: encodedOffer?.value,
+      offerEncodeWaitMs:
+        encodedOffer === undefined
+          ? 0
+          : Math.max(0, encodedOffer.readyAt - selected.readyAt),
+      warmCandidate,
+    };
+  },
+);
+
+function resolveTargetDispatchBody(args: {
+  readonly delivery: RunDelivery;
+  readonly target: DirectRunCandidate;
+  readonly preference: PlacementPreference | undefined;
+  readonly window: DeliveryWindow;
+  readonly firstAttempt: boolean;
+  readonly preEncodedWindowValid: boolean;
+}) {
+  const {
+    delivery,
+    target,
+    preference,
+    window,
+    firstAttempt,
+    preEncodedWindowValid,
+  } = args;
+  const { preEncodedFirstOffer } = delivery;
+  const usePreEncoded =
+    firstAttempt &&
+    preEncodedWindowValid &&
+    preEncodedFirstOffer !== undefined &&
+    isSameTarget(target, preEncodedFirstOffer.target) &&
+    !hasPreferredHomeWait(preference);
+  const body = usePreEncoded
+    ? preEncodedFirstOffer.body
+    : serializeDispatch({
+        runnerId: target.runnerId,
+        heartbeatGeneration: target.heartbeatGeneration,
+        profile: delivery.input.profile,
+        notAfter: window.notAfter,
+        executionContext: delivery.executionContext,
+      });
+  const offerEncodeSource = usePreEncoded
+    ? ("pre_commit" as const)
+    : firstAttempt && delivery.preEncodeAttempted
+      ? ("post_commit_rebuilt" as const)
+      : ("post_commit" as const);
+  return { body, usePreEncoded, offerEncodeSource };
+}
+
+function resolveDeliveryWindow(
+  preEncodedFirstOffer: PreEncodedFirstOffer | undefined,
+  apiStartTime: number,
+) {
+  const preEncodedWindowValid =
+    preEncodedFirstOffer !== undefined &&
+    remainingDelivery(preEncodedFirstOffer.window) > 0;
+  return {
+    preEncodedWindowValid,
+    window: preEncodedWindowValid
+      ? preEncodedFirstOffer.window
+      : createDeliveryWindow(apiStartTime),
+  };
+}
+
 export const dispatchPreparedRun$ = command(
   async ({ get, set }, args: RunDelivery, signal: AbortSignal) => {
     signal.throwIfAborted();
     const input = args.input;
-    let owner: DirectRunTarget | null = null;
+    let owner: DirectRunTarget | null = input.initialOwner;
     let uncertain = false;
     const outcome = await settleIncludingAbort(async () => {
-      const { executionContext, candidates } = args;
-      const window = createDeliveryWindow(get(apiStartTime$));
+      const { preEncodedWindowValid, window } = resolveDeliveryWindow(
+        args.preEncodedFirstOffer,
+        get(apiStartTime$),
+      );
       const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
-      for (const target of candidates) {
+      let firstCandidateAttempt = true;
+      for (const target of dispatchCandidates(args)) {
         if (remainingDelivery(window) <= 0) {
           break;
         }
-        const envelope = {
-          runnerId: target.runnerId,
-          heartbeatGeneration: target.heartbeatGeneration,
-          profile: input.profile,
-          notAfter: window.notAfter,
-          executionContext,
-        };
-        const body = serializeDispatch(envelope);
+        const firstAttempt = firstCandidateAttempt;
+        firstCandidateAttempt = false;
+        // Fallback reuses placement evidence only. The timed offer and its
+        // busy retry budget belong exclusively to the first owner.
+        const preference =
+          firstAttempt && target.reuse.kind === "preference"
+            ? target.reuse
+            : undefined;
+        const { body, usePreEncoded, offerEncodeSource } =
+          resolveTargetDispatchBody({
+            delivery: args,
+            target,
+            preference,
+            window,
+            firstAttempt,
+            preEncodedWindowValid,
+          });
         if (
           body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES ||
           remainingDelivery(window) <= 0
         ) {
           break;
         }
-        const firstOwner = owner === null;
-        if (firstOwner) {
-          reserveFirstOffer(target, args, body.bodyBytes, signal);
-        }
-        const [preparedFirstOffer, selected] = await joinAll([
-          startFirstOfferEncoding(body, target.preference, window, firstOwner),
-          timedPreparation(() => {
-            return set(
-              selectDirectRunOwner$,
-              {
-                runId: input.run.id,
-                userId: input.run.userId,
-                orgId: input.run.orgId,
-                target,
-                previous: owner,
-              },
-              signal,
-            );
-          }),
-        ]);
-        if (!selected.value) {
+        const ready = await set(
+          prepareTargetOwnershipAndOffer$,
+          {
+            target,
+            preference,
+            owner,
+            delivery: args,
+            body,
+            window,
+            firstAttempt,
+            usePreEncoded,
+          },
+          signal,
+        );
+        if (!ready.selected) {
           break;
         }
-        const ownerWriteMs = selected.readyAt - selected.startedAt;
-        owner = target;
-        const snapshot = firstOwner ? firstOwnerSnapshotScheduler(args) : null;
+        owner = ready.owner;
+        const snapshot = firstAttempt
+          ? firstOwnerSnapshotScheduler(args)
+          : null;
         // An exception after entering this command cannot prove non-acceptance.
         uncertain = true;
         const offering = set(
           offerToProcess$,
           {
             target,
+            preference,
             runId: input.run.id,
             body,
-            preparedFirstOffer,
-            firstOwner,
+            preparedFirstOffer: ready.preparedFirstOffer,
+            firstOwner: firstAttempt,
             token,
             window,
-            preparationTiming: firstOwner
-              ? { ...args.preparationTiming, ownerWriteMs }
+            preparationTiming: firstAttempt
+              ? {
+                  ...args.preparationTiming,
+                  ownerWriteMs: ready.ownerWriteMs,
+                  ownerFolded: ready.ownerFolded,
+                  offerEncodeSource,
+                  offerEncodeWaitMs: ready.offerEncodeWaitMs,
+                }
               : undefined,
-            warmCandidate: args.warmCandidate,
+            warmCandidate: ready.warmCandidate ?? args.warmCandidate,
             resolveFirstPostHandoff:
               snapshot?.onPostHandoff ?? args.resolveFirstPostHandoff,
           },
@@ -681,11 +1205,7 @@ export const dispatchPreparedRun$ = command(
           : offering);
         uncertain = delivery === "uncertain";
         if (delivery === "accepted" || delivery === "uncertain") {
-          return {
-            kind: delivery,
-            terminal: null,
-            failure: undefined,
-          };
+          return { kind: delivery, terminal: null, failure: undefined };
         }
         if (delivery === "stopped") {
           const terminal = await set(

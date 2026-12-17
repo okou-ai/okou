@@ -13,6 +13,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { string } from "zod";
 import { PI_SESSION_ROLE_ENV, requirePiSession } from "./pi-session-env";
 import {
   guestTaskStartupSchema,
@@ -24,10 +25,59 @@ import {
 const execFileAsync = promisify(execFile);
 const ID_PATTERN = /^[1-9]\d*$/u;
 const LOOP_COMMAND = "__subagent_loop__";
+export const MAX_SUBAGENT_LABEL_LENGTH = 96;
+
+const subagentTaskRecordSchema = guestTaskStartupSchema
+  .extend({
+    name: string().max(MAX_SUBAGENT_LABEL_LENGTH).optional(),
+    task: string().max(MAX_SUBAGENT_LABEL_LENGTH).optional(),
+  })
+  .strict();
+
+/** Normalize a short user-visible label (single line, no control chars, <= 96 UTF-16 units). */
+export function normalizeSubagentLabel(
+  value: string | undefined,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let cleaned = "";
+  let inWhitespace = false;
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (
+      code === 0x09 ||
+      code === 0x0a ||
+      code === 0x0b ||
+      code === 0x0c ||
+      code === 0x0d ||
+      /\s/u.test(ch)
+    ) {
+      if (cleaned.length > 0) inWhitespace = true;
+      continue;
+    }
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
+    if (inWhitespace) {
+      cleaned += " ";
+      inWhitespace = false;
+    }
+    cleaned += ch;
+  }
+  if (!cleaned) return undefined;
+  let bounded = "";
+  for (const ch of cleaned) {
+    if (bounded.length + ch.length > MAX_SUBAGENT_LABEL_LENGTH) break;
+    bounded += ch;
+  }
+  return bounded.trimEnd() || undefined;
+}
 
 export interface SubagentLaunchOptions {
   readonly entry?: string;
   readonly execArgv?: readonly string[];
+}
+
+export interface SubagentStartOptions extends SubagentLaunchOptions {
+  readonly name?: string;
+  readonly task?: string;
 }
 
 export interface SubagentInspection {
@@ -36,17 +86,22 @@ export interface SubagentInspection {
   readonly running: boolean;
   readonly stdout: string;
   readonly stderr: string;
+  readonly name?: string;
+  readonly task?: string;
 }
 
 function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-function environmentRunDirectory(): string {
-  const runId = process.env.OKOU_RUN_ID;
+export function piSubagentRunDirectory(runId: string): string {
   if (!runId || !/^[a-zA-Z0-9-]+$/u.test(runId))
     throw new Error("Invalid Pi Run ID.");
   return join(process.env.OKOU_PI_RUNTIME_ROOT ?? "/tmp/pi", runId);
+}
+
+function environmentRunDirectory(): string {
+  return piSubagentRunDirectory(process.env.OKOU_RUN_ID ?? "");
 }
 
 function runDirectory(): string {
@@ -80,7 +135,7 @@ export async function removeSubagentDirectory(
 
 async function readTask(directory: string) {
   try {
-    return guestTaskStartupSchema.parse(
+    return subagentTaskRecordSchema.parse(
       JSON.parse(await readFile(join(directory, "task"), "utf8")),
     );
   } catch (error) {
@@ -117,7 +172,7 @@ async function allocateDirectory(): Promise<{ id: string; directory: string }> {
 
 export async function startSubagent(
   prompt: string,
-  options: SubagentLaunchOptions = {},
+  options: SubagentStartOptions = {},
 ): Promise<SubagentInspection> {
   if (!prompt.trim())
     throw new Error("A non-empty subagent prompt is required.");
@@ -126,6 +181,8 @@ export async function startSubagent(
   const entry = options.entry ?? process.argv[1];
   if (!entry)
     throw new Error("Cannot locate the current Okou CLI entry point.");
+  const name = normalizeSubagentLabel(options.name);
+  const taskLabel = normalizeSubagentLabel(options.task);
   const { id, directory } = await allocateDirectory();
   const descriptors: number[] = [];
   let task: GuestTask | undefined;
@@ -156,7 +213,12 @@ export async function startSubagent(
     );
     await writeFile(
       join(directory, "task.pending"),
-      JSON.stringify({ handle: task.handle, pid: task.pid }),
+      JSON.stringify({
+        handle: task.handle,
+        pid: task.pid,
+        ...(name ? { name } : {}),
+        ...(taskLabel ? { task: taskLabel } : {}),
+      }),
       { mode: 0o600, flag: "wx" },
     );
     // Readers see a complete record; this is not an application readiness gate.
@@ -180,6 +242,8 @@ export async function startSubagent(
       running: true,
       stdout: join(directory, "stdout"),
       stderr: join(directory, "stderr"),
+      ...(name ? { name } : {}),
+      ...(taskLabel ? { task: taskLabel } : {}),
     };
   } catch (error) {
     if (task) {
@@ -227,6 +291,8 @@ async function readInspection(
     running: await isOwnedProcess(pid, directory),
     stdout: join(directory, "stdout"),
     stderr: join(directory, "stderr"),
+    ...(task.name ? { name: task.name } : {}),
+    ...(task.task ? { task: task.task } : {}),
   };
 }
 
@@ -262,7 +328,18 @@ export async function listSubagents(): Promise<SubagentInspection[]> {
 }
 
 export async function steerSubagent(id: string, prompt: string): Promise<void> {
-  const directory = taskDirectory(id);
+  return steerRunSubagent(runDirectory(), id, prompt);
+}
+
+// The RPC host owns the Run directory. Only tool processes inherit the
+// session-role environment used by the standalone subagent command.
+export async function steerRunSubagent(
+  root: string,
+  id: string,
+  prompt: string,
+): Promise<void> {
+  if (!ID_PATTERN.test(id)) throw new Error("Invalid subagent ID.");
+  const directory = join(root, id);
   const task = await readTask(directory);
   if (!task || !(await isOwnedProcess(task.pid, directory)))
     throw new Error(`Subagent ${id} is not running.`);

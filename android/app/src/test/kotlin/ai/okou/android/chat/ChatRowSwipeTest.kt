@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -78,7 +80,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         // Only icon and text pixels are darker than the two light surfaces.
         val labelLuminance =
             minOf(colors.surface.luminance(), colors.secondaryContainer.luminance()) * 0.9f
@@ -175,7 +177,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val resting = colors.secondaryContainer.toArgb()
         val armed = colors.primary.toArgb()
         fun revealedColor(sign: Int): Int {
@@ -245,7 +247,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         fun assertPixel(location: String, expected: Color, actual: Color) {
             // Blending equal colors can round by one channel value at the clipped edge.
             val rounding = 1.01f / 255f
@@ -448,6 +450,68 @@ class ChatRowSwipeTest {
                 assertEquals(List(3) { thresholdHaptic }, haptics)
                 assertEquals(listOf(ChatRowAction.MarkRead), actions)
             }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun reducedMotionSnapsThresholdFeedbackAndReturnOffsetImmediately() {
+        val scale = mutableFloatStateOf(0f)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    val surface = MaterialTheme.colorScheme.surface
+                    Box(Modifier.width(300.dp).background(surface).testTag("swipe")) {
+                        ChatRowSwipe(
+                            ChatRowAction.MarkRead,
+                            ChatRowAction.Archive,
+                            {},
+                        ) { modifier ->
+                            Box(
+                                modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .background(surface)
+                                    .testTag("swipe_foreground"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("swipe")
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+        fun revealedColor(): Int = row.captureToImage().toPixelMap()[64, 5].toArgb()
+        val unrevealed = revealedColor()
+        fun firstVisibleColor(): Int {
+            repeat(4) {
+                compose.mainClock.advanceTimeByFrame()
+                val color = revealedColor()
+                if (color != unrevealed) return color
+            }
+            error("Swipe action did not draw")
+        }
+
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(88.dp.toPx(), 0f))
+            }
+            assertEquals(armed, firstVisibleColor())
+
+            row.performTouchInput {
+                moveTo(center + Offset(50.dp.toPx(), 0f))
+                up()
+            }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         } finally {
             compose.mainClock.autoAdvance = true
         }

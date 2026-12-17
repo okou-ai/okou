@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.BankingWorkspaceStatus
 import ai.okou.android.api.generated.BankingWorkspaceStatusGrant
 import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
@@ -14,26 +13,21 @@ import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import java.security.MessageDigest
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -59,70 +53,20 @@ internal data class BankingCardKey(val clientEventId: String, val sortEventId: S
     }
 }
 
-internal enum class BankingWrite {
-    Connect,
-    Save,
-    Revoke,
-}
-
-internal enum class BankingContinuation {
-    Ready,
-    Sending,
-    Unconfirmed,
-    Refused,
-    Rejected,
-    Revoked,
-    Sent;
-
-    val settled
-        get() = this == Sent || this == Refused || this == Rejected || this == Revoked
-}
-
-private fun FollowupDelivery.bankingPhase() =
-    when (this) {
-        FollowupDelivery.Sent -> BankingContinuation.Sent
-        FollowupDelivery.Refused -> BankingContinuation.Refused
-        FollowupDelivery.Rejected -> BankingContinuation.Rejected
-        FollowupDelivery.Revoked -> BankingContinuation.Revoked
-        FollowupDelivery.Unconfirmed -> BankingContinuation.Unconfirmed
-        FollowupDelivery.PrerequisiteLost -> BankingContinuation.Ready
-    }
-
-/** Comparison commitments retain no bank identifiers, purpose, account metadata or URLs. */
-internal data class BankingPendingWrite(
-    val kind: BankingWrite,
-    val before: String? = null,
-    val target: String? = null,
-)
-
-internal data class BankingRecovery(
-    val write: BankingPendingWrite? = null,
-    val followup: Boolean = false,
-)
-
-private fun bankingCommitment(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(
-        "",
-    ) {
-        it.toInt().and(255).toString(16).padStart(2, '0')
-    }
-
-private fun grantCommitment(grant: BankingWorkspaceStatusGrant?): String =
-    bankingCommitment(
-        Json.encodeToString(grant?.copy(accountIds = grant.accountIds.distinct().sorted())),
-    )
-
-private fun targetCommitment(grant: BankingWorkspaceStatusGrant): String =
-    grantCommitment(grant.copy(expiresAt = null))
-
 internal data class BankingConnectLaunch(
     val cardId: String,
     val sessionId: String,
     val url: HttpUrl?,
 )
 
-/** The same choice survives refresh only while the account stays continuously eligible. */
-internal class BankingAccountChoice(val id: String)
+internal data class BankingEditor(
+    val key: BankingCardKey,
+    val request: BankingAccessRequest,
+    // A null selection shows the summary. Only Change may prefill a selection.
+    val selectedAccountIds: Set<String>? = null,
+    val duration: SaveBankingGrantRequestDuration = SaveBankingGrantRequestDuration.VALUE_7D,
+    val confirmingRevoke: BankingWorkspaceStatusGrant? = null,
+)
 
 private val BankingWorkspaceStatus?.healthyAccounts
     get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
@@ -134,25 +78,44 @@ private val BankingWorkspaceStatus.activeDeadline: Instant?
             ?.expiresAt
             ?.let { Instant.parseOrNull(it) }
 
+internal enum class BankingWrite {
+    Save,
+    Connect,
+    Revoke,
+    Continue,
+}
+
 internal data class BankingState(
     val status: BankingWorkspaceStatus? = null,
-    val choices: Map<String, BankingAccountChoice> = emptyMap(),
     val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
     val disabled: Boolean = false,
-    val busy: Boolean = false,
-    val unconfirmed: BankingWrite? = null,
-    val writeFailed: Boolean = false,
-    val saveRevision: Int = 0,
-    val continuations: Map<String, BankingContinuation> = emptyMap(),
+    val activeWrite: BankingWrite? = null,
+    val activeWriteCardId: String? = null,
+    val activeConnectInstitutionId: String? = null,
+    val failedWrite: BankingWrite? = null,
+    val writeFailedCardId: String? = null,
+    val editor: BankingEditor? = null,
+    val continuations: Map<String, FollowupState> = emptyMap(),
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
+    val busy: Boolean
+        get() = activeWrite != null
+
+    val writeFailed: Boolean
+        get() = failedWrite != null
+
     val healthyAccounts
         get() = status.healthyAccounts
 
+    val healthyAccountIds: Set<String>
+        get() = healthyAccounts.mapTo(linkedSetOf()) { it.id }
+
     val hasManageableAccounts: Boolean
-        get() = choices.isNotEmpty() || status?.connection?.repairInstitutions?.isNotEmpty() == true
+        get() =
+            healthyAccounts.isNotEmpty() ||
+                status?.connection?.repairInstitutions?.isNotEmpty() == true
 
     val grantExpired
         get() = locallyExpired || status?.grant?.status == BankingWorkspaceStatusGrantStatus.EXPIRED
@@ -169,7 +132,8 @@ internal data class BankingState(
     val activeGrantAccountIds: Set<String>
         get() {
             val granted = activeGrant?.accountIds ?: return emptySet()
-            return granted.filterTo(linkedSetOf()) { it in choices }
+            val healthy = healthyAccountIds
+            return granted.filterTo(linkedSetOf()) { it in healthy }
         }
 
     fun matches(request: BankingAccessRequest): Boolean =
@@ -179,307 +143,311 @@ internal data class BankingState(
         get() = status?.session?.status == BankingWorkspaceStatusSessionStatus.PENDING
 }
 
+internal data class BankingCardState(
+    val workspace: BankingState,
+    val followup: FollowupState = FollowupState.Idle,
+)
+
 /** One workspace owner serializes writes and coalesces visible cards' canonical reads. */
 class BankingActionModel
 internal constructor(
     private val service: BankingActionService,
     composer: ChatComposerService,
-    changes: Flow<Unit>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
     private val clock: Clock = Clock.System,
-    recovered: Map<String, BankingRecovery> = emptyMap(),
-    history: StateFlow<ConversationUiState>? = null,
-) : ViewModel() {
-    private enum class StatusCheck {
-        Passive,
-        Activation,
-        Explicit,
-    }
-
+    private val history: StateFlow<ConversationUiState>? = null,
+) {
     private val continuation = ChatActionContinuation(composer, history)
-    private val mutable =
-        MutableStateFlow(
-            BankingState(
-                unconfirmed = recovered.values.firstNotNullOfOrNull { it.write?.kind },
-                continuations =
-                    recovered
-                        .filterValues { it.followup }
-                        .mapValues { BankingContinuation.Unconfirmed },
-            ),
-        )
+    private val mutable = MutableStateFlow(BankingState())
     internal val state = mutable.asStateFlow()
-    // Only resumed cards drive reads. Visible, paused cards still observe local expiry.
-    private val visible = VisibleConversationCards<BankingCardKey>()
-    private val requests = mutableMapOf<BankingCardKey, BankingAccessRequest>()
-    private var read: Job? = null
-    private var expiryObservers = 0
-    private var expiry: Job? = null
-    private var queuedCheck: StatusCheck? = null
-    private var preserveWriteFailedOnNextRead = false
-    private var pending: BankingPendingWrite? = recovered.values.firstNotNullOfOrNull { it.write }
-    private var writeCard: String? = recovered.entries.firstOrNull { it.value.write != null }?.key
 
-    init {
-        viewModelScope.launch { changes.collect { refresh(StatusCheck.Passive) } }
+    internal fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
+        projectCard(key, mutable.value, continuation.recorded(request.threadId, key.clientEventId))
+
+    internal fun observe(
+        key: BankingCardKey,
+        request: BankingAccessRequest,
+    ): Flow<BankingCardState> {
+        val receipts =
+            history
+                ?.map { continuation.recorded(request.threadId, key.clientEventId, it) }
+                ?.distinctUntilChanged()
+        return (receipts?.let {
+                combine(mutable, it) { state, recorded -> projectCard(key, state, recorded) }
+            } ?: mutable.map { projectCard(key, it, recorded = null) })
+            .distinctUntilChanged()
     }
 
-    internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
-        requests[key] = request
-        if (visible.enter(key)) {
-            refreshExpiry()
-            val retained = visible.keys.map { it.clientEventId }.toSet()
-            mutable.update { state ->
-                state.copy(
-                    continuations =
-                        state.continuations.filter { (id, phase) ->
-                            id in retained ||
-                                phase == BankingContinuation.Sending ||
-                                phase == BankingContinuation.Unconfirmed
-                        },
-                )
+    private fun projectCard(
+        key: BankingCardKey,
+        state: BankingState,
+        recorded: FollowupDelivery?,
+    ): BankingCardState {
+        val stored = state.continuations[key.clientEventId] ?: FollowupState.Idle
+        val cardFailedWrite =
+            state.failedWrite?.takeIf {
+                state.writeFailedCardId == null || state.writeFailedCardId == key.clientEventId
             }
-            refresh(StatusCheck.Activation)
+        return BankingCardState(
+            workspace =
+                state.copy(
+                    failedWrite = cardFailedWrite,
+                    writeFailedCardId = state.writeFailedCardId.takeIf { cardFailedWrite != null },
+                    editor = state.editor?.takeIf { it.key == key },
+                    continuations = emptyMap(),
+                    connectLaunch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId },
+                ),
+            followup = stored.reconcile(recorded),
+        )
+    }
+
+    private val visible = VisibleConversationCards<BankingCardKey>()
+    private val reads = ConversationCardTracker<Unit>(scope)
+
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (changes.resync || changes.bankingAccess) refresh()
+    }
+
+    internal fun activate(key: BankingCardKey) {
+        if (visible.enter(key)) {
+            checkExpiry()
+            pruneContinuations()
+            refresh()
         }
     }
 
     internal fun deactivate(key: BankingCardKey) {
         visible.leave(key)
         if (key !in visible.keys) {
-            requests.remove(key)
             if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
                 mutable.update {
                     if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
                     else it
                 }
             }
+            pruneContinuations()
         }
-        if (visible.keys.isEmpty()) {
-            queuedCheck = null
-            preserveWriteFailedOnNextRead = false
-            read?.cancel()
-            read = null
-        }
+        if (visible.keys.isEmpty()) reads.cancel(Unit)
     }
 
-    internal fun refresh() = refresh(StatusCheck.Explicit)
-
-    internal fun startObservingExpiry() {
-        expiryObservers++
-        if (expiryObservers == 1) refreshExpiry()
-    }
-
-    internal fun stopObservingExpiry() {
-        expiryObservers--
-        if (expiryObservers == 0) cancelExpiry()
-    }
-
-    private fun cancelExpiry() {
-        expiry?.cancel()
-        expiry = null
-    }
-
-    private fun refreshExpiry() {
-        cancelExpiry()
-        val deadline = mutable.value.activeDeadline ?: return
-        val remaining = deadline - clock.now()
-        if (!remaining.isPositive()) {
-            mutable.update { it.copy(locallyExpired = true) }
-        } else if (expiryObservers > 0) {
-            expiry = viewModelScope.launch {
-                // A wall-clock correction can leave time on the grant after the delay.
-                var wait = remaining
-                while (wait.isPositive()) {
-                    delay(wait)
-                    wait = deadline - clock.now()
-                }
-                mutable.update { it.copy(locallyExpired = true) }
-            }
-        }
-    }
-
-    private fun refresh(
-        check: StatusCheck,
-        preserveWriteFailed: Boolean = false,
-    ) {
+    internal fun refresh() {
         if (visible.keys.isEmpty()) return
-        // Keep the strongest trigger when another refresh is already in progress.
-        queuedCheck = maxOf(queuedCheck ?: StatusCheck.Passive, check)
-        if (preserveWriteFailed) preserveWriteFailedOnNextRead = true
-        if (mutable.value.busy || read?.isActive == true) return
-        lateinit var job: Job
-        job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    while (isActive && visible.keys.isNotEmpty()) {
-                        val requestedCheck = queuedCheck ?: break
-                        queuedCheck = null
-                        val keepWriteFailed = preserveWriteFailedOnNextRead
-                        preserveWriteFailedOnNextRead = false
-                        mutable.update { it.copy(reading = true, failed = false) }
-                        try {
-                            val result =
-                                readWithBoundedRetry({ isActive && visible.keys.isNotEmpty() }) {
-                                    service.status()
-                                }
-                            ensureActive()
-                            publish(
-                                result,
-                                finishRead = false,
-                                clearWriteFailed = !keepWriteFailed,
-                                check = requestedCheck,
-                            )
-                            var receiptSessionFailed = false
-                            var receiptFailed = false
-                            for (key in visible.keys.toList()) {
-                                val previous = mutable.value.continuations[key.clientEventId]
-                                if (previous?.settled == true) continue
-                                val threadId = requests[key]?.threadId ?: continue
-                                val recorded =
-                                    try {
-                                        readWithBoundedRetry({
-                                            isActive && visible.keys.isNotEmpty()
-                                        }) {
-                                            continuation.receipt(threadId, key.clientEventId)
-                                        }
-                                    } catch (error: ApiFailure) {
-                                        ensureActive()
-                                        if (error.isWorkspaceSessionFailure()) {
-                                            failure(error, reading = true, allowDisabled = false)
-                                            receiptSessionFailed = true
-                                            break
-                                        }
-                                        receiptFailed = true
-                                        continue
-                                    }
-                                ensureActive()
-                                if (recorded != null) {
-                                    setContinuation(key, recorded.bankingPhase())
-                                    if (
-                                        previous == BankingContinuation.Unconfirmed &&
-                                            recorded == FollowupDelivery.Sent
-                                    ) {
-                                        onAccepted(threadId)
-                                    }
-                                } else if (
-                                    requestedCheck != StatusCheck.Passive &&
-                                        previous == BankingContinuation.Unconfirmed
-                                ) {
-                                    // Checking on entry or on demand settles an unrecorded send so
-                                    // the next Continue reuses the original idempotent input IDs.
-                                    setContinuation(key, BankingContinuation.Ready)
-                                }
-                            }
-                            if (!receiptSessionFailed) {
-                                mutable.update {
-                                    it.copy(
-                                        reading = false,
-                                        failed = it.failed || receiptFailed,
-                                    )
-                                }
-                            }
-                        } catch (error: ApiFailure) {
-                            ensureActive()
-                            failure(error, reading = true)
-                        }
+        reads.launchCoalesced(
+            Unit,
+            busy = mutable.value.busy,
+            shouldContinue = { visible.keys.isNotEmpty() },
+        ) {
+            mutable.update { it.copy(reading = true, failed = false) }
+            try {
+                val result =
+                    readWithBoundedRetry({ isActive && visible.keys.isNotEmpty() }) {
+                        service.status()
                     }
-                } finally {
-                    if (read === job) read = null
-                }
+                ensureActive()
+                publish(result)
+            } catch (error: ApiFailure) {
+                ensureActive()
+                failure(error, reading = true)
             }
-        read = job
-        job.start()
+        }
+    }
+
+    private fun checkExpiry() {
+        val deadline = mutable.value.activeDeadline ?: return
+        if (deadline <= clock.now()) {
+            mutable.update {
+                val updated =
+                    it.copy(
+                        locallyExpired = true,
+                        continuations =
+                            it.continuations.filterValues { phase ->
+                                phase != FollowupState.Failed
+                            },
+                    )
+                updated.copy(editor = updated.editor?.reconcile(updated))
+            }
+        }
+    }
+
+    private fun BankingEditor.reconcile(
+        state: BankingState,
+        resetSelection: Boolean = false,
+    ): BankingEditor {
+        val matches = state.matches(request)
+        val healthyIds = state.healthyAccountIds
+        val nextSelection =
+            when {
+                resetSelection -> if (matches) null else emptySet()
+                selectedAccountIds == null -> if (matches) null else emptySet()
+                else -> selectedAccountIds.filterTo(linkedSetOf()) { it in healthyIds }
+            }
+        val nextConfirmingRevoke = confirmingRevoke?.takeIf {
+            !resetSelection && !state.disabled && state.activeGrant == it
+        }
+        return if (
+            nextSelection == selectedAccountIds && nextConfirmingRevoke == confirmingRevoke
+        ) {
+            this
+        } else {
+            copy(selectedAccountIds = nextSelection, confirmingRevoke = nextConfirmingRevoke)
+        }
+    }
+
+    internal fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
+        checkExpiry()
+        var opened = false
+        mutable.update { state ->
+            opened = false
+            if (state.disabled || state.editor != null) return@update state
+            opened = true
+            state.copy(
+                editor =
+                    BankingEditor(
+                        key = key,
+                        request = request,
+                        selectedAccountIds = if (state.matches(request)) null else emptySet(),
+                    ),
+            )
+        }
+        return opened
+    }
+
+    internal fun dismissEditor(key: BankingCardKey): Boolean {
+        if (mutable.value.busy) return false
+        closeEditor(key)
+        return true
+    }
+
+    internal fun closeEditor(key: BankingCardKey? = null) {
+        mutable.update { state ->
+            val editor = state.editor ?: return@update state
+            if (key != null && editor.key != key) state else state.copy(editor = null)
+        }
+    }
+
+    internal fun beginChange(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(displayed)) return
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            state.copy(
+                editor =
+                    editor.copy(
+                        selectedAccountIds =
+                            state.activeGrantAccountIds.toCollection(linkedSetOf()),
+                        confirmingRevoke = null,
+                    ),
+            )
+        }
+    }
+
+    internal fun beginRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(displayed)) return
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            state.copy(editor = editor.copy(confirmingRevoke = displayed))
+        }
+    }
+
+    internal fun dismissRevoke(key: BankingCardKey) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (editor.confirmingRevoke == null) state
+            else state.copy(editor = editor.copy(confirmingRevoke = null))
+        }
+    }
+
+    internal fun confirmRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        dismissRevoke(key)
+        revokeGrant(displayed, key.clientEventId)
+    }
+
+    internal fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled) return@update state
+            val healthyIds = state.healthyAccountIds
+            val current =
+                editor.selectedAccountIds.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
+            val next =
+                if (checked && accountId in healthyIds) current + accountId else current - accountId
+            state.copy(editor = editor.copy(selectedAccountIds = next))
+        }
+    }
+
+    internal fun selectDuration(key: BankingCardKey, duration: SaveBankingGrantRequestDuration) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled) return@update state
+            state.copy(editor = editor.copy(duration = duration))
+        }
+    }
+
+    internal fun saveEditorGrant(key: BankingCardKey) {
+        val editor = mutable.value.editor?.takeIf { it.key == key } ?: return
+        saveGrant(
+            editor.request,
+            editor.selectedAccountIds.orEmpty(),
+            editor.duration,
+            cardId = key.clientEventId,
+        )
     }
 
     private fun publish(
         status: BankingWorkspaceStatus,
-        finishRead: Boolean = true,
-        clearWriteFailed: Boolean = true,
-        writeSucceeded: Boolean = false,
-        check: StatusCheck = StatusCheck.Passive,
+        resetDraft: Boolean = false,
     ) {
-        val operation = pending
-        val confirmed =
-            writeSucceeded ||
-                when (operation?.kind) {
-                    BankingWrite.Save ->
-                        status.grant?.let { grant ->
-                            grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
-                                targetCommitment(grant) == operation.target &&
-                                grantCommitment(grant) != operation.before
-                        } == true
-                    BankingWrite.Revoke ->
-                        status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                    BankingWrite.Connect ->
-                        status.session != null &&
-                            bankingCommitment(status.session.id) != operation.before
-                    null -> false
-                }
-        val settled =
-            confirmed ||
-                when (operation?.kind) {
-                    BankingWrite.Save,
-                    BankingWrite.Revoke -> check == StatusCheck.Explicit
-                    BankingWrite.Connect -> check != StatusCheck.Passive
-                    null -> false
-                }
-        val didSave = confirmed && operation?.kind == BankingWrite.Save
-        val didRevoke = confirmed && operation?.kind == BankingWrite.Revoke
-        if (settled) {
-            pending = null
-            writeCard = null
-        }
         val now = clock.now()
+        val expired = status.activeDeadline?.let { deadline -> deadline <= now } == true
         mutable.update {
-            // A confirmed revoke also retires healthy choices, even for taps from an older frame.
-            val previous = if (didRevoke) emptyMap() else it.choices
-            it.copy(
-                status = status,
-                choices =
-                    status.healthyAccounts.associate { account ->
-                        account.id to (previous[account.id] ?: BankingAccountChoice(account.id))
-                    },
-                locallyExpired = status.activeDeadline?.let { deadline -> deadline <= now } == true,
-                reading = if (finishRead) false else it.reading,
-                failed = false,
-                writeFailed = if (clearWriteFailed) false else it.writeFailed,
-                disabled = false,
-                unconfirmed = if (settled) null else it.unconfirmed,
-                saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
-            )
+            val clearFailedFollowups = resetDraft || expired || it.status?.grant != status.grant
+            val updated =
+                it.copy(
+                    status = status,
+                    locallyExpired = expired,
+                    reading = false,
+                    failed = false,
+                    failedWrite = null,
+                    writeFailedCardId = null,
+                    disabled = false,
+                    continuations =
+                        if (clearFailedFollowups)
+                            it.continuations.filterValues { phase -> phase != FollowupState.Failed }
+                        else it.continuations,
+                )
+            updated.copy(editor = updated.editor?.reconcile(updated, resetSelection = resetDraft))
         }
-        refreshExpiry()
     }
 
-    private fun begin(): Boolean {
+    private fun begin(
+        write: BankingWrite,
+        connectInstitutionId: String? = null,
+        cardId: String? = null,
+    ): Boolean {
         val current = mutable.value
-        if (
-            current.busy ||
-                current.unconfirmed != null ||
-                current.disabled ||
-                current.status == null
-        )
-            return false
-        queuedCheck = null
-        preserveWriteFailedOnNextRead = false
-        read?.cancel()
-        read = null
-        mutable.update { it.copy(busy = true, reading = false, writeFailed = false) }
+        if (current.busy || current.disabled || current.status == null) return false
+        reads.cancel(Unit)
+        mutable.update {
+            it.copy(
+                activeWrite = write,
+                activeWriteCardId = cardId,
+                activeConnectInstitutionId =
+                    connectInstitutionId.takeIf { write == BankingWrite.Connect },
+                reading = false,
+                failedWrite = null,
+                writeFailedCardId = null,
+            )
+        }
         return true
     }
 
     internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
-        if (!begin()) return
-        val before = mutable.value.status
-        writeCard = key.clientEventId
-        pending =
-            BankingPendingWrite(
-                BankingWrite.Connect,
-                bankingCommitment(before?.session?.id.orEmpty()),
-            )
-        viewModelScope.launch {
+        if (!begin(BankingWrite.Connect, institutionLoginId, cardId = key.clientEventId)) return
+        scope.launch {
             var needsRefresh = false
-            var keepWriteFailed = false
             try {
                 val result =
                     service.connect(
@@ -491,24 +459,31 @@ internal constructor(
                         ),
                     )
                 ensureActive()
-                val url = result.url.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl)
-                pending = null
-                writeCard = null
-                keepWriteFailed = url == null
-                needsRefresh = true
+                val url =
+                    result.url.toHttpUrlOrNull()?.takeIf {
+                        isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
+                    }
+                needsRefresh = url != null
                 mutable.update {
                     it.copy(
                         connectLaunch =
                             if (key in visible.keys)
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
-                        writeFailed = keepWriteFailed,
+                        failedWrite = if (url == null) BankingWrite.Connect else null,
+                        writeFailedCardId = key.clientEventId.takeIf { url == null },
                     )
                 }
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                ensureActive()
+                failure(
+                    error,
+                    reading = false,
+                    write = BankingWrite.Connect,
+                    cardId = key.clientEventId,
+                )
             } finally {
-                finish(needsRefresh = needsRefresh, preserveWriteFailed = keepWriteFailed)
+                finish(needsRefresh = needsRefresh)
             }
         }
     }
@@ -522,143 +497,89 @@ internal constructor(
     }
 
     internal fun saveGrant(
-        key: BankingCardKey,
         request: BankingAccessRequest,
-        selection: Set<BankingAccountChoice>,
+        accountIds: Set<String>,
         duration: SaveBankingGrantRequestDuration,
+        cardId: String? = null,
     ) {
-        val current = mutable.value
-        if (selection.isEmpty() || selection.any { current.choices[it.id] !== it } || !begin())
-            return
-        val body = SaveBankingGrantRequest(selection.map { it.id }, duration, request.reason)
-        writeCard = key.clientEventId
-        pending =
-            BankingPendingWrite(
-                BankingWrite.Save,
-                grantCommitment(current.status?.grant),
-                targetCommitment(
-                    BankingWorkspaceStatusGrant(
-                        BankingWorkspaceStatusGrantStatus.ACTIVE,
-                        body.accountIds,
-                        body.purpose,
-                        null,
-                    ),
-                ),
-            )
-        viewModelScope.launch {
+        val eligible = mutable.value.healthyAccountIds
+        val filtered = accountIds.filter { it in eligible }
+        if (filtered.isEmpty() || !begin(BankingWrite.Save, cardId = cardId)) return
+        val body = SaveBankingGrantRequest(filtered, duration, request.reason)
+        scope.launch {
             try {
                 val result = service.save(body)
                 ensureActive()
-                publish(result, writeSucceeded = true)
+                publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                ensureActive()
+                failure(error, reading = false, write = BankingWrite.Save, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
             }
         }
     }
 
-    // An action on the displayed grant can arrive before the timer or the next UI frame.
     internal fun recheckGrant(displayed: BankingWorkspaceStatusGrant): Boolean {
-        refreshExpiry()
+        checkExpiry()
         return mutable.value.activeGrant == displayed
     }
 
-    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
-        if (!recheckGrant(confirmedGrant) || !begin()) return
-        writeCard = key.clientEventId
-        pending = BankingPendingWrite(BankingWrite.Revoke)
-        viewModelScope.launch {
+    internal fun revokeGrant(
+        confirmedGrant: BankingWorkspaceStatusGrant,
+        cardId: String? = null,
+    ) {
+        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke, cardId = cardId)) return
+        scope.launch {
             try {
                 val result = service.revoke()
                 ensureActive()
-                publish(result, writeSucceeded = true)
+                publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                ensureActive()
+                failure(error, reading = false, write = BankingWrite.Revoke, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
-            }
-        }
-    }
-
-    private suspend fun writeFailure(error: ApiFailure) {
-        if (
-            error.definitivelyRejectedWrite() ||
-                error.canRetryUnexecutedWrite() ||
-                error is ApiFailure.Http && error.status == 409
-        ) {
-            pending = null
-            writeCard = null
-            val terminal = failure(error, reading = false)
-            if (!terminal && visible.keys.isNotEmpty()) {
-                try {
-                    val refreshed =
-                        readWithBoundedRetry({
-                            viewModelScope.isActive && visible.keys.isNotEmpty()
-                        }) {
-                            service.status()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    publish(refreshed, clearWriteFailed = false)
-                } catch (readError: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    failure(readError, reading = true)
-                }
-            }
-        } else {
-            mutable.update { it.copy(unconfirmed = pending?.kind) }
-            try {
-                val reconciled =
-                    readWithBoundedRetry({ viewModelScope.isActive }) { service.status() }
-                currentCoroutineContext().ensureActive()
-                publish(reconciled)
-            } catch (readError: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                failure(readError, reading = true)
             }
         }
     }
 
     internal fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
-        val previousPhase = mutable.value.continuations[key.clientEventId]
-        if (previousPhase?.settled == true || !begin()) return
-        setContinuation(key, BankingContinuation.Sending)
-        viewModelScope.launch {
-            var submitted = false
-            var bankingError: ApiFailure? = null
+        checkExpiry()
+        val current = currentCard(key, request)
+        if (
+            current.followup.isReceipt ||
+                !current.workspace.matches(request) ||
+                !begin(BankingWrite.Continue, cardId = key.clientEventId)
+        ) {
+            return
+        }
+        setContinuation(key, FollowupState.Sending)
+        scope.launch {
             try {
                 val delivery =
-                    continuation.sendIfAllowed(
+                    continuation.send(
                         request.threadId,
                         key.clientEventId,
                         request.callbackPrompt,
                         key.sortEventId,
-                    ) {
-                        val status =
-                            try {
-                                service.status()
-                            } catch (error: ApiFailure) {
-                                bankingError = error
-                                throw error
-                            }
-                        ensureActive()
-                        publish(status)
-                        val matched = mutable.value.matches(request)
-                        submitted = matched
-                        matched
-                    }
+                    )
                 ensureActive()
-                setContinuation(key, delivery.bankingPhase())
+                setContinuation(key, delivery.toFollowupState())
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (error: ApiFailure) {
                 ensureActive()
-                setContinuation(
-                    key,
-                    if (submitted) BankingContinuation.Unconfirmed
-                    else previousPhase ?: BankingContinuation.Ready,
-                )
-                if (!submitted || error.isWorkspaceSessionFailure()) {
-                    failure(error, reading = !submitted, allowDisabled = error === bankingError)
+                val settled =
+                    continuation.recorded(request.threadId, key.clientEventId)?.toFollowupState()
+                        ?: FollowupState.Failed
+                setContinuation(key, settled)
+                if (error.isWorkspaceSessionFailure()) {
+                    failure(
+                        error,
+                        reading = false,
+                        write = BankingWrite.Continue,
+                        cardId = key.clientEventId,
+                    )
                 }
             } finally {
                 finish(needsRefresh = false)
@@ -666,66 +587,71 @@ internal constructor(
         }
     }
 
-    private fun finish(needsRefresh: Boolean, preserveWriteFailed: Boolean = false) {
-        mutable.update { it.copy(busy = false) }
-        if (!viewModelScope.isActive || mutable.value.disabled) return
-        if (needsRefresh || queuedCheck != null) {
-            refresh(
-                queuedCheck ?: StatusCheck.Passive,
-                preserveWriteFailed = preserveWriteFailed,
+    private fun finish(needsRefresh: Boolean) {
+        mutable.update {
+            it.copy(
+                activeWrite = null,
+                activeWriteCardId = null,
+                activeConnectInstitutionId = null,
             )
         }
+        if (!scope.isActive || mutable.value.disabled) return
+        if (needsRefresh || reads.takePending(Unit)) refresh()
     }
 
-    private fun setContinuation(key: BankingCardKey, phase: BankingContinuation) {
-        mutable.update { it.copy(continuations = it.continuations + (key.clientEventId to phase)) }
+    private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
+        mutable.update {
+            it.copy(
+                continuations =
+                    (it.continuations - key.clientEventId) + (key.clientEventId to phase),
+            )
+        }
+        if (phase != FollowupState.Sending && key !in visible.keys) pruneContinuations()
+    }
+
+    private fun pruneContinuations() {
+        val retained = visible.keys.map { it.clientEventId }.toSet()
+        mutable.update { state ->
+            val offscreen =
+                state.continuations.entries.filter { (id, phase) ->
+                    id !in retained && phase != FollowupState.Sending
+                }
+            if (offscreen.size <= ConversationCardTracker.DEFAULT_MAX_RETAINED) {
+                return@update state
+            }
+            val drop =
+                offscreen.take(offscreen.size - ConversationCardTracker.DEFAULT_MAX_RETAINED).mapTo(
+                    mutableSetOf(),
+                ) {
+                    it.key
+                }
+            state.copy(continuations = state.continuations - drop)
+        }
     }
 
     private fun failure(
         error: ApiFailure,
         reading: Boolean,
-        allowDisabled: Boolean = true,
-    ): Boolean {
-        val disabled =
-            allowDisabled &&
-                error is ApiFailure.Http &&
-                error.status == 403 &&
-                error.code == "FORBIDDEN"
+        write: BankingWrite? = null,
+        cardId: String? = null,
+    ) {
+        val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
+        val failedWrite = write?.takeUnless { reading || disabled || it == BankingWrite.Continue }
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { sessionFailure || disabled },
-                choices = if (sessionFailure || disabled) emptyMap() else it.choices,
                 locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
-                writeFailed = !reading && !disabled,
+                failedWrite = failedWrite,
+                writeFailedCardId = cardId.takeIf { failedWrite != null },
                 disabled = disabled,
+                editor = it.editor.takeUnless { sessionFailure || disabled },
                 connectLaunch = it.connectLaunch.takeUnless { sessionFailure || disabled },
             )
         }
-        if (sessionFailure || disabled) {
-            cancelExpiry()
-            queuedCheck = null
-            preserveWriteFailedOnNextRead = false
-        }
-        if (sessionFailure) {
-            onSessionFailure(error)
-        }
-        return sessionFailure || disabled
-    }
-
-    internal fun recoverEntries(): Map<String, BankingRecovery> = buildMap {
-        val current = mutable.value
-        for ((id, phase) in current.continuations) {
-            if (phase == BankingContinuation.Sending || phase == BankingContinuation.Unconfirmed)
-                put(id, BankingRecovery(followup = true))
-        }
-        writeCard?.let { id ->
-            put(
-                id,
-                (get(id) ?: BankingRecovery()).copy(write = pending),
-            )
-        }
+        if (sessionFailure || disabled) reads.clearPending(Unit)
+        if (sessionFailure) onSessionFailure(error)
     }
 }

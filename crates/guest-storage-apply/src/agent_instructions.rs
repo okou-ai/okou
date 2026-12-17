@@ -6,22 +6,13 @@ use guest_contracts::{
         InstructionApplication, InstructionCheck, InstructionCheckResult, InstructionPaths,
         MAX_METADATA_BYTES, SOURCE_FILENAME, instruction_paths,
     },
-    env::CliAgentTypeSelection,
     home_mount::HOME_DIR,
-    storage_manifest::member_memory_mount,
+    storage_manifest::MEMBER_MEMORY_DIR,
 };
 use std::{fs, io, path::Path};
 
-/// Consume instruction staging after Storage reconciliation and before Agent startup.
-pub fn apply_agent_instructions(home: &Path, metadata: &[u8]) -> bool {
-    apply_agent_instructions_with_result(home, metadata).is_ok()
-}
-
-/// Apply a validated instructions input and distinguish unavailable local targets.
-pub fn apply_agent_instructions_with_result(
-    home: &Path,
-    metadata: &[u8],
-) -> Result<(), crate::ApplyFailure> {
+/// Apply staged instructions before Agent startup and distinguish unavailable local targets.
+pub fn apply_agent_instructions(home: &Path, metadata: &[u8]) -> Result<(), crate::ApplyFailure> {
     let (input, paths) = input(home, metadata).map_err(|error| {
         guest_telemetry::log_error!(crate::LOG_TAG, "Invalid instruction input: {error}");
         crate::ApplyFailure::Failed
@@ -64,11 +55,10 @@ pub fn check_agent_instructions(
         .ok_or_else(|| io::Error::other("Unsupported instruction framework"))?;
     let instructions_current = check_instruction_target(&paths.target)?;
     let memory_root_present = check.check_memory_root && instructions_current && {
-        let framework = CliAgentTypeSelection::parse(&check.framework).framework();
-        let mount = Path::new(member_memory_mount(framework));
+        let mount = Path::new(MEMBER_MEMORY_DIR);
         let relative = mount.strip_prefix(HOME_DIR).map_err(io::Error::other)?;
         // Match Storage Apply's directory check. On a miss, Runner still runs repair.
-        home.join(relative).is_dir()
+        CleanupDirectory::open(&home.join(relative)).is_ok()
     };
     Ok(InstructionCheckResult {
         instructions_current,

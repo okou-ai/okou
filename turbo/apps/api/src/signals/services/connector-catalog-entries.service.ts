@@ -1,3 +1,5 @@
+import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
   and,
@@ -19,7 +21,6 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
@@ -37,7 +38,7 @@ import {
 } from "./connector-catalog-compatibility.service";
 import {
   connectorRuntimeCatalogDetail,
-  materializeConnectorRuntimeConnector,
+  runtimeConnector,
   materializeConnectorRuntimeLookup,
   uniqueSortedConnectorSlugs,
   type ConnectorRuntimeCatalogDetail,
@@ -47,12 +48,13 @@ import {
 } from "./connector-catalog-runtime.service";
 import { catalogIdentityFromCapture } from "./connector-catalog-view";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogExecutionColumns,
-  connectorCatalogExecutionEntryColumns,
+  runCatalogEntrySchema,
   connectorCatalogSkillSourceVersionId,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
-  materializeConnectorCatalogExecutionRow,
   type ConnectorCatalogExecutionConnector,
 } from "./connector-catalog-columns";
 import {
@@ -99,34 +101,24 @@ interface CapturedEntries {
   readonly entries: readonly ConnectorCatalogExecutionConnector[];
 }
 
-const catalogIdentityColumns = Object.freeze({
-  schemaVersion: connectorCatalog.schemaVersion,
-  hash: connectorCatalog.hash,
+export const bootstrapCatalogIdentitySchema = object({
+  schemaVersion: number().int(),
+  hash: string(),
 });
-const supportedCatalogSchema = eq(
-  connectorCatalog.schemaVersion,
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-);
 const catalogIdentityDecoder = zodDriverValueDecoder(
-  object({
-    schemaVersion: number().int(),
-    hash: string(),
-  }),
+  bootstrapCatalogIdentitySchema,
 );
 
+export const bootstrapCatalogEntriesSchema = array(
+  object({
+    entry: runCatalogEntrySchema,
+    skillPublication: contextProjectionSchema(
+      connectorCatalogSkillPublicationColumns,
+    ),
+  }),
+);
 const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
-  array(
-    object({
-      entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
-        object({
-          skillSourceVersionId: string().nullable(),
-        }),
-      ),
-      skillPublication: contextProjectionSchema(
-        connectorCatalogSkillPublicationColumns,
-      ),
-    }),
-  ),
+  bootstrapCatalogEntriesSchema,
 );
 
 /** One-row CTE capturing the active catalog generation pointer for bootstrap reads. */
@@ -138,8 +130,7 @@ export function bootstrapConnectorCatalogIdentityCte() {
       builder
         .select(catalogIdentityColumns)
         .from(connectorCatalog)
-        .where(supportedCatalogSchema)
-        .limit(1),
+        .where(currentCatalogSchema),
     );
 }
 
@@ -187,6 +178,7 @@ export function bootstrapMemberCatalogSlugsCte(member: ConnectorMember) {
     .where(
       and(
         eq(orgCustomConnectors.orgId, orgId),
+        customConnectorVisibleTo(userId),
         eq(orgCustomConnectors.enabled, true),
         isNotNull(orgCustomConnectors.permissionBundleRef),
         ne(
@@ -230,7 +222,12 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
   const baseQuery = builder
     .select({
       payload: sql`jsonb_build_object(
-        'entry', ${contextJsonProjection(connectorCatalogExecutionEntryColumns)} || jsonb_build_object(
+        'entry', jsonb_build_object(
+          'slug', ${connectorCatalogExecutionColumns.slug},
+          'label', ${connectorCatalogExecutionColumns.label},
+          'authMethods', ${connectorCatalogExecutionColumns.authMethods},
+          'mcp', ${connectorCatalogExecutionColumns.mcp},
+          'firewall', ${connectorCatalogExecutionColumns.firewall},
           'skillSourceVersionId', ${connectorCatalogSkillSourceVersionId}
         ),
         'skillPublication', ${contextJsonProjection(connectorCatalogSkillPublicationColumns)}
@@ -250,7 +247,7 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
     hint === null ? undefined : uncached(hint.hash, hint.cachedSlugs),
     snapshot === undefined || snapshot.hash === hint?.hash
       ? undefined
-      : uncached(snapshot.hash, snapshot.slugs),
+      : uncached(snapshot.hash, snapshot.coveredSlugs),
   );
   const candidateJoin = cacheMiss
     ? baseQuery.innerJoin(candidateSlugs, cacheMiss)
@@ -318,7 +315,7 @@ function capturedEntries(
             })
             .from(connectorCatalog)
             .leftJoin(connectorCatalogEntries, currentCatalogEntryMatch(slugs))
-            .where(supportedCatalogSchema)
+            .where(currentCatalogSchema)
         : await db
             .select({
               slug: connectorCatalogExecutionColumns.slug,
@@ -341,13 +338,10 @@ function capturedEntries(
       if ("current" in row) {
         captured = row.current;
         if (row.entry !== null) {
-          entries.set(
-            row.entry.slug,
-            materializeConnectorCatalogExecutionRow(row.entry),
-          );
+          entries.set(row.entry.slug, row.entry);
         }
       } else {
-        entries.set(row.slug, materializeConnectorCatalogExecutionRow(row));
+        entries.set(row.slug, row);
       }
     }
     return {
@@ -461,7 +455,7 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
     snapshot?.schemaVersion === cache.schemaVersion &&
     snapshot.hash === cache.hash
   ) {
-    for (const slug of snapshot.slugs) {
+    for (const slug of snapshot.coveredSlugs) {
       if (!entries.has(slug)) {
         cachedSlugs.push(slug);
       }
@@ -515,14 +509,7 @@ export interface RunConnectorCatalogCapture {
 }
 
 interface FetchedRunCatalogRow {
-  readonly entry: {
-    readonly slug: string;
-    readonly authMethods: typeof connectorCatalogEntries.$inferSelect.authMethods;
-    readonly mcp: typeof connectorCatalogEntries.$inferSelect.mcp;
-    readonly label: string;
-    readonly skillSourceVersionId: string | null;
-    readonly firewall: typeof connectorCatalogEntries.$inferSelect.firewall;
-  };
+  readonly entry: ConnectorCatalogExecutionConnector;
   readonly skillPublication: CatalogSkillPublication;
 }
 
@@ -562,25 +549,16 @@ function populateGenerationCacheFromRows(args: {
 }): void {
   const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
     args;
-  const materializedRows = fetchedRows.map(({ entry, skillPublication }) => {
-    const execution = materializeConnectorCatalogExecutionRow(entry);
-    return {
-      execution,
-      skillPublication:
-        skillPublication.sourceVersionId !== null ? skillPublication : null,
-    };
+  const connectors = fetchedRows.map(({ entry }) => {
+    return entry;
   });
   const fetchedSlugs = new Set<ConnectorSlug>(
-    materializedRows.map(({ execution }) => {
-      return execution.slug;
+    connectors.map(({ slug }) => {
+      return slug;
     }),
   );
   const filtered = evaluateConnectorCatalogCompatibility({
-    artifact: {
-      connectors: materializedRows.map(({ execution }) => {
-        return execution;
-      }),
-    },
+    artifact: { connectors },
     capability,
   });
   const filteredMethodKeys = new Set(
@@ -588,14 +566,19 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const { execution, skillPublication } of materializedRows) {
+  for (const {
+    entry: execution,
+    skillPublication: publication,
+  } of fetchedRows) {
+    const skillPublication =
+      publication.sourceVersionId !== null ? publication : null;
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
-      runtimeConnector: materializeConnectorRuntimeConnector({
-        connector: execution,
+      runtimeConnector: runtimeConnector(
+        execution,
         filteredMethodKeys,
-        catalogDetail: connectorRuntimeCatalogDetail(execution),
-      }),
+        connectorRuntimeCatalogDetail(execution),
+      ),
       skillPublication,
     };
     resolvedBySlug.set(execution.slug, cachedEntry);
@@ -669,7 +652,10 @@ function assembleRunCatalogSelection(args: {
     ),
   });
   return {
-    catalog: { ...selection, catalogIdentity },
+    catalog: {
+      ...selection,
+      catalogIdentity,
+    },
     skillPublications,
   };
 }
@@ -716,6 +702,9 @@ export function createRunConnectorCatalogCapture(
           const row = snapshot.rows.get(slug);
           if (row !== undefined) {
             missingRows.push(row);
+            snapshotHitSlugCount += 1;
+          } else if (snapshot.absentSlugs.has(slug)) {
+            // A verified absence resolved a cache miss without returning a row.
             snapshotHitSlugCount += 1;
           }
         }

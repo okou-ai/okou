@@ -26,7 +26,6 @@ struct Ledger {
     storage_preparations: HashMap<String, storages::prepare::Request>,
     uploads: HashMap<String, Vec<u8>>,
     completions: HashMap<String, Value>,
-    latest_run: Option<String>,
     runner_heartbeats: Vec<Value>,
     errors: Vec<String>,
 }
@@ -115,25 +114,22 @@ impl Api {
         Ok(state.runner_heartbeats.clone())
     }
 
-    pub fn session(&self, run: Option<&str>) -> TestResult<(String, String)> {
+    pub fn verify_completion(&self, run: &str, exit_code: i32) -> TestResult<()> {
         let state = self
             .ledger
             .lock()
             .map_err(|_| io::Error::other("native API ledger poisoned"))?;
-        if !state.errors.is_empty() {
-            return Err(io::Error::other("native API peer has errors").into());
+        if !state.errors.is_empty()
+            || state
+                .completions
+                .get(run)
+                .and_then(|value| value.get("exitCode"))
+                .and_then(Value::as_i64)
+                != Some(exit_code.into())
+        {
+            return Err(io::Error::other("native completion missing or unexpected").into());
         }
-        let run = run
-            .or(state.latest_run.as_deref())
-            .ok_or_else(|| io::Error::other("native completion missing"))?;
-        let id = state
-            .completions
-            .get(run)
-            .and_then(|c| c.pointer("/completion/cliAgentSessionId"))
-            .and_then(Value::as_str)
-            .ok_or_else(|| io::Error::other("native completion session missing"))?;
-        uuid::Uuid::parse_str(id)?;
-        Ok((id.into(), run.into()))
+        Ok(())
     }
 
     pub async fn finish(self) -> TestResult<()> {
@@ -197,10 +193,9 @@ async fn respond(
         uuid::Uuid::parse_str(&run)?;
         match path {
             "/api/webhooks/run/complete" => {
-                if value.pointer("/completion/cliAgentSessionHistoryDisposition").and_then(Value::as_str) != Some("native_only") || !value.get("exitCode").is_some_and(Value::is_i64) {
-                    return Err(io::Error::other("native completion is missing current identity metadata").into());
+                if !value.get("completion").is_some_and(Value::is_object) || !value.get("exitCode").is_some_and(Value::is_i64) {
+                    return Err(io::Error::other("native completion is missing output metadata").into());
                 }
-                state.latest_run = Some(run.clone());
                 let status = if value.get("exitCode").and_then(Value::as_i64) == Some(0) {"completed"} else {"failed"};
                 state.completions.insert(run, value);
                 Ok(Reply::Json(json!({"success": true, "status": status})))

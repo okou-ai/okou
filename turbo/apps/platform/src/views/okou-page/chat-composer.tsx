@@ -1,7 +1,8 @@
+import { AmbientPreview } from "./ambient-preview.tsx";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
@@ -34,6 +35,8 @@ import {
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
+import { Collapsible } from "@base-ui/react/collapsible";
+import { ComposerProjectRow } from "../projects/composer-project-picker.tsx";
 import {
   ComposerProjectControl,
   useComposerProjectMenuItem,
@@ -52,6 +55,7 @@ import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-temp
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
+  TabsContent,
   ElapsedTime,
   getShortcutLabel,
   ScrollArea,
@@ -91,6 +95,8 @@ import {
   ArrowUp,
   AudioLines,
   Bolt,
+  ChevronDown,
+  ListClock,
   Download,
   Image as ImageIcon,
   Loader2,
@@ -122,6 +128,8 @@ import {
   userModels$,
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
 import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
 import type {
@@ -177,7 +185,18 @@ import type { ConnectorConnectHandlers } from "./components/settings/launch-conn
 
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
-import { ComposerRail } from "./composer-rail.tsx";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import {
+  CATEGORY_FILTER_BODY,
+  TemplateCategoryFilter,
+} from "./template-category-filter.tsx";
+import { TemplateCoverImage } from "./website-motion-preview.tsx";
+import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
+import {
+  ComposerRail,
+  RAIL_ITEM_ENTER,
+  railItemEnterDelay,
+} from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
   TemplateCard,
@@ -185,7 +204,10 @@ import {
   templateCardSkeletons,
 } from "./template-card.tsx";
 import {
+  ambientShowcase,
   defaultPresentationTemplateThemeId,
+  hasPresentationTemplateThemes,
+  lightPresentationCovers,
   presentationTemplateColorSystemId,
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
@@ -193,7 +215,7 @@ import {
 import { ConnectorDirectoryDialog } from "./connector-directory-dialog.tsx";
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
 import { ImageAnnotationEditor } from "./image-annotation-editor.tsx";
-import { ComposerPaidToolNotice } from "./paid-tool-notice.tsx";
+import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import {
   contrastRatio,
@@ -205,7 +227,9 @@ import {
   TEMPLATE_DETAIL_BODY,
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
+  TEMPLATE_DETAIL_GRID_SINGLE_COLUMN,
   TEMPLATE_DETAIL_STAGE,
+  TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN,
   TemplateDetailFilmstrip,
   TemplateDetailSideColumn,
   TemplateDetailStageControls,
@@ -253,7 +277,18 @@ const TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE = {
 } as const;
 const PRESENTATION_GALLERY_PREVIEW_BASE_URL =
   "https://static.okou.io/web/assets/presentation-gallery/2026-07-04";
-const PRESENTATION_GALLERY_SLIDE_COUNT = 15;
+const PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES: Readonly<
+  Record<string, string | undefined>
+> = {
+  chalkboard:
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+  "precision-minimal":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+  "bold-signal":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+  "editorial-luxury":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+};
 const SELECTED_TEMPLATE_CHIP_PREVIEW_SIZE = {
   width: 40,
   height: 40,
@@ -338,7 +373,13 @@ function ComposerStripRow({
   );
 }
 
-function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
+function PendingItemsStrip({
+  signals,
+  picker,
+}: {
+  signals: ComposerSignals;
+  picker: boolean;
+}) {
   const { t } = useTranslation();
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
@@ -362,33 +403,60 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     },
     { items: eventLabel },
   );
-  return (
-    <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
-      <div className="px-5 pt-3 pb-2">
-        <p className="text-sm text-muted-foreground">{label}</p>
-      </div>
-      <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
-        {pendingEvents.map((item) => {
-          return (
-            <ComposerStripRow
-              key={item.id}
-              text={
-                item.text ||
-                t(($) => {
-                  return $.chat.queue.automationEvent;
-                })
-              }
-              onRemove={() => {
-                detach(
-                  removeAutomationEvent(item.id, pageSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            />
-          );
-        })}
-      </div>
+  const list = (
+    <div className="max-h-[200px] overflow-y-auto px-2 pt-1" role="list">
+      {pendingEvents.map((item) => {
+        return (
+          <ComposerStripRow
+            key={item.id}
+            text={
+              item.text ||
+              t(($) => {
+                return $.chat.queue.automationEvent;
+              })
+            }
+            onRemove={() => {
+              detach(
+                removeAutomationEvent(item.id, pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          />
+        );
+      })}
     </div>
+  );
+  if (!picker) {
+    return (
+      <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 pb-7 dark:bg-gray-100">
+        <div className="px-5 pt-3 pb-2">
+          <p className="text-sm text-muted-foreground">{label}</p>
+        </div>
+        {list}
+      </div>
+    );
+  }
+  return (
+    <Collapsible.Root className="relative mx-3 -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100">
+      <Collapsible.Panel className="border-b border-divider pb-1">
+        {list}
+      </Collapsible.Panel>
+      <div className="flex min-w-0 items-center gap-1 px-2 py-1">
+        <Collapsible.Trigger
+          render={<Button variant="quiet" size="sm" />}
+          aria-label={label}
+          className="group ml-auto shrink-0 gap-1 text-muted-foreground"
+        >
+          <ListClock aria-hidden />
+          <span className="hidden composer-wide:inline">{label}</span>
+          <span className="composer-wide:hidden">{pendingEvents.length}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-3 group-data-[panel-open]:rotate-180"
+          />
+        </Collapsible.Trigger>
+      </div>
+    </Collapsible.Root>
   );
 }
 
@@ -429,16 +497,19 @@ function presentationTemplateGallerySlideUrl(
 ): string {
   const safeIndex = Math.max(
     0,
-    Math.min(index, PRESENTATION_GALLERY_SLIDE_COUNT - 1),
+    Math.min(index, presentationTemplateSlideCount(item) - 1),
   );
   const slideNumber = String(safeIndex + 1).padStart(3, "0");
-  return `${PRESENTATION_GALLERY_PREVIEW_BASE_URL}/${item.slug}/slide-${slideNumber}.webp`;
+  const baseUrl =
+    PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES[item.slug] ??
+    PRESENTATION_GALLERY_PREVIEW_BASE_URL;
+  return `${baseUrl}/${item.slug}/slide-${slideNumber}.webp`;
 }
 
 function presentationTemplateDetailSlideImageSource(
   item: PresentationTemplateItem,
   index: number,
-  theme: PresentationTemplateThemeOption,
+  theme: PresentationTemplateThemeOption | undefined,
   htmlPreviewFailed: boolean,
 ): string {
   if (index === 0) {
@@ -970,36 +1041,30 @@ function startProgressiveTemplatePreviewImageLoad(
 }
 
 function ProgressiveTemplatePreviewImage({
-  alt,
-  className,
   dataTestId,
-  fetchPriority,
   highResolutionUrl,
-  loading,
   lowResolutionUrl,
 }: {
-  readonly alt: string;
-  readonly className: string;
   readonly dataTestId?: string;
-  readonly fetchPriority?: "high" | "low" | "auto";
   readonly highResolutionUrl: string;
-  readonly loading?: "eager" | "lazy";
   readonly lowResolutionUrl: string;
 }) {
   const hasHighResolutionImage = lowResolutionUrl !== highResolutionUrl;
+  const imageClassName =
+    "pointer-events-none absolute inset-0 z-20 h-full w-full object-cover";
 
   return (
     <>
       <img
         src={lowResolutionUrl}
-        alt={alt}
-        aria-hidden={alt === "" ? "true" : undefined}
+        alt=""
+        aria-hidden="true"
         data-template-preview-image="low"
         data-testid={dataTestId}
-        className={className}
-        loading={loading}
+        className={imageClassName}
+        loading="eager"
         decoding="async"
-        fetchPriority={fetchPriority}
+        fetchPriority="high"
         onLoad={(event) => {
           if (hasHighResolutionImage) {
             startProgressiveTemplatePreviewImageLoad(event.currentTarget);
@@ -1016,15 +1081,15 @@ function ProgressiveTemplatePreviewImage({
           src={undefined}
           data-template-preview-image="high"
           data-src={highResolutionUrl}
-          alt={alt}
-          aria-hidden={alt === "" ? "true" : undefined}
+          alt=""
+          aria-hidden="true"
           className={cn(
-            className,
+            imageClassName,
             "opacity-0 transition-opacity duration-150 data-[loaded=true]:opacity-100",
           )}
-          loading={loading}
+          loading="eager"
           decoding="async"
-          fetchPriority={fetchPriority}
+          fetchPriority="high"
           onLoad={(event) => {
             const highResolutionImage = event.currentTarget;
             highResolutionImage.dataset.loaded = "true";
@@ -1042,6 +1107,7 @@ function PresentationTemplateHtmlFrame({
   className,
   loading,
   frameRef,
+  slideIndex,
 }: {
   readonly html: string | null;
   readonly title: string;
@@ -1049,6 +1115,7 @@ function PresentationTemplateHtmlFrame({
   readonly className?: string;
   readonly loading?: "eager" | "lazy";
   readonly frameRef?: RefCallback<HTMLIFrameElement>;
+  readonly slideIndex?: number;
 }) {
   if (html === null) {
     return null;
@@ -1059,6 +1126,7 @@ function PresentationTemplateHtmlFrame({
       ref={frameRef}
       title={title}
       data-testid={dataTestId}
+      data-slide-index={slideIndex}
       srcDoc={html}
       sandbox="allow-same-origin"
       tabIndex={-1}
@@ -1101,6 +1169,13 @@ function TemplatePreviewPage({
     signals.template.openedTemplateSlideDocuments$,
   );
   const setThemedFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
+  const setStageFrameRef = useSet(
+    signals.template.setOpenedTemplateStageFrameRef$,
+  );
+  const activeSlideHasBeats = useGet(
+    signals.template.openedTemplateActiveSlideHasBeats$,
+  );
+  const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
   const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
@@ -1109,9 +1184,15 @@ function TemplatePreviewPage({
   )
     ? detailPreview
     : null;
+  const hasThemes = hasPresentationTemplateThemes(item);
   const selectedThemeId =
     visibleDetailPreview?.themeId ?? defaultPresentationTemplateThemeId(item);
-  const selectedTheme = findPresentationTemplateTheme(selectedThemeId);
+  const selectedTheme = hasThemes
+    ? findPresentationTemplateTheme(selectedThemeId)
+    : undefined;
+  const selectedThemeCss = selectedTheme
+    ? presentationTemplateThemeCss(selectedTheme)
+    : "";
   const loadedTemplate =
     template.state === "hasData" && template.data?.item.slug === item.slug
       ? template.data
@@ -1141,8 +1222,8 @@ function TemplatePreviewPage({
     selectDetailPreview({
       item,
       index: Math.max(0, Math.min(detailSlideCount - 1, index)),
-      themeCss: presentationTemplateThemeCss(selectedTheme),
-      themeId: selectedTheme.id,
+      themeCss: selectedThemeCss,
+      themeId: selectedTheme?.id ?? defaultPresentationTemplateThemeId(item),
     });
   };
 
@@ -1187,16 +1268,27 @@ function TemplatePreviewPage({
         </DialogTitle>
       </DialogHeader>
       <div className={TEMPLATE_DETAIL_BODY}>
-        <div className={TEMPLATE_DETAIL_GRID}>
+        <div
+          className={
+            hasThemes
+              ? TEMPLATE_DETAIL_GRID
+              : TEMPLATE_DETAIL_GRID_SINGLE_COLUMN
+          }
+        >
           <TemplateDetailStage
             title={item.title}
+            singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setThemedFrameRef}
+            frameRef={setStageFrameRef}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
             highResolutionImage={detailHighResolutionImage}
             documents={documents}
+            hasBeats={activeSlideHasBeats}
+            onAdvanceBeat={(delta) => {
+              advanceBeat({ delta, slideCount: detailSlideCount });
+            }}
             onChange={selectDetailSlide}
             onKeyDown={handleDetailSlideKeyDown}
           />
@@ -1240,13 +1332,15 @@ function TemplatePreviewPage({
               );
             }}
           />
-          <TemplateDetailSideColumn>
-            <TemplateDetailThemeList
-              item={item}
-              selectedTheme={selectedTheme}
-              onSelect={selectDetailTheme}
-            />
-          </TemplateDetailSideColumn>
+          {selectedTheme === undefined ? null : (
+            <TemplateDetailSideColumn>
+              <TemplateDetailThemeList
+                item={item}
+                selectedTheme={selectedTheme}
+                onSelect={selectDetailTheme}
+              />
+            </TemplateDetailSideColumn>
+          )}
         </div>
       </div>
       <div className={TEMPLATE_DETAIL_FOOTER}>
@@ -1262,8 +1356,15 @@ function TemplatePreviewPage({
             },
           )}
           onClick={() => {
-            setTheme(item.slug, selectedTheme.id);
-            onSelect(item, presentationTemplateColorSystemId(selectedTheme.id));
+            if (selectedTheme) {
+              setTheme(item.slug, selectedTheme.id);
+              onSelect(
+                item,
+                presentationTemplateColorSystemId(selectedTheme.id),
+              );
+            } else {
+              onSelect(item);
+            }
           }}
         >
           {t(($) => {
@@ -1277,6 +1378,7 @@ function TemplatePreviewPage({
 
 function TemplateDetailStage({
   title,
+  singleColumn = false,
   focusRef,
   frameRef,
   activeSlideIndex,
@@ -1284,10 +1386,13 @@ function TemplateDetailStage({
   lowResolutionImage,
   highResolutionImage,
   documents,
+  hasBeats = false,
+  onAdvanceBeat,
   onChange,
   onKeyDown,
 }: {
   readonly title: string;
+  readonly singleColumn?: boolean;
   readonly focusRef: RefCallback<HTMLDivElement>;
   readonly frameRef: RefCallback<HTMLIFrameElement>;
   readonly activeSlideIndex: number;
@@ -1296,6 +1401,8 @@ function TemplateDetailStage({
   readonly highResolutionImage: string;
   readonly documents:
     readonly { readonly id: string; readonly html: string }[] | null;
+  readonly hasBeats?: boolean;
+  readonly onAdvanceBeat?: (delta: 1 | -1) => void;
   readonly onChange: (index: number) => void;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
@@ -1312,15 +1419,30 @@ function TemplateDetailStage({
       )}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={TEMPLATE_DETAIL_STAGE}
+      onClick={(event) => {
+        if (
+          !hasBeats ||
+          onAdvanceBeat === undefined ||
+          event.defaultPrevented ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          (event.target instanceof Element &&
+            event.target.closest("button,a,input,select,textarea") !== null)
+        ) {
+          return;
+        }
+        onAdvanceBeat(event.shiftKey ? -1 : 1);
+      }}
+      className={
+        singleColumn
+          ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
+          : TEMPLATE_DETAIL_STAGE
+      }
     >
       <ProgressiveTemplatePreviewImage
-        alt=""
-        className="pointer-events-none absolute inset-0 z-20 h-full w-full object-cover"
         dataTestId={`${title} detail image preview`}
-        fetchPriority="high"
         highResolutionUrl={highResolutionImage}
-        loading="eager"
         lowResolutionUrl={lowResolutionImage}
       />
       {/* Every slide stays loaded on the stage and only the active one shows,
@@ -1332,6 +1454,7 @@ function TemplateDetailStage({
           <PresentationTemplateHtmlFrame
             key={slideDocument.id}
             html={slideDocument.html}
+            slideIndex={slideIndex}
             frameRef={frameRef}
             title={
               active
@@ -1352,7 +1475,10 @@ function TemplateDetailStage({
                   )
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
-            className={cn("z-40", !active && "invisible")}
+            className={cn(
+              "z-40 transition-opacity duration-200 motion-reduce:transition-none",
+              !active && "invisible",
+            )}
           />
         );
       })}
@@ -1616,132 +1742,338 @@ export function TemplateImportCard({
   );
 }
 
+/**
+ * On the shelf a card selects its template and its corner previews it. On the
+ * template page a card opens its preview, and its corner offers Use instead.
+ */
 function ComposerPresentationSuggestion({
   title,
+  previewTone,
   children,
   onSelect,
   onPreview,
+  page,
 }: {
+  readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview: () => void;
+  readonly page: boolean;
 }) {
   return (
-    <ComposerTemplateSuggestion title={title} onPreview={onPreview}>
-      <TemplateCard title={title} ratio="aspect-video" onSelect={onSelect}>
+    <ComposerTemplateSuggestion
+      title={title}
+      onPreview={page ? undefined : onPreview}
+      onUse={page ? onSelect : undefined}
+      previewTone={previewTone}
+    >
+      <TemplateCard
+        title={title}
+        label={title}
+        ratio="aspect-video"
+        opensDialog={page}
+        onSelect={page ? onPreview : onSelect}
+      >
         {children}
       </TemplateCard>
     </ComposerTemplateSuggestion>
   );
 }
 
+/**
+ * The presentation catalog as the shelf and the template page both offer it:
+ * the new templates and their categories under `NewTemplate`, otherwise the
+ * earlier templates in one list.
+ */
+export function usePresentationTemplatePanels() {
+  const { t } = useTranslation();
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
+  const switches = useLastResolved(featureSwitches$);
+  const categorized = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
+  const items = catalog?.presentations ?? [];
+  const all = t(($) => {
+    return $.documentTemplates.categories.all;
+  });
+  if (!categorized) {
+    const visible = items.filter((item) => {
+      return (
+        !item.slug.startsWith("ambient-") &&
+        !item.slug.startsWith("cmf-") &&
+        ![
+          "chalkboard",
+          "mediterranean",
+          "precision-minimal",
+          "bold-signal",
+          "editorial-luxury",
+        ].includes(item.slug)
+      );
+    });
+    return {
+      categorized,
+      isLoading,
+      items: visible,
+      panels: [{ value: "all", label: all, items: visible }],
+    };
+  }
+  const panels = [
+    {
+      value: "all",
+      label: all,
+      items,
+    },
+    {
+      value: "motion",
+      label: t(($) => {
+        return $.chat.taskChips.inMotion;
+      }),
+      items: items.filter((item) => {
+        return item.slug.startsWith("ambient-");
+      }),
+    },
+    {
+      value: "colors",
+      label: t(($) => {
+        return $.chat.taskChips.colorPlay;
+      }),
+      items: items.filter(hasPresentationTemplateThemes),
+    },
+    {
+      value: "signature",
+      label: t(($) => {
+        return $.chat.taskChips.signatureStyles;
+      }),
+      items: items.filter((item) => {
+        return (
+          !item.slug.startsWith("ambient-") &&
+          !hasPresentationTemplateThemes(item)
+        );
+      }),
+    },
+  ].filter((panel) => {
+    return panel.value === "all" || panel.items.length > 0;
+  });
+  return { categorized, isLoading, items, panels };
+}
+
 export function ComposerPresentationRecommendations({
   signals,
+  under,
 }: {
   readonly signals: ComposerSignals;
+  readonly under?: "edge" | "title" | undefined;
 }) {
   const { t } = useTranslation();
-  const selection = useComposerTemplateSelection(signals);
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const { catalog: builtinCatalog, isLoading: builtinLoading } =
-    useBuiltinTemplateCatalog();
-  const builtIn = builtinCatalog?.presentations ?? [];
-  const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const presentationSelection =
-    usePresentationTemplatePreviewSelection(signals);
-  const setMode = useSet(signals.create.setMode$);
+  const { categorized, isLoading, items, panels } =
+    usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
-  // The import tile leads the rail so members can start with their own deck.
+  if (!categorized) {
+    return (
+      <CapabilityTrayBody under={under}>
+        <div
+          className="flex min-w-0 flex-col gap-3"
+          role="group"
+          aria-label={label}
+          aria-busy={isLoading || undefined}
+        >
+          <PresentationRail
+            signals={signals}
+            items={items}
+            custom={custom}
+            all
+            isLoading={isLoading}
+          />
+        </div>
+      </CapabilityTrayBody>
+    );
+  }
   return (
     <div
-      className="flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col"
       role="group"
       aria-label={label}
-      aria-busy={builtinLoading || undefined}
+      aria-busy={isLoading || undefined}
     >
-      <ComposerRail
-        rail="templates:presentation"
-        itemWidth={200}
-        items={[
-          <TemplateImportCard
-            key="import"
-            signals={signals}
-            onImported={() => {
-              setMode(null);
-            }}
-          />,
-          ...custom.map((template) => {
-            return (
-              <ComposerPresentationSuggestion
-                key={template.id}
-                title={template.title}
-                onPreview={() => {
-                  previewRecommendation({
-                    type: "custom",
-                    templateId: template.id,
-                    kind: "presentation",
-                  });
-                }}
-                onSelect={() => {
-                  selection.onChange({
-                    type: "custom",
-                    selection: { userTemplateId: template.id },
-                  });
-                }}
-              >
-                {template.coverUrl ? (
-                  <img
-                    src={template.coverUrl}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                ) : (
-                  <span className="absolute inset-0 flex items-center justify-center">
-                    <ImageIcon size={24} aria-hidden />
-                  </span>
-                )}
-              </ComposerPresentationSuggestion>
-            );
-          }),
-          ...(builtinLoading
-            ? templateCardSkeletons({
-                columns: 4,
-                leadingCount: 1 + custom.length,
-                ratio: "aspect-video",
-              })
-            : builtIn.map((item) => {
-                return (
-                  <ComposerPresentationSuggestion
-                    key={item.slug}
-                    title={item.title}
-                    onPreview={() => {
-                      previewRecommendation({
-                        type: "presentation",
-                        selection: presentationSelection(item),
-                      });
-                    }}
-                    onSelect={() => {
-                      selection.onChange(
-                        toPresentationGenerationTemplate(item),
-                      );
-                    }}
-                  >
-                    <img
-                      src={presentationTemplateCoverImage(item)}
-                      alt=""
-                      loading="lazy"
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  </ComposerPresentationSuggestion>
-                );
-              })),
-        ]}
-      />
+      <TemplateCategoryFilter
+        label={t(($) => {
+          return $.ideation.categoryFilter;
+        })}
+        defaultValue="all"
+        categories={panels}
+      >
+        {panels.map((panel) => {
+          const all = panel.value === "all";
+          return (
+            <TabsContent
+              key={panel.value}
+              value={panel.value}
+              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+            >
+              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+                <PresentationRail
+                  signals={signals}
+                  items={panel.items}
+                  custom={custom}
+                  all={all}
+                  categorized
+                  isLoading={isLoading}
+                />
+              </CapabilityTrayBody>
+            </TabsContent>
+          );
+        })}
+      </TemplateCategoryFilter>
     </div>
+  );
+}
+
+/**
+ * The template page's grid: the same columns the tray's window wraps the
+ * shelf into, resolving in reading order on the shelf's stagger.
+ */
+const TEMPLATE_PAGE_GRID =
+  "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2";
+
+export function PresentationRail({
+  signals,
+  items,
+  custom,
+  all,
+  categorized = false,
+  isLoading,
+  layout = "rail",
+}: {
+  readonly signals: ComposerSignals;
+  readonly items: readonly PresentationTemplateItem[];
+  readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
+  readonly all: boolean;
+  readonly categorized?: boolean;
+  readonly isLoading: boolean;
+  readonly layout?: "rail" | "page";
+}) {
+  const page = layout === "page";
+  const { t } = useTranslation();
+  const selection = useComposerTemplateSelection(signals);
+  const previewRecommendation = useSet(signals.template.previewRecommendation$);
+  const previewOpen = useGet(signals.template.templatePreviewOpen$);
+  const presentationSelection =
+    usePresentationTemplatePreviewSelection(signals);
+  const setMode = useSet(signals.create.setMode$);
+  const bindClip = useSet(bindAmbientClip$);
+  const leading = all
+    ? [
+        <TemplateImportCard
+          key="import"
+          signals={signals}
+          onImported={() => {
+            setMode(null);
+          }}
+        />,
+        ...custom.map((template) => {
+          return (
+            <ComposerPresentationSuggestion
+              key={template.id}
+              title={template.title}
+              page={page}
+              onPreview={() => {
+                previewRecommendation({
+                  type: "custom",
+                  templateId: template.id,
+                  kind: "presentation",
+                });
+              }}
+              onSelect={() => {
+                selection.onChange({
+                  type: "custom",
+                  selection: { userTemplateId: template.id },
+                });
+              }}
+            >
+              {template.coverUrl ? (
+                <img
+                  src={template.coverUrl}
+                  alt=""
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : (
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <ImageIcon size={24} aria-hidden />
+                </span>
+              )}
+            </ComposerPresentationSuggestion>
+          );
+        }),
+      ]
+    : [];
+  const cards = [
+    ...leading,
+    ...(isLoading
+      ? templateCardSkeletons({
+          columns: 4,
+          leadingCount: leading.length,
+          ratio: "aspect-video",
+        })
+      : items.map((item) => {
+          const showcase = categorized ? ambientShowcase(item) : undefined;
+          return (
+            <ComposerPresentationSuggestion
+              key={item.slug}
+              title={item.title}
+              page={page}
+              previewTone={
+                lightPresentationCovers.has(item.slug) ? "light" : "dark"
+              }
+              onPreview={() => {
+                previewRecommendation({
+                  type: "presentation",
+                  selection: presentationSelection(item),
+                });
+              }}
+              onSelect={() => {
+                selection.onChange(toPresentationGenerationTemplate(item));
+              }}
+            >
+              <TemplateCoverImage
+                coverUrl={presentationTemplateCoverImage(item)}
+                previewVideoUrl={previewOpen ? undefined : showcase?.clip}
+                hoverVideoRef={bindClip}
+              />
+              {showcase && all && (
+                <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
+                  {t(($) => {
+                    return $.chat.taskChips.motionBadge;
+                  })}
+                </span>
+              )}
+            </ComposerPresentationSuggestion>
+          );
+        })),
+  ];
+  if (page) {
+    return (
+      <div data-slot="template-page-grid" className={TEMPLATE_PAGE_GRID}>
+        {cards.map((card, index) => {
+          return (
+            <div
+              key={`template-page-item-${String(index)}`}
+              // Each cover's corner control ranks above the cover inside its
+              // own frame, never against the page's sticky line.
+              className={cn("isolate min-w-0", RAIL_ITEM_ENTER)}
+              style={{ animationDelay: railItemEnterDelay(index) }}
+            >
+              {card}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <ComposerRail rail="templates:presentation" itemWidth={200} items={cards} />
   );
 }
 
@@ -1759,6 +2091,14 @@ function BuiltInTemplatePreviewDialog({
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
+  const switches = useLastLoadable(featureSwitches$);
+  const showcase = previewItem && ambientShowcase(previewItem);
+  // Do not start the per-slide loader while the player's switch resolves.
+  if (showcase && switches.state === "loading") {
+    return null;
+  }
+  const live =
+    switches.state === "hasData" && switches.data[FeatureSwitchKey.NewTemplate];
   return (
     <Dialog
       open={open}
@@ -1779,7 +2119,7 @@ function BuiltInTemplatePreviewDialog({
           return $.artifacts.actions.close;
         })}
         maxWidth="6xl"
-        height={760}
+        height={showcase && live ? "content" : 760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >
@@ -1790,6 +2130,16 @@ function BuiltInTemplatePreviewDialog({
             onBack={close}
             onSelect={(item) => {
               onChange(toDocumentGenerationTemplate(item));
+            }}
+          />
+        ) : previewItem && showcase && live ? (
+          <AmbientPreview
+            key={previewItem.slug}
+            item={previewItem}
+            signals={signals}
+            showcase={showcase}
+            onSelect={() => {
+              onChange(toPresentationGenerationTemplate(previewItem));
             }}
           />
         ) : previewItem ? (
@@ -1811,6 +2161,14 @@ function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
     signals.template.presentationTemplateThemeIdBySlug$,
   );
   return (item: PresentationTemplateItem, slideIndex = 0) => {
+    if (!hasPresentationTemplateThemes(item)) {
+      return {
+        index: Math.max(0, Math.floor(slideIndex)),
+        item,
+        themeCss: "",
+        themeId: defaultPresentationTemplateThemeId(item),
+      };
+    }
     const selectedTheme = findPresentationTemplateTheme(
       themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
     );
@@ -1840,10 +2198,12 @@ function selectedComposerTemplateAttachment(
       ? builtinCatalog?.findPresentationByTemplateId(value.selection.templateId)
       : undefined;
   if (presentationItem && value?.type === "presentation") {
-    const selectedTheme = findPresentationTemplateTheme(
-      value.selection.colorSystemId?.replace("color-system:", "") ??
-        defaultPresentationTemplateThemeId(presentationItem),
-    );
+    const selectedTheme = hasPresentationTemplateThemes(presentationItem)
+      ? findPresentationTemplateTheme(
+          value.selection.colorSystemId?.replace("color-system:", "") ??
+            defaultPresentationTemplateThemeId(presentationItem),
+        )
+      : undefined;
     return {
       type: "presentation",
       title: presentationItem.title,
@@ -1917,7 +2277,7 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
@@ -2530,6 +2890,7 @@ function useComposerAddMenuGroups(
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
   const project = useComposerProjectMenuItem(signals);
+  const picker = useLastResolved(computersEnabled$) === true;
   const capabilities = useComposerCapabilities(signals);
   const capabilityItem = (capability: (typeof capabilities)[number]) => {
     return {
@@ -2554,7 +2915,7 @@ function useComposerAddMenuGroups(
         },
       },
       drivePicker,
-      ...(project ? [project] : []),
+      ...(!picker && project ? [project] : []),
     ],
     [
       capabilityItem(capabilities[0]),
@@ -2673,6 +3034,7 @@ function restoreChatClipboardPayload({
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
+      part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||
       part.type === "feedback" ||
@@ -2842,14 +3204,12 @@ function ComposerInputSlot({
     if (!clipboardData) {
       return;
     }
-    const items = Array.from(clipboardData.items);
+    const { files, skippedFolders } = readComposerTransfer(clipboardData);
     const plainText =
       clipboardData.getData("text/plain") || clipboardData.getData("text");
     const textFile = pastedTextFile(
       plainText,
-      items.some((item) => {
-        return item.kind === "file";
-      }) || clipboardData.files.length > 0,
+      skippedFolders || files.length > 0,
     );
     if (textFile && uploadFile(textFile)) {
       // The attachment owns this paste; leave the editor and its selection intact.
@@ -2857,28 +3217,22 @@ function ComposerInputSlot({
       notifyDraftChanged();
       return;
     }
-    let pastedPlainText = false;
-    let uploaded = false;
-    const applyPlainText = () => {
-      if (pastedPlainText || !plainText) {
-        return;
-      }
+    if (!files.length && !skippedFolders) {
+      return;
+    }
+    // Consume folder-only pastes too, so the editor cannot insert a local path.
+    event.preventDefault();
+    if (!files.length) {
+      return;
+    }
+    if (plainText) {
       insertPromptMarkdown(plainText);
-      pastedPlainText = true;
-    };
-    for (const item of items) {
-      if (item.kind !== "file") {
-        continue;
-      }
-      const file = item.getAsFile();
-      if (!file) {
-        continue;
-      }
-      event.preventDefault();
-      applyPlainText();
+    }
+    let uploaded = false;
+    for (const file of files) {
       uploaded = uploadFile(file) || uploaded;
     }
-    if (uploaded || pastedPlainText) {
+    if (uploaded || plainText) {
       notifyDraftChanged();
     }
   };
@@ -2891,6 +3245,7 @@ function ComposerInputSlot({
         const target = event.target;
         if (
           target instanceof Node &&
+          event.currentTarget.contains(target) &&
           !signals.editor.editor.view.dom.contains(target)
         ) {
           focusEditor();
@@ -3187,17 +3542,95 @@ function ComposerModelPickerSlot({
 }
 
 function ComposerModelScopeCard({
+  inline,
   label,
   model,
   updating,
   onUseForFutureChats,
 }: {
+  inline: boolean;
   label: string;
   model: string;
   updating: boolean;
   onUseForFutureChats: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
+  const action = onUseForFutureChats && (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="ml-auto shrink-0 text-xs font-medium text-foreground"
+      disabled={updating}
+      aria-busy={updating}
+      onClick={onUseForFutureChats}
+    >
+      {updating && <Loader2 className="animate-spin" aria-hidden="true" />}
+      {t(($) => {
+        return inline
+          ? $.chat.composer.setAsDefault
+          : $.chat.composer.useForFutureChats;
+      })}
+    </Button>
+  );
+  if (inline) {
+    const scope = t(($) => {
+      return $.chat.composer.thisChatOnly;
+    });
+    return (
+      <div
+        role="group"
+        aria-label={label}
+        aria-live="polite"
+        aria-atomic="true"
+        className="ml-auto flex min-w-0 shrink-0 max-w-[65%] items-center text-xs text-muted-foreground"
+      >
+        <div className="hidden min-w-0 items-center composer-scope-inline:flex">
+          <span className="hidden truncate composer-wide:block" title={model}>
+            {model}
+          </span>
+          <span
+            className="hidden shrink-0 px-1 composer-wide:inline"
+            aria-hidden
+          >
+            ·
+          </span>
+          <span className="shrink-0">{scope}</span>
+          {action}
+        </div>
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                variant="quiet"
+                size="sm"
+                className="min-w-0 gap-1 px-2 text-xs composer-scope-inline:hidden"
+              />
+            }
+          >
+            <span className="truncate">{scope}</span>
+            <ChevronDown aria-hidden />
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="end"
+            aria-label={label}
+            className="flex w-auto max-w-[var(--available-width)] flex-col gap-1 p-3 text-sm"
+          >
+            <span className="font-medium">{model}</span>
+            <span className="text-xs text-muted-foreground">
+              {onUseForFutureChats
+                ? scope
+                : t(($) => {
+                    return $.chat.composer.ultrafastTemporary;
+                  })}
+            </span>
+            {action}
+          </PopoverContent>
+        </Popover>
+      </div>
+    );
+  }
   return (
     <ComposerNoticeTray role="group" label={label}>
       <span className="min-w-0 max-w-full text-muted-foreground">
@@ -3208,22 +3641,7 @@ function ComposerModelScopeCard({
         </span>{" "}
         <span>{model}</span>
       </span>
-      {onUseForFutureChats && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="ml-auto shrink-0 text-xs font-medium text-foreground"
-          disabled={updating}
-          aria-busy={updating}
-          onClick={onUseForFutureChats}
-        >
-          {updating && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {t(($) => {
-            return $.chat.composer.useForFutureChats;
-          })}
-        </Button>
-      )}
+      {action}
     </ComposerNoticeTray>
   );
 }
@@ -3237,8 +3655,10 @@ function runServiceTier(
 }
 
 function ComposerTemporaryModelNotice({
+  inline,
   signals,
 }: {
+  inline: boolean;
   signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -3310,6 +3730,7 @@ function ComposerTemporaryModelNotice({
   };
   return (
     <ComposerModelScopeCard
+      inline={inline}
       label={t(($) => {
         return $.chat.composer.modelForThisChat;
       })}
@@ -3318,36 +3739,6 @@ function ComposerTemporaryModelNotice({
       onUseForFutureChats={
         selectionServiceTier === "ultrafast" ? undefined : useForFutureChats
       }
-    />
-  );
-}
-
-function ComposerTemporaryModelNoticeSlot({
-  signals,
-}: {
-  signals: ComposerSignals;
-}) {
-  if (!signals.model.temporaryModelNoticeEnabled) {
-    return null;
-  }
-  return <ComposerTemporaryModelNotice signals={signals} />;
-}
-
-/** The one tray above the card, and the notice that currently owns it. */
-function ComposerNoticeSlot({ signals }: { signals: ComposerSignals }) {
-  const paidToolHints = useGet(signals.paidToolHints$);
-  const imageMode = useGet(signals.create.mode$) === "image";
-  const clearTask = useSet(signals.taskChips.selectTask$);
-  const onDiscardImage = imageMode
-    ? () => {
-        clearTask(null);
-      }
-    : undefined;
-  return (
-    <ComposerPaidToolNotice
-      tools={paidToolHints}
-      onDiscardImage={onDiscardImage}
-      fallback={<ComposerTemporaryModelNoticeSlot signals={signals} />}
     />
   );
 }
@@ -3736,9 +4127,9 @@ function ComposerIdleControls({
   actions: ComposerActions;
   connectorActions: ComposerConnectorActions;
 }) {
-  const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
-  const showImageModel =
-    imageModelPicker.state === "hasData" && imageModelPicker.data;
+  const picker = useLastResolved(computersEnabled$) === true;
+  const active = useGet(signals.activeProject$);
+  const imageMode = useGet(signals.create.mode$) === "image";
   return (
     <>
       {/* A narrow composer lays these out as the footer's own items, at the
@@ -3747,13 +4138,17 @@ function ComposerIdleControls({
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
-        <ComposerProjectControl signals={signals} />
-        <ComposerTaskControls signals={signals} showImageModel={showImageModel}>
+        {picker ? (
+          <ComposerProjectRow project={active} signals={signals} />
+        ) : (
+          <ComposerProjectControl signals={signals} />
+        )}
+        <ComposerTaskControls projectPicker={picker} signals={signals}>
           <ComposerTools signals={signals} />
         </ComposerTaskControls>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
-        <ComposerModelPickerSlot signals={signals} iconOnly={showImageModel} />
+        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
         <MicButton signals={signals} />
         <ComposerSendControl signals={signals} actions={actions} />
       </div>
@@ -3825,6 +4220,37 @@ function ComposerFooter({
   );
 }
 
+function readComposerTransfer(data: DataTransfer) {
+  const items = Array.from(data.items).filter((item) => {
+    return item.kind === "file";
+  });
+  if (!items.length) {
+    return { files: Array.from(data.files), skippedFolders: false };
+  }
+
+  const files: File[] = [];
+  let skippedFolders = false;
+  for (const item of items) {
+    // getAsFile() can return a file-like placeholder for a directory.
+    if (item.webkitGetAsEntry?.()?.isDirectory) {
+      skippedFolders = true;
+      continue;
+    }
+    const file = item.getAsFile();
+    if (file) {
+      files.push(file);
+    }
+  }
+  if (skippedFolders) {
+    toast.error(
+      i18n.t(($) => {
+        return $.chat.attachments.foldersUnsupported;
+      }),
+    );
+  }
+  return { files, skippedFolders };
+}
+
 function containsFiles(dataTransfer: DataTransfer): boolean {
   return (
     dataTransfer.types.includes("Files") ||
@@ -3872,8 +4298,9 @@ function ComposerCard({
         }
         event.preventDefault();
         setDragOver(false);
+        const { files } = readComposerTransfer(event.dataTransfer);
         let uploaded = false;
-        for (const file of event.dataTransfer.files) {
+        for (const file of files) {
           uploaded = uploadFile(file) || uploaded;
         }
         if (uploaded) {
@@ -3927,7 +4354,13 @@ export function ChatComposer({
   layout = "default",
   discovery,
 }: ChatComposerProps) {
+  const picker = useLastResolved(computersEnabled$) === true;
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
+  const paidNotice = useComposerPaidToolNotice(signals);
+  const modelNotice =
+    !paidNotice && signals.model.temporaryModelNoticeEnabled ? (
+      <ComposerTemporaryModelNotice signals={signals} inline={false} />
+    ) : null;
   return (
     <>
       {/* The composer group's width, named once. The card is not the container
@@ -3938,9 +4371,13 @@ export function ChatComposer({
         ref={setLifecycleRef}
         className="@container/composer relative flex w-full min-w-0 flex-col"
       >
-        <ComposerNoticeSlot signals={signals} />
-        {showPendingItems ? <PendingItemsStrip signals={signals} /> : null}
-        {discovery}
+        {paidNotice}
+        {modelNotice}
+        {picker && discovery}
+        {showPendingItems && (
+          <PendingItemsStrip signals={signals} picker={picker} />
+        )}
+        {!picker && discovery}
         <ComposerCard signals={signals} layout={layout} />
         <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>

@@ -1,27 +1,20 @@
 import { db$ } from "../external/db";
-import { randomUUID } from "node:crypto";
+
 import {
   modelSettingsPatchSchema,
   modelSettingsSchema,
-  type ModelSettings,
-  type ModelSettingsPatch,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { and, asc, eq, gt, notExists, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
 import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type {
   ChatThreadEvent,
   ChatThreadServiceTier,
-  ChatThreadWorkspace,
   CodexServiceTier,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEventSequences,
-  chatThreadEvents,
-  type ChatThreadEventKind,
-} from "@okouai/db/schema/chat-thread-event";
+
+import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import { chatThreadSnapshots } from "@okouai/db/schema/chat-thread-snapshot";
 
 import { computed } from "ccstate";
@@ -31,134 +24,6 @@ const cursorChatThreadEvent = alias(
   chatThreadEvents,
   "cursor_chat_thread_event",
 );
-
-interface ChatThreadEventAppend {
-  readonly projectId?: string | null;
-  readonly kind: ChatThreadEventKind;
-  readonly userId: string;
-  readonly orgId?: string | null;
-  readonly chatThreadId: string;
-  readonly eventId?: string;
-  readonly title?: string | null;
-  readonly pinOrder?: string | null;
-  readonly muted?: boolean;
-  readonly hidden?: boolean;
-  readonly selectedModel?: string | null;
-  readonly modelSettings?: ModelSettings;
-  readonly modelSettingsPatch?: ModelSettingsPatch;
-  readonly serviceTier?: ChatThreadServiceTier | null;
-  readonly workspace?: ChatThreadWorkspace | null;
-  readonly createdAt?: Date;
-}
-
-function chatThreadIdentitySql(chatThreadId: string | SQL): SQL {
-  return typeof chatThreadId === "string"
-    ? sql`${sql.param(chatThreadId)}`
-    : chatThreadId;
-}
-
-function initialThreadEventPlan(
-  kind: ChatThreadEventKind,
-  eventId: string | undefined,
-  archived: boolean | undefined,
-) {
-  const id = eventId ?? randomUUID();
-  if (!archived) {
-    return {
-      count: 1,
-      id: sql`${id}::uuid`,
-      kind: sql`${kind}::chat_thread_event_kind`,
-      sequence: sql`last_seq_id`,
-      source: sql.empty(),
-    };
-  }
-  if (kind !== "created") {
-    throw new Error("Only a created thread can be initially archived");
-  }
-  return {
-    count: 2,
-    id: sql`CASE WHEN initial_event.ordinal = 0 THEN ${id}::uuid ELSE ${randomUUID()}::uuid END`,
-    kind: sql`CASE WHEN initial_event.ordinal = 0 THEN 'created'::chat_thread_event_kind ELSE 'archived'::chat_thread_event_kind END`,
-    sequence: sql`last_seq_id - 1 + initial_event.ordinal`,
-    source: sql`CROSS JOIN (VALUES (0), (1)) AS initial_event(ordinal)`,
-  };
-}
-
-/** Pure writes for a creation owner that publishes other rows in the same statement. */
-export function chatThreadEventInsertPlan(
-  args: Omit<ChatThreadEventAppend, "chatThreadId"> & {
-    /** Publish a creation and its archive in the same ordered event batch. */
-    readonly initiallyArchived?: boolean;
-    readonly chatThreadId: string | SQL;
-  },
-  source?: {
-    readonly gate: SQL;
-    readonly reservationSource?: SQL;
-  },
-) {
-  const event = initialThreadEventPlan(
-    args.kind,
-    args.eventId,
-    args.initiallyArchived,
-  );
-  const eventCount = event.count;
-  const reservationSource =
-    source?.reservationSource ?? sql.identifier("reserved");
-  const chatThreadId: SQL = chatThreadIdentitySql(args.chatThreadId);
-  const orgId =
-    typeof args.orgId === "string"
-      ? sql`${args.orgId}`
-      : sql`(SELECT ${chatThreads.orgId} FROM ${chatThreads}
-          WHERE ${chatThreads.id} = ${chatThreadId}::uuid AND ${chatThreads.userId} = ${args.userId})`;
-  const reservationInput = source
-    ? sql`SELECT ${args.userId}, ${orgId}, ${eventCount} WHERE ${source.gate}`
-    : sql`VALUES (${args.userId}, ${orgId}, ${eventCount})`;
-  const reservation = sql`INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      ${reservationInput}
-      ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + ${eventCount}
-      RETURNING last_seq_id`;
-  const insertion = sql`INSERT INTO ${chatThreadEvents} (
-      id, user_id, org_id, seq_id, chat_thread_id, kind, project_id,
-      title,
-      pin_order, muted, hidden, selected_model, model_settings, model_settings_patch,
-      service_tier, workspace, created_at
-    ) SELECT
-      ${event.id},
-      ${args.userId}, ${orgId}, ${event.sequence},
-      ${chatThreadId}::uuid, ${event.kind},
-      ${args.projectId ?? null}::uuid,
-      ${args.title ?? null}, ${args.pinOrder ?? null}, ${args.muted ?? null}, ${args.hidden ?? null},
-      ${args.selectedModel ?? null},
-      ${args.modelSettings === undefined ? null : JSON.stringify(args.modelSettings)}::jsonb,
-      ${args.modelSettingsPatch === undefined ? null : JSON.stringify(args.modelSettingsPatch)}::jsonb,
-      ${args.serviceTier ?? null},
-      ${args.workspace === undefined || args.workspace === null ? null : JSON.stringify(args.workspace)}::jsonb,
-      COALESCE(${args.createdAt ? args.createdAt.toISOString() : null}::timestamp, timezone('UTC', now()))
-    FROM ${reservationSource} ${event.source}
-    ON CONFLICT (id) DO NOTHING
-    RETURNING id`;
-  return { reservation, insertion };
-}
-
-/** Pure statement preparation; the owning command executes and commits it. */
-export function chatThreadEventInsertSql(
-  args: Parameters<typeof chatThreadEventInsertPlan>[0],
-  source?: {
-    readonly cte: SQL;
-    readonly gate: SQL;
-    readonly result?: SQL;
-  },
-) {
-  const plan = chatThreadEventInsertPlan(args, source);
-  const beforeReservation = source ? sql`${source.cte},` : sql.empty();
-  const reservation = sql`reserved AS (${plan.reservation})`;
-  const insertion = plan.insertion;
-  if (source?.result !== undefined) {
-    return sql`WITH ${beforeReservation} ${reservation}, inserted AS (${insertion}) ${source.result}`;
-  }
-  return sql`WITH ${beforeReservation} ${reservation} ${insertion}`;
-}
 
 const chatThreadSnapshotPointerSelection = {
   objectKey: chatThreadSnapshots.objectKey,

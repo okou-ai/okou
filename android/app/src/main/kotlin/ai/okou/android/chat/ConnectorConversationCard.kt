@@ -1,498 +1,342 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
-import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.chat.ConnectorConversationAction.Authorize
-import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
-import ai.okou.android.chat.ConnectorConversationAction.Permissions
-import ai.okou.android.chat.ConnectorConversationModel.Phase
-import ai.okou.android.connectors.ConnectorAuthorizationSheet
-import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorPolicyMenuRow
-import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.chat.ConnectorConversationAction.Authorization
+import ai.okou.android.chat.ConnectorConversationAction.Policy
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 
-internal val LocalConnectorConversation =
-    staticCompositionLocalOf<ConnectorConversationModel?> { null }
+internal enum class ConnectorCardPhase {
+    Initial,
+    Reading,
+    Ready,
+    Applying,
+    Applied,
+    ReadFailed,
+    ApplyFailed,
+    Unavailable,
+}
+
+internal interface ConnectorCardEntry {
+    val request: ConnectorConversationRequest
+    val phase: Phase
+    val followup: FollowupState
+}
+
+internal fun ApiFailure.isConnectorUnavailable(): Boolean =
+    this is ApiFailure.Http && status in setOf(403, 404)
+
+internal class ConnectorCardBook<E : ConnectorCardEntry>(
+    composer: ChatComposerService,
+    private val onAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
+    private val history: StateFlow<ConversationUiState>?,
+    private val claims: ConnectorCardClaims,
+    private val withOutcome: (E, Phase, FollowupState) -> E,
+    private val onPrepare: (String, ConnectorConversationRequest) -> Unit,
+    private val onPrune: (String) -> Unit,
+    private val normalize: (E) -> E = { it },
+    private val canReconcile: (E) -> Boolean = {
+        it.request.prompt != null && it.phase != Phase.Unavailable
+    },
+) {
+    private val continuation = ChatActionContinuation(composer, history)
+    val cards = ConversationCardTracker<String>(scope)
+    private val preReadPhase = mutableMapOf<String, Phase>()
+    private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
+    val entries = mutable.asStateFlow()
+
+    fun currentEntry(id: String): E? = entries.value[id]?.let { reconcile(id, it) }
+
+    fun observeEntry(id: String): Flow<E?> =
+        mutable.observeEntry(id, null, history) { entry, ui ->
+            entry?.let { reconcile(id, it, ui) }
+        }
+
+    fun reconcile(id: String, entry: E, ui: ConversationUiState? = history?.value): E {
+        val prepared = normalize(entry)
+        if (!canReconcile(prepared)) return prepared
+        val next =
+            prepared.followup.reconcile(continuation.recorded(prepared.request.threadId, id, ui))
+        return if (next == prepared.followup) prepared
+        else withOutcome(prepared, Phase.Applied, next)
+    }
+
+    fun put(id: String, entry: E): E {
+        val settled = reconcile(id, entry)
+        mutable.update { if (it[id] == settled) it else it + (id to settled) }
+        cards.markActive(id)
+        return settled
+    }
+
+    fun claim(id: String, request: ConnectorConversationRequest): Boolean =
+        claims.claim(id, request)
+
+    fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
+        cards.launchExclusive(
+            key = id,
+            onStarted = {
+                preReadPhase[id] = entry.phase
+                put(id, withOutcome(entry, Phase.Reading, entry.followup))
+            },
+            onFinally = {
+                restoreInterruptedRead(id)
+                drainRefresh(id, entry.request)
+            },
+        ) {
+            try {
+                val loaded =
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
+                        load(entry)
+                    }
+                ensureActive()
+                preReadPhase.remove(id)
+                val current = entries.value[id] ?: return@launchExclusive
+                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                    if (!publishRecorded(id, loaded)) put(id, loaded)
+                }
+            } catch (error: ApiFailure) {
+                ensureActive()
+                preReadPhase.remove(id)
+                val current = entries.value[id]
+                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
+                    return@launchExclusive
+                }
+                if (!publishRecorded(id, current)) {
+                    val phase =
+                        if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
+                    put(id, withOutcome(current, phase, current.followup))
+                }
+                report(error)
+            }
+        }
+    }
+
+    fun cancelRead(id: String) {
+        if (entries.value[id]?.phase != Phase.Reading) return
+        cards.cancel(id)
+        restoreInterruptedRead(id)
+    }
+
+    private fun restoreInterruptedRead(id: String) {
+        val previous = preReadPhase.remove(id) ?: return
+        mutable.update { current ->
+            val entry = current[id] ?: return@update current
+            if (entry.phase != Phase.Reading) current
+            else current + (id to withOutcome(entry, previous, entry.followup))
+        }
+    }
+
+    fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (cards.takePending(id) && cards.isVisible(id)) onPrepare(id, request)
+        onPrune(id)
+    }
+
+    fun refreshVisible(matches: (String, E) -> Boolean) {
+        for (id in cards.visibleKeys) {
+            val entry = entries.value[id] ?: continue
+            if (matches(id, entry)) onPrepare(id, entry.request)
+        }
+    }
+
+    fun publishRecorded(id: String, entry: E): Boolean {
+        if (entry.request.prompt == null) return false
+        val recorded = continuation.recorded(entry.request.threadId, id) ?: return false
+        put(id, withOutcome(entry, Phase.Applied, entry.followup.reconcile(recorded)))
+        return true
+    }
+
+    suspend fun sendFollowup(id: String, entry: E, prompt: String) {
+        try {
+            val delivery = continuation.send(entry.request.threadId, id, prompt)
+            val published = put(id, withOutcome(entry, Phase.Applied, delivery.toFollowupState()))
+            if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
+        } catch (error: ApiFailure) {
+            put(id, withOutcome(entry, Phase.Applied, FollowupState.Failed))
+            report(error)
+        }
+    }
+
+    fun launchFollowup(id: String, entry: E, prompt: String) {
+        cards.launchExclusive(
+            key = id,
+            onStarted = { put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending)) },
+            onFinally = { drainRefresh(id, entry.request) },
+        ) {
+            sendFollowup(id, entry, prompt)
+        }
+    }
+
+    fun launchExclusive(
+        id: String,
+        request: ConnectorConversationRequest,
+        onStarted: () -> Unit,
+        work: suspend CoroutineScope.() -> Unit,
+    ): Boolean =
+        cards.launchExclusive(
+            key = id,
+            onStarted = onStarted,
+            onFinally = { drainRefresh(id, request) },
+            work = work,
+        )
+
+    fun isBusyOffscreen(id: String, entry: E): Boolean =
+        cards.isVisible(id) ||
+            cards.hasJob(id) ||
+            entry.phase == Phase.Reading ||
+            cards.hasPending(id) ||
+            entry.followup == FollowupState.Sending
+
+    fun evict(id: String, retain: Boolean) {
+        val evicted = cards.keyToEvict(id, retain) ?: return
+        var removed: E? = null
+        mutable.update { current ->
+            removed = current[evicted]
+            current - evicted
+        }
+        removed?.let { claims.release(evicted, it.request) }
+    }
+
+    fun report(error: ApiFailure) {
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+    }
+}
 
 @Composable
 internal fun ConnectorConversationCard(
     block: ConversationActionBlock.Connector,
     messageKey: String,
-    focusKey: String,
-    links: ConversationLinkActions?,
     modifier: Modifier,
 ) {
     val request = block.request
-    val action = request.action
-    if (action is ConnectorConversationAction.Browser) {
-        val target = conversationLink(block.originalUrl) as? ConversationLink.Web
-        val title =
-            if (action.reconnect) R.string.connector_reauthorize else R.string.connector_connect
-        FailureFeedbackCard(title, modifier) {
-            ConversationActionText(
-                stringResource(
-                    R.string.chat_remote_browser_handoff,
-                    stringResource(R.string.chat_connector_service),
-                ),
-            )
-            if (target != null && links?.canOpen(target) == true) {
-                ConversationActionButtons {
-                    Button(onClick = { links.open(target, focusKey) }) {
-                        Text(stringResource(R.string.chat_continue_authorization))
-                    }
-                }
-            }
-        }
-        return
-    }
-    val model = LocalConnectorConversation.current
-    if (model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
+    val cards = LocalConversationActionCards.current
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
-    val snapshot by model.state.collectAsStateWithLifecycle()
-    val entry = snapshot.entries[id]
-    LifecycleResumeEffect(id, model) {
-        model.activate(id, request)
-        onPauseOrDispose { model.deactivate(id) }
+    when (val action = request.action) {
+        is Authorization ->
+            ConnectorAuthorizationCard(
+                id,
+                request,
+                action,
+                cards?.connectors?.authorization,
+                modifier,
+            )
+        is Policy ->
+            ConnectorPolicyApprovalCard(
+                id,
+                request,
+                action,
+                cards,
+                modifier,
+            )
     }
-    if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
-        ConversationUnavailableActionCard(modifier)
-        return
-    }
-    val account = entry?.account
-    val reuseAccount =
-        action is Authorize && action.connectionId == null && account?.connected == true
-    val title =
-        when (action) {
-            is Authorize ->
-                if (action.connectionId != null || account?.connected == false)
-                    R.string.connector_reauthorize
-                else R.string.connector_connect
-            is MemberApproval -> R.string.chat_connector_member_approval
-            else -> R.string.chat_connector_review_permissions
-        }
-    val phase = entry?.phase ?: Phase.Initial
-    val hasDetails =
-        entry != null &&
-            (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
-    var review by remember(id, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    FailureFeedbackCard(title, modifier, testTag = "connector-conversation-card") {
-        when (action) {
-            is Authorize -> {
-                Row(
-                    Modifier.padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ConnectorMark(entry?.icon, 24.dp)
-                    Text(
-                        entry?.label ?: action.slug,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                account?.label?.let { ConversationActionText(it) }
-                if (reuseAccount && (phase == Phase.Ready || phase == Phase.Reading)) {
-                    ConversationActionText(stringResource(R.string.connector_connected))
-                }
-                if (entry?.defaultAccountMismatch == true) {
-                    RecoveryNote(
-                        stringResource(R.string.chat_connector_default_account_changed),
-                        error = true,
-                        announced = true,
-                    )
-                }
-            }
-            is MemberApproval -> {
-                val name = entry?.label ?: action.connector.takeUnless { action.custom }
-                if (name != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        entry?.icon?.let { ConnectorMark(it, 24.dp) }
-                        Text(name, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                entry?.member?.let { member ->
-                    ConversationActionText(member.label)
-                    member.identity?.let { ConversationActionText(it) }
-                    if (
-                        !member.enabled &&
-                            phase !in
-                                setOf(
-                                    Phase.Sent,
-                                    Phase.FollowupRefused,
-                                    Phase.FollowupRejected,
-                                    Phase.FollowupRevoked,
-                                )
-                    ) {
-                        ConversationActionText(stringResource(R.string.chat_connector_member_scope))
-                    }
-                    if (member.reconnectRequired) {
-                        RecoveryNote(
-                            stringResource(R.string.connector_needs_auth),
-                            error = true,
-                            announced = true,
-                        )
-                    }
-                }
-            }
-            is Permissions -> {
-                if (action.batch) {
-                    ConversationActionText(
-                        stringResource(R.string.chat_connector_permission_count, action.items.size),
-                    )
-                } else {
-                    val item = action.items.single()
-                    ConversationActionText(
-                        entry?.permissions?.singleOrNull()?.connectorLabel ?: item.slug,
-                    )
-                    ConversationActionText(permissionName(item.name))
-                    listOfNotNull(action.method, action.path)
-                        .joinToString(" ")
-                        .takeIf { it.isNotEmpty() }
-                        ?.let { ConversationActionText(it) }
-                    action.reason?.let { ConversationActionText(it) }
-                }
-                if (
-                    phase == Phase.Ready &&
-                        request.prompt == null &&
-                        entry?.needsPolicyChange == false
-                ) {
-                    ConversationActionText(
-                        stringResource(
-                            if (action.allow) R.string.chat_connector_already_allowed
-                            else R.string.chat_connector_already_denied,
-                        ),
-                    )
-                }
-            }
-            is ConnectorConversationAction.Browser -> Unit
-        }
-        val status =
-            when (phase) {
-                Phase.Reading -> R.string.chat_remote_checking.takeIf { hasDetails }
-                Phase.ReadFailed -> R.string.chat_remote_check_failed
-                Phase.ApplyFailed -> R.string.chat_connector_apply_failed
-                Phase.Applied ->
-                    if (action is Authorize) R.string.connector_connected
-                    else R.string.chat_connector_saved
-                Phase.CheckingPolicy -> R.string.chat_remote_checking
-                Phase.Applying -> R.string.chat_connector_saving
-                Phase.Continuing -> R.string.chat_connector_sending
-                Phase.FollowupUnconfirmed -> R.string.chat_connector_followup_failed
-                Phase.Sent -> R.string.chat_remote_followup_sent
-                Phase.FollowupRefused,
-                Phase.FollowupRejected -> R.string.chat_followup_rejected
-                Phase.FollowupRevoked -> R.string.chat_followup_revoked
+}
+
+@Composable
+internal fun ConnectorCardFooter(
+    id: String,
+    phase: Phase,
+    followup: FollowupState,
+    hasDetails: Boolean,
+    @StringRes applied: Int,
+    @StringRes button: Int?,
+    enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    appliesInline: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
+    val sendingFollowup = followup == FollowupState.Sending
+    val actionLabel =
+        if (retryFollowup || sendingFollowup) R.string.conversation_action_continue else button
+    val showButton =
+        actionLabel != null &&
+            (retryFollowup ||
+                sendingFollowup ||
+                followup == FollowupState.Idle &&
+                    (phase == Phase.Ready ||
+                        phase == Phase.Applying ||
+                        phase == Phase.ApplyFailed ||
+                        (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
+    val applyingInline = phase == Phase.Applying && appliesInline
+    val applyingWithButton = applyingInline && showButton
+    val status =
+        followupStatusCopy(
+            followup,
+            failedRes = R.string.chat_connector_followup_failed,
+        )
+            ?: when (phase) {
+                Phase.Reading ->
+                    if (hasDetails) ActionStatusNote(R.string.conversation_action_checking)
+                    else null
+                Phase.ReadFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
+                Phase.ApplyFailed ->
+                    ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+                Phase.Applied -> ActionStatusNote(applied)
+                Phase.Applying ->
+                    if (applyingWithButton) null
+                    else ActionStatusNote(R.string.chat_connector_saving)
                 else -> null
             }
-        status?.let {
-            RecoveryNote(
-                stringResource(it),
-                error =
-                    phase == Phase.ApplyFailed ||
-                        phase == Phase.FollowupRefused ||
-                        phase == Phase.FollowupRejected ||
-                        phase == Phase.FollowupRevoked,
-                announced = true,
-            )
-        }
-        if (phase == Phase.Initial || phase == Phase.Reading && !hasDetails) {
-            ConversationActionSkeleton(id, "connector-conversation-skeleton")
-        }
-        val button =
+    status?.let { ConversationActionNote(it) }
+    if (
+        followup == FollowupState.Idle &&
+            (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
+    ) {
+        ConversationActionSkeleton(id, "connector-conversation-skeleton")
+    }
+
+    if (showButton) {
+        val idleLabel = stringResource(actionLabel)
+        val savingLabel = stringResource(R.string.chat_connector_saving)
+        val continueLabel = stringResource(R.string.conversation_action_continue)
+        val sendingLabel = stringResource(R.string.composer_sending)
+        val displayedLabel =
             when {
-                phase == Phase.Ready ||
-                    phase == Phase.ApplyFailed ||
-                    phase == Phase.Reading && hasDetails ->
-                    when (action) {
-                        is Authorize ->
-                            if (reuseAccount)
-                                R.string.chat_connector_continue.takeIf { request.prompt != null }
-                            else title
-                        is MemberApproval ->
-                            if (entry?.needsPolicyChange == true) R.string.chat_remote_allow
-                            else R.string.chat_connector_continue
-                        else -> R.string.chat_connector_review
-                    }
-                else -> null
+                sendingFollowup -> sendingLabel
+                applyingInline -> savingLabel
+                else -> idleLabel
             }
-        if (button != null) {
-            ConversationActionButtons {
-                Button(
-                    onClick = {
-                        when {
-                            action is Authorize -> model.openAuthorization(id, account)
-                            action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
-                            action is Permissions -> review = true
-                        }
-                    },
-                    enabled =
-                        phase != Phase.Reading &&
-                            (action !is Authorize || snapshot.authorizing?.canReopen(id) != false),
-                ) {
-                    Text(stringResource(button))
-                }
+        val layoutLabels =
+            when {
+                actionLabel == R.string.conversation_action_continue ->
+                    listOf(continueLabel, sendingLabel)
+                appliesInline -> listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
+                else -> emptyList()
             }
-        }
-    }
-    if (
-        review &&
-            action is Permissions &&
-            entry != null &&
-            phase in
-                setOf(
-                    Phase.Reading,
-                    Phase.Ready,
-                    Phase.ApplyFailed,
-                    Phase.CheckingPolicy,
-                    Phase.Applying,
-                )
-    ) {
-        PermissionReviewSheet(
-            action,
-            entry,
-            onDismiss = { review = false },
-            onConfirm = { duration -> model.confirmPolicy(id, entry, duration) },
-        )
-    } else if (
-        review &&
-            phase in
-                setOf(
-                    Phase.Applied,
-                    Phase.Sent,
-                    Phase.FollowupRefused,
-                    Phase.FollowupRejected,
-                    Phase.FollowupRevoked,
-                    Phase.ReadFailed,
-                    Phase.FollowupUnconfirmed,
-                    Phase.Continuing,
-                    Phase.Unavailable,
-                )
-    ) {
-        LaunchedEffect(phase) { review = false }
-    }
-}
-
-@Composable
-internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversationModel) {
-    val snapshot by model.state.collectAsStateWithLifecycle()
-    val panel = snapshot.authorizing ?: return
-    val key = panel.entryId
-    val request = snapshot.entries[key]?.request?.action as? Authorize ?: return
-    ConnectorAccountAuthorizationHost(
-        model.authorization,
-        request.slug,
-        panel.connectionId,
-        model::closeAuthorization,
-        presented = panel.presented,
-    )
-}
-
-@Composable
-internal fun ConnectorAccountAuthorizationHost(
-    authorization: ConnectorModel,
-    slug: String,
-    connectionId: String?,
-    close: () -> Unit,
-    presented: Boolean = true,
-) {
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
-    if (!presented) return
-    val state by authorization.uiState.collectAsStateWithLifecycle()
-    val dismissible = state.action?.canDismissConversationPanel != false
-    val verifyingReceipt = state.action?.reconciling == true
-    val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
-    val feedback = remember(slug, connectionId) { SnackbarHostState() }
-    if (
-        !verifyingReceipt && (state.detail.data == null || connectionId != null && account == null)
-    ) {
-        SettingsSheet(
-            title =
-                stringResource(
-                    if (connectionId == null) R.string.connector_connect
-                    else R.string.connector_reauthorize,
-                ),
-            onDismiss = close,
-            fullScreenInShortWindow = true,
-            dismissible = dismissible,
-        ) {
-            val failed =
-                state.detail.failure != null ||
-                    state.accounts.failure != null ||
-                    connectionId != null && state.accounts.data != null
-            if (failed) {
-                RecoveryNote(
-                    stringResource(R.string.chat_remote_check_failed),
-                    announced = true,
-                )
-            } else {
-                ConversationActionSkeleton(slug to connectionId, "connector-authorization-skeleton")
-            }
-        }
-    } else {
-        ConnectorAuthorizationSheet(
-            authorization,
-            state.detail.data?.entry?.name ?: slug,
-            state.detail,
-            account,
-            addingAccount = state.accountsFor(slug).isNotEmpty(),
-            canModify = state.canChangeAccounts,
-            action = state.action,
-            cancel = close,
-            readFeedback = feedback,
-            allowDismiss = dismissible,
-        )
-    }
-}
-
-@Composable
-private fun PermissionReviewSheet(
-    action: Permissions,
-    entry: ConnectorConversationModel.Entry,
-    onDismiss: () -> Unit,
-    onConfirm: (PermissionDuration?) -> Unit,
-) {
-    var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
-    val duration = entry.selectedDuration ?: chosenDuration
-    val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
-    val reading = entry.phase == Phase.Reading
-    val needed = entry.needsPolicyChange
-    val canConfirm = needed || entry.request.prompt != null
-    val continueLabel = stringResource(R.string.chat_connector_continue)
-    val changeLabel =
-        stringResource(
-            if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
-        )
-    SettingsSheet(
-        title = stringResource(R.string.chat_connector_review_permissions),
-        onDismiss = onDismiss,
-        fullScreenInShortWindow = true,
-        dismissible = !busy,
-        pinActions = true,
-        actions = {
-            OkouFormActions(
-                cancelLabel =
-                    stringResource(
-                        if (canConfirm) R.string.settings_cancel else R.string.updates_close,
-                    ),
-                confirmLabel = if (needed) changeLabel else continueLabel.takeIf { canConfirm },
-                cancel = onDismiss,
-                confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
-                confirmEnabled = !busy && !reading,
-                cancelEnabled = !busy,
-                confirmLayoutLabels = listOf(continueLabel, changeLabel),
+        ConversationActionButtons {
+            OkouActionButton(
+                label = displayedLabel,
+                onClick = onClick,
+                modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
+                enabled =
+                    retryFollowup ||
+                        (phase != Phase.Reading &&
+                            phase != Phase.ReadFailed &&
+                            phase != Phase.Applying &&
+                            !sendingFollowup &&
+                            enabled),
+                layoutLabels = layoutLabels,
+                retainDisabledFocus = applyingInline || sendingFollowup,
             )
-        },
-    ) {
-        for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
-            val group = rows.first()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 12.dp),
-            ) {
-                ConnectorMark(group.icon, 24.dp)
-                Text(group.connectorLabel, style = MaterialTheme.typography.titleMedium)
-            }
-            for (row in rows) {
-                Text(permissionName(row.permission.name))
-                row.description?.let { ConversationActionText(it) }
-                row.allowed?.let {
-                    ConversationActionText(
-                        stringResource(
-                            if (it) R.string.chat_connector_currently_allowed
-                            else R.string.chat_connector_currently_denied,
-                        ),
-                    )
-                }
-                row.grant?.expiresAt?.let { expiry ->
-                    val formatted =
-                        DateUtils.formatDateTime(
-                            LocalContext.current,
-                            expiry.toEpochMilliseconds(),
-                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                        )
-                    ConversationActionText(
-                        stringResource(R.string.chat_connector_grant_expires, formatted),
-                    )
-                }
-            }
-        }
-        action.reason?.let { ConversationActionText(it) }
-        listOfNotNull(action.method, action.path)
-            .joinToString(" ")
-            .takeIf { it.isNotEmpty() }
-            ?.let { ConversationActionText(it) }
-        if (action.allow && needed) {
-            ConnectorPolicyMenuRow(
-                enabled = !busy && !reading && entry.selectedDuration == null,
-                supportingContent = { Text(stringResource(duration.label())) },
-                items = { close ->
-                    PermissionDuration.entries.map { option ->
-                        WorkspaceMenuItem(
-                            stringResource(option.label()),
-                            selected = option == duration,
-                            key = option,
-                        ) {
-                            close()
-                            chosenDuration = option
-                        }
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.chat_connector_access_duration))
-            }
-        }
-        when (entry.phase) {
-            Phase.Reading,
-            Phase.CheckingPolicy ->
-                RecoveryNote(stringResource(R.string.chat_remote_checking), announced = true)
-            Phase.ApplyFailed ->
-                RecoveryNote(stringResource(R.string.chat_connector_apply_failed), error = true)
-            else -> Unit
         }
     }
 }
-
-private fun PermissionDuration.label(): Int =
-    when (this) {
-        PermissionDuration.Hour -> R.string.chat_connector_duration_hour
-        PermissionDuration.Day -> R.string.chat_connector_duration_day
-        PermissionDuration.Week -> R.string.chat_connector_duration_week
-        PermissionDuration.Always -> R.string.chat_connector_duration_always
-    }
-
-@Composable
-private fun permissionName(name: String): String =
-    if (name == "__unknown__") stringResource(R.string.chat_connector_other_endpoints) else name

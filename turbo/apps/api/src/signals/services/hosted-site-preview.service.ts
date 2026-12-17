@@ -10,12 +10,11 @@ import { and, eq, isNull } from "drizzle-orm";
 import { hostedDeployments, hostedSites } from "@okouai/db/runtime/hosted-site";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { nowDate } from "../../lib/time";
-import { hostedPreviewArtifactIds } from "./hosted-preview.service";
-import { privateArtifactRecord$ } from "./private-artifact-storage.service";
+import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { db$ } from "../external/db";
 import {
-  checkHostedSiteAccess$,
+  checkHostedSitePolicyAccess$,
   readHostedSitePolicy$,
 } from "./hosted-site-access.service";
 
@@ -85,8 +84,9 @@ const readableHostedSite$ = command(
     }
     if (policy.visibility !== "public") {
       const access = await set(
-        checkHostedSiteAccess$,
-        { siteId: row.site.id, userId: args.userId },
+        checkHostedSitePolicyAccess$,
+        policy,
+        args.userId,
         signal,
       );
       if (!access.allowed) {
@@ -143,32 +143,24 @@ export const resolveHostedSitePreview$ = command(
       );
     }
     const { row, policy, expected } = source;
-    const preview = row.deployment.manifest.preview;
-    let image: { readonly url: string } | null = null;
-    if (preview) {
-      for (const id of hostedPreviewArtifactIds(row.deployment.id, preview)) {
-        const cover = await set(privateArtifactRecord$, id, signal);
-        if (!cover || !cover.isReady) {
-          continue;
-        }
-        if (
-          cover.userId !== row.deployment.userId ||
-          cover.orgId !== row.deployment.orgId
-        ) {
-          throw new Error("Website cover belongs to another publication owner");
-        }
-        image = await set(
+    const cover = await set(
+      resolveHostedPreviewCover$,
+      {
+        deploymentId: row.deployment.id,
+        preview: row.deployment.manifest.preview,
+        userId: row.deployment.userId,
+        orgId: row.deployment.orgId,
+        mismatchMessage: "Website cover belongs to another publication owner",
+      },
+      signal,
+    );
+    const image = cover
+      ? await set(
           resolveArtifactPreviewUrl$,
-          {
-            bucket: cover.bucket,
-            key: cover.key,
-            signingDate: nowDate(),
-          },
+          { bucket: cover.bucket, key: cover.key, signingDate: nowDate() },
           signal,
-        );
-        break;
-      }
-    }
+        )
+      : null;
     const target =
       policy.visibility === "public" && row.site.userId !== args.userId
         ? {

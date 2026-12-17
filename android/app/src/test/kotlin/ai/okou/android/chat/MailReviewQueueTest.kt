@@ -1,10 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -38,15 +42,17 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
             )
             content(fixture)
             compose.waitUntilAtLeastOneExists(batchCard and queuedProgress, 10_000)
-            compose.onNode(batchCard and sentProgress).assertIsDisplayed()
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val polite =
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            compose.onNode(batchCard and sentProgress).assertIsDisplayed().assert(polite)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNode(inCard and queuedProgress, useUnmergedTree = true)
                 .assertTextColor(colors.onSurfaceVariant)
 
             openBatch()
-            compose.onNode(inPanel and sentProgress).assertIsDisplayed()
-            compose.onNode(inPanel and queuedProgress).assertIsDisplayed()
+            compose.onNode(inPanel and sentProgress).assertIsDisplayed().assert(polite)
+            compose.onNode(inPanel and queuedProgress).assertIsDisplayed().assert(polite)
             compose.runOnIdle {
                 fixture.replaceFirstDraft(queued.copy(status = MailDraftStatus.SENDING))
             }
@@ -94,9 +100,11 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
                     MailBatchCapabilityPanel(fixture.model, mailBatchId) {}
                 }
             }
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
-            compose.waitUntilAtLeastOneExists(hasText("Couldn’t load"), 10_000)
-            compose.onNodeWithText("Couldn’t load").assertTextColor(colors.onSurfaceVariant)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t load this mail batch."), 10_000)
+            compose
+                .onNodeWithText("Couldn’t load this mail batch.")
+                .assertTextColor(colors.onSurfaceVariant)
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -107,12 +115,20 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         val fixture = Fixture(batchEnabled = true, batchFailure = ApiFailure.IncompatibleResponse())
         try {
             content(fixture)
-            val card = hasTestTag("mail-review-card") and hasText("Couldn’t load")
+            val card = hasTestTag("mail-review-card") and hasText("Couldn’t load this mail batch.")
             compose.waitUntilAtLeastOneExists(card, 10_000)
-            compose.onNode(card).performClick()
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
-                .onNode(inPanel and hasText("Couldn’t load"))
+                .onNode(card)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            compose.onNode(card).performClick()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNode(inPanel and hasText("Couldn’t load this mail batch."))
                 .assertIsDisplayed()
                 .assertTextColor(colors.onSurfaceVariant)
         } finally {
@@ -127,12 +143,20 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         try {
             content(fixture)
             compose.waitUntilAtLeastOneExists(hasText(draft.subject), 10_000)
+            compose
+                .onNodeWithTag("mail-review-card")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.runOnIdle {
                 fixture.readFailure = ApiFailure.IncompatibleResponse()
                 fixture.replaceFirstDraft(draft)
             }
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText("Couldn’t load this draft.")
                 .assertTextColor(colors.onSurfaceVariant)
@@ -161,10 +185,18 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         try {
             content(fixture, dark = true)
             compose.waitUntilAtLeastOneExists(hasText(draft.subject), 10_000)
+            compose
+                .onNodeWithTag("mail-review-card")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNodeWithTag("mail-review-card").performClick()
             val beforeSend = compose.runOnIdle { fixture.reads.size }
             compose.onNodeWithText("Send").performClick()
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
             compose
                 .onNodeWithText(
                     "Your email provider couldn’t send this email right now. Try again later.",

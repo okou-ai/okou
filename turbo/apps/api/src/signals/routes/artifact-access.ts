@@ -10,7 +10,9 @@ import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
 import {
   addArtifactShare$,
-  changeArtifactShareRole$,
+  addArtifactEmailInvitation$,
+  changeArtifactEmailInvitation$,
+  mutateArtifactShare$,
   getArtifactVisibility$,
   listArtifactShares$,
   removeArtifactShare$,
@@ -18,7 +20,12 @@ import {
   updateArtifactVisibility$,
 } from "../services/artifact-access.service";
 import { sendEmail$ } from "../services/email-common.service";
-import { hostedSiteWorkspaceAccounts } from "../services/hosted-site-share-directory.service";
+import { clerk$ } from "../external/clerk";
+import { findClerkUser } from "../external/clerk-users";
+import {
+  artifactShareAccount,
+  hostedSiteWorkspaceAccounts,
+} from "../services/hosted-site-share-directory.service";
 import {
   consumeHostedSiteSharingQuota$,
   type SharingQuotaRequest,
@@ -35,18 +42,27 @@ const searchAccounts$ = hostedSiteWorkspaceAccounts(
   }),
 );
 
-const recipientAccounts$ = hostedSiteWorkspaceAccounts(
-  computed(async (get) => {
-    const input = await get(bodyResultOf(artifactAccessContract.addShare));
-    if (!input.ok) {
-      throw new Error("Artifact recipients require a validated request");
-    }
-    const orgId = get(organizationAuthContext$).orgId;
-    return "userId" in input.data
-      ? { orgId, userId: [input.data.userId] }
-      : { orgId, emailAddress: [input.data.email] };
-  }),
-);
+const recipientAccount$ = computed(async (get) => {
+  const input = await get(bodyResultOf(artifactAccessContract.addShare));
+  if (!input.ok) {
+    return null;
+  }
+  if ("userId" in input.data) {
+    const user = await findClerkUser(get(clerk$), input.data.userId);
+    return user ? artifactShareAccount(user) : null;
+  }
+  const email = input.data.email;
+  const users = await get(clerk$).users.getUserList({
+    emailAddress: [email],
+    limit: 10,
+  });
+  return (
+    users.data.flatMap((user) => {
+      const recipient = artifactShareAccount(user, email);
+      return recipient ? [recipient] : [];
+    })[0] ?? null
+  );
+});
 
 const sharingAdmission$ = command(
   async ({ set }, args: SharingQuotaRequest, signal: AbortSignal) => {
@@ -67,25 +83,31 @@ const sharingAdmission$ = command(
   },
 );
 
-const getVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
+const setNoStore$ = command(({ set }, noReferrer?: boolean) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  set(setResHeader$, "Referrer-Policy", "no-referrer");
-  const auth = get(organizationAuthContext$);
+  if (noReferrer) {
+    set(setResHeader$, "Referrer-Policy", "no-referrer");
+  }
+});
+
+function okOrNotFound<T>(body: T | null, message = "Artifact not found") {
+  return body ? { status: 200 as const, body } : notFound(message);
+}
+
+const getVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setNoStore$, true);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(
     pathParamsOf(artifactAccessContract.getVisibility),
   );
-  const body = await set(
-    getArtifactVisibility$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
-    signal,
+  return okOrNotFound(
+    await set(getArtifactVisibility$, { artifactId, userId, orgId }, signal),
   );
-  return body ? { status: 200 as const, body } : notFound("Artifact not found");
 });
 
 const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  set(setResHeader$, "Referrer-Policy", "no-referrer");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$, true);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(
     pathParamsOf(artifactAccessContract.updateVisibility),
   );
@@ -98,12 +120,7 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const result = await set(
     updateArtifactVisibility$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      ...parsed.data,
-    },
+    { artifactId, userId, orgId, ...parsed.data },
     signal,
   );
   if (result.status === "not_found") {
@@ -119,29 +136,24 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const listShares$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.listShares));
-  const shares = await set(
-    listArtifactShares$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
-    signal,
+  return okOrNotFound(
+    await set(listArtifactShares$, { artifactId, userId, orgId }, signal),
   );
-  return shares
-    ? { status: 200 as const, body: { shares } }
-    : notFound("Artifact not found");
 });
 
 const searchShareAccounts$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
+    set(setNoStore$);
+    const { userId, orgId } = get(organizationAuthContext$);
     const { artifactId } = get(
       pathParamsOf(artifactAccessContract.searchShareAccounts),
     );
     const target = await set(
       resolveOwnedArtifactAccessTarget$,
-      { artifactId, userId: auth.userId, orgId: auth.orgId },
+      { artifactId, userId, orgId },
       signal,
     );
     if (
@@ -153,7 +165,7 @@ const searchShareAccounts$ = command(
     }
     const limited = await set(
       sharingAdmission$,
-      { userId: auth.userId, orgId: auth.orgId, kind: "search" },
+      { userId, orgId, kind: "search" },
       signal,
     );
     if (limited) {
@@ -165,7 +177,7 @@ const searchShareAccounts$ = command(
       status: 200 as const,
       body: {
         accounts: accounts.filter((account) => {
-          return account.userId !== auth.userId;
+          return account.userId !== userId;
         }),
       },
     };
@@ -173,8 +185,8 @@ const searchShareAccounts$ = command(
 );
 
 const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.addShare));
   const input = await get(bodyResultOf(artifactAccessContract.addShare));
   signal.throwIfAborted();
@@ -183,13 +195,13 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const target = await set(
     resolveOwnedArtifactAccessTarget$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
+    { artifactId, userId, orgId },
     signal,
   );
   if (!target || target.targetKind === "legacy-html-deployment") {
     return notFound("Artifact not found");
   }
-  if ("userId" in input.data && input.data.userId === auth.userId) {
+  if ("userId" in input.data && input.data.userId === userId) {
     return badRequestMessage("You already own this artifact");
   }
   const recipientKey =
@@ -198,39 +210,45 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       : `email:${input.data.email}`;
   const limited = await set(
     sharingAdmission$,
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      kind: "user-share",
-      recipientKey,
-    },
+    { userId, orgId, kind: "user-share", recipientKey },
     signal,
   );
   if (limited) {
     return limited;
   }
-  const recipients = await get(recipientAccounts$);
+  const recipient = await get(recipientAccount$);
   signal.throwIfAborted();
-  const recipient = recipients.find((candidate) => {
-    return "userId" in input.data
-      ? candidate.userId === input.data.userId
-      : candidate.email === input.data.email;
-  });
   if (!recipient) {
-    return badRequestMessage("Recipient must be a member of this workspace");
+    if (!("email" in input.data)) {
+      return badRequestMessage(
+        "Recipient account is unavailable; invite the recipient by email",
+      );
+    }
+    const pending = await set(
+      addArtifactEmailInvitation$,
+      {
+        artifactId,
+        userId,
+        orgId,
+        email: input.data.email,
+        role: input.data.role,
+      },
+      signal,
+    );
+    if (!pending) {
+      return notFound("Artifact not found");
+    }
+    if (pending.email) {
+      waitUntil(set(sendEmail$, pending.email, signal));
+    }
+    return { status: 202 as const, body: { invitation: pending.invitation } };
   }
-  if (recipient.userId === auth.userId) {
+  if (recipient.userId === userId) {
     return badRequestMessage("You already own this artifact");
   }
   const result = await set(
     addArtifactShare$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      recipient,
-      role: input.data.role,
-    },
+    { artifactId, userId, orgId, recipient, role: input.data.role },
     signal,
   );
   if (result.status === "self") {
@@ -246,24 +264,19 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
-  const { artifactId, userId } = get(
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
+  const { artifactId, userId: targetUserId } = get(
     pathParamsOf(artifactAccessContract.removeShare),
   );
-  const removed = await set(
-    removeArtifactShare$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      targetUserId: userId,
-    },
-    signal,
+  return okOrNotFound(
+    await set(
+      removeArtifactShare$,
+      { artifactId, userId, orgId, targetUserId },
+      signal,
+    ),
+    "Artifact share not found",
   );
-  return removed
-    ? { status: 200 as const, body: removed }
-    : notFound("Artifact share not found");
 });
 
 const readAuth = {
@@ -303,8 +316,8 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       writeAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
-        const auth = get(organizationAuthContext$);
-        const { artifactId, userId } = get(
+        const { userId, orgId } = get(organizationAuthContext$);
+        const { artifactId, userId: targetUserId } = get(
           pathParamsOf(artifactAccessContract.updateShareRole),
         );
         const parsed = await get(
@@ -314,20 +327,64 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
         if (!parsed.ok) {
           return parsed.response;
         }
-        const share = await set(
-          changeArtifactShareRole$,
-          {
-            artifactId,
-            userId: auth.userId,
-            orgId: auth.orgId,
-            targetUserId: userId,
-            role: parsed.data.role,
-          },
+        return okOrNotFound(
+          await set(
+            mutateArtifactShare$,
+            { artifactId, userId, orgId, targetUserId, role: parsed.data.role },
+            signal,
+          ),
+          "Share not found",
+        );
+      }),
+    ),
+  },
+  {
+    route: artifactAccessContract.updateInvitationRole,
+    handler: authRoute(
+      writeAuth,
+      command(async ({ get, set }, signal: AbortSignal) => {
+        set(setNoStore$);
+        const { userId, orgId } = get(organizationAuthContext$);
+        const params = get(
+          pathParamsOf(artifactAccessContract.updateInvitationRole),
+        );
+        const input = await get(
+          bodyResultOf(artifactAccessContract.updateInvitationRole),
+        );
+        signal.throwIfAborted();
+        if (!input.ok) {
+          return input.response;
+        }
+        return okOrNotFound(
+          await set(
+            changeArtifactEmailInvitation$,
+            { ...params, userId, orgId, role: input.data.role },
+            signal,
+          ),
+          "Invitation changed; reload before editing",
+        );
+      }),
+    ),
+  },
+  {
+    route: artifactAccessContract.removeInvitation,
+    handler: authRoute(
+      writeAuth,
+      command(async ({ get, set }, signal: AbortSignal) => {
+        set(setNoStore$);
+        const { userId, orgId } = get(organizationAuthContext$);
+        const params = get(
+          pathParamsOf(artifactAccessContract.removeInvitation),
+        );
+        const removed = await set(
+          changeArtifactEmailInvitation$,
+          { ...params, userId, orgId },
           signal,
         );
-        return share
-          ? { status: 200 as const, body: share }
-          : notFound("Share not found");
+        return okOrNotFound(
+          removed ? { removed: params.invitationId } : null,
+          "Invitation changed; reload before revoking",
+        );
       }),
     ),
   },

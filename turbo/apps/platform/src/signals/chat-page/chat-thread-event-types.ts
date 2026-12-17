@@ -4,9 +4,7 @@ type WithoutSeqId<T> = T extends unknown
   ? Omit<T, "seqId"> & { readonly seqId?: never }
   : never;
 
-export type UnsequencedChatThreadEvent = WithoutSeqId<ChatThreadEvent>;
-
-export type OptimisticChatThreadEvent = UnsequencedChatThreadEvent;
+export type OptimisticChatThreadEvent = WithoutSeqId<ChatThreadEvent>;
 
 /** Placeholder fields default inside `registerOptimisticChatThreadEvent$`. */
 type DefaultedEventField =
@@ -21,8 +19,3 @@ type EventInput<T extends OptimisticChatThreadEvent> = T extends unknown
   : never;
 export type OptimisticChatThreadEventInput =
   EventInput<OptimisticChatThreadEvent>;
-
-export type CompatibleChatThreadEvent =
-  ChatThreadEvent | UnsequencedChatThreadEvent;
-
-export type ChatThreadEventView = CompatibleChatThreadEvent;

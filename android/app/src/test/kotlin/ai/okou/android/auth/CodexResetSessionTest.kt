@@ -3,17 +3,15 @@ package ai.okou.android.auth
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.chat.CodexResetModel
+import ai.okou.android.chat.CodexResetModel.Entry
+import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.ConversationWorkspaceRequest
-import ai.okou.android.chat.WorkspaceConversationActionModel
-import ai.okou.android.chat.WorkspaceConversationActionModel.Entry
-import ai.okou.android.chat.WorkspaceConversationActionModel.Phase
 import ai.okou.android.jsonResponse
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -25,7 +23,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,59 +43,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     private val email = "codex@example.test"
 
     @Test
-    fun reauthorizationDuringAccountVerificationRequiresAnotherConfirmation() {
-        ChatListApiFixture().use { fixture ->
-            val reads = AtomicInteger()
-            val verificationStarted = CompletableDeferred<Unit>()
-            val releaseVerification = CountDownLatch(1)
-            val writes = CopyOnWriteArrayList<String>()
-            val currentEmail = "renamed@example.test"
-            fixture.commandResponse = { call ->
-                when (call.path) {
-                    subscriptionPath ->
-                        when (reads.incrementAndGet()) {
-                            1 -> subscription(1)
-                            2 -> {
-                                verificationStarted.complete(Unit)
-                                check(releaseVerification.await(5, TimeUnit.SECONDS))
-                                subscription(1)
-                            }
-                            else -> subscription(1, currentEmail)
-                        }
-                    resetPath -> {
-                        writes += resetKey(call)
-                        jsonResponse("""{"outcome":"reset"}""")
-                    }
-                    else -> null
-                }
-            }
-            try {
-                check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
-                    val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.workspaceActions)
-                    actions.reset(request, requireNotNull(actions.readAccount().account))
-                    verificationStarted.await()
-
-                    val resumed = reauthorize(model, original)
-                    releaseVerification.countDown()
-                    val fresh = resumed.readAccount()
-                    assertEquals(Phase.Ready, fresh.phase)
-                    assertEquals(currentEmail, fresh.account?.accountEmail)
-                    assertTrue(writes.isEmpty())
-                    assertEquals(3, reads.get())
-
-                    resumed.reset(request, requireNotNull(fresh.account))
-                    assertEquals(ResetSubscriptionResultOutcome.RESET, resumed.resetReceipt())
-                    assertEquals(listOf(request.idempotencyKey), writes.toList())
-                }
-            } finally {
-                releaseVerification.countDown()
-            }
-        }
-    }
-
-    @Test
-    fun reauthorizationDuringSubmissionRetainsTheOriginalKeyAfterTheLastCreditIsUsed() {
+    fun reauthorizationReloadsCanonicalAccountStateAfterInterruptedSubmission() {
         ChatListApiFixture().use { fixture ->
             val submissionStarted = CompletableDeferred<Unit>()
             val releaseSubmission = CountDownLatch(1)
@@ -120,20 +65,16 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             try {
                 check(configure = { it.configureResetReauthorization(fixture) }) { model, _ ->
                     val original = readyWorkspace(model)
-                    val actions = requireNotNull(original.workspaceActions)
+                    val actions = requireNotNull(original.actionCards?.codexResets)
                     actions.reset(request, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
                     val resumed = reauthorize(model, original)
                     releaseSubmission.countDown()
-                    assertEquals(Phase.RetryApply, resumed.readAccount().phase)
-                    resumed.retryReset(request)
-
-                    assertEquals(
-                        ResetSubscriptionResultOutcome.ALREADYREDEEMED,
-                        resumed.resetReceipt(),
-                    )
-                    assertEquals(List(2) { request.idempotencyKey }, writes.toList())
+                    val reloaded = resumed.readAccount()
+                    assertEquals(Phase.Ready, reloaded.phase)
+                    assertEquals(0L, reloaded.account?.subscriptionResetCredits)
+                    assertEquals(listOf(request.idempotencyKey), writes.toList())
                 }
             } finally {
                 releaseSubmission.countDown()
@@ -154,19 +95,19 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     private fun TestScope.reauthorize(
         model: SessionModel,
         original: ReadyWorkspace,
-    ): WorkspaceConversationActionModel {
+    ): CodexResetModel {
         original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
         runCurrent()
         assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
         model.retry(model.uiState.value.generation)
         val ready = readyWorkspace(model)
         assertEquals(original.identity, ready.identity)
-        return requireNotNull(ready.workspaceActions).also {
-            assertNotSame(original.workspaceActions, it)
+        return requireNotNull(ready.actionCards?.codexResets).also {
+            assertNotSame(original.actionCards?.codexResets, it)
         }
     }
 
-    private suspend fun WorkspaceConversationActionModel.readAccount(): Entry {
+    private suspend fun CodexResetModel.readAccount(): Entry {
         activate(request)
         return state
             .first { snapshot ->
@@ -174,9 +115,6 @@ class CodexResetSessionTest : SessionModelTestFixture() {
             }
             .getValue(request)
     }
-
-    private suspend fun WorkspaceConversationActionModel.resetReceipt() =
-        state.first { it[request]?.phase == Phase.ResetDone }.getValue(request).outcome
 
     private fun resetKey(call: RecordedRequest): String =
         Json.parseToJsonElement(call.body.readUtf8())

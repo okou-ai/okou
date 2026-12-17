@@ -1,21 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
+import { MAX_SINGLE_PUT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { hostRoutes } from "../host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { createStore } from "ccstate";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
@@ -24,6 +25,7 @@ import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { setupResendHttp } from "./helpers/resend-http";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
@@ -50,32 +52,6 @@ const uploadsClient = setupApp({
   context,
   routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
 })(uploadsContract);
-
-interface StoredObject {
-  readonly body: Buffer;
-  readonly contentType?: string;
-  readonly metadata?: Readonly<Record<string, string>>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function stringField(
-  record: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined {
-  const value = record[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-function notFoundError(code: "NotFound" | "NoSuchKey" = "NotFound"): Error {
-  return Object.assign(new Error("Not found"), {
-    name: code,
-    Code: code,
-    $metadata: { httpStatusCode: 404 },
-  });
-}
 
 function signIn(actor: ApiTestUser): Readonly<Record<string, string>> {
   createRouteMocks(context).clerk.session(
@@ -104,109 +80,10 @@ function signIn(actor: ApiTestUser): Readonly<Record<string, string>> {
   return SESSION_HEADERS;
 }
 
-function installFileStorage() {
-  const objects = new Map<string, StoredObject>();
-  const signed = new Map<string, { bucket: string; key: string }>();
-  const keyOf = (bucket: string, key: string) => {
-    return `${bucket}/${key}`;
-  };
-
-  context.mocks.s3.getSignedUrl.mockImplementation(
-    (_client: unknown, command: unknown) => {
-      const cmdRecord = isRecord(command) ? command : {};
-      const input = isRecord(cmdRecord.input) ? cmdRecord.input : {};
-      const bucket = stringField(input, "Bucket") ?? "";
-      const key = stringField(input, "Key") ?? "";
-      const url = `https://r2.example.test/${bucket}/${key}?n=${String(signed.size)}`;
-      signed.set(url, { bucket, key });
-      return Promise.resolve(url);
-    },
-  );
-
-  context.mocks.s3.send.mockImplementation((command: unknown) => {
-    const cmdRecord = isRecord(command) ? command : {};
-    const input = isRecord(cmdRecord.input) ? cmdRecord.input : {};
-    const bucket = stringField(input, "Bucket") ?? "";
-    const key = stringField(input, "Key") ?? "";
-    const stored = objects.get(keyOf(bucket, key));
-
-    if (command instanceof PutObjectCommand) {
-      if (input.IfNoneMatch === "*" && stored) {
-        return Promise.reject(
-          Object.assign(new Error("Object exists"), {
-            name: "PreconditionFailed",
-            $metadata: { httpStatusCode: 412 },
-          }),
-        );
-      }
-      const rawBody = input.Body;
-      const body = Buffer.isBuffer(rawBody)
-        ? rawBody
-        : typeof rawBody === "string"
-          ? Buffer.from(rawBody)
-          : rawBody instanceof Uint8Array
-            ? Buffer.from(rawBody)
-            : Buffer.alloc(0);
-      objects.set(keyOf(bucket, key), {
-        body,
-        contentType: stringField(input, "ContentType"),
-      });
-      return Promise.resolve({ ETag: '"put"' });
-    }
-    if (command instanceof GetObjectCommand) {
-      if (!stored) {
-        return Promise.reject(notFoundError("NoSuchKey"));
-      }
-      return Promise.resolve({
-        Body: Readable.from([stored.body]),
-        ContentLength: stored.body.byteLength,
-        ContentType: stored.contentType,
-        ETag: `"${createHash("sha256").update(stored.body).digest("hex")}"`,
-      });
-    }
-    if (command instanceof HeadObjectCommand) {
-      if (!stored) {
-        return Promise.reject(notFoundError());
-      }
-      return Promise.resolve({
-        ContentLength: stored.body.byteLength,
-        ContentType: stored.contentType,
-        LastModified: nowDate(),
-        Metadata: stored.metadata ?? {},
-        ETag: '"head"',
-      });
-    }
-    if (command instanceof ListObjectsV2Command) {
-      return Promise.resolve({ Contents: [], IsTruncated: false });
-    }
-    return Promise.resolve({});
-  });
-
-  return {
-    upload(
-      uploadUrl: string,
-      body: Buffer,
-      contentType: string,
-      uploadHeaders: Readonly<Record<string, string>> = {},
-    ) {
-      const target = signed.get(uploadUrl);
-      if (!target) {
-        throw new Error(`Unknown upload URL ${uploadUrl}`);
-      }
-      objects.set(keyOf(target.bucket, target.key), {
-        body,
-        contentType,
-        metadata: Object.fromEntries(
-          Object.entries(uploadHeaders).map(([name, value]) => {
-            return [name.replace(/^x-amz-meta-/u, ""), value];
-          }),
-        ),
-      });
-    },
-  };
-}
-
-function registerClerkDirectory(users: readonly ApiTestUser[]): void {
+function registerClerkDirectory(
+  users: readonly ApiTestUser[],
+  unverified?: string,
+): void {
   mockClerkUsers(
     context,
     users.map((user) => {
@@ -222,7 +99,9 @@ function registerClerkDirectory(users: readonly ApiTestUser[]): void {
           {
             id: emailId,
             emailAddress: user.email,
-            verification: { status: "verified" },
+            verification: {
+              status: user.userId === unverified ? "unverified" : "verified",
+            },
           },
         ],
       };
@@ -247,16 +126,10 @@ async function seedMember(orgId?: string): Promise<ApiTestUser> {
   return user;
 }
 
-function acceptEmails(): void {
-  context.mocks.resend.send.mockResolvedValue({
-    data: { id: `email-${randomUUID()}` },
-    error: null,
-  });
-}
+const { acceptEmails, deliveries } = setupResendHttp();
 
 async function uploadPrivateFileArtifact(
   owner: ApiTestUser,
-  storage: ReturnType<typeof installFileStorage>,
 ): Promise<{ readonly artifactId: string; readonly fileId: string }> {
   const filename = `report-${randomUUID().slice(0, 8)}.pdf`;
   const headers = signIn(owner);
@@ -275,12 +148,15 @@ async function uploadPrivateFileArtifact(
   if ("multipart" in prepared.body) {
     throw new Error("Expected single upload mode");
   }
-  storage.upload(
-    prepared.body.uploadUrl,
-    SAMPLE_FILE,
-    "application/pdf",
-    prepared.body.uploadHeaders,
-  );
+  const upload = await fetch(prepared.body.uploadUrl, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/pdf",
+      ...prepared.body.uploadHeaders,
+    },
+    body: new Uint8Array(SAMPLE_FILE),
+  });
+  expect(upload.status).toBe(200);
   await accept(
     uploadsClient.complete({
       headers,
@@ -295,7 +171,6 @@ async function uploadPrivateFileArtifact(
 async function publishPrivateSiteArtifact(
   owner: ApiTestUser,
 ): Promise<{ readonly artifactId: string; readonly siteId: string }> {
-  host.captureHostedSitesS3();
   const slug = `site-${randomUUID().slice(0, 8)}`;
   const title = `Unified Site ${slug}`;
   const html = "<h1>Unified Access Site</h1>";
@@ -314,18 +189,177 @@ async function publishPrivateSiteArtifact(
       },
     ],
   });
+  await uploadHostedTextFiles(prepared, { "/index.html": html });
   await host.completeHostedSite(owner, prepared.deploymentId);
   return { artifactId: prepared.siteId, siteId: prepared.siteId };
 }
 
+beforeEach(() => {
+  installArtifactStorageHttp(context);
+});
+
 describe("Unified artifact access API", () => {
+  it.each(["file", "site"])(
+    "rechecks the editor role when publishing staged %s bytes",
+    async (kind) => {
+      const owner = await seedMember();
+      await publicPlanLifecycle(context, owner, "pro").update("active");
+      const editor = await seedMember(owner.orgId ?? undefined);
+      registerClerkDirectory([owner, editor]);
+      const { artifactId } =
+        kind === "file"
+          ? await uploadPrivateFileArtifact(owner)
+          : await publishPrivateSiteArtifact(owner);
+      const visibility = await accept(
+        accessClient.getVisibility({
+          headers: signIn(owner),
+          params: { artifactId },
+        }),
+        [200],
+      );
+      const params = { artifactId: visibility.body.artifactId };
+      await accept(
+        accessClient.addShare({
+          headers: signIn(owner),
+          params,
+          body: { userId: editor.userId, role: "editor" },
+        }),
+        [200],
+      );
+      const changeRole = async (role: "viewer" | "editor") => {
+        await accept(
+          accessClient.updateShareRole({
+            headers: signIn(owner),
+            params: { ...params, userId: editor.userId },
+            body: { role },
+          }),
+          [200],
+        );
+      };
+      const opened = await accept(
+        accessClient.getEditableContent({
+          headers: signIn(editor),
+          params,
+          query: {},
+        }),
+        [200],
+      );
+      expect(opened.body.kind).toBe(kind);
+      await accept(
+        accessClient.getVisibility({ headers: signIn(editor), params }),
+        [404],
+      );
+      if (opened.body.kind === "file") {
+        const bytes = "%PDF-1.7 revised report";
+        const staged = await accept(
+          accessClient.prepareContentEdit({
+            headers: signIn(editor),
+            params,
+            body: {
+              baseRevision: opened.body.revision,
+              content: {
+                kind: "file",
+                size: Buffer.byteLength(bytes),
+                sha256: createHash("sha256").update(bytes).digest("hex"),
+              },
+            },
+          }),
+          [200],
+        );
+        const commit = () => {
+          return accessClient.commitContentEdit({
+            headers: signIn(editor),
+            params: { ...params, editId: staged.body.editId },
+            body: undefined,
+          });
+        };
+        await accept(commit(), [400]);
+        const [upload] = staged.body.uploads;
+        if (!upload) {
+          throw new Error("Missing replacement upload");
+        }
+        const put = await fetch(upload.url, {
+          method: "PUT",
+          headers: upload.headers,
+          body: bytes,
+        });
+        expect(put.status).toBe(200);
+        await changeRole("viewer");
+        await accept(commit(), [404]);
+        await changeRole("editor");
+        const saved = await accept(commit(), [200]);
+        expect(saved.body.revision).not.toBe(opened.body.revision);
+        expect((await accept(commit(), [200])).body).toStrictEqual(saved.body);
+        const current = await accept(
+          accessClient.getEditableContent({
+            headers: signIn(owner),
+            params,
+            query: { source: "download" },
+          }),
+          [200],
+        );
+        if (current.body.kind !== "file" || !current.body.downloadUrl) {
+          throw new Error("Expected a file download");
+        }
+        const download = await fetch(current.body.downloadUrl);
+        expect(download.status).toBe(200);
+        await expect(download.text()).resolves.toBe(bytes);
+      } else {
+        const html = "<h1>Edited site</h1>";
+        const staged = await host.prepareHostedSite(editor, {
+          site: opened.body.publicSlug,
+          baseDeploymentId: opened.body.revision,
+          title: "Shared edit",
+          artifactKind: "hosted-site",
+          spaFallback: false,
+          files: [hostedTextFile("/index.html", html)],
+        });
+        await uploadHostedTextFiles(staged, { "/index.html": html });
+        await changeRole("viewer");
+        await host.requestCompleteHostedSite(
+          editor,
+          staged.deploymentId,
+          [404],
+        );
+        await changeRole("editor");
+        const published = await host.completeHostedSite(
+          editor,
+          staged.deploymentId,
+        );
+        expect(published.siteId).toBe(artifactId);
+        const current = await host.readHostedSiteFiles(
+          owner,
+          opened.body.publicSlug,
+        );
+        expect(current.deploymentId).toBe(staged.deploymentId);
+        expect(current.files).toMatchObject([
+          hostedTextFile("/index.html", html),
+        ]);
+      }
+      await accept(
+        accessClient.removeShare({
+          headers: signIn(owner),
+          params: { ...params, userId: editor.userId },
+        }),
+        [200],
+      );
+      await accept(
+        accessClient.getEditableContent({
+          headers: signIn(editor),
+          params,
+          query: {},
+        }),
+        [404],
+      );
+    },
+  );
   it.each(["file", "hosted-site"])(
     "preserves the current audience and saved workspace role after a stale %s edit",
     async (kind) => {
       const owner = await seedMember();
       const { artifactId } =
         kind === "file"
-          ? await uploadPrivateFileArtifact(owner, installFileStorage())
+          ? await uploadPrivateFileArtifact(owner)
           : await publishPrivateSiteArtifact(owner);
       const target = { headers: signIn(owner), params: { artifactId } };
       const workspace = await accept(
@@ -383,9 +417,8 @@ describe("Unified artifact access API", () => {
   );
 
   it("pf-158 unified artifact visibility updates file artifacts across private, organization, and public", async () => {
-    const storage = installFileStorage();
     const owner = await seedMember();
-    const { artifactId } = await uploadPrivateFileArtifact(owner, storage);
+    const { artifactId } = await uploadPrivateFileArtifact(owner);
     const headers = signIn(owner);
 
     const initial = await accept(
@@ -450,8 +483,7 @@ describe("Unified artifact access API", () => {
     expect(readFinal.body.visibility).toBe("private");
   });
 
-  it("pf-160 unified artifact shares support userId primary path, email fallback, non-member rejection, and DELETE by userId", async () => {
-    const storage = installFileStorage();
+  it("pf-160 unified artifact shares support member and external email grants, and DELETE by userId", async () => {
     acceptEmails();
     const owner = await seedMember();
     const orgId = owner.orgId ?? "";
@@ -461,7 +493,7 @@ describe("Unified artifact access API", () => {
       seedMember(),
     ]);
     registerClerkDirectory([owner, peerA, peerB, outsider]);
-    const { artifactId } = await uploadPrivateFileArtifact(owner, storage);
+    const { artifactId } = await uploadPrivateFileArtifact(owner);
     const headers = signIn(owner);
 
     const addedByUserId = await accept(
@@ -490,15 +522,23 @@ describe("Unified artifact access API", () => {
       email: peerB.email,
     });
 
-    const rejectedOutsider = await accept(
+    await accept(
       accessClient.addShare({
         headers,
         params: { artifactId },
         body: { userId: outsider.userId },
       }),
-      [400],
+      [200],
     );
-    expect(rejectedOutsider.status).toBe(400);
+    const externalShare = await accept(
+      accessClient.addShare({
+        headers,
+        params: { artifactId },
+        body: { email: outsider.email },
+      }),
+      [200],
+    );
+    expect(externalShare.body.share.userId).toBe(outsider.userId);
 
     const listedBefore = await accept(
       accessClient.listShares({ headers, params: { artifactId } }),
@@ -510,7 +550,7 @@ describe("Unified artifact access API", () => {
           return entry.userId;
         })
         .sort(),
-    ).toStrictEqual([peerA.userId, peerB.userId].sort());
+    ).toStrictEqual([peerA.userId, peerB.userId, outsider.userId].sort());
 
     const removed = await accept(
       accessClient.removeShare({
@@ -529,7 +569,346 @@ describe("Unified artifact access API", () => {
       listedAfter.body.shares.map((entry) => {
         return entry.userId;
       }),
-    ).toStrictEqual([peerB.userId]);
+    ).toStrictEqual([peerB.userId, outsider.userId]);
+    await flushWaitUntilForTest();
+  });
+
+  it("claims a private file invitation only after verified-email sign-in and preserves the edited role", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = bdd.user({ orgId: null });
+    const unrelated = await seedMember();
+    registerClerkDirectory([owner, unrelated]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(owner);
+    const reference = `${fileId.replace(/-/gu, "")}.pdf`;
+    const params = { artifactId };
+    const pending = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params,
+        body: { email: recipient.email.toUpperCase(), role: "viewer" },
+      }),
+      [202],
+    );
+    const invitationId = pending.body.invitation.invitationId;
+    const repeated = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params,
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    expect(repeated.body.invitation.invitationId).toBe(invitationId);
+    await accept(
+      accessClient.updateInvitationRole({
+        headers: signIn(owner),
+        params: { ...params, invitationId },
+        body: { role: "editor" },
+      }),
+      [200],
+    );
+    const listed = await accept(
+      accessClient.listShares({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(listed.body.invitations).toStrictEqual([
+      { invitationId, email: recipient.email, role: "editor" },
+    ]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(unrelated),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    await accept(referencesClient.publicUrl({ params: { reference } }), [404]);
+    await accept(
+      accessClient.removeInvitation({
+        headers: signIn(unrelated),
+        params: { ...params, invitationId },
+      }),
+      [404],
+    );
+
+    registerClerkDirectory([owner, recipient, unrelated], recipient.userId);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    registerClerkDirectory([owner, recipient, unrelated]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [200],
+    );
+    const claimed = await accept(
+      accessClient.listShares({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(claimed.body.invitations).toStrictEqual([]);
+    expect(claimed.body.shares).toMatchObject([
+      { userId: recipient.userId, email: recipient.email, role: "editor" },
+    ]);
+    const visibility = await accept(
+      accessClient.getVisibility({ headers: signIn(owner), params }),
+      [200],
+    );
+    expect(visibility.body.visibility).toBe("private");
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(recipient),
+        params: { artifactId: visibility.body.artifactId },
+        query: {},
+      }),
+      [200],
+    );
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { ...params, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference },
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+    expect(deliveries()).toContainEqual(
+      expect.objectContaining({ to: recipient.email }),
+    );
+  });
+
+  it("preserves a pending editor invitation when the recipient registers before opening the link", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = await seedMember();
+    registerClerkDirectory([owner]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(owner);
+    await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email, role: "editor" },
+      }),
+      [202],
+    );
+    registerClerkDirectory([owner, recipient]);
+    const granted = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [200],
+    );
+    expect(granted.body.share.role).toBe("editor");
+    const listed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(listed.body.invitations).toStrictEqual([]);
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { artifactId, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference: `${fileId.replace(/-/gu, "")}.pdf` },
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+  });
+
+  it("does not give an external viewer the workspace's inherited editor role", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const colleague = await seedMember(owner.orgId ?? undefined);
+    const external = await seedMember();
+    registerClerkDirectory([owner, colleague, external]);
+    const { artifactId } = await uploadPrivateFileArtifact(owner);
+    const visible = await accept(
+      accessClient.updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { visibility: "organization", audienceRole: "editor" },
+      }),
+      [200],
+    );
+    for (const recipient of [colleague, external]) {
+      await accept(
+        accessClient.addShare({
+          headers: signIn(owner),
+          params: { artifactId },
+          body: { email: recipient.email, role: "viewer" },
+        }),
+        [200],
+      );
+    }
+    const listed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(listed.body.shares).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: colleague.userId,
+          hasWorkspaceEditorAccess: true,
+        }),
+        expect.objectContaining({
+          userId: external.userId,
+          hasWorkspaceEditorAccess: false,
+        }),
+      ]),
+    );
+    const params = { artifactId: visible.body.artifactId };
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(colleague),
+        params,
+        query: {},
+      }),
+      [200],
+    );
+    await accept(
+      accessClient.getEditableContent({
+        headers: signIn(external),
+        params,
+        query: {},
+      }),
+      [404],
+    );
+    await flushWaitUntilForTest();
+  });
+
+  it("revokes pending invitations before registration without granting access later", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = await seedMember();
+    registerClerkDirectory([owner]);
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(owner);
+    const pending = await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    await accept(
+      accessClient.removeInvitation({
+        headers: signIn(owner),
+        params: {
+          artifactId,
+          invitationId: pending.body.invitation.invitationId,
+        },
+      }),
+      [200],
+    );
+    registerClerkDirectory([owner, recipient]);
+    await accept(
+      referencesClient.resolve({
+        headers: signIn(recipient),
+        params: { reference: `${fileId.replace(/-/gu, "")}.pdf` },
+        query: {},
+      }),
+      [404],
+    );
+    const list = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(list.body).toMatchObject({ shares: [], invitations: [] });
+    await flushWaitUntilForTest();
+  });
+
+  it("allows an external recipient to claim and view a private hosted site, then honors revocation", async () => {
+    acceptEmails();
+    const owner = await seedMember();
+    const recipient = bdd.user({ orgId: null });
+    registerClerkDirectory([owner]);
+    const { artifactId } = await publishPrivateSiteArtifact(owner);
+    const visibility = await accept(
+      accessClient.getVisibility({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const hostname = new URL(visibility.body.ownerUrl).hostname;
+    const publicSlug = hostname.slice(0, hostname.indexOf("."));
+    const site = setupApp({ context, routes: hostRoutes })(hostContract);
+    await accept(
+      accessClient.addShare({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: { email: recipient.email },
+      }),
+      [202],
+    );
+    registerClerkDirectory([owner, recipient]);
+    await accept(
+      site.sitePreview({
+        headers: signIn(recipient),
+        params: { publicSlug },
+        query: { hostname },
+      }),
+      [200],
+    );
+    const claimed = await accept(
+      accessClient.listShares({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    expect(claimed.body.shares).toMatchObject([
+      { userId: recipient.userId, role: "viewer" },
+    ]);
+    expect(claimed.body.invitations).toStrictEqual([]);
+    await accept(
+      accessClient.removeShare({
+        headers: signIn(owner),
+        params: { artifactId, userId: recipient.userId },
+      }),
+      [200],
+    );
+    await accept(
+      site.sitePreview({
+        headers: signIn(recipient),
+        params: { publicSlug },
+        query: { hostname },
+      }),
+      [404],
+    );
     await flushWaitUntilForTest();
   });
 
@@ -618,7 +997,6 @@ describe("Unified artifact access API", () => {
   });
 
   it("pf-165 addShare returns 404 for unowned or missing artifacts before membership lookup or quota", async () => {
-    const storage = installFileStorage();
     acceptEmails();
     const ownerA = await seedMember();
     const orgId = ownerA.orgId ?? "";
@@ -627,8 +1005,8 @@ describe("Unified artifact access API", () => {
       seedMember(orgId),
     ]);
     registerClerkDirectory([ownerA, ownerB, peer]);
-    const artifactA = await uploadPrivateFileArtifact(ownerA, storage);
-    const artifactB = await uploadPrivateFileArtifact(ownerB, storage);
+    const artifactA = await uploadPrivateFileArtifact(ownerA);
+    const artifactB = await uploadPrivateFileArtifact(ownerB);
 
     const headersB = signIn(ownerB);
     const missingStatus = await accept(
@@ -664,14 +1042,10 @@ describe("Unified artifact access API", () => {
   });
 
   it("pf-171 unified artifact visibility controls file artifacts and reflects immediately in catalog and reference resolution", async () => {
-    const storage = installFileStorage();
     const owner = await seedMember();
     const orgId = owner.orgId ?? "";
     const peer = await seedMember(orgId);
-    const { artifactId, fileId } = await uploadPrivateFileArtifact(
-      owner,
-      storage,
-    );
+    const { artifactId, fileId } = await uploadPrivateFileArtifact(owner);
     const reference = `${fileId.replace(/-/gu, "")}.pdf`;
 
     const ownerHeaders = signIn(owner);
@@ -775,11 +1149,10 @@ describe("Unified artifact access API", () => {
   });
 
   it("pf-176 unshared user files are owner-only, and library delete soft-deletes artifacts without breaking owner file access", async () => {
-    const storage = installFileStorage();
     const owner = await seedMember();
     const orgId = owner.orgId ?? "";
     const peer = await seedMember(orgId);
-    const { fileId } = await uploadPrivateFileArtifact(owner, storage);
+    const { fileId } = await uploadPrivateFileArtifact(owner);
     const reference = `${fileId.replace(/-/gu, "")}.pdf`;
 
     const beforeCatalog = await accept(
@@ -844,5 +1217,76 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
+  });
+
+  it("enforces the R2 single-PUT size boundary when preparing file artifact content edits", async () => {
+    const artifactStorage = installArtifactStorageHttp(context);
+    const owner = await seedMember();
+    const { artifactId } = await uploadPrivateFileArtifact(owner);
+    const ownerHeaders = signIn(owner);
+    const visibility = await accept(
+      accessClient.getVisibility({
+        headers: ownerHeaders,
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const params = { artifactId: visibility.body.artifactId };
+    const opened = await accept(
+      accessClient.getEditableContent({
+        headers: ownerHeaders,
+        params,
+        query: {},
+      }),
+      [200],
+    );
+    if (opened.body.kind !== "file") {
+      throw new Error("Expected editable file artifact");
+    }
+
+    const sha256 = "a".repeat(64);
+    const exactLimit = MAX_SINGLE_PUT_UPLOAD_BYTES;
+    const accepted = await accept(
+      accessClient.prepareContentEdit({
+        headers: ownerHeaders,
+        params,
+        body: {
+          baseRevision: opened.body.revision,
+          content: {
+            kind: "file",
+            size: exactLimit,
+            sha256,
+          },
+        },
+      }),
+      [200],
+    );
+    const [upload] = accepted.body.uploads;
+    if (!upload) {
+      throw new Error("Expected a replacement upload grant");
+    }
+    const grant = artifactStorage.signedPuts.find((entry) => {
+      return entry.url === upload.url;
+    });
+    expect(grant?.contentLength).toBe(exactLimit);
+
+    const signedCountBeforeReject = artifactStorage.signedPuts.length;
+    const rejected = await accept(
+      accessClient.prepareContentEdit({
+        headers: ownerHeaders,
+        params,
+        body: {
+          baseRevision: opened.body.revision,
+          content: {
+            kind: "file",
+            size: exactLimit + 1,
+            sha256,
+          },
+        },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain("5115 MiB");
+    expect(artifactStorage.signedPuts).toHaveLength(signedCountBeforeReject);
   });
 });

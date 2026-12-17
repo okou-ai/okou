@@ -152,8 +152,14 @@ const updateInstructions$ = command(
     const database = set(writeDb$);
     const owner = [instructions.orgId, instructions.userId];
     let rows: (typeof instructions.$inferSelect)[];
-    if (saved) {
+    if (ifVersion === undefined) {
       // Omitted ifVersion explicitly means unconditional replacement.
+      rows = await database
+        .insert(instructions)
+        .values({ ...scope, ...values })
+        .onConflictDoUpdate({ target: owner, set: values })
+        .returning();
+    } else if (saved) {
       rows = await database
         .update(instructions)
         .set(values)
@@ -161,17 +167,9 @@ const updateInstructions$ = command(
           and(
             eq(instructions.orgId, scope.orgId),
             eq(instructions.userId, scope.userId),
-            ifVersion === undefined
-              ? undefined
-              : eq(instructions.version, ifVersion),
+            eq(instructions.version, ifVersion),
           ),
         )
-        .returning();
-    } else if (ifVersion === undefined) {
-      rows = await database
-        .insert(instructions)
-        .values({ ...scope, ...values })
-        .onConflictDoUpdate({ target: owner, set: values })
         .returning();
     } else {
       // The first save forks from the default; a concurrent first save wins.

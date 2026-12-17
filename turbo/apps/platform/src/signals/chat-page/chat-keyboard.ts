@@ -7,16 +7,19 @@ import {
 import { navigateChatList$ } from "./chat-list-navigation.ts";
 import { threadRowKey } from "./chat-thread-list-rows.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
-import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
-import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
 import {
-  clearChatThreadEmojiFromThreadMeta$,
-  openRenameChatThreadDialogFromThreadMeta$,
-  setChatThreadEmojiFromThreadMeta$,
-  type RenameChatThreadDialogRequest,
-} from "./chat-thread-rename.ts";
+  pinChatThread$,
+  renameChatThread$,
+  unpinChatThread$,
+} from "./chat-event.ts";
+import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
+import { openRenameChatThreadDialogFromThreadMeta$ } from "./chat-thread-rename.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
-import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
+import {
+  applyChatThreadEmoji,
+  CHAT_THREAD_EMOJI_OPTIONS,
+  removeChatThreadEmoji,
+} from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
@@ -124,51 +127,6 @@ function paneForThread(
   return null;
 }
 
-function setupKeyboardScrollPrepareListener(
-  {
-    activeThreadId,
-    containingThread,
-    currentLeftThread,
-    currentRightThread,
-    doc,
-    prepareScroll,
-    root,
-  }: {
-    activeThreadId: () => string | null;
-    containingThread: (target: EventTarget | null) => ChatPanelSignals | null;
-    currentLeftThread: () => ChatPanelSignals | null;
-    currentRightThread: () => ChatPanelSignals | null;
-    doc: Document;
-    prepareScroll: (thread: ChatPanelSignals) => void;
-    root: HTMLElement;
-  },
-  signal: AbortSignal,
-): void {
-  doc.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (
-        !isPlainArrowScroll(event) ||
-        !isKeyboardScrollAllowedTarget(root, event.target)
-      ) {
-        return;
-      }
-      const thread = resolveKeyboardScrollThread(
-        currentLeftThread(),
-        currentRightThread(),
-        containingThread(event.target)?.threadId ?? activeThreadId(),
-      );
-      if (thread) {
-        prepareScroll(thread);
-      }
-    },
-    { signal },
-  );
-}
-
 interface ChatPageShortcutActions {
   canToggleThreadState: (event: KeyboardEvent) => boolean;
   clearEmoji: () => void | Promise<void>;
@@ -200,192 +158,133 @@ function menuThreadId(target: EventTarget | null): string | null {
   );
 }
 
-function setupChatPageGlobalShortcutListener(
-  {
-    actions,
-    doc,
-  }: {
-    actions: ChatPageShortcutActions;
-    doc: Document;
-  },
-  signal: AbortSignal,
-): void {
-  setupGlobalShortcut(createChatPageShortcutBindings(actions), signal, {
-    doc,
-  });
-}
-
-const setFocusedThreadEmoji$ = command(
-  async (
-    { set },
-    args: {
-      thread: ChatPanelSignals;
-      emoji: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    await set(
-      setChatThreadEmojiFromThreadMeta$,
-      {
-        threadId: args.thread.threadId,
-        emoji: args.emoji,
-      },
-      signal,
-    );
-  },
-);
-
-const clearFocusedThreadEmoji$ = command(
-  async ({ set }, args: { thread: ChatPanelSignals }, signal: AbortSignal) => {
-    await set(
-      clearChatThreadEmojiFromThreadMeta$,
-      {
-        threadId: args.thread.threadId,
-      },
-      signal,
-    );
-  },
-);
-
 const setupChatPageShortcutActions$ = command(
   (
     { get, set },
     { doc, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
     signal: AbortSignal,
   ) => {
-    setupChatPageGlobalShortcutListener(
-      {
-        actions: {
-          canToggleThreadState: (event) => {
-            return !event.isComposing && event.keyCode !== 229;
-          },
-          clearEmoji: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(clearFocusedThreadEmoji$, { thread }, signal);
-            }
-          },
-          openEmojiMenu: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(openFocusedThreadEmojiMenu$, { thread }, signal);
-            }
-          },
-          renameThread: async (event) => {
-            const thread = focusedThread();
-            const threadId =
-              menuThreadId(event.target) ??
-              thread?.threadId ??
-              get(currentChatThreadId$);
-            if (threadId) {
-              const request = await set(
-                renameDialogRequestForThread$,
-                thread?.threadId === threadId ? thread : null,
-                threadId,
-                signal,
-              );
-              await set(
-                openRenameChatThreadDialogFromThreadMeta$,
-                request,
-                signal,
-              );
-            }
-          },
-          navigateNext: () => {
-            return navigateFocusedThread("next");
-          },
-          navigatePrev: () => {
-            return navigateFocusedThread("prev");
-          },
-          scrollBottom: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(scrollCurrentThread$, thread, "bottom", signal);
-            }
-          },
-          scrollTop: async () => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(scrollCurrentThread$, thread, "top", signal);
-            }
-          },
-          setEmoji: async (emoji) => {
-            const thread = focusedThread();
-            if (thread) {
-              await set(setFocusedThreadEmoji$, { thread, emoji }, signal);
-            }
-          },
-          toggleVoiceInput: () => {
-            const thread = focusedThread();
-            if (thread) {
-              set(thread.composer.voice.toggle$);
-            }
-          },
-          toggleThreadPin: async (event) => {
-            if (event.repeat) {
-              return;
-            }
-            const thread = focusedThread();
-            const threadId = menuThreadId(event.target) ?? thread?.threadId;
-            if (threadId) {
-              await set(
-                get(chatThreadMetaMap$).get(threadId)?.pinnedAt
-                  ? unpinChatThread$
-                  : pinChatThread$,
-                threadId,
-                signal,
-              );
-            }
-          },
-          toggleThreadArchive: async (event) => {
-            if (event.repeat) {
-              return;
-            }
-            const thread = focusedThread();
-            const threadId = menuThreadId(event.target) ?? thread?.threadId;
-            if (threadId) {
-              await set(
-                setChatThreadArchivedWithFeedback$,
-                {
-                  threadId,
-                  archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
-                },
-                signal,
-              );
-            }
-          },
+    setupGlobalShortcut(
+      createChatPageShortcutBindings({
+        canToggleThreadState: (event) => {
+          return !event.isComposing && event.keyCode !== 229;
         },
-        doc,
-      },
+        clearEmoji: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            const meta = get(chatThreadMetaMap$).get(thread.threadId) ?? null;
+            const nextTitle = removeChatThreadEmoji(meta?.title);
+            if (nextTitle) {
+              await set(
+                renameChatThread$,
+                { threadId: thread.threadId, title: nextTitle },
+                signal,
+              );
+            }
+          }
+        },
+        openEmojiMenu: () => {
+          const thread = focusedThread();
+          if (thread) {
+            set(openChatThreadEmojiMenu$, {
+              threadId: thread.threadId,
+              title: get(thread.threadMeta$)?.title,
+            });
+          }
+        },
+        renameThread: async (event) => {
+          const thread = focusedThread();
+          const threadId =
+            menuThreadId(event.target) ??
+            thread?.threadId ??
+            get(currentChatThreadId$);
+          if (threadId) {
+            const threadMeta =
+              thread?.threadId === threadId
+                ? get(thread.threadMeta$)
+                : (get(chatThreadMetaMap$).get(threadId) ?? null);
+            await set(
+              openRenameChatThreadDialogFromThreadMeta$,
+              { threadId, title: threadMeta?.title },
+              signal,
+            );
+          }
+        },
+        navigateNext: () => {
+          return navigateFocusedThread("next");
+        },
+        navigatePrev: () => {
+          return navigateFocusedThread("prev");
+        },
+        scrollBottom: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(thread.scrollToBottom$, signal);
+          }
+        },
+        scrollTop: async () => {
+          const thread = focusedThread();
+          if (thread) {
+            await set(thread.scrollToTop$, signal);
+          }
+        },
+        setEmoji: async (emoji) => {
+          const thread = focusedThread();
+          if (thread) {
+            const meta = get(chatThreadMetaMap$).get(thread.threadId) ?? null;
+            await set(
+              renameChatThread$,
+              {
+                threadId: thread.threadId,
+                title: applyChatThreadEmoji(meta?.title, emoji),
+              },
+              signal,
+            );
+          }
+        },
+        toggleVoiceInput: () => {
+          const thread = focusedThread();
+          if (thread) {
+            set(thread.composer.voice.toggle$);
+          }
+        },
+        toggleThreadPin: async (event) => {
+          if (event.repeat) {
+            return;
+          }
+          const thread = focusedThread();
+          const threadId = menuThreadId(event.target) ?? thread?.threadId;
+          if (threadId) {
+            await set(
+              get(chatThreadMetaMap$).get(threadId)?.pinnedAt
+                ? unpinChatThread$
+                : pinChatThread$,
+              threadId,
+              signal,
+            );
+          }
+        },
+        toggleThreadArchive: async (event) => {
+          if (event.repeat) {
+            return;
+          }
+          const thread = focusedThread();
+          const threadId = menuThreadId(event.target) ?? thread?.threadId;
+          if (threadId) {
+            await set(
+              setChatThreadArchivedWithFeedback$,
+              {
+                threadId,
+                archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
+              },
+              signal,
+            );
+          }
+        },
+      }),
       signal,
+      { doc },
     );
-  },
-);
-
-const openFocusedThreadEmojiMenu$ = command(
-  ({ get, set }, args: { thread: ChatPanelSignals }, _signal: AbortSignal) => {
-    const threadMeta = get(args.thread.threadMeta$);
-    set(openChatThreadEmojiMenu$, {
-      threadId: args.thread.threadId,
-      title: threadMeta?.title,
-    });
-  },
-);
-
-const renameDialogRequestForThread$ = command(
-  (
-    { get },
-    thread: ChatPanelSignals | null,
-    threadId: string,
-    _signal: AbortSignal,
-  ): RenameChatThreadDialogRequest => {
-    const threadMeta = thread
-      ? get(thread.threadMeta$)
-      : (get(chatThreadMetaMap$).get(threadId) ?? null);
-    return {
-      threadId,
-      title: threadMeta?.title,
-    };
   },
 );
 
@@ -498,21 +397,6 @@ export const chatThreadContainerElement$ = command(
   },
 );
 
-const scrollCurrentThread$ = command(
-  async (
-    { set },
-    thread: ChatPanelSignals,
-    position: "top" | "bottom",
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (position === "top") {
-      await set(thread.scrollToTop$, signal);
-      return;
-    }
-    await set(thread.scrollToBottom$, signal);
-  },
-);
-
 export const setChatKeyboardScrollRoot$ = onRef(
   command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
     let activeThreadId: string | null = null;
@@ -583,30 +467,31 @@ export const setChatKeyboardScrollRoot$ = onRef(
       },
       signal,
     );
-    setupKeyboardScrollPrepareListener(
-      {
-        containingThread,
-        doc,
-        root: el,
-        activeThreadId() {
-          return activeThreadId;
-        },
-        currentLeftThread() {
-          return get(currentLeftThread$);
-        },
-        currentRightThread() {
-          return get(currentRightThread$);
-        },
-        prepareScroll(thread) {
-          const scrollContainer = get(thread.containerEl$)?.querySelector(
-            "[data-scroll-container]",
-          );
-          if (scrollContainer instanceof HTMLElement) {
-            scrollContainer.focus({ preventScroll: true });
-          }
-        },
+    doc.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented) {
+          return;
+        }
+        if (
+          !isPlainArrowScroll(event) ||
+          !isKeyboardScrollAllowedTarget(el, event.target)
+        ) {
+          return;
+        }
+        const thread = resolveKeyboardScrollThread(
+          get(currentLeftThread$),
+          get(currentRightThread$),
+          containingThread(event.target)?.threadId ?? activeThreadId,
+        );
+        const scrollContainer = thread
+          ? get(thread.containerEl$)?.querySelector("[data-scroll-container]")
+          : null;
+        if (scrollContainer instanceof HTMLElement) {
+          scrollContainer.focus({ preventScroll: true });
+        }
       },
-      signal,
+      { signal },
     );
   }),
 );

@@ -4,7 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
-import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateRecord
@@ -16,6 +16,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.format.Formatter
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -80,7 +81,7 @@ class NativeUpdateTest {
                     override fun close() = Unit
                 },
                 EmptyUpdateStore,
-                BuildConfig.VERSION_NAME,
+                app.installedVersion.name,
                 35,
             )
         val previous = app.updateOwner
@@ -111,7 +112,7 @@ class NativeUpdateTest {
             find(text(R.string.updates_preparing))
             instrumentation.setInTouchMode(false)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
-            device.awaitKeyboardFocus(text(R.string.updates_close))
+            device.awaitKeyboardFocus(text(UiR.string.updates_close))
 
             // Exercise the paused, still visible window without another Activity covering it.
             activity.onActivity {
@@ -126,7 +127,7 @@ class NativeUpdateTest {
                 )
             }
             assertNoWaitAction(find(waiting))
-            device.awaitKeyboardFocus(text(R.string.updates_close))
+            device.awaitKeyboardFocus(text(UiR.string.updates_close))
             captureUpdate(device, "details-waiting-to-install")
             assertTrue(device.pressDPadCenter())
             val toolbar =
@@ -178,7 +179,7 @@ class NativeUpdateTest {
         val download = AtomicReference(CompletableDeferred<File>())
         val release = nativeUpdateRelease()
         val failNextCheck = AtomicBoolean(true)
-        val candidate = AtomicReference(release.copy(version = BuildConfig.VERSION_NAME))
+        val candidate = AtomicReference(release.copy(version = app.installedVersion.name))
         val file = File(app.cacheDir, "updates/native-update-fixture.apk")
         val owner =
             AppUpdates(
@@ -210,7 +211,7 @@ class NativeUpdateTest {
                     override fun close() = Unit
                 },
                 EmptyUpdateStore,
-                BuildConfig.VERSION_NAME,
+                app.installedVersion.name,
                 35,
             )
         val previous = app.updateOwner
@@ -229,34 +230,168 @@ class NativeUpdateTest {
             fun click(label: Int) =
                 button(By.pkg(app.packageName).text(app.getString(label))).click()
             fun exists(label: Int) = assertNotNull(text(app.getString(label)))
-            fun revealSettingsUpdate(label: String) {
+            val settingsSelector = By.pkg(app.packageName).scrollable(true)
+            val updateTitle = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
+            fun canScroll(container: UiObject2, direction: Direction): Boolean {
+                val actionId =
+                    if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                return container.accessibilityNodeInfo.actionList.any { it.id == actionId }
+            }
+            fun readSettingsUpdateRow(label: BySelector? = null): SettingsRowSnapshot? =
+                try {
+                    check(automation.clearCache())
+                    val settings = device.findObject(settingsSelector) ?: return null
+                    val viewport = settings.visibleBounds
+                    if (viewport.isEmpty) return null
+                    val row =
+                        generateSequence(settings.findObject(updateTitle)) { it.parent }
+                            .firstOrNull { it.isClickable } ?: return null
+                    val bounds = row.visibleBounds
+                    if (bounds.isEmpty) return null
+                    val labelVisible =
+                        label == null ||
+                            row.findObject(label)?.visibleBounds?.let {
+                                viewport.strictlyContains(it)
+                            } == true
+                    SettingsRowSnapshot(bounds, viewport, row.isEnabled, labelVisible)
+                } catch (_: StaleObjectException) {
+                    null
+                }
+            fun revealSettingsUpdate(label: String): SettingsRowMeasurement {
                 val target = By.pkg(app.packageName).text(label)
-                if (device.hasObject(target)) return
-                val settings = checkNotNull(find(By.pkg(app.packageName).scrollable(true)))
-                val visible =
-                    object : Condition<UiObject2, Boolean> {
-                        override fun apply(container: UiObject2) = device.hasObject(target)
+                var lastSnapshot: SettingsRowSnapshot? = null
+                val ready =
+                    Condition<UiDevice, SettingsRowMeasurement?> {
+                        val snapshot = readSettingsUpdateRow(target)
+                        lastSnapshot = snapshot
+                        snapshot
+                            ?.takeIf {
+                                it.enabled &&
+                                    it.labelVisible &&
+                                    it.viewport.strictlyContains(it.bounds)
+                            }
+                            ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
                     }
+                fun settleMeasurement(): SettingsRowMeasurement {
+                    device.waitForIdle()
+                    return checkNotNull(device.wait(ready, 10_000)) {
+                        "Expected settled unclipped Settings update control $label " +
+                            "(lastSnapshot=$lastSnapshot)"
+                    }
+                }
                 assertTrue(
-                    "Expected Settings update control $label",
-                    settings.scrollUntil(Direction.DOWN, visible) == true,
+                    "Expected chat list to close before revealing $label",
+                    device.wait(Until.gone(chatListRegion(app)), 10_000),
+                )
+                checkNotNull(find(settingsSelector)) {
+                    "Expected scrollable Settings container before revealing $label"
+                }
+                if (ready.apply(device) != null) return settleMeasurement()
+                var searchDirection = Direction.DOWN
+                var lastBounds: Rect? = null
+                var lastViewport: Rect? = null
+                var lastCanScrollForward = false
+                var lastCanScrollBackward = false
+                repeat(12) {
+                    val current = readSettingsUpdateRow()
+                    val nudge =
+                        if (current != null) {
+                            lastBounds = current.bounds
+                            lastViewport = current.viewport
+                            if (current.viewport.strictlyContains(current.bounds)) {
+                                // Row is already unclipped; wait for status/enabled state without
+                                // scrolling away.
+                                return settleMeasurement()
+                            }
+                            when {
+                                current.bounds.top <= current.viewport.top -> Direction.UP
+                                current.bounds.bottom >= current.viewport.bottom -> Direction.DOWN
+                                else -> {
+                                    // Horizontally clipped while Settings finishes its entrance
+                                    // motion.
+                                    if (device.wait(ready, 600) != null) return settleMeasurement()
+                                    return@repeat
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    var scrolled = false
+                    try {
+                        check(automation.clearCache())
+                        val settings = device.findObject(settingsSelector)
+                        if (settings != null) {
+                            if (current == null) lastViewport = settings.visibleBounds
+                            lastCanScrollForward = canScroll(settings, Direction.DOWN)
+                            lastCanScrollBackward = canScroll(settings, Direction.UP)
+                            val direction =
+                                if (nudge != null) {
+                                    nudge.takeIf {
+                                        if (it == Direction.DOWN) lastCanScrollForward
+                                        else lastCanScrollBackward
+                                    }
+                                } else {
+                                    when {
+                                        searchDirection == Direction.DOWN && lastCanScrollForward ->
+                                            Direction.DOWN
+                                        searchDirection == Direction.DOWN &&
+                                            lastCanScrollBackward -> {
+                                            searchDirection = Direction.UP
+                                            Direction.UP
+                                        }
+                                        searchDirection == Direction.UP && lastCanScrollBackward ->
+                                            Direction.UP
+                                        else -> null
+                                    }
+                                }
+                            if (direction != null) {
+                                settings.scroll(direction, if (nudge != null) 0.4f else 0.75f)
+                                scrolled = true
+                            }
+                        }
+                    } catch (_: StaleObjectException) {
+                        // Retry with a fresh Settings container snapshot.
+                    }
+                    val found = if (scrolled) ready.apply(device) else device.wait(ready, 600)
+                    if (found != null) return settleMeasurement()
+                }
+                error(
+                    "Expected fully visible Settings update control $label " +
+                        "(lastBounds=$lastBounds, lastViewport=$lastViewport, " +
+                        "canScrollForward=$lastCanScrollForward, " +
+                        "canScrollBackward=$lastCanScrollBackward)",
                 )
             }
             fun captureState(name: String) = captureUpdate(device, name)
             val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
-            fun awaitFocusedWindowShowing(label: BySelector): UiWindow {
+            val back = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
+            fun awaitFocusedWindowShowing(
+                label: BySelector,
+                without: BySelector? = null,
+            ): UiWindow {
+                var lastObservation = "no focused app window"
                 val windowShowingLabel =
                     Condition<UiDevice, UiWindow?> {
                         try {
-                            it.findWindow(focusedAppWindow)?.takeIf { window ->
-                                window.hasObject(label)
-                            }
+                            check(automation.clearCache())
+                            val window = it.findWindow(focusedAppWindow)
+                            lastObservation =
+                                when {
+                                    window == null -> "no focused app window"
+                                    !window.hasObject(label) -> "window ${window.id} missing label"
+                                    without != null && window.hasObject(without) ->
+                                        "window ${window.id} still showing $without"
+                                    else -> return@Condition window
+                                }
+                            null
                         } catch (_: StaleObjectException) {
+                            lastObservation = "stale window"
                             null
                         }
                     }
                 return checkNotNull(device.wait(windowShowingLabel, 10_000)) {
-                    "Expected the focused app window to show $label"
+                    "Expected the focused app window to show $label. Last observed $lastObservation"
                 }
             }
             fun focusReadingRegion(
@@ -275,7 +410,12 @@ class NativeUpdateTest {
                 }
                 assertNotNull("Expected keyboard focus on $reader", find(focused))
             }
-            fun withShortWindowAndLargeText(width: Int, height: Int = 850, block: () -> Unit) {
+            fun withShortWindowAndLargeText(
+                width: Int,
+                height: Int = 850,
+                detailsOpen: Boolean = false,
+                block: () -> Unit,
+            ) {
                 val originalWidth = device.displayWidth
                 val originalHeight = device.displayHeight
                 val originalScale = app.resources.configuration.fontScale
@@ -316,8 +456,10 @@ class NativeUpdateTest {
                 val windowFailures = mutableListOf<Throwable>()
                 try {
                     device.executeShellCommand("wm size $size")
-                    // Both overrides can recreate the Activity and its windows.
                     awaitWindowConfiguration("display resize", size, originalScale)
+                    // The Activity can resume before the dialog gets focus. Only the compact
+                    // details panel shows Back, so the previous sheet cannot satisfy this wait.
+                    if (detailsOpen) awaitFocusedWindowShowing(back)
                     device.executeShellCommand("settings put system font_scale 2.0")
                     awaitWindowConfiguration("font scale change", size, 2f)
                     block()
@@ -340,12 +482,17 @@ class NativeUpdateTest {
                         failure.addSuppressed(diagnostic)
                     }
                 } finally {
-                    for (command in
-                        listOf(
-                            restoreFontScale,
-                            "wm size ${originalSize.ifBlank { "reset" }}",
-                        )) try {
-                        device.executeShellCommand(command)
+                    try {
+                        device.executeShellCommand(restoreFontScale)
+                        if (detailsOpen && windowFailures.isEmpty()) {
+                            awaitWindowConfiguration("font scale restoration", size, originalScale)
+                            awaitFocusedWindowShowing(back)
+                        }
+                    } catch (cleanup: Throwable) {
+                        windowFailures += cleanup
+                    }
+                    try {
+                        device.executeShellCommand("wm size ${originalSize.ifBlank { "reset" }}")
                     } catch (cleanup: Throwable) {
                         windowFailures += cleanup
                     }
@@ -356,6 +503,7 @@ class NativeUpdateTest {
                     "${originalWidth}x$originalHeight",
                     originalScale,
                 )
+                if (detailsOpen) awaitFocusedWindowShowing(updateTitle, without = back)
             }
             device.awaitChatList(app)
             val searchLabel = app.getString(R.string.chat_search_workspace)
@@ -372,7 +520,8 @@ class NativeUpdateTest {
                     .descStartsWith(app.getString(R.string.auth_switch_workspace))
             val filterAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_filter))
             val settingsAction = By.pkg(app.packageName).desc(app.getString(R.string.settings))
-            val moreAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions))
+            val moreAction =
+                By.pkg(app.packageName).desc(app.getString(UiR.string.chat_more_actions))
             assertGap(8, searchBounds.left - button(avatar).visibleBounds.right)
             assertGap(8, button(filterAction).visibleBounds.left - searchBounds.right)
             assertGap(
@@ -384,8 +533,8 @@ class NativeUpdateTest {
             captureState("toolbar-current")
             val updateTarget = app.getString(R.string.updates_version, "99.0.0")
             val installedVersion =
-                app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME)
-            val close = By.pkg(app.packageName).text(app.getString(R.string.updates_close))
+                app.getString(R.string.updates_installed, app.installedVersion.name)
+            val close = By.pkg(app.packageName).text(app.getString(UiR.string.updates_close))
             fun detailsBounds() =
                 checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds
             fun closeDetails() {
@@ -405,13 +554,41 @@ class NativeUpdateTest {
             val updateNeeded = app.getString(R.string.updates_needed)
             val checking = app.getString(R.string.updates_check_in_progress)
             val checkFailed = app.getString(R.string.updates_status_check_failed)
-            val settingsUpdate = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
-            revealSettingsUpdate(app.getString(R.string.updates_title))
-            val settingsUpdateBounds = button(settingsUpdate).visibleBounds
+            val initialSettingsUpdate = revealSettingsUpdate(app.getString(R.string.updates_title))
+            val settingsUpdateBounds = initialSettingsUpdate.bounds
             fun assertSettingsRowSize() {
-                val bounds = button(settingsUpdate).visibleBounds
-                assertEquals(settingsUpdateBounds.width(), bounds.width())
-                assertEquals(settingsUpdateBounds.height(), bounds.height())
+                device.waitForIdle()
+                val current =
+                    checkNotNull(
+                        device.wait(
+                            Condition<UiDevice, SettingsRowMeasurement?> {
+                                readSettingsUpdateRow()
+                                    ?.takeIf { it.enabled }
+                                    ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
+                            },
+                            10_000,
+                        ),
+                    ) {
+                        "Expected enabled Settings update control while checking row size"
+                    }
+                val bounds = current.bounds
+                val details =
+                    "initial=$settingsUpdateBounds (viewport=${initialSettingsUpdate.viewport}), " +
+                        "current=$bounds (viewport=${current.viewport})"
+                assertTrue(
+                    "Expected App updates row to stay fully inside viewport: $details",
+                    current.viewport.strictlyContains(bounds),
+                )
+                assertEquals(
+                    "App updates row width changed: $details",
+                    settingsUpdateBounds.width(),
+                    bounds.width(),
+                )
+                assertEquals(
+                    "App updates row height changed: $details",
+                    settingsUpdateBounds.height(),
+                    bounds.height(),
+                )
             }
             assertFalse(device.hasObject(By.pkg(app.packageName).text(noUpdateNeeded)))
             captureState("settings-unchecked")
@@ -426,19 +603,16 @@ class NativeUpdateTest {
             val initialDetailsBounds = detailsBounds()
             closeDetails()
             withShortWindowAndLargeText(width = 1000, height = 1600) {
-                revealSettingsUpdate(app.getString(R.string.updates_title))
-                val settings = checkNotNull(find(By.pkg(app.packageName).scrollable(true)))
-                settings.scroll(Direction.DOWN, 1f)
-                val rowBounds = button(settingsUpdate).visibleBounds
-                val titleBounds = checkNotNull(find(settingsUpdate)).visibleBounds
+                val rowBounds = revealSettingsUpdate(app.getString(R.string.updates_title)).bounds
+                val titleBounds = checkNotNull(find(updateTitle)).visibleBounds
                 assertFalse(device.hasObject(By.pkg(app.packageName).text(checking)))
                 captureState("settings-unchecked-large-text")
 
                 initialization.complete(Unit)
                 val statusBounds = checkNotNull(text(checking)).visibleBounds
                 assertTrue(statusBounds.top >= titleBounds.bottom)
-                device.enabledUpdateControl(settingsUpdate, expectedBounds = rowBounds)
-                assertEquals(titleBounds, checkNotNull(find(settingsUpdate)).visibleBounds)
+                device.enabledUpdateControl(updateTitle, expectedBounds = rowBounds)
+                assertEquals(titleBounds, checkNotNull(find(updateTitle)).visibleBounds)
                 captureState("settings-checking-large-text")
             }
             revealSettingsUpdate(checking)
@@ -527,7 +701,7 @@ class NativeUpdateTest {
             captureState("details-compatible-check-failed")
             instrumentation.runOnMainSync { owner.check() }
             assertTrue(device.wait(Until.gone(checkError), 10_000))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
             assertTrue(device.wait(Until.gone(close), 10_000))
 
             val updateAction = app.getString(R.string.updates_download)
@@ -538,7 +712,7 @@ class NativeUpdateTest {
                 assertEquals(searchField.top, bounds.top)
                 assertEquals(searchField.bottom, bounds.bottom)
                 val primary =
-                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary.toArgb()
+                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
                 device.waitForIdle()
                 val screenshot = takeScreenshot()
                 try {
@@ -600,7 +774,7 @@ class NativeUpdateTest {
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitMenuFocus(filter)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            val moreLabel = app.getString(R.string.chat_more_actions)
+            val moreLabel = app.getString(UiR.string.chat_more_actions)
             device.awaitKeyboardFocus(By.pkg(app.packageName).desc(moreLabel))
             assertTrue(device.wait(Until.gone(By.pkg(app.packageName).text(filter)), 10_000))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
@@ -646,7 +820,7 @@ class NativeUpdateTest {
             val progressLabel = app.getString(R.string.updates_downloading, percent)
             assertNotNull(text(progressLabel))
             captureState("details-progress")
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
             assertTrue(owner.state.value.transfer is UpdateTransfer.Downloading)
 
             val progress = button(By.pkg(app.packageName).desc(progressLabel))
@@ -656,7 +830,7 @@ class NativeUpdateTest {
             captureState("toolbar-progress")
             progress.click()
             assertNotNull(text(updateTarget))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
 
             openOverflow()
             click(R.string.settings)
@@ -713,19 +887,16 @@ class NativeUpdateTest {
             )
             captureState("details-retry-waiting")
             assertEquals(initialDetailsBounds, detailsBounds())
-            withShortWindowAndLargeText(width = 780) {
-                exists(R.string.updates_retry_download)
+            val retry = By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
+            withShortWindowAndLargeText(width = 780, detailsOpen = true) {
+                awaitFocusedWindowShowing(retry)
                 captureState("details-short-retry-waiting")
             }
-            withShortWindowAndLargeText(width = 1000, height = 620) {
-                val retry =
-                    By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
-                val heading = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
-                val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+            withShortWindowAndLargeText(width = 1000, height = 620, detailsOpen = true) {
                 val installed = By.pkg(app.packageName).text(installedVersion)
                 val dialog = awaitFocusedWindowShowing(installed)
                 checkNotNull(dialog.findObject(back))
-                val headerBounds = checkNotNull(dialog.findObject(heading)).visibleBounds
+                val headerBounds = checkNotNull(dialog.findObject(updateTitle)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
 
                 fun pageDownTo(description: String, visible: () -> Boolean) {
@@ -764,14 +935,14 @@ class NativeUpdateTest {
                 }
                 assertEquals(
                     headerBounds,
-                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(heading))
+                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(updateTitle))
                         .visibleBounds,
                 )
                 captureState("details-extreme-short-recovery")
             }
             click(R.string.updates_retry_download)
             assertNotNull(text(progressLabel))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
 
             button(search).click()
             val searchQuery = "fixture query"
@@ -817,7 +988,7 @@ class NativeUpdateTest {
                 awaitFocusedWindowShowing(searchWithQuery)
             }
             awaitFocusedWindowShowing(searchWithQuery)
-            button(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
+            button(By.pkg(app.packageName).desc(app.getString(UiR.string.back))).click()
             device.awaitChatList(app)
             val ready = button(By.pkg(app.packageName).desc(app.getString(R.string.updates_ready)))
             captureState("toolbar-ready")
@@ -917,8 +1088,16 @@ class NativeUpdateTest {
             captureState("required-progress-dark")
         } catch (error: Throwable) {
             failures += error
-            try {
-                takeScreenshot().writeToTestStorage("android-update-failure")
+            for (capture in
+                listOf<() -> Unit>(
+                    { takeScreenshot().writeToTestStorage("android-update-failure") },
+                    {
+                        TestStorage().openOutputFile("android-update-failure-hierarchy.xml").use {
+                            device.dumpWindowHierarchy(it)
+                        }
+                    },
+                )) try {
+                capture()
             } catch (diagnostic: Throwable) {
                 error.addSuppressed(diagnostic)
             }
@@ -945,6 +1124,23 @@ class NativeUpdateTest {
         MultipleFailureException.assertEmpty(failures)
     }
 }
+
+private data class SettingsRowMeasurement(val bounds: Rect, val viewport: Rect)
+
+private data class SettingsRowSnapshot(
+    val bounds: Rect,
+    val viewport: Rect,
+    val enabled: Boolean,
+    val labelVisible: Boolean,
+)
+
+private fun Rect.strictlyContains(inner: Rect): Boolean =
+    !isEmpty &&
+        !inner.isEmpty &&
+        inner.left > left &&
+        inner.top > top &&
+        inner.right < right &&
+        inner.bottom < bottom
 
 private fun nativeUpdateRelease() =
     AndroidUpdatesRelease(

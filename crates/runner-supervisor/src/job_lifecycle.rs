@@ -16,7 +16,7 @@ use runner_lifecycle::resource_budget::BudgetLease;
 use runner_lifecycle::status::StatusTracker;
 use runner_provider::{CompletionAuth, CompletionReportTiming, JobProvider};
 use runner_types::ids::RunId;
-use runner_types::types::CompleteRequest;
+use runner_types::types::{CompleteRequest, DeferredCompletion};
 
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::orphan_reap::OrphanedActiveRuns;
@@ -94,6 +94,7 @@ pub(crate) async fn report_pre_executor_failure(
                 failure_reason: completion_failure_reason(exit_code, false, Some(&failure)),
                 error: Some(failure.error),
                 sandbox_id: None,
+                guest: None,
             },
             completion_auth,
         )
@@ -237,6 +238,7 @@ impl BudgetOwnership {
 
 /// Data required for the provider completion call.
 pub struct CompletionPayload {
+    pub(crate) deferred_completion: Option<DeferredCompletion>,
     run_id: RunId,
     exit_code: i32,
     failure_reason: Option<RequestFailureReason>,
@@ -281,6 +283,7 @@ impl CompletionPayload {
         completion_auth: CompletionAuth,
     ) -> Self {
         Self {
+            deferred_completion: None,
             run_id,
             exit_code,
             failure_reason,
@@ -338,20 +341,53 @@ impl CompletionPayload {
         C: FnOnce() -> F,
         F: Future,
     {
-        match provider.completion_report_timing() {
+        // API completion releases the thread. Finish recovery first, including
+        // Home exhaustion that prevented the Guest from preparing outputs.
+        let recovering = self.deferred_completion.is_some()
+            || self.failure_reason == Some(RequestFailureReason::GuestHomeFilesystemFull);
+        let timing = if recovering {
+            CompletionReportTiming::AfterFinalization
+        } else {
+            provider.completion_report_timing()
+        };
+        match timing {
             CompletionReportTiming::ConcurrentWithFinalization => {
                 tokio::join!(self.report(provider), make_finalization())
             }
             CompletionReportTiming::AfterFinalization => {
-                let finalized = make_finalization().await;
+                let finalization = make_finalization();
+                tokio::pin!(finalization);
+                let finalized = tokio::select! {
+                    biased;
+                    ready = &mut finalization => ready,
+                    () = self.refresh_deferred_run(provider), if recovering => finalization.await,
+                };
                 let report = self.report(provider).await;
                 (report, finalized)
             }
         }
     }
 
+    async fn refresh_deferred_run(&self, provider: &dyn JobProvider) {
+        // The Guest stops heartbeating before its final telemetry flush.
+        // Leave fast finalizations alone, then cover the five-minute image
+        // copy window without keeping a stuck job alive indefinitely.
+        let mut ticks = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_secs(30),
+        );
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        for _ in 0..10 {
+            ticks.tick().await;
+            provider
+                .heartbeat_deferred_run(self.run_id, &self.completion_auth)
+                .await;
+        }
+    }
+
     pub async fn report(self, provider: &dyn JobProvider) -> CompletionReportObservation {
         let Self {
+            deferred_completion,
             run_id,
             exit_code,
             failure_reason,
@@ -359,6 +395,16 @@ impl CompletionPayload {
             sandbox_id,
             completion_auth,
         } = self;
+        // A full Home can prevent writing the failure diagnostic. Late host
+        // cleanup errors must not replace the outcome the Guest already handed off.
+        let (exit_code, failure_reason, guest) = match deferred_completion {
+            Some(DeferredCompletion::Guest {
+                exit_code,
+                failure_reason,
+                outputs,
+            }) => (exit_code, failure_reason, Some(outputs)),
+            Some(DeferredCompletion::Runner) | None => (exit_code, failure_reason, None),
+        };
         let provider_completion_started = Instant::now();
         provider
             .complete(
@@ -368,6 +414,7 @@ impl CompletionPayload {
                     failure_reason,
                     error,
                     sandbox_id: Some(sandbox_id),
+                    guest,
                 },
                 completion_auth,
             )

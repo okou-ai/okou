@@ -1,4 +1,9 @@
-import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
+import { org$, refreshOrg$ } from "./org.ts";
+import { reverify$ } from "./reverification.ts";
+import {
+  computerServicePolicy,
+  currentServiceAction,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
@@ -6,11 +11,9 @@ import type {
   RemoteDeviceAccess,
   RemoteServicePolicy,
   RemoteServiceChange,
-  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -21,8 +24,14 @@ import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
+import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 
-const revision$ = state(0);
+import {
+  remoteDeviceDirectory$,
+  directoryRevision$ as revision$,
+  invalidateRemoteDeviceDirectory$,
+} from "./remote-device-directory.ts";
+export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -47,14 +56,6 @@ export const focusDeviceMenuControl$ = onRef(
     element.focus({ preventScroll: true });
   }),
 );
-
-const serviceEditorId$ = state<string | null>(null);
-export const editingServices$ = computed((get) => {
-  return get(serviceEditorId$);
-});
-export const editServices$ = command(({ set }, id: string | null) => {
-  set(serviceEditorId$, id);
-});
 
 const renameDraft$ = state<{
   readonly deviceId: string;
@@ -88,22 +89,20 @@ export const updateRemoteDeviceRename$ = command(
   },
 );
 
-export const closeRemoteDeviceRename$ = command(
-  ({ get, set }, keepName = false) => {
-    const draft = get(renameDraft$);
-    if (draft?.open) {
-      set(renameDraft$, {
-        ...draft,
-        name: keepName ? draft.name : null,
-        open: false,
-      });
-    }
-  },
-);
+export const closeRemoteDeviceRename$ = command(({ get, set }) => {
+  const draft = get(renameDraft$);
+  if (draft?.open) {
+    set(renameDraft$, {
+      ...draft,
+      name: null,
+      open: false,
+    });
+  }
+});
 
 export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
   const draft = get(renameDraft$);
-  if (draft && !draft.open && draft.name === null) {
+  if (draft && !draft.open) {
     set(renameDraft$, null);
   }
 });
@@ -114,9 +113,6 @@ export const mountRemoteDeviceRename$ = onRef(
     signal.addEventListener(
       "abort",
       () => {
-        if (get(serviceEditorId$) === id) {
-          set(serviceEditorId$, null);
-        }
         if (get(renameDraft$)?.deviceId === id) {
           set(renameDraft$, null);
         }
@@ -126,13 +122,11 @@ export const mountRemoteDeviceRename$ = onRef(
   }),
 );
 
-export function currentServiceAction(
-  policy: RemoteServicePolicy,
-  time: number,
-) {
-  return policy.expiresAt && Date.parse(policy.expiresAt) <= time
-    ? "ask"
-    : policy.action;
+export function controlPolicy(services: RemoteServicePolicy[], time: number) {
+  const policy = computerServicePolicy(services, "control", time);
+  return policy?.partial
+    ? ({ action: "partial", expiresAt: null } as const)
+    : policy;
 }
 
 export function deviceAccessAllowed(
@@ -141,9 +135,13 @@ export function deviceAccessAllowed(
   service?: RemoteServicePolicy["service"],
 ) {
   if (device.services) {
+    if (!service) {
+      const policy = controlPolicy(device.services, time);
+      return policy?.action === "allow";
+    }
     return device.services.some((policy) => {
       return (
-        (!service || service === policy.service) &&
+        service === policy.service &&
         currentServiceAction(policy, time) === "allow"
       );
     });
@@ -158,19 +156,6 @@ export function deviceAccessAllowed(
 export const selectedRemoteDeviceId$ = computed((get) => {
   const selected = uuid().safeParse(get(searchParams$).get("remoteDevice"));
   return selected.success ? selected.data : undefined;
-});
-
-export interface LastAddedDeviceConnection {
-  readonly deviceId: string;
-  readonly kind: RemoteDeviceConnectionKind;
-  readonly id: string;
-  readonly displayName: string;
-}
-
-const lastAddedConnection$ = state<LastAddedDeviceConnection | null>(null);
-
-export const lastAddedDeviceConnection$ = computed((get) => {
-  return get(lastAddedConnection$);
 });
 
 const inlineRenameDraft$ = state<{
@@ -189,7 +174,6 @@ export const updateInlineDeviceRename$ = command(
 );
 
 export const closeDeviceDetails$ = command(({ get, set }) => {
-  set(lastAddedConnection$, null);
   set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");
@@ -200,12 +184,6 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
     params.delete("computerUseStep");
   }
   set(updateSearchParams$, params);
-});
-
-export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
-  set(revision$, (current) => {
-    return current + 1;
-  });
 });
 
 export const subscribeRemoteDevicesChanged$ = command(
@@ -219,6 +197,15 @@ export const subscribeRemoteDevicesChanged$ = command(
       },
       signal,
     );
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "org",
+        topic: "computerAccessLimitChanged",
+        invalidations: [invalidateRemoteDeviceDirectory$, refreshOrg$],
+      },
+      signal,
+    );
   },
 );
 
@@ -226,15 +213,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
   command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
     set(subscribeRemoteDevicesChanged$, signal);
     set(subscribeProjectSkillsRealtime$, signal);
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "credential",
-        topic: phoneUseDevicesChangedEvent,
-        invalidations: [invalidateRemoteDeviceDirectory$],
-      },
-      signal,
-    );
     set(
       setAblyInvalidationLoop$,
       {
@@ -250,64 +228,89 @@ export const mountRemoteDeviceDirectory$ = onRef(
   }),
 );
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const session = get(authenticatedSessionKey$);
-  get(revision$);
-  if (!session) {
-    return [];
+// Use the unfiltered directory. Search results and computers shared with
+// this member do not determine their allowance.
+export const computerAllowance$ = computed(async (get) => {
+  const [org, devices] = await Promise.all([
+    get(org$),
+    get(remoteDeviceDirectory$),
+  ]);
+  if (org?.computerLimit === undefined) {
+    return null;
   }
-  const { body } = await accept(
-    get(apiClient$)(remoteDevicesContract).list(),
-    [200],
-  );
-  return body.devices.map(readDirectoryItem);
+  const used = devices.filter((device) => {
+    return (
+      !device.sharedWithMe &&
+      device.connections.some((connection) => {
+        return connection.kind === "desktop";
+      })
+    );
+  }).length;
+  return {
+    used,
+    limit: org.computerLimit,
+    upgrade: org.computerUpgrade,
+    admin: org.role === "admin",
+  };
 });
 
-// The directory also feeds chat and project pickers. Only the visible Remote
-// access grid owns these extra reads, and a failed read never blocks its actions.
-const hostRefresh$ = state<number | null>(null);
+// Presence is read only while a visible surface shows computers.
+const hostReaders$ = state(0);
+const hostVisible$ = state(false);
 
 export const mountRemoteHostStatus$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
     const refresh = () => {
-      set(hostRefresh$, (tick) => {
-        return document.hidden || signal.aborted ? null : (tick ?? 0) + 1;
-      });
+      const hidden = document.hidden || !get(hostReaders$);
+      set(hostVisible$, !hidden);
     };
-    signal.addEventListener("abort", refresh, { once: true });
+    set(hostReaders$, get(hostReaders$) + 1);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(hostReaders$, get(hostReaders$) - 1);
+        refresh();
+      },
+      { once: true },
+    );
     document.addEventListener("visibilitychange", onDomEventFn(refresh), {
       signal,
     });
-    setLoop(
-      () => {
-        refresh();
-        return false;
-      },
-      30_000,
-      signal,
-      { testIntervalMs: 30_000 },
-    );
+    refresh();
   }),
 );
-
-export const remoteHostStatus$ = computed(async (get) => {
-  if (!get(authenticatedSessionKey$) || get(hostRefresh$) === null) {
-    return null;
-  }
-  get(revision$);
-  const response = await accept(
-    get(apiClient$)(computerUseHostsContract).list(),
-    [200, 503],
-  );
-  if (response.status === 503) {
-    return null;
-  }
-  return new Map(
-    response.body.hosts.map((host) => {
-      return [host.id, host] as const;
-    }),
-  );
-});
+/**
+ * One host's live presence, read separately so an unreachable host only
+ * affects its own row. `null` while no reader is visible, while `readable$`
+ * is false, or after the host is removed. Unavailable presence rejects;
+ * readers derive it from their loadable.
+ */
+export function createRemoteHostDetail(
+  hostId: string,
+  readable$: Computed<Promise<boolean>>,
+): Computed<Promise<ComputerUseHost | null>> {
+  return computed(async (get) => {
+    if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
+      return null;
+    }
+    get(revision$);
+    // Gate inside the request so a removed connection never starts one.
+    if (!(await get(readable$))) {
+      return null;
+    }
+    const response = await accept(
+      get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
+      [200, 404],
+      undefined,
+      // Each visible row refreshes in the background; its badge shows the gap.
+      {
+        expectedErrors: { 503: ["PROVIDER_UNAVAILABLE"] },
+        showExpectedErrorToast: false,
+      },
+    );
+    return response.status === 200 ? response.body : null;
+  });
+}
 
 export const renameRemoteDevice$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -375,6 +378,17 @@ export const deleteRemoteDevice$ = command(
     );
     signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
+    const params = new URLSearchParams(get(searchParams$));
+    if (
+      ["node", "terminal", "desktop"].some((key) => {
+        return params.get(key) === deviceId;
+      })
+    ) {
+      for (const key of ["node", "terminal", "desktop", "sidebar", "session"]) {
+        params.delete(key);
+      }
+      set(updateSearchParams$, params);
+    }
     if (get(selectedRemoteDeviceId$) === deviceId) {
       set(closeDeviceDetails$);
     }
@@ -396,7 +410,22 @@ export const updateRemoteDeviceAccess$ = command(
     if (pending.has(deviceId)) {
       return;
     }
-    set(pendingDeviceAccess$, new Set([...pending, deviceId]));
+    if (
+      "service" in body
+        ? body.action === "allow" || body.action === "approve"
+        : body.mode !== "denied"
+    ) {
+      if (
+        !(await set(reverify$, signal)) ||
+        get(pendingDeviceAccess$).has(deviceId)
+      ) {
+        return;
+      }
+    }
+    set(
+      pendingDeviceAccess$,
+      new Set([...get(pendingDeviceAccess$), deviceId]),
+    );
     const saving =
       "service" in body
         ? accept(
@@ -428,3 +457,42 @@ export const updateRemoteDeviceAccess$ = command(
     set(invalidateRemoteDeviceDirectory$);
   },
 );
+
+export function createFolderAccess() {
+  const pane$ = state<"actions" | "device">("actions");
+  const clock$ = state(0);
+  return {
+    pane$: computed((get) => {
+      return get(pane$);
+    }),
+    time$: computed((get) => {
+      get(composerRemoteDeviceClock$);
+      get(clock$);
+      return now();
+    }),
+    show$: command(({ set }, pane: "actions" | "device") => {
+      set(pane$, pane);
+    }),
+    mount$: onRef(
+      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+        setLoop(
+          () => {
+            set(clock$, now());
+            return false;
+          },
+          30_000,
+          signal,
+          { testIntervalMs: 30_000 },
+        );
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(pane$, "actions");
+            set(clock$, 0);
+          },
+          { once: true },
+        );
+      }),
+    ),
+  };
+}

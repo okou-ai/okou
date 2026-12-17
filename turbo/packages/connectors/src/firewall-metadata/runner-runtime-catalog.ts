@@ -1,7 +1,7 @@
+import { mcpEndpointFirewallBase } from "../connector-catalog/artifacts/mcp-endpoint";
 import { createHash } from "node:crypto";
-import type { ConnectorCatalogArtifactConnector } from "../connector-catalog/artifacts/artifacts";
+import type { CatalogEntry } from "../connector-catalog/entry-columns";
 import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
-import { canonicalJsonValue } from "../connector-catalog/entry-payload";
 import { extractSecretNamesFromApis } from "../firewall-types";
 import { connectorCredentialPlaceholder } from "./credential-placeholder";
 
@@ -71,19 +71,34 @@ export function projectRunnerRuntimeFirewall(
 }
 
 export function projectRunnerConnectorFirewall(
-  connector: Pick<ConnectorCatalogArtifactConnector, "slug" | "firewall"> & {
-    readonly mcp?: ConnectorCatalogArtifactConnector["mcp"] | null;
-  },
+  connector: Pick<CatalogEntry, "slug" | "firewall" | "mcp">,
 ): RunnerBuiltinFirewall | null {
   const firewall = connectorCatalogFirewallConfig(connector);
   if (firewall === null) {
     return null;
   }
   const projected = projectRunnerRuntimeFirewall(firewall);
-  if (connector.mcp === null || connector.mcp === undefined) {
+  if (!connector.mcp) {
     return projected;
   }
 
+  // Only the host sees the protected endpoint marker. The wire method alone
+  // cannot decide which MCP tool the request invokes.
+  const services = new Map(
+    connector.mcp.servers.map((server) => {
+      return [mcpEndpointFirewallBase(server.endpoint), server] as const;
+    }),
+  );
+  for (const api of projected.apis) {
+    const server = services.get(api.base);
+    if (!server) continue;
+    if (server.toolPermissions) api.mcpEndpoint = server.endpoint;
+    // HTTP fallback grants can outlive the last HTTP API in a catalog.
+    // Match the MCP transport separately even on MCP-only connectors.
+    api.permissions = [
+      { name: "service:" + api.base, rules: ["POST /", "GET /", "DELETE /"] },
+    ];
+  }
   const placeholders = { ...projected.placeholders };
   for (const name of extractSecretNamesFromApis(firewall.apis)) {
     placeholders[name] ??= connectorCredentialPlaceholder(connector.slug, name);
@@ -91,6 +106,29 @@ export function projectRunnerConnectorFirewall(
   return Object.keys(placeholders).length === 0
     ? projected
     : { ...projected, placeholders };
+}
+
+function isUnknownRecord(
+  value: unknown,
+): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Hash the same network rules identically regardless of JSONB key order. */
+function canonicalJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalJsonValue);
+  }
+  if (!isUnknownRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => {
+        return [key, canonicalJsonValue(value[key])];
+      }),
+  );
 }
 
 export function createRunnerRuntimeFirewallCatalog(

@@ -1,9 +1,23 @@
+import {
+  Circle,
+  CircleCheck,
+  CircleDot,
+  CircleStop,
+  CircleAlert,
+} from "lucide-react";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { Popover, PopoverTrigger, PopoverContent } from "@okouai/ui";
-import { useGet } from "ccstate-react";
+import {
+  Button,
+  cn,
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+  Skeleton,
+} from "@okouai/ui";
+import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import type { Computed } from "ccstate";
+import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import {
   millisecondFormat$,
   numberFormat$,
@@ -111,39 +125,282 @@ function UsageRows({
   );
 }
 
+function UsageSkeleton() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => {
+        return $.settings.shared.loading;
+      })}
+      className="space-y-1.5"
+    >
+      <div className="mb-2.5 space-y-1 border-b pb-2.5">
+        <div className="flex h-4 items-center justify-between">
+          <Skeleton className="h-2.5 w-14" />
+          <Skeleton className="h-2.5 w-12" />
+        </div>
+        <Skeleton className="aspect-[4/1] w-full" />
+        <div className="flex h-4 items-center justify-between">
+          <Skeleton className="h-2.5 w-10" />
+          <Skeleton className="h-2.5 w-16" />
+          <Skeleton className="h-2.5 w-6" />
+        </div>
+      </div>
+      {["w-20", "w-24", "w-16", "w-28", "w-14"].map((width) => {
+        return (
+          <div key={width} className="flex h-5 items-center justify-between">
+            <Skeleton className={cn("h-3", width)} />
+            <Skeleton className="h-3 w-12" />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  const completed = plan.steps.filter(({ status }) => {
+    return status === "completed";
+  }).length;
+  // Codex supplies text and status only. Repeated steps need distinct keys.
+  const occurrences = new Map<string, number>();
+  const labels = {
+    completed: t(($) => {
+      return $.activity.statuses.completed;
+    }),
+    inProgress: t(($) => {
+      return $.agentContext.plan.inProgress;
+    }),
+    pending: t(($) => {
+      return $.agentContext.plan.pending;
+    }),
+  };
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-medium">
+          {t(($) => {
+            return $.agentContext.plan.title;
+          })}
+        </h3>
+        <span className="text-xs text-muted-foreground">
+          {plan.truncated
+            ? t(($) => {
+                return $.agentContext.plan.partial;
+              })
+            : `${format.format(completed)} / ${format.format(plan.steps.length)}`}
+        </span>
+      </div>
+      <ol className="space-y-1.5">
+        {plan.steps.map(({ step, status }) => {
+          const occurrence = (occurrences.get(step) ?? 0) + 1;
+          occurrences.set(step, occurrence);
+          const Icon = {
+            completed: CircleCheck,
+            inProgress: CircleDot,
+            pending: Circle,
+          }[status];
+          return (
+            <li
+              key={`${occurrence}:${step}`}
+              className={cn(
+                "flex items-start gap-2",
+                status === "inProgress"
+                  ? "font-medium"
+                  : "text-muted-foreground",
+              )}
+            >
+              <Icon
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 size-4 shrink-0",
+                  status === "inProgress" && "text-primary",
+                )}
+              />
+              <span className="min-w-0 wrap-anywhere">
+                <span className="sr-only">{labels[status]} </span>
+                <bdi>{step}</bdi>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+export function Subagents({
+  agents,
+}: {
+  agents: NonNullable<LiveRunDiagnostics["subagents"]>;
+}) {
+  const { t } = useTranslation();
+  const format = useGet(numberFormat$);
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="font-medium">
+          {t(($) => {
+            return $.agentContext.subagents.title;
+          })}
+        </h3>
+        <span className="text-xs text-muted-foreground">
+          {format.format(agents.length)}
+        </span>
+      </div>
+      <ul className="space-y-2">
+        {agents.map((agent) => {
+          const state =
+            agent.status === "running"
+              ? (agent.activity ?? agent.status)
+              : agent.status;
+          const name =
+            agent.name ??
+            t(
+              ($) => {
+                return $.agentContext.subagents.agent;
+              },
+              { number: format.format(agent.id + 1) },
+            );
+          const Icon = {
+            running: CircleDot,
+            completed: CircleCheck,
+            failed: CircleAlert,
+            interrupted: CircleStop,
+          }[agent.status];
+          return (
+            <li key={agent.id} className="flex items-start gap-2">
+              <Icon
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 size-4 shrink-0 text-muted-foreground",
+                  agent.status === "running" && "text-primary",
+                  agent.status === "failed" && "text-destructive",
+                )}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <bdi className="min-w-0 wrap-anywhere">{name}</bdi>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {Math.floor(agent.elapsed / 60)}:
+                    {String(agent.elapsed % 60).padStart(2, "0")}
+                  </span>
+                </div>
+                <div className="text-xs wrap-anywhere text-muted-foreground">
+                  <span
+                    className={cn(
+                      agent.status === "failed" && "text-destructive",
+                    )}
+                  >
+                    {t(($) => {
+                      return $.agentContext.subagents[state];
+                    })}
+                  </span>
+                  {agent.task && agent.task !== name ? (
+                    <>
+                      {" "}
+                      · <bdi>{agent.task}</bdi>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function LiveUsage({
+  diagnostics,
+}: {
+  diagnostics: ChatPanelSignals["diagnostics"];
+}) {
+  const { t } = useTranslation();
+  const frame = useLastLoadable(diagnostics.frame$);
+  if (frame.state === "hasData" && frame.data === undefined) {
+    return null;
+  }
+  if (
+    frame.state === "hasError" ||
+    (frame.state === "hasData" && frame.data === null)
+  ) {
+    return (
+      <span className="text-muted-foreground">
+        {t(($) => {
+          return $.billing.common.unavailable;
+        })}
+      </span>
+    );
+  }
+  // The stream can send cached usage before the first live speed sample.
+  if (frame.state === "loading" || !frame.data) {
+    return <UsageSkeleton />;
+  }
+  const { plan, subagents, liveRates, context, usage } = frame.data;
+  if (!liveRates && !plan?.steps.length && !subagents?.length) {
+    return <UsageSkeleton />;
+  }
+  return (
+    <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
+      {plan?.steps.length ? <Plan plan={plan} /> : null}
+      {subagents?.length ? <Subagents agents={subagents} /> : null}
+      {liveRates ? (
+        <UsageRows usage={usage} rates={liveRates} context={context} />
+      ) : null}
+    </div>
+  );
+}
+
 export function ThinkingUsageRow({
   children,
   className,
-  diagnostics$,
+  diagnostics,
 }: {
   children: ReactNode;
   className: string;
-  diagnostics$: Computed<LiveRunDiagnostics | null>;
+  diagnostics: ChatPanelSignals["diagnostics"];
 }) {
-  const formatRate = useTokenRate();
-  const data = useGet(diagnostics$);
-  const rates = data?.liveRates;
-  const rate = rates?.tps.at(-1);
-  if (!data || !rates || rate === undefined) {
+  const { t } = useTranslation();
+  const runId = useGet(diagnostics.liveRunId$);
+  const onOpenChange = useSet(diagnostics.openChange$);
+  if (!runId) {
     return <div className={className}>{children}</div>;
   }
+  const title = t(($) => {
+    return $.agentContext.statsForNerds;
+  });
   return (
-    <Popover>
-      <PopoverTrigger openOnHover delay={0} className={className}>
+    <Popover key={runId} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="quiet"
+            highlightWhenOpen
+            className={cn(
+              "justify-start text-base font-normal whitespace-normal",
+              className,
+              // Extend the highlight to the stacked avatar's edge without moving the icon or text.
+              "-ml-1.5 w-[calc(100%+0.375rem)] pr-0 pl-1.5",
+            )}
+          />
+        }
+      >
         {children}
-        {rate > 0 ? (
-          <span className="ml-1 shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground/80 group-hover/thinking:text-foreground group-aria-expanded/thinking:text-foreground">
-            {formatRate(rate)}
-          </span>
-        ) : null}
       </PopoverTrigger>
       <PopoverContent
+        aria-label={title}
         align="start"
         side="bottom"
         sideOffset={8}
-        className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
+        className="max-h-[var(--available-height)] max-w-[var(--available-width)] has-[section]:w-80 overflow-y-auto p-3 text-sm tabular-nums"
       >
-        <UsageRows usage={data.usage} rates={rates} context={data.context} />
+        <h2 className="mb-2 text-sm font-semibold">{title}</h2>
+        <LiveUsage diagnostics={diagnostics} />
       </PopoverContent>
     </Popover>
   );

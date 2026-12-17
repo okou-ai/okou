@@ -40,6 +40,12 @@ pub async fn write_json(
 pub struct OpenPayload {
     pub target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_id: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// Chat thread the stream works for, shown in the Desktop activity log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,10 +84,16 @@ pub enum Control {
         node_id: String,
         kind: String,
         node_version: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        screen_features: Vec<String>,
         services: Vec<String>,
         limits: Limits,
         session_id: String,
         ticket_exp: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transport_path: Option<String>,
     },
     Error {
         code: String,

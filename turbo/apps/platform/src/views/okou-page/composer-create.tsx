@@ -174,27 +174,29 @@ const TASK_LINE = {
  * DOM order, and so focus order, is the same at every width.
  */
 export function ComposerTaskControls({
+  projectPicker,
   signals,
-  showImageModel,
   children,
 }: {
   readonly signals: ComposerSignals;
-  readonly showImageModel: boolean;
+  readonly projectPicker: boolean;
   readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
   const localProject = useGet(signals.localProject$);
+  const activeProject = useGet(signals.activeProject$);
   const task = homeTask ?? selectedTask;
   if (task === null) {
     return null;
   }
-  const rowHasChip =
-    Boolean(signals.project?.projectId) || Boolean(localProject?.path);
+  const rowHasChip = projectPicker
+    ? Boolean(signals.project || activeProject)
+    : Boolean(signals.project?.projectId) || Boolean(localProject?.path);
   const parameters =
     task === "presentation"
       ? 2
-      : (task === "image" && showImageModel) ||
+      : task === "image" ||
           task === "visualization" ||
           task === "search" ||
           task === "research"
@@ -217,8 +219,8 @@ export function ComposerTaskControls({
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
       )}
-      {task === "image" && showImageModel && (
-        <ComposerImageModelOptions upgrade={signals.imageModelPicker.upgrade} />
+      {task === "image" && (
+        <ComposerImageModelOptions upgrade={signals.imageModelUpgrade} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

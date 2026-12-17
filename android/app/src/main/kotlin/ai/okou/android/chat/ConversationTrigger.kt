@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,32 +65,34 @@ internal fun ConversationTriggerSource(
                 val (labelId, iconId) =
                     when (origin.kind) {
                         WorkflowTriggerKind.Scheduled ->
-                            R.string.workflow_history_scheduled to R.drawable.ic_event
+                            R.string.workflow_history_scheduled to UiR.drawable.okou_ic_event
                         WorkflowTriggerKind.Loop ->
                             R.string.conversation_trigger_loop to R.drawable.ic_update
                         WorkflowTriggerKind.Once ->
-                            R.string.conversation_trigger_once to R.drawable.ic_event
+                            R.string.conversation_trigger_once to UiR.drawable.okou_ic_event
                         WorkflowTriggerKind.Manual ->
-                            R.string.conversation_trigger_manual to R.drawable.ic_account_tree
+                            R.string.conversation_trigger_manual to
+                                UiR.drawable.okou_ic_account_tree
                         WorkflowTriggerKind.Debug ->
-                            R.string.conversation_trigger_debug to R.drawable.ic_account_tree
+                            R.string.conversation_trigger_debug to UiR.drawable.okou_ic_account_tree
                         WorkflowTriggerKind.Event ->
-                            R.string.conversation_trigger_event to R.drawable.ic_account_tree
+                            R.string.conversation_trigger_event to UiR.drawable.okou_ic_account_tree
                         WorkflowTriggerKind.Unknown ->
-                            R.string.conversation_trigger_workflow to R.drawable.ic_account_tree
+                            R.string.conversation_trigger_workflow to
+                                UiR.drawable.okou_ic_account_tree
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }
             is HistoryTriggerOrigin.Chat -> {
                 val title =
                     origin.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.chat_untitled)
+                        ?: stringResource(UiR.string.composer_new)
                 if (origin.source.eventId != null)
                     stringResource(R.string.conversation_fork_from, title) to
                         R.drawable.ic_fork_right
                 else
                     namedTrigger(stringResource(R.string.conversation_trigger_chat), title) to
-                        R.drawable.ic_chat_bubble
+                        UiR.drawable.okou_ic_chat_bubble
             }
             is HistoryTriggerOrigin.Integration -> {
                 val source = origin.source
@@ -104,7 +107,7 @@ internal fun ConversationTriggerSource(
                         if (name == null)
                             stringResource(R.string.conversation_trigger_external_unknown)
                         else stringResource(R.string.conversation_trigger_external, name)
-                    label to R.drawable.ic_chat_bubble
+                    label to UiR.drawable.okou_ic_chat_bubble
                 }
             }
         }
@@ -183,7 +186,7 @@ private fun TriggerSourceLabel(
         )
         if (trailingChevron)
             Icon(
-                painterResource(R.drawable.ic_chevron_right),
+                painterResource(UiR.drawable.okou_ic_chevron_right),
                 null,
                 Modifier.size(16.dp),
                 tint = foreground,

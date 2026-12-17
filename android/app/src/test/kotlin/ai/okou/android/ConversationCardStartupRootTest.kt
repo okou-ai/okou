@@ -5,9 +5,11 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.chat.ConnectorConversationModel
+import ai.okou.android.chat.ConnectorAuthorizationCardStore
+import ai.okou.android.chat.ConnectorCardPhase
 import ai.okou.android.chat.browserSessionWire
 import ai.okou.android.chat.mailDraft
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.share.IncomingShare
 import androidx.compose.ui.test.assertHasClickAction
@@ -182,7 +184,7 @@ internal class ConversationCardStartupRootTest {
             compose.waitUntilExactlyOneExists(inputField, 5_000)
             compose.onNode(inputField).performTextReplacement("Example workspace")
             val submit =
-                hasText(app.getString(R.string.connector_connect)) and
+                hasText(app.getString(ConnectorsR.string.connector_connect)) and
                     hasClickAction() and
                     hasAnyAncestor(hasTestTag("connector-sheet"))
             compose.onNode(submit).performClick()
@@ -196,15 +198,13 @@ internal class ConversationCardStartupRootTest {
             compose.waitUntilExactlyOneExists(hasText("Shared to a new chat"), 5_000)
             input.assertTextContains("Shared to a new chat")
             compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
-            val connector = checkNotNull(compose.runOnIdle { connectorConversation() })
-            assertEquals(false, connector.state.value.authorizing?.presented)
+            val connector = checkNotNull(compose.runOnIdle { connectorAuthorizations() })
+            assertEquals(false, connector.authorizing.value?.presented)
             accountRead.countDown()
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
-                    val snapshot = connector.state.value
-                    snapshot.authorizing == null &&
-                        snapshot.entries.values.single().phase ==
-                            ConnectorConversationModel.Phase.Applied
+                    connector.authorizing.value == null &&
+                        connector.entries.value.values.single().phase == ConnectorCardPhase.Applied
                 }
             }
             assertEquals(1, app.connectorApi.manualRequests.get())
@@ -265,10 +265,13 @@ internal class ConversationCardStartupRootTest {
         compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
     }
 
-    private fun connectorConversation(): ConnectorConversationModel? {
+    private fun connectorAuthorizations(): ConnectorAuthorizationCardStore? {
         val state = ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value
-        return state.ready?.connectorConversation
-            ?: (state.opening as? OpeningWorkspace.Authorized)?.connectorConversation
+        return state.ready?.actionCards?.connectors?.authorization
+            ?: (state.opening as? OpeningWorkspace.Authorized)
+                ?.actionCards
+                ?.connectors
+                ?.authorization
     }
 
     private fun openCachedChat() {
@@ -293,7 +296,8 @@ internal class ConversationCardStartupRootTest {
     }
 
     private fun openConnectorAuthorization() {
-        val connect = hasText(app.getString(R.string.connector_connect)) and hasClickAction()
+        val connect =
+            hasText(app.getString(ConnectorsR.string.connector_connect)) and hasClickAction()
         compose.waitUntilExactlyOneExists(connect, 5_000)
         compose.onNode(connect).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("connector-sheet"), 5_000)

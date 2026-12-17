@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.12.320](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.319...guest-control-tests-v0.12.320) (2026-12-17)
+
+## [0.12.319](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.318...guest-control-tests-v0.12.319) (2026-12-17)
+
+## [0.12.318](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.317...guest-control-tests-v0.12.318) (2026-12-16)
+
+## [0.12.317](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.316...guest-control-tests-v0.12.317) (2026-12-16)
+
+## [0.12.316](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.315...guest-control-tests-v0.12.316) (2026-12-16)
+
+## [0.12.315](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.314...guest-control-tests-v0.12.315) (2026-12-16)
+
+## [0.12.314](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.313...guest-control-tests-v0.12.314) (2026-12-16)
+
+## [0.12.313](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.312...guest-control-tests-v0.12.313) (2026-12-15)
+
+## [0.12.312](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.311...guest-control-tests-v0.12.312) (2026-12-15)
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+
+## [0.12.311](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.310...guest-control-tests-v0.12.311) (2026-12-15)
+
+## [0.12.310](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.309...guest-control-tests-v0.12.310) (2026-12-15)
+
+## [0.12.309](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.308...guest-control-tests-v0.12.309) (2026-12-15)
+
+## [0.12.308](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.307...guest-control-tests-v0.12.308) (2026-12-15)
+
+## [0.12.307](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.306...guest-control-tests-v0.12.307) (2026-12-14)
+
+## [0.12.306](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.305...guest-control-tests-v0.12.306) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.12.305](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.304...guest-control-tests-v0.12.305) (2026-12-13)
 
 ## [0.12.304](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.303...guest-control-tests-v0.12.304) (2026-12-13)

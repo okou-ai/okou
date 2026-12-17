@@ -516,22 +516,6 @@ function configFromCatalogView(
   };
 }
 
-function customDiagnosticRoutes(
-  permissions: Extract<
-    ConnectorRuntimeDiagnosticResult,
-    {
-      readonly target: { readonly kind: "custom" };
-      readonly state: "available";
-    }
-  >["apis"][number]["permissions"],
-): FirewallRoutingRouteMetadata[] {
-  return permissions.flatMap((permission) => {
-    return permission.rules.map((rule) => {
-      return { permissionName: permission.name, rule };
-    });
-  });
-}
-
 function configFromCustomRuntime(
   runtime: Extract<
     ConnectorRuntimeDiagnosticResult,
@@ -547,11 +531,14 @@ function configFromCustomRuntime(
     credentialResolution: runtime.credentialResolution,
     candidates: runtime.apis.map((api) => {
       return {
-        sourceBase: api.base,
         decisionBase: api.base,
         displayBase: baseKey(api.base),
         usesAwsSigv4: api.usesAwsSigv4,
-        routes: customDiagnosticRoutes(api.permissions),
+        routes: api.permissions.flatMap((permission) => {
+          return permission.rules.map((rule) => {
+            return { permissionName: permission.name, rule };
+          });
+        }),
         environmentNames: null,
       };
     }),

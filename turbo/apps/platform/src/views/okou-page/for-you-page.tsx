@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import {
   useGet,
-  useLoadableState,
   useLastResolved,
+  useLastLoadable,
   useLoadable,
   useSet,
 } from "ccstate-react";
@@ -22,12 +22,14 @@ import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { useTranslation } from "react-i18next";
 import {
   type AgentSuggestionEntry,
-  forYouListRequest$,
+  suggestionSession$,
   reloadSuggestionSession$,
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
   type ForYouDeck,
-  forYouDeck$,
+  initialForYouDeck$,
+  forYouPreview$,
+  forYouList$,
   markForYouCardHandledOnRef$,
   settleForYouCardOnRef$,
 } from "../../signals/okou-page/for-you.ts";
@@ -83,6 +85,15 @@ function SuggestionSendStatus({
   ) : null;
 }
 
+function isCreditReminder(
+  card: ForYouDeck["cards"][number] | ForYouDeck["settled"][number] | undefined,
+) {
+  return (
+    card?.kind === "event" &&
+    card.entry.item.content.eventType === "purchased-credit-expiry"
+  );
+}
+
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const settleCard = useSet(settleForYouCardOnRef$);
   const markHandled = useSet(markForYouCardHandledOnRef$);
@@ -90,9 +101,11 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const count = deck.remainingIds?.length;
   const complete = count === 0 && cards.length === 0;
   const foreground = cards[0];
+  // Keep the last reminder content-sized through its exit animation.
+  const compact = isCreditReminder(foreground ?? settled.at(-1));
   const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
-    <div className={STACK_FRAME}>
+    <div className={cn(STACK_FRAME, compact && "before:hidden")}>
       {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
         return (
           <Card
@@ -110,6 +123,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
         return (
           <Card
             key={entry.item.id}
+            data-item-id={entry.item.id}
             data-slot="suggestion-stack-card"
             ref={active ? settleCard : outcome ? markHandled : undefined}
             inert={!active}
@@ -120,6 +134,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
               outcome
                 ? cn(
                     "pointer-events-none inset-0 z-5 motion-safe:animate-card-fly-out motion-reduce:invisible",
+                    isCreditReminder(card) && "bottom-auto",
                     // The last card keeps its layout footprint while it
                     // flies away, so completion does not move its origin.
                     complete && entry === settled.at(-1)?.entry
@@ -418,10 +433,31 @@ function ForYouHeader({
   );
 }
 
+function useForYouDeck() {
+  const session = useGet(suggestionSession$);
+  const page = useGet(session.page$);
+  const preview = useLastResolved(forYouPreview$);
+  const list = useLastLoadable(forYouList$);
+  // A complete list owns the deck until its replacement resolves. A
+  // delivery can still preview the first card when starting from empty.
+  const initial = useGet(initialForYouDeck$);
+  const complete =
+    list.state === "hasData" && list.data.session === session
+      ? list.data.deck$
+      : undefined;
+  const first = preview?.session === session ? preview.deck$ : initial;
+  const deck = useGet(complete ?? first);
+  const retry = useLoadable(page.request$);
+  const refreshed = useGet(page.refreshed$);
+  const failed =
+    retry.state === "hasError" ||
+    (retry.state === "hasData" && list.state === "hasError" && !refreshed);
+  return { deck, failed };
+}
+
 export function ForYouPage() {
   const { t } = useTranslation();
-  const deck = useGet(forYouDeck$);
-  const listState = useLoadableState(forYouListRequest$);
+  const { deck, failed } = useForYouDeck();
   const remaining = deck.remainingIds;
   const handled = deck.settled.length;
   const total =
@@ -444,14 +480,11 @@ export function ForYouPage() {
         {hasStack ? (
           <>
             {remaining?.length === 0 && deck.cards.length === 0 && (
-              <SuggestionsComplete
-                celebrate={deck.settled.length > 0}
-                className="absolute inset-x-4 top-58 mx-auto max-w-160 pt-8 sm:top-56 sm:pt-12"
-              />
+              <SuggestionsComplete celebrate={deck.settled.length > 0} />
             )}
             <ForYouStack deck={deck} />
           </>
-        ) : listState !== "hasError" ? (
+        ) : !failed ? (
           <div
             role="status"
             aria-label={t(($) => {
@@ -462,7 +495,7 @@ export function ForYouPage() {
             <Skeleton className="col-start-1 row-start-1 size-full rounded-surface" />
           </div>
         ) : null}
-        {listState === "hasError" && (
+        {failed && (
           <div
             role="alert"
             className="m-auto flex flex-col items-center gap-4 rounded-surface bg-card p-6"
@@ -485,7 +518,7 @@ export function ForYouPage() {
           </div>
         )}
         <div className="relative mx-auto w-full max-w-160 shrink-0 space-y-3">
-          <SuggestionSaveErrors />
+          <SuggestionSaveErrors entries={deck.suggestions} />
           {deck.settled.map((card) => {
             return card.kind === "suggestion" &&
               card.outcome?.type === "sent" ? (

@@ -9,17 +9,11 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
-import {
-  orgCreditExpirationOutcome,
-  orgCreditExpirationOutcomeRow,
-  orgCreditExpirationSql,
-  pendingOrgCreditExpirationQuery,
-  requireCompleteOrgCreditExpiration,
-} from "./org-credit-expiration";
+import { grantAfterOverdraft } from "./org-credit-expiration";
+import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 
 interface OrgCreditGrant {
   readonly orgId: string;
@@ -49,12 +43,11 @@ export const grantPurchasedOrgCredits$ = command(
   ): Promise<void> => {
     // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: expiration clear/clamp, accepted invoice receipt and wallet increment must commit together or fully roll back; single-statement alternative: an initial CTE snapshot cannot preserve the fresh expired-remainder rejection before commit.
     await set(writeDb$).transaction(async (tx) => {
-      const [inserted] = await tx
+      const inserted = await tx
         .insert(orgMetadataCanonicalWrites)
         .values({ orgId: grant.orgId })
-        .onConflictDoNothing()
-        .returning({ orgId: orgMetadata.orgId });
-      if (inserted) {
+        .onConflictDoNothing();
+      if (inserted.rowCount) {
         await tx
           .insert(orgPlanEntitlements)
           .values(
@@ -71,13 +64,19 @@ export const grantPurchasedOrgCredits$ = command(
       }
       const at = nowDate();
       const [wallet] = await tx
-        .select({ customerId: orgMetadata.stripeCustomerId })
+        .select({
+          credits: orgMetadata.credits,
+          customerId: orgMetadata.stripeCustomerId,
+        })
         .from(orgMetadata)
         .where(eq(orgMetadata.orgId, grant.orgId))
         .for("update");
+      if (!wallet) {
+        throw new Error("Missing organization credit wallet");
+      }
       if (
         grant.expectedCustomerId &&
-        wallet?.customerId !== grant.expectedCustomerId
+        wallet.customerId !== grant.expectedCustomerId
       ) {
         return;
       }
@@ -97,51 +96,37 @@ export const grantPurchasedOrgCredits$ = command(
           ),
         )
         .limit(1);
-      if (existing) {
+      const recordTaskPaymentReceipt = async () => {
         if (grant.taskPayment) {
           await tx
             .insert(getStartedTaskPayments)
             .values(grant.taskPayment.receipt)
             .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
         }
+      };
+      if (existing) {
+        await recordTaskPaymentReceipt();
         return;
       }
-      const outcome = orgCreditExpirationOutcome(
-        parseRawRows(
-          orgCreditExpirationOutcomeRow,
-          await tx.execute(orgCreditExpirationSql(grant.orgId, at)),
-        ),
-      );
-      // A fresh statement snapshot: a concurrent clear or extension that
-      // leaves no expired remainder is benign.
-      const [remaining] =
-        outcome.cleared === outcome.expected
-          ? []
-          : await tx
-              .select()
-              .from(pendingOrgCreditExpirationQuery(grant.orgId, at));
-      requireCompleteOrgCreditExpiration(grant.orgId, outcome, remaining);
-      const [receipt] = await tx
+      const expiration = await expireOrgCreditsInTx(tx, grant.orgId, at);
+      // Clearing expired lots clamps the locked wallet to a nonnegative balance.
+      const priorDebt =
+        expiration.cleared > 0 ? 0 : Math.min(wallet.credits, 0);
+      const receipt = await tx
         .insert(creditExpiresRecord)
         .values({
           orgId: grant.orgId,
           source: grant.source,
           stripeInvoiceId: grant.stripeInvoiceId,
           amount: grant.amount,
-          remaining: grant.amount,
+          ...grantAfterOverdraft(grant.amount, priorDebt),
           expiresAt: grant.expiresAt,
         })
-        .onConflictDoNothing()
-        .returning({ id: creditExpiresRecord.id });
-      if (!receipt) {
+        .onConflictDoNothing();
+      if (!receipt.rowCount) {
         return;
       }
-      if (grant.taskPayment) {
-        await tx
-          .insert(getStartedTaskPayments)
-          .values(grant.taskPayment.receipt)
-          .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
-      }
+      await recordTaskPaymentReceipt();
       await tx
         .update(orgMetadata)
         .set({

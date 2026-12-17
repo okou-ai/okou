@@ -31,30 +31,6 @@ fn dns_prewarm_target_maps_each_framework() {
     assert_eq!(dns_prewarm_target(env::Framework::Pi), None);
 }
 
-#[test]
-fn finalization_history_limit_errors_have_a_stable_failure_reason() {
-    assert_eq!(
-        finalization_failure_reason(&AgentError::SessionHistoryTooLarge { max_bytes: 1 }),
-        Some(FailureReason::SessionHistoryLimit)
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::SessionHistoryEncodedTooLarge { max_bytes: 1 }),
-        Some(FailureReason::SessionHistoryLimit)
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::Finalization(
-            "Session history exceeds maximum size of 134217728 bytes".to_string(),
-        )),
-        None
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::Finalization(
-            "artifact upload failed".to_string()
-        )),
-        None
-    );
-}
-
 static COMPLETE_EXECUTION_MOCK_SERVER: LazyLock<MockServer> = LazyLock::new(MockServer::start);
 static MAIN_TEST_RUNTIME_ROOT: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
     let timestamp_nanos = std::time::SystemTime::now()
@@ -140,20 +116,15 @@ fn test_guest_paths() -> paths::GuestPaths {
     paths::GuestPaths::from_runtime_dir(test_runtime_dir())
 }
 
-fn run_scoped_cleanup_paths(paths: &paths::GuestPaths, include_session: bool) -> Vec<String> {
-    let mut cleanup_paths = Vec::new();
-    if include_session {
-        cleanup_paths.push(paths.session_id_file().to_string());
-    }
-    cleanup_paths.extend([
+fn run_scoped_cleanup_paths(paths: &paths::GuestPaths) -> Vec<String> {
+    vec![
         paths.finalization_error_file().to_string(),
         paths.failure_diagnostic_file().to_string(),
         paths.sandbox_ops_file().to_string(),
         paths.telemetry_system_log_pos_file().to_string(),
         paths.telemetry_metrics_pos_file().to_string(),
         paths.telemetry_sandbox_ops_pos_file().to_string(),
-    ]);
-    cleanup_paths
+    ]
 }
 
 struct TestRuntimeRootGuard;
@@ -278,6 +249,124 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
 fn success_finalization_follows_semantic_run_success() {
     assert!(should_finalize_success(0));
     assert!(!should_finalize_success(1));
+}
+
+#[test]
+fn defer_completion_for_host_classification_matches_eligible_failures_only() {
+    let _test_state_guard = lock_test_state();
+    let _runtime_root_guard = TestRuntimeRootGuard::new();
+    let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
+    let config = test_guest_config(server, Some("continue"));
+
+    let antigravity_unsupported = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_reason(FailureReason::UnsupportedModel);
+    assert!(should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        Some("Antigravity reported that the selected model is unavailable"),
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        0,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        true,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(
+            &antigravity_unsupported
+                .clone()
+                .with_cli_termination(CliTerminationDiagnostic::new(
+                    CliTerminationReason::ExecutionTimeout,
+                )),
+        ),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(
+            &FailureDiagnostic::new(
+                FailureClass::CliNonzero,
+                AgentFramework::Antigravity,
+                PromptMetadata::from_prompt("continue"),
+            )
+            .with_failure_reason(FailureReason::UsageLimit),
+        ),
+        None,
+    ));
+
+    let codex = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Codex,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1);
+    assert!(should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&codex),
+        Some("workspace routing discovery failed"),
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&codex),
+        Some("other error"),
+    ));
+
+    let claude = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::ClaudeCode,
+        PromptMetadata::from_prompt("continue"),
+    );
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&claude),
+        Some("workspace routing discovery failed"),
+    ));
+
+    let mut no_token_config = config.clone();
+    no_token_config.api_token.clear();
+    assert!(!should_defer_completion_for_host_classification(
+        &no_token_config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+
+    let mut no_url_config = config;
+    no_url_config.api_url.clear();
+    assert!(!should_defer_completion_for_host_classification(
+        &no_url_config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
 }
 
 #[test]
@@ -741,7 +830,7 @@ async fn complete_after_workload_resource_limit(
     session_metadata: Option<&session_metadata::CapturedSessionMetadata>,
 ) -> (i32, Option<String>, Option<FailureDiagnostic>) {
     let guest_paths = test_guest_paths();
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, false);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -842,10 +931,7 @@ fn complete_execution_attributes_proven_codex_child_oom_without_changing_wrapper
                     pids_max_events: 0,
                 };
                 let original = "execution: codex app-server child exited while waiting for initialize: signal: 9 (SIGKILL)";
-                let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-                    "11111111-1111-4111-8111-111111111111",
-                    None,
-                );
+                let session_metadata = session_metadata::CapturedSessionMetadata::for_test("11111111-1111-4111-8111-111111111111");
                 for (evidence, expected, reason) in [
                     (Some(&runtime_oom), GUEST_MEMORY_OOM_KILLED_ERROR, Some(FailureReason::GuestMemoryOomKilled)),
                     (Some(&tool_oom), original, None),
@@ -924,10 +1010,8 @@ async fn first_completion_classifies_proven_cli_oom_inner() {
         memory_oom_group_kill_events: 0,
         pids_max_events: 0,
     };
-    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-        "11111111-1111-4111-8111-111111111111",
-        None,
-    );
+    let session_metadata =
+        session_metadata::CapturedSessionMetadata::for_test("11111111-1111-4111-8111-111111111111");
     for (diagnostic, evidence, reason) in [
         (
             natural.clone(),
@@ -1016,7 +1100,7 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1028,7 +1112,17 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
             .json_body(json!({}));
     });
 
-    let config = test_guest_config(server, Some("/finalization-failure"));
+    let mut config = test_guest_config(server, Some("/finalization-failure"));
+    config.artifacts.push(env::ArtifactEnv {
+        name: "workspace".into(),
+        mount_path: test_runtime_dir()
+            .join("missing-mount")
+            .to_string_lossy()
+            .into_owned(),
+        storage_id: "workspace-storage".into(),
+        version_id: "parent".into(),
+        missing_root_policy: None,
+    });
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
@@ -1072,7 +1166,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1080,9 +1174,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(
-                r#"{"exitCode":0,"completion":{"cliAgentSessionId":"combined-failure-session"}}"#,
-            );
+            .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
         then.status(500);
     });
     let _telemetry_mock = server.mock(|when, then| {
@@ -1097,7 +1189,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
-        session_metadata::CapturedSessionMetadata::for_test("combined-failure-session", None);
+        session_metadata::CapturedSessionMetadata::for_test("combined-failure-session");
     let (exit_code, _) = complete_execution(
         0,
         0,
@@ -1139,21 +1231,19 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, false);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
 
     let complete_mock = server.mock(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/complete")
-                .json_body_includes(
-                    r#"{"exitCode":0,"completion":{"cliAgentSessionHistoryDisposition":"native_only"}}"#,
-                );
-            then.status(200)
-                .header("Content-Type", "application/json")
-                .json_body(json!({"success": true, "status": "completed"}));
-        });
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .json_body(json!({"success": true, "status": "completed"}));
+    });
     let _telemetry_mock = server.mock(|when, then| {
         when.method(POST).path("/api/webhooks/run/telemetry");
         then.status(200)
@@ -1165,9 +1255,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
-    let session_metadata =
-        session_metadata::CapturedSessionMetadata::for_test("zero-turn-session", None);
-    let (exit_code, memory_published) = complete_execution(
+    let (exit_code, hints) = complete_execution(
         0,
         0,
         Duration::ZERO,
@@ -1176,7 +1264,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
             failure_message: None,
             disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: None,
-            session_metadata: Some(&session_metadata),
+            session_metadata: None,
         },
         &telemetry,
         &runtime,
@@ -1185,7 +1273,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, 0);
-    assert!(!memory_published);
+    assert!(!hints.memory_published);
     assert_eq!(complete_mock.calls_async().await, 1);
 
     for path in cleanup_paths {
@@ -1205,7 +1293,7 @@ async fn complete_execution_after_cli_failure_inner(
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1220,16 +1308,7 @@ async fn complete_execution_after_cli_failure_inner(
     let history = r#"{"type":"system"}"#.to_string() + "\n" + r#"{"type":"assistant"}"# + "\n";
     std::fs::create_dir_all(history_path.parent().unwrap()).unwrap();
     std::fs::write(&history_path, &history).unwrap();
-    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-        session_id,
-        Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::ClaudeCode {
-                config_dir: config_dir.to_string_lossy().into_owned(),
-                working_dir: paths::CANONICAL_WORKING_DIR.to_string(),
-                session_id: session_id.to_string(),
-            },
-        ),
-    );
+    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(session_id);
 
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
@@ -1238,9 +1317,7 @@ async fn complete_execution_after_cli_failure_inner(
                 serde_json::json!({
                     "exitCode": failure_exit_code,
                     "failureReason": failure_reason.as_str(),
-                    "completion": {
-                        "cliAgentSessionId": "recovery-session-from-main"
-                    }
+                    "completion":{}
                 })
                 .to_string(),
             );

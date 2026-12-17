@@ -8,7 +8,10 @@ import {
   PRESENTATION_STATIC_HTML_INSTRUCTION,
   presentationDeliveryInstructions,
 } from "./presentation-generation-instructions";
-import type { PresentationOutputFormat } from "./presentation-output-format";
+import {
+  PRESENTATION_OUTPUT_FORMATS,
+  type PresentationOutputFormat,
+} from "./presentation-output-format";
 import {
   PRESENTATION_REVERSE_TEMPLATE_ARCHIVE_SHA256,
   PRESENTATION_REVERSE_TEMPLATE_RESOURCE_ID,
@@ -90,6 +93,44 @@ function privateR2ArchiveSource(
 // Pinned archive digests for image style packages. Keep these aligned with
 // the private R2 version ids served by the API download route.
 const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
+  "swiss-modernism-poster":
+    "6f880f5522ae19ff147b42d9964e6e4e193d46f9308d0aaba4a1229ce93c6cc2",
+  "bauhaus-poster":
+    "78237a91e5d9b787977ffd014e42659aff3930e19b3e8543f5678d61b7b3d580",
+  "brutalist-design-poster":
+    "a7e7dc40afae9d3e38791c2f183ae059cdf63b5df7fb75f405573bd3aebde5c2",
+  "risograph-poster":
+    "209415a8bc8b2c818ec250d6c8ff6f041d88fbfbbfede7896a7967fbf4b7b45c",
+  "art-deco-poster":
+    "9a7b44c329b80ce659aaaeeb6e51c3c7f25eda1e614fedf2d6c87155f8cae658",
+  "mid-century-modern-poster":
+    "b977a7238e6c91a0ac8606ad1163e244bdfe7af4533f5ed2bfc6ed86ddca7e0a",
+  "punk-collage-poster":
+    "7c3e75ec7c383115503db72508225208168a1c669be12570bf5458833b9afe27",
+  "pop-art-poster":
+    "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
+  "japanese-minimalism-poster":
+    "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
+  "ukiyo-e-poster":
+    "c38234d44d152538c68f82b2a94a626b3b6077a0d3dbf8d1af0869db8e56138f",
+  "surrealism-poster":
+    "6301e3ca6bc820f2024d7c8d7f611989cd9962b75a16b447e1445eb822640ae6",
+  "dark-gothic-poster":
+    "33592e61cefe15c46246f24de07d98b7ded87fc15085cfd5ea7c811d740e4bd3",
+  "kinetic-type-poster":
+    "04135fbbca7f5da3e415ae7c3c19ba2fa9b7f2a3dc00eb830a08fe4e26f74734",
+  "cyanotype-poster":
+    "7a527e4addbb30be8ec7318e1b169940fbe530ac4050775e25d11d58058fac94",
+  "exploded-view":
+    "3b9d3c070e911c46fbec54bed0ae7054d17e0b804c11868c98dc87a21e8a6dca",
+  "technical-blueprint":
+    "dc668c696a74f44641b4314161a900101f324901a62f2842502e2c9076d3dfc5",
+  "wireframe-3d":
+    "50c73c072f3dc372d6222cc0c5aa7343c79781e2f670568c261c9d905282838b",
+  "cutaway-view":
+    "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
+  "flow-visualization":
+    "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3000,6 +3041,158 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     desc: 'Boutique-poster illustration style — a single-color hand-drawn ink line drawing of a small storefront (café, boulangerie, florist, bookshop, ramen, wine bar, barber, record store, etc.) seen from street level on warm cream paper #f4ecd8. Locked frame: portrait 1024x1536, monochromatic ink with occasional double-stroke shadow under awnings and signs, a hand-lettered shop sign baked into the building, foliage and at least one small street prop (bike, A-frame chalkboard, planters, lanterns, café tables, dog/cat at the door), and a faint horizontal sidewalk line across the bottom. No solid color fills, no shading, no gradients. Seven dials per brief — ink color, shop name + subtitle, archetype, perspective (flat facade vs 3/4 corner), foreground props, foliage density, and complexity (L1 single facade / L2 small scene / L3 full vignette). Trigger when user says /ink-storefront, asks for a "shopfront illustration", "storefront poster", "boutique fineliner illustration", "café line drawing", or briefs with a shop name + ink color + archetype in this house style.',
     source: imageStyleSource("ink-storefront"),
   },
+  {
+    id: "image-style:swiss-modernism-poster",
+    kind: "image-style",
+    name: "Swiss Modernism",
+    description:
+      "Asymmetric Swiss posters with a sharp photographic cutout, a vermilion grid and precise sans-serif type.",
+    source: imageStyleSource("swiss-modernism-poster"),
+  },
+  {
+    id: "image-style:bauhaus-poster",
+    kind: "image-style",
+    name: "Bauhaus",
+    description:
+      "Geometric posters built from interlocking primary shapes, an off-center axis and a compact sans-serif title.",
+    source: imageStyleSource("bauhaus-poster"),
+  },
+  {
+    id: "image-style:brutalist-design-poster",
+    kind: "image-style",
+    name: "Brutalism",
+    description:
+      "High-contrast posters with oversized condensed type, rough textures and cropped action photography.",
+    source: imageStyleSource("brutalist-design-poster"),
+  },
+  {
+    id: "image-style:risograph-poster",
+    kind: "image-style",
+    name: "Risograph",
+    description:
+      "Layered spot inks, visible halftones and imperfect registration give these posters a tactile print texture.",
+    source: imageStyleSource("risograph-poster"),
+  },
+  {
+    id: "image-style:art-deco-poster",
+    kind: "image-style",
+    name: "Art Deco",
+    description:
+      "Symmetrical posters with stepped silhouettes, radiating lines and elegant display lettering.",
+    source: imageStyleSource("art-deco-poster"),
+  },
+  {
+    id: "image-style:mid-century-modern-poster",
+    kind: "image-style",
+    name: "Mid-Century Modern",
+    description:
+      "Playful mid-century posters with organic shapes, warm colors and simplified subjects.",
+    source: imageStyleSource("mid-century-modern-poster"),
+  },
+  {
+    id: "image-style:punk-collage-poster",
+    kind: "image-style",
+    name: "Punk Collage",
+    description:
+      "Torn lettering and high-contrast photocopied cutouts on fluorescent paper for gigs, skate events and streetwear posters.",
+    source: imageStyleSource("punk-collage-poster"),
+  },
+  {
+    id: "image-style:pop-art-poster",
+    kind: "image-style",
+    name: "Pop Art",
+    description:
+      "Bold comic lettering, Ben-Day dots and dramatic foreshortening for product launches and event posters.",
+    source: imageStyleSource("pop-art-poster"),
+  },
+  {
+    id: "image-style:japanese-minimalism-poster",
+    kind: "image-style",
+    name: "Japanese Minimalism",
+    description:
+      "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
+    source: imageStyleSource("japanese-minimalism-poster"),
+  },
+  {
+    id: "image-style:ukiyo-e-poster",
+    kind: "image-style",
+    name: "Ukiyo-e",
+    description:
+      "Japanese woodblock posters with carved contours, interlocking color blocks and depth from overlapping forms.",
+    source: imageStyleSource("ukiyo-e-poster"),
+  },
+  {
+    id: "image-style:surrealism-poster",
+    kind: "image-style",
+    name: "Surrealism",
+    description:
+      "Concept posters that place a visual paradox in a believable setting through precise light, scale and reflections.",
+    source: imageStyleSource("surrealism-poster"),
+  },
+  {
+    id: "image-style:dark-gothic-poster",
+    kind: "image-style",
+    name: "Dark Gothic",
+    description:
+      "Gothic posters with dramatic silhouettes, fine engraved highlights and expressive lettering.",
+    source: imageStyleSource("dark-gothic-poster"),
+  },
+  {
+    id: "image-style:kinetic-type-poster",
+    kind: "image-style",
+    name: "Kinetic Type",
+    description:
+      "Type-led posters where scale, spacing, rhythm or changing letterforms convey movement.",
+    source: imageStyleSource("kinetic-type-poster"),
+  },
+  {
+    id: "image-style:cyanotype-poster",
+    kind: "image-style",
+    name: "Cyanotype",
+    description:
+      "Photogram posters with translucent imprints, crisp contact edges and areas of exposed paper in blue or toned palettes.",
+    source: imageStyleSource("cyanotype-poster"),
+  },
+  {
+    id: "image-style:exploded-view",
+    kind: "image-style",
+    name: "Exploded View",
+    description:
+      "Oblique product views with precisely aligned components, clear gaps between layers and fine material detail.",
+    source: imageStyleSource("exploded-view"),
+  },
+  {
+    id: "image-style:technical-blueprint",
+    kind: "image-style",
+    name: "Technical Blueprint",
+    description:
+      "Cyan and white engineering linework on deep blue, with crisp contours and selective highlights on a single assembly.",
+    source: imageStyleSource("technical-blueprint"),
+  },
+  {
+    id: "image-style:wireframe-3d",
+    kind: "image-style",
+    name: "Wireframe 3D",
+    description:
+      "Luminous mesh lines that follow three-dimensional surfaces, with fading rear edges and a warm accent along a key feature.",
+    source: imageStyleSource("wireframe-3d"),
+  },
+  {
+    id: "image-style:cutaway-view",
+    kind: "image-style",
+    name: "Cutaway View",
+    description:
+      "Illustrated sections that reveal connected rooms or mechanisms while preserving the outer silhouette.",
+    source: imageStyleSource("cutaway-view"),
+  },
+  {
+    id: "image-style:flow-visualization",
+    kind: "image-style",
+    name: "Flow Visualization",
+    description:
+      "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
+    source: imageStyleSource("flow-visualization"),
+  },
 ];
 
 // ── Presentation reverse-template guide ─────────────────────────────────────
@@ -3038,28 +3231,47 @@ export function findPresentationReverseTemplateResource(
 // into the legacy multi-resource candidate slice (selectResourceCandidates) or
 // listTemplates.
 
-export interface PresentationRunbookPackage {
+interface PresentationStyle {
+  /** Published authoring packages. Omit for styles with both formats. */
+  readonly supportedFormats?: readonly PresentationOutputFormat[];
+  /** Several independently selectable scenes can share one HTML archive. */
+  readonly htmlResourceId?: string;
+  /** Fixed native palettes can have a different token from their HTML counterpart. */
+  readonly nativeColorSystem?: string;
   /** Picker template id (the legacy `template:html-ppt-*` id the user selects). */
   readonly templateId: string;
-  /** Pull id for the runbook archive; distinct from `templateId`. */
-  readonly resourceId: string;
-  readonly outputFormat: PresentationOutputFormat;
   /** Top-level directory inside the archive; also the runbook command prefix. */
   readonly slug: string;
   /** Default color-system token applied when the user selects no color system. */
   readonly defaultColorSystem: string;
+  /** When true, the template uses its own fixed palette and ignores legacy theme overrides. */
+  readonly fixedColorSystem?: boolean;
   /** Display name (relocated onto the package so runbook resolution no longer
    * needs the legacy `template:html-ppt-*` registry entry). */
   readonly name: string;
   /** Template description (relocated from the legacy template entry). */
   readonly description: string;
+}
+
+export interface PresentationRunbookPackage extends PresentationStyle {
+  /** Pull id for the runbook archive; distinct from `templateId`. */
+  readonly resourceId: string;
   readonly source: ResourceSourceRef;
+  readonly authoringFormat: PresentationOutputFormat;
+  readonly outputFormat: PresentationOutputFormat;
 }
 
 // Immutable archive digests used to locate each canonical storage and serve
 // older digest-pinned CLIs. Current CLIs download the storage HEAD, so these
 // intentionally do not track later presentation template publishes.
 const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
+  ambient: "d435cdbd67ce7389d66c12d31a454e4163ee497a8ad3ac821bb433382cd375de",
+  "bold-signal":
+    "76d1a744c7f790bb2c21430d2ab337bd1b25881bf00d5685f8d613b4a5e448f3",
+  "editorial-luxury":
+    "1f4723a6770950246eeed6b8e40fd41856c2c3b43be0b3651ffd0b145819e1f6",
+  "precision-minimal":
+    "aed0db65a0dd7991e41e12219aef597cf20b5e307fd75a8da7160621c4edeb2e",
   bloom: "732a602bf37d8f10d8be14c63fd7ae12de0591dae41f9661fd29aa8591bc6465",
   "blueprint-academy":
     "3f3cc69eb216990518ee46164ea0a69a370ce5714d566c0e995a98f8acd2a9d8",
@@ -3067,6 +3279,22 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
     "b4824cc2e220af95203b0041d959d3be53253878e760a2502b79e2d8503319cf",
   "business-data":
     "1f35bf0411a528948e94e8fdccb530aea3f2ee81681277bf720161937c2c47c2",
+  chalkboard:
+    "3b322e386913f2e0c281d403a81afcb814f21c7cbcb6c7539f59dc7864043eac",
+  "cmf-anodized-aluminium":
+    "b46a6d6f622c45266b7e3b4e805046e455a7803b280e6d07dfa2beadfe0503ad",
+  "cmf-brushed-steel":
+    "c325739ee4c2d11a37f47abe773290ad3f8e8853533a814763f4df764cc216c5",
+  "cmf-celadon-glaze":
+    "4f5442731622d0556f67fd170696c349bafd50968997a8f9629bd0dfb46aaeaa",
+  "cmf-cnc-chamfer":
+    "d123f78bd28f7b0c3aebb5660cd28b87c1b52e91e1dad4a5a6c146de4b2e7c9c",
+  "cmf-fluted-glass":
+    "d2978676e5de3cf467e16d0a0f4829dcc9b54a98a2eaf9985f4f98e504101849",
+  "cmf-liquid-metal":
+    "0b19f41ad6efa45b7389ac2f2d0195bfe19d75fe69bf7548236d5081748703dc",
+  "cmf-smoked-titanium":
+    "98cd0fb8e7baa8e19c2e2ade6ec5b46ef584d2c97887e49ad3e47b4c3a4edd97",
   crayon: "24547aae70248b373e13b32bfcba39a53bb4d0ddc8b5ded502e9e0f4d967629a",
   "creative-agency":
     "98d4308b77075181a9bc25c97eb5aab63d406f08fbbdc11240b5242c18695ba0",
@@ -3077,6 +3305,8 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
   "landing-consulting":
     "94781705145e5dff3595dd9e5c08fc0e8985c29737ecf664554a91d6ccc95482",
   lumina: "ee353d4ecefdbe8cda164bd6174baff75a549671c5d0f720b75eca31bf26c3bb",
+  mediterranean:
+    "588778280caca8b3ddb128950aeffc40054223a175debb16470c134c7adf6447",
   meridian: "37072fe02a4e4df34d064f39237f98895b5d6d7514857171aa6cb99cdf57209b",
   "mosaic-geometric":
     "8b6698813045d4cf52e26d5cd73ca6574529e58e1f2cc22a6db9de7b3b6a3a18",
@@ -3109,15 +3339,68 @@ function presentationRunbookArchiveSha256(slug: string): string {
   return sha256;
 }
 
+const AMBIENT_SCENES = [
+  {
+    slug: "ambient-tide",
+    title: "Ambient Tide",
+    token: "tide",
+    description:
+      "Silver particles ripple over deep navy. A continuous wave for ocean research, technology and opening keynotes.",
+  },
+  {
+    slug: "ambient-soundings",
+    title: "Ambient Soundings",
+    token: "depth",
+    description:
+      "Fine teal contour lines drift over a dark field. Serif headings suit geography, field reports and mapping.",
+  },
+  {
+    slug: "ambient-air",
+    title: "Ambient Air",
+    token: "mesh",
+    description:
+      "An ice-blue wave of dots moves across a white ground. Suits technical briefings, product metrics and research.",
+  },
+  {
+    slug: "ambient-voile",
+    title: "Ambient Voile",
+    token: "silk",
+    description:
+      "Fine threads of light cross on a plum ground. Suits fashion collections, textile design and performing arts.",
+  },
+  {
+    slug: "ambient-canopy",
+    title: "Ambient Canopy",
+    token: "leaf",
+    description:
+      "Layered leaf shadows drift across warm ivory. Serif type for design, nature and lifestyle stories.",
+  },
+  {
+    slug: "ambient-borealis",
+    title: "Ambient Borealis",
+    token: "aurora",
+    description:
+      "Green light curtains move across a midnight sky. Suits science talks, immersive events and cinematic launches.",
+  },
+  {
+    slug: "ambient-prism",
+    title: "Ambient Prism",
+    token: "prism",
+    description:
+      "Soft bands of spectral color cross a pale canvas. Suits photography, optical design and creative portfolios.",
+  },
+  {
+    slug: "ambient-groove",
+    title: "Ambient Groove",
+    token: "vinyl",
+    description:
+      "A rotating glint moves across a charcoal vinyl record. Suits music, audio products and cultural programmes.",
+  },
+];
+
 // Each entry maps a picker template id to its runbook package slug (the
 // presentation-final directory name) and the renderer's default color token.
-const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
-  readonly templateId: string;
-  readonly slug: string;
-  readonly defaultColorSystem: string;
-  readonly name: string;
-  readonly description: string;
-}[] = [
+const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
   {
     templateId: "template:html-ppt-playful-launch",
     slug: "playful-launch",
@@ -3206,6 +3489,137 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
     description:
       "Expressive, eclectic and art-directed. Suits creative studios, campaigns and events for visually adventurous audiences. Mixed brush-letter accents, sticker labels, asterisks, photographic cut-ins and thin framing rules.",
   },
+  {
+    templateId: "template:html-ppt-chalkboard",
+    slug: "chalkboard",
+    supportedFormats: ["html"],
+    defaultColorSystem: "chalkboard",
+    fixedColorSystem: true,
+    name: "Chalkboard Presentation",
+    description:
+      "Hand-drawn colored chalk on a deep forest blackboard with freeform compositions, custom chalk illustrations, and step-by-step click reveals for classes, science explainers, and interactive talks.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-fluted-glass",
+    slug: "cmf-fluted-glass",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-fluted-glass",
+    fixedColorSystem: true,
+    name: "Fluted Glass Presentation",
+    description:
+      "Luminous architectural ribbed glass with chromatic caustics on crisp daylight paper for optical engineering, architecture, and design monographs.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-cnc-chamfer",
+    slug: "cmf-cnc-chamfer",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-cnc-chamfer",
+    fixedColorSystem: true,
+    name: "CNC Chamfer Presentation",
+    description:
+      "Bead-blasted obsidian aluminum with diamond-cut chamfer highlights and bold industrial typography for audio hardware, acoustics, and flagship product launches.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-celadon-glaze",
+    slug: "cmf-celadon-glaze",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-celadon-glaze",
+    fixedColorSystem: true,
+    name: "Celadon Glaze Presentation",
+    description:
+      "Translucent celadon porcelain ribbons on calm jade-tinted paper with literary serif headings for hospitality, craft brands, and cultural storytelling.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-liquid-metal",
+    slug: "cmf-liquid-metal",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-liquid-metal",
+    fixedColorSystem: true,
+    name: "Liquid Metal Presentation",
+    description:
+      "Dark obsidian space with living chrome-mercury reflections and crisp editorial contrast for AI tools, creative software, and frontier technology decks.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-anodized-aluminium",
+    slug: "cmf-anodized-aluminium",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-anodized-aluminium",
+    fixedColorSystem: true,
+    name: "Anodized Aluminium Presentation",
+    description:
+      "Warm bead-blasted champagne aluminum with precision concentric machining for consumer hardware, industrial design reviews, and tactile instrument briefs.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-smoked-titanium",
+    slug: "cmf-smoked-titanium",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-smoked-titanium",
+    fixedColorSystem: true,
+    name: "Smoked Titanium Presentation",
+    description:
+      "Fine-brushed gunmetal titanium rings over deep slate with horological serif restraint for luxury engineering, precision instruments, and executive keynotes.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-brushed-steel",
+    slug: "cmf-brushed-steel",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-brushed-steel",
+    fixedColorSystem: true,
+    name: "Brushed Steel Presentation",
+    description:
+      "Directional stainless-steel ribbons on bright architectural aluminum for mobility, robotics, infrastructure, and high-clarity technical briefings.",
+  },
+  {
+    templateId: "template:html-ppt-mediterranean",
+    slug: "mediterranean",
+    defaultColorSystem: "riviera",
+    fixedColorSystem: true,
+    name: "Mediterranean Presentation",
+    description:
+      "Sunlit, editorial and architectural. Suits hospitality, travel, lifestyle and design brand decks seeking warm Mediterranean elegance. Warm Riviera cream grounds, vivid coral accents, high-contrast serif headlines, generous whitespace and full-bleed photography.",
+  },
+  {
+    templateId: "template:html-ppt-precision-minimal",
+    slug: "precision-minimal",
+    defaultColorSystem: "precision-minimal",
+    nativeColorSystem: "solis_ice",
+    fixedColorSystem: true,
+    name: "Precision Minimal Presentation",
+    description:
+      "Silver-white space, slate type and precise cobalt accents for industrial design, engineering reviews and executive reports.",
+  },
+  {
+    templateId: "template:html-ppt-bold-signal",
+    slug: "bold-signal",
+    defaultColorSystem: "bold-signal",
+    nativeColorSystem: "vermilion_obsidian",
+    fixedColorSystem: true,
+    name: "Bold Signal Presentation",
+    description:
+      "Carbon black, vivid orange and heavyweight condensed titles for product launches, growth reviews and fast-paced pitches.",
+  },
+  {
+    templateId: "template:html-ppt-editorial-luxury",
+    slug: "editorial-luxury",
+    defaultColorSystem: "editorial-luxury",
+    nativeColorSystem: "burgundy_ivory",
+    fixedColorSystem: true,
+    name: "Editorial Luxury Presentation",
+    description:
+      "Burgundy covers and warm parchment pages with fine serif type for luxury brands, hospitality and cultural storytelling.",
+  },
+  ...AMBIENT_SCENES.map((scene): PresentationStyle => {
+    return {
+      templateId: `template:html-ppt-${scene.slug}`,
+      slug: "ambient",
+      htmlResourceId: "template:html-ppt-ambient-runbook",
+      supportedFormats: ["html"],
+      defaultColorSystem: scene.token,
+      fixedColorSystem: true,
+      name: `${scene.title} Presentation`,
+      description: scene.description,
+    };
+  }),
   {
     templateId: "template:html-ppt-meridian",
     slug: "meridian",
@@ -3304,29 +3718,50 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
   },
 ];
 
+/** Select a real package before download. A failed native pull must never trigger conversion. */
+export function resolvePresentationRunbookPackage(
+  def: PresentationStyle,
+  outputFormat: PresentationOutputFormat,
+): PresentationRunbookPackage | undefined {
+  const formats = def.supportedFormats ?? PRESENTATION_OUTPUT_FORMATS;
+  const authoringFormat =
+    outputFormat === "pptx" && !formats.includes("pptx")
+      ? "html"
+      : outputFormat;
+  if (!formats.includes(authoringFormat)) {
+    return undefined;
+  }
+  const slug = authoringFormat === "pptx" ? `${def.slug}-native` : def.slug;
+  return {
+    ...def,
+    slug,
+    defaultColorSystem:
+      authoringFormat === "pptx"
+        ? (def.nativeColorSystem ?? def.defaultColorSystem)
+        : def.defaultColorSystem,
+    authoringFormat,
+    outputFormat,
+    resourceId:
+      authoringFormat === "html"
+        ? (def.htmlResourceId ?? `${def.templateId}-runbook`)
+        : `template:pptx-${def.slug}-runbook`,
+    // Native packages use their own current-archive HEAD.
+    source:
+      authoringFormat === "html"
+        ? privateR2ArchiveSource(
+            def.slug,
+            presentationRunbookArchiveSha256(def.slug),
+          )
+        : { path: slug },
+  };
+}
+
 function presentationRunbookPackages(
   outputFormat: PresentationOutputFormat,
 ): readonly PresentationRunbookPackage[] {
-  return PRESENTATION_RUNBOOK_PACKAGE_DEFS.map((def) => {
-    const slug = outputFormat === "pptx" ? `${def.slug}-native` : def.slug;
-    return {
-      ...def,
-      slug,
-      outputFormat,
-      resourceId:
-        outputFormat === "html"
-          ? `${def.templateId}-runbook`
-          : `template:pptx-${def.slug}-runbook`,
-      // Native packages use their own current-archive HEAD. They do not have
-      // historical digest anchors; an unpublished package remains unavailable.
-      source:
-        outputFormat === "html"
-          ? privateR2ArchiveSource(
-              def.slug,
-              presentationRunbookArchiveSha256(def.slug),
-            )
-          : { path: slug },
-    };
+  return PRESENTATION_RUNBOOK_PACKAGE_DEFS.flatMap((def) => {
+    const pkg = resolvePresentationRunbookPackage(def, outputFormat);
+    return pkg ? [pkg] : [];
   });
 }
 
@@ -3338,10 +3773,13 @@ const PRESENTATION_RUNBOOK_PACKAGES = {
   readonly PresentationRunbookPackage[]
 >;
 
+/** Only actual archives belong in the automatic selection catalog. */
 export function listPresentationRunbookPackages(
   outputFormat: PresentationOutputFormat = "html",
 ): readonly PresentationRunbookPackage[] {
-  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat];
+  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat].filter((pkg) => {
+    return pkg.authoringFormat === outputFormat;
+  });
 }
 
 /** Resolve a picker style to the package for the requested output format. */
@@ -3349,7 +3787,7 @@ export function findPresentationRunbookPackage(
   templateId: string,
   outputFormat: PresentationOutputFormat = "html",
 ): PresentationRunbookPackage | undefined {
-  return listPresentationRunbookPackages(outputFormat).find((pkg) => {
+  return PRESENTATION_RUNBOOK_PACKAGES[outputFormat].find((pkg) => {
     return pkg.templateId === templateId;
   });
 }
@@ -3362,11 +3800,11 @@ export function findPresentationRunbookPackage(
 export function findPresentationRunbookResource(
   resourceId: string,
 ): RegistryEntry | undefined {
-  const pkg = Object.values(PRESENTATION_RUNBOOK_PACKAGES)
-    .flat()
-    .find((entry) => {
-      return entry.resourceId === resourceId;
-    });
+  const pkg = PRESENTATION_OUTPUT_FORMATS.flatMap(
+    listPresentationRunbookPackages,
+  ).find((entry) => {
+    return entry.resourceId === resourceId;
+  });
   if (!pkg) {
     return undefined;
   }
@@ -3425,6 +3863,33 @@ const WEBSITE_TEMPLATE_ARCHIVE_SHA256: Record<string, string> = {
     "3f7fb7f11dcf6524eec1aa2f94fb3df145ae78fc21b7797c23fdfd2ec5ec481a",
   "warm-cards":
     "52f5f9670b3d0fba697635d35784bc021a2150f1c84cc73af87c6fd049ed8234",
+  // Published by the website family of publish-presentation-template-archives.
+  "culture-stickerbomb":
+    "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
+  "hotel-daylight":
+    "56282d8ed037a9bc76d85a5005b3e0707a550c4d092be50c227adea2f0ce7565",
+  "hotel-cumulus":
+    "29ad08cb608918d002fccc289408d8127c34994bf62912a81d214f2cb2c93b05",
+  "restaurant-roundel":
+    "c0d8a5d5ac01fdc687cf3f9da890ffca1df744a8ab51a4e2d13fc1ab3f075d2c",
+  "beauty-riot":
+    "c25e9df5995dccbe1617e422889ce819278f84b5576ef6d5393166824dfe05c1",
+  "health-monochrome":
+    "405fbbabb8e64bd499bde21b15dcd8801b187ccd4125ad37c4342747c5a3c3b3",
+  "professional-halftone":
+    "24b51a6d836554556105a0c140900670e77120001d87311ce262d8146dc26252",
+  "realestate-axon":
+    "5969b2f20b6b6845f2ca16fbe57dce024134445f643750e198b47f121af88855",
+  "creative-orbit":
+    "2028cbbfeac924e39473a7f7012a4894efce0ec6211304489f94de6132e79156",
+  "creator-signature":
+    "13fba460a70655c1666e788fa35df1e277bec8b3c6d900f2cd8b4315934df40a",
+  "consumer-ember":
+    "8b97795376a9122024cf072598cf871abef821b43a307a47bf421bfdd8d64f4a",
+  "events-cobalt":
+    "2e7540e0a365b679edd9b7ed5524f369ebb15feec6b5eaaddd5183d4cf3be99c",
+  "saas-glassline":
+    "76ce445dd74ecf8b2d09b41919c0fcb723b65582705f02bd4e767a532b70544f",
 };
 
 function websiteTemplateArchiveSha256(slug: string): string {
@@ -3485,9 +3950,12 @@ function websiteTemplateV2ArchiveSha256(slug: string): string {
 
 // Keep refreshed packages outside the picker-backed list. Website generation
 // resolves to these additive v2 resource ids, while released clients continue
-// pulling the original package ids.
+// pulling the original package ids. Only the original Website Studio packages
+// have a v2 archive; later templates publish a single pinned archive.
 const WEBSITE_TEMPLATE_V2_PACKAGES: readonly WebsiteTemplatePackage[] =
-  WEBSITE_TEMPLATE_ITEMS.map((item) => {
+  WEBSITE_TEMPLATE_ITEMS.filter((item) => {
+    return Object.hasOwn(WEBSITE_TEMPLATE_V2_ARCHIVE_SHA256, item.slug);
+  }).map((item) => {
     return {
       templateId: `${item.templateId}-v2`,
       resourceId: `${item.templateId}-v2`,
@@ -3583,6 +4051,20 @@ export function resolvePresentationRunbookColorToken(
   runbookPackage: PresentationRunbookPackage,
   colorSystemId: string | undefined,
 ): { readonly token: string } | { readonly error: "unknown-color-system" } {
+  if (runbookPackage.fixedColorSystem) {
+    const defaultId = `${COLOR_SYSTEM_ID_PREFIX}${runbookPackage.defaultColorSystem.replaceAll("_", "-")}`;
+    if (
+      !colorSystemId ||
+      colorSystemId === defaultId ||
+      (runbookPackage.nativeColorSystem !== undefined &&
+        colorSystemId ===
+          `color-system:${runbookPackage.slug.replace(/-native$/, "")}`) ||
+      findColorSystem(colorSystemId)
+    ) {
+      return { token: runbookPackage.defaultColorSystem };
+    }
+    return { error: "unknown-color-system" };
+  }
   if (!colorSystemId) {
     return { token: runbookPackage.defaultColorSystem };
   }
@@ -3606,27 +4088,34 @@ export function buildPresentationRunbookInstructionLines(args: {
 }): readonly string[] {
   const { runbookPackage: pkg, colorSystemToken } = args;
   const resourceDir =
-    pkg.outputFormat === "pptx"
+    pkg.authoringFormat === "pptx"
       ? "./generated/resources/pptx"
       : "./generated/resources";
   const packageDir = `${resourceDir}/${pkg.slug}`;
   return [
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
-    `Package output format: ${pkg.outputFormat.toUpperCase()}`,
+    pkg.authoringFormat === pkg.outputFormat
+      ? `Package output format: ${pkg.outputFormat.toUpperCase()}`
+      : "HTML-only template. Author in HTML and deliver PPTX.",
+    ...(pkg.slug === "ambient"
+      ? [
+          `Keep the selected Ambient scene "${colorSystemToken}" on every slide. Set data-color-system and inline color-systems/${colorSystemToken}.css in the shared shell.`,
+        ]
+      : []),
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",
-    `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. The message wins over the selected format preference.`,
+    `- If the user's message requests a different output format, resolve this style for that format with \`okou generate presentation --format <html|pptx> --template ${pkg.templateId} --prompt "<user request>"\` before pulling a package. Keep the selected color system. The message wins over the selected format preference.`,
     `- Pull the selected package once: okou resource pull ${pkg.resourceId} --dir ${resourceDir}`,
-    "- If the selected package is unavailable, stop and report it; do not substitute another format, an HTML conversion, or a different source.",
+    "- If the selected package is unavailable, stop and report it; do not substitute another package or style.",
     `- Before preparing sources, planning slides, or authoring, read ${packageDir}/SKILL.md fully and follow its template, authoring, and verification instructions.`,
-    "- Read any workflow SKILL.md it references before starting that workflow. Use the documented entry command and bundled parallel workflow when specified, reusing the local package and saved task state.",
     ...presentationImageInstructions(args.imageGenerationEnabled),
-    ...(pkg.outputFormat === "html"
+    ...(pkg.authoringFormat === "html"
       ? [PRESENTATION_STATIC_HTML_INSTRUCTION]
       : []),
     ...presentationDeliveryInstructions({
       outputFormat: pkg.outputFormat,
+      authoringFormat: pkg.authoringFormat,
       hostCommand: args.hostCommand,
     }),
   ];

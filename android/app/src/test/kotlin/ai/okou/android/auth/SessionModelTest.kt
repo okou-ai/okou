@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.auth
 
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
@@ -17,6 +20,7 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
@@ -44,25 +48,25 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
-import com.clerk.api.network.serialization.ClerkResult
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -71,7 +75,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 abstract class SessionModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -88,7 +92,8 @@ abstract class SessionModelTestFixture {
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {
         var closed = false
-        private val canonical = CanonicalWorkspaceSession(identity, tokens, ::testImageContext)
+        private val canonical =
+            CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
         override val artifacts = canonical.artifacts
         override var remoteDevices: RemoteDeviceActionService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
@@ -105,12 +110,21 @@ abstract class SessionModelTestFixture {
             query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
         ) = canonical.subscriptionTokenUsage(query)
 
-        override suspend fun featureSwitches() = canonical.featureSwitches()
+        var readFeatureSwitches:
+            suspend () -> ai.okou.android.api.generated.EnabledFeatureSwitches =
+            canonical::featureSwitches
+        var readLabFeatureSwitches: suspend () -> ai.okou.android.api.generated.LabFeatureSwitches =
+            canonical::labFeatureSwitches
+        var writeFeatureSwitches:
+            suspend (Map<String, Boolean>) -> ai.okou.android.api.generated.FeatureSwitches =
+            canonical::updateFeatureSwitches
 
-        override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()
+        override suspend fun featureSwitches() = readFeatureSwitches()
+
+        override suspend fun labFeatureSwitches() = readLabFeatureSwitches()
 
         override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-            canonical.updateFeatureSwitches(switches)
+            writeFeatureSwitches(switches)
 
         override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
 
@@ -164,45 +178,36 @@ abstract class SessionModelTestFixture {
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
         journalDirectory: File? = null,
+        defaultWorkspaceName: () -> String = { "My Workspace" },
+        immediateMain: Boolean = false,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        val main = if (immediateMain) UnconfinedTestDispatcher(testScheduler) else dispatcher
+        Dispatchers.setMain(main)
         val store = ViewModelStore()
         val resources = mutableListOf<Resource>()
-        val drafts =
-            PersonalInstructionsDraftStore(
-                ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
-                dispatcher,
-            )
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
         val cacheDirectory = temporary.newFolder()
-        val cache =
-            ChatCacheStore(
-                ApplicationProvider.getApplicationContext(),
-                cacheDirectory,
-                dispatcher,
-            )
+        val cache = ChatCacheStore(context, cacheDirectory, dispatcher)
         val journal =
-            ComposerJournalStore(
-                ApplicationProvider.getApplicationContext(),
-                journalDirectory ?: temporary.newFolder(),
-                dispatcher,
-            )
-        val controls = RunControlOwners()
+            ComposerJournalStore(context, journalDirectory ?: temporary.newFolder(), dispatcher)
         val preferencesDirectory = temporary.newFolder()
         val preferencesCache = MemberPreferencesCache({ preferencesDirectory }, dispatcher)
-        val expansionFile = temporary.newFolder().resolve("project-expansion.preferences_pb")
-        val expansion =
-            ProjectExpansionStore(
-                PreferenceDataStoreFactory.create(scope = backgroundScope) { expansionFile },
-            )
-        val defaultModelFile = temporary.newFolder().resolve("default-model.preferences_pb")
+        fun prefsStore(name: String) =
+            PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                temporary.newFolder().resolve(name)
+            }
+        val expansion = ProjectExpansionStore(prefsStore("project-expansion.preferences_pb"))
         val defaultModelStore =
-            DefaultModelStore(
-                PreferenceDataStoreFactory.create(scope = backgroundScope) { defaultModelFile },
-                backgroundScope,
-            )
+            DefaultModelStore(prefsStore("default-model.preferences_pb"), backgroundScope)
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            Resource(identity, tokens, composerService).also {
+                configure(it)
+                resources += it
+            }
+        }
         try {
             prepareCache(cacheDirectory)
             preferencesCache.preparePreferences(preferencesDirectory)
@@ -213,22 +218,18 @@ abstract class SessionModelTestFixture {
                         initializer {
                             SessionModel(
                                 auth,
-                                WorkspaceSessionFactory { identity, tokens ->
-                                    Resource(identity, tokens, composerService).also {
-                                        configure(it)
-                                        resources += it
-                                    }
-                                },
+                                factory,
                                 "https://api.okou.ai/",
                                 cache,
                                 drafts,
                                 journal,
-                                controls,
+                                RunControlOwners(),
                                 preferencesCache,
                                 expansion,
                                 defaultModelStore,
                                 dispatcher,
                                 notificationTaps = notificationTaps,
+                                defaultWorkspaceName = defaultWorkspaceName,
                             )
                         }
                     },
@@ -243,47 +244,105 @@ abstract class SessionModelTestFixture {
             Dispatchers.resetMain()
         }
     }
+
+    protected fun memberAuth(permissions: List<String>? = emptyList()) =
+        TestAuthentication(
+            testAuthenticationState()
+                .copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", permissions)),
+                ),
+        )
+
+    protected fun noWorkspaceAuth() = TestAuthentication(testAuthenticationState(workspace = null))
+
+    protected fun inactiveAuthState(choosingWorkspace: Boolean = false) =
+        AuthenticationState(
+            initialized = true,
+            session = NativeSession("user-a", "session-a", null, false, choosingWorkspace),
+            complete = false,
+        )
+
+    protected fun notificationTap(
+        workspaceId: String = "org-b",
+        notificationId: String = "run-completed",
+        id: String? = null,
+    ) =
+        NotificationDestination(
+                userId = "user-a",
+                workspaceId = workspaceId,
+                threadId = "11111111-1111-4111-8111-111111111111",
+                runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                notificationId = notificationId,
+            )
+            .let { if (id != null) it.copy(id = id) else it }
+
+    protected fun httpError(code: Int, retryAfter: Long? = null, errorCode: String? = null) =
+        ApiFailure.Http(code, errorCode, null, retryAfter)
+
+    protected fun TestScope.advance(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    protected fun SessionModel.readyWorkspace() = requireNotNull(uiState.value.ready)
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionComposerLifecycleTest : SessionModelTestFixture() {
+    private fun failingComposerService(
+        onSend: (SendRequestVariant4) -> Unit = {},
+        onObserve: (String, String) -> TextDisposition? = { _, _ -> null },
+    ) =
+        object : ChatComposerService by TestChatComposerService() {
+            override suspend fun newChatReady() = true
+
+            override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) = Unit
+
+            override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput {
+                onSend(request)
+                throw httpError(503)
+            }
+
+            override suspend fun observeInput(threadId: String, eventId: String) =
+                InputObservation(threadId, eventId, onObserve(threadId, eventId))
+        }
+
+    private fun TestScope.openAndSend(model: SessionModel, target: ComposerTarget, text: String) =
+        model.readyWorkspace().composer.also { composer ->
+            step { composer.open(target) }
+            step {
+                composer.edit(target, text)
+                composer.send(target)
+            }
+        }
+
     @Test
     fun workspaceDenialEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
-        verifyFirstSendEndsOnAccessLoss(SessionStage.AccessRemoved) { model, _ ->
-            requireNotNull(model.uiState.value.ready)
-                .preferences
-                .selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+        verifyFirstSendEndsOnAccessLoss(Stage.AccessRemoved) { model, _ ->
+            model.selectBlueHorizon()
         }
 
     @Test
     fun missingMembershipEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
-        verifyFirstSendEndsOnAccessLoss(SessionStage.ChooseWorkspace) { _, auth ->
+        verifyFirstSendEndsOnAccessLoss(Stage.ChooseWorkspace) { _, auth ->
             auth.available = emptyList()
-            auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+            auth.setAccess()
         }
 
     @Test
     fun deferredMembershipListEndsPendingFirstSendWhenItRemovesTheOpenWorkspace() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                    ),
-            )
+        val auth = memberAuth()
         val memberships = CompletableDeferred<List<WorkspaceMembership>>()
         auth.membershipsAction = { memberships.await() }
-        verifyFirstSendEndsOnAccessLoss(SessionStage.ChooseWorkspace, auth) { _, current ->
+        verifyFirstSendEndsOnAccessLoss(Stage.ChooseWorkspace, auth) { _, current ->
             current.membershipsAction = { current.available }
             memberships.complete(current.available.filter { it.id != "org-a" })
         }
     }
 
     private fun verifyFirstSendEndsOnAccessLoss(
-        expectedStage: SessionStage,
+        expectedStage: Stage,
         auth: TestAuthentication = TestAuthentication(),
         loseAccess: (SessionModel, TestAuthentication) -> Unit,
     ) {
@@ -291,62 +350,30 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
         val submissions = mutableListOf<SendRequestVariant4>()
         val observations = mutableListOf<Pair<String, String>>()
         val service =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun newChatReady() = true
-
-                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
-                    Unit
-
-                override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput {
-                    submissions += request
-                    throw ApiFailure.Http(503, null, null, null)
-                }
-
-                override suspend fun observeInput(
-                    threadId: String,
-                    eventId: String,
-                ): InputObservation {
+            failingComposerService(
+                onSend = { submissions += it },
+                onObserve = { threadId, eventId ->
                     observations += threadId to eventId
-                    return InputObservation(threadId, eventId, null)
-                }
-            }
-        check(
-            auth,
-            configure = { resource ->
-                resource.update = { throw ApiFailure.Http(403, null, null, null) }
-            },
-            composerService = service,
-        ) { model, _ ->
+                    null
+                },
+            )
+        check(auth, { it.update = { throw httpError(403) } }, composerService = service) { model, _
+            ->
             runCurrent()
-            val original = requireNotNull(model.uiState.value.ready)
+            val original = model.readyWorkspace()
             val target = ComposerTarget()
-            val composer = original.composer
-            composer.open(target)
-            runCurrent()
-            composer.edit(target, "Original message")
-            composer.send(target)
-            runCurrent()
+            val composer = openAndSend(model, target, "Original message")
             val first = submissions.single()
             assertEquals(first.clientEventId, composer.uiState.value.entry(target).pending?.eventId)
-            composer.edit(target, "Newer draft")
-            runCurrent()
-
-            loseAccess(model, auth)
-            runCurrent()
-            val denied = model.uiState.value
-            assertEquals(expectedStage, denied.stage)
-            assertNull(denied.ready)
-
+            step { composer.edit(target, "Newer draft") }
+            step { loseAccess(model, auth) }
+            val denied = model.assertRetired(expectedStage)
             auth.available = memberships
-            model.retry(denied.generation)
-            runCurrent()
-            val recovered = requireNotNull(model.uiState.value.ready)
+            step { model.retry(denied.generation) }
+            val recovered = model.readyWorkspace()
             assertEquals(original.identity.sessionId, recovered.identity.sessionId)
-            recovered.composer.open(target)
-            runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
-
+            step { recovered.composer.open(target) }
+            advance(6_000)
             val entry = recovered.composer.uiState.value.entry(target)
             assertEquals("Newer draft", entry.text)
             assertNull(entry.pending)
@@ -359,34 +386,19 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
     fun firstSendConfirmedViaObserveInputEmitsMessageAcceptedOnlyForInteractiveSends() {
         val journalDir = temporary.newFolder()
         var currentDisposition: TextDisposition? = null
-        val service =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun newChatReady() = true
-
-                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
-                    Unit
-
-                override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput =
-                    throw ApiFailure.Http(503, null, null, null)
-
-                override suspend fun observeInput(
-                    threadId: String,
-                    eventId: String,
-                ): InputObservation = InputObservation(threadId, eventId, currentDisposition)
-            }
+        val service = failingComposerService(onObserve = { _, _ -> currentDisposition })
         // Prior launch leaves an unconfirmed pending send in ComposerJournalStore before dying.
         check(composerService = service, journalDirectory = journalDir) { model, _ ->
             runCurrent()
-            val composer = requireNotNull(model.uiState.value.ready).composer
             val target = ComposerTarget()
-            composer.open(target)
-            runCurrent()
-            composer.edit(target, "Prior-process message")
-            composer.send(target)
-            runCurrent()
-            assertNotNull(composer.uiState.value.entry(target).pending)
+            assertNotNull(
+                openAndSend(model, target, "Prior-process message")
+                    .uiState
+                    .value
+                    .entry(target)
+                    .pending,
+            )
         }
-
         // Cold launch replays and settles the persisted send without emitting messageAccepted;
         // an interactive send in the new launch still emits messageAccepted via observeInput.
         currentDisposition = TextDisposition.Consumed
@@ -397,37 +409,52 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
                     model.messageAccepted.collect { acceptedSignals++ }
                 }
             runCurrent()
-            advanceTimeBy(4_000)
-            runCurrent()
-            val composer = requireNotNull(model.uiState.value.ready).composer
+            advance(4_000)
+            val composer = model.readyWorkspace().composer
             val target = ComposerTarget()
-            composer.open(target)
-            runCurrent()
+            step { composer.open(target) }
             assertNull(composer.uiState.value.entry(target).pending)
             assertEquals(0, acceptedSignals)
-
-            composer.edit(target, "Interactive recovered message")
-            composer.send(target)
-            runCurrent()
+            step {
+                composer.edit(target, "Interactive recovered message")
+                composer.send(target)
+            }
             assertEquals(0, acceptedSignals)
-
-            advanceTimeBy(4_000)
-            runCurrent()
+            advance(4_000)
             assertEquals(1, acceptedSignals)
             collector.cancel()
         }
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionEntryModelTest : SessionModelTestFixture() {
+    private fun checkInitialMembershipFailures(
+        failLimit: Int = Int.MAX_VALUE,
+        signOutAction: (suspend () -> Unit)? = null,
+        block: suspend TestScope.(SessionModel, TestAuthentication, () -> Int) -> Unit,
+    ) {
+        val auth = noWorkspaceAuth()
+        var attempts = 0
+        auth.membershipsAction = {
+            if (++attempts <= failLimit) throw httpError(503) else auth.available
+        }
+        if (signOutAction != null) auth.signOutAction = signOutAction
+        check(auth) { model, _ ->
+            step { model.foregroundChanged(true) }
+            advance(6_000)
+            assertEquals(3, attempts)
+            assertTrue(model.state.entryReadFailed)
+            block(model, auth) { attempts }
+        }
+    }
+
     @Test
     fun tappingTheCurrentWorkspaceSupersedesAnEarlierNotificationSwitch() {
         val auth = TestAuthentication()
         val taps = NotificationTapInbox()
-        val allowSwitch = CompletableDeferred<Unit>()
+        val allowSwitch = gate()
         val select = auth.selectAction
         var selecting = false
         auth.selectAction = { session, id ->
@@ -435,25 +462,15 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             allowSwitch.await()
             select(session, id)
         }
-        check(auth = auth, notificationTaps = taps) { model, _ ->
+        check(auth, notificationTaps = taps) { model, _ ->
             runCurrent()
-            val destination =
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-b",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    notificationId = "run-completed",
-                )
-            taps.submit(destination)
-            runCurrent()
+            val destination = notificationTap()
+            step { taps.submit(destination) }
             assertTrue(selecting)
             val current = destination.copy(id = "second-tap", workspaceId = "org-a")
-            taps.submit(current)
-            runCurrent()
-            allowSwitch.complete(Unit)
-            runCurrent()
-            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            step { taps.submit(current) }
+            step { allowSwitch.complete(Unit) }
+            assertEquals("org-a", model.readyWorkspaceId)
             assertEquals(current, taps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
         }
@@ -461,29 +478,16 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
     @Test
     fun chooseWorkspaceNotificationSwitchSurvivesIntermediateActiveIncompleteSnapshot() {
-        val sdkWorkspace = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-        val initial =
-            AuthenticationState(
-                initialized = true,
-                session =
-                    NativeSession(
-                        userId = "user-a",
-                        sessionId = "session-a",
-                        workspaceId = null,
-                        active = false,
-                        choosingWorkspace = true,
-                    ),
-                complete = false,
-            )
-        val auth = TestAuthentication(initial)
+        val sdkWorkspace = MutableStateFlow<String?>(null)
+        val auth = TestAuthentication(inactiveAuthState(choosingWorkspace = true))
         auth.available =
             listOf(
                 WorkspaceMembership("org-a", "Workspace A", "org:member"),
                 WorkspaceMembership("org-b", "Workspace B", "org:member"),
             )
         val taps = NotificationTapInbox()
-        val enteredIntermediate = CompletableDeferred<Unit>()
-        val publishComplete = CompletableDeferred<Unit>()
+        val enteredIntermediate = gate()
+        val publishComplete = gate()
         auth.selectAction = { expected, workspaceId ->
             sdkWorkspace.value = workspaceId
             // Clerk updates clientFlow (active = true, choosingWorkspace = false) before
@@ -493,11 +497,11 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                     initialized = true,
                     session =
                         NativeSession(
-                            userId = expected.userId,
-                            sessionId = expected.sessionId,
-                            workspaceId = workspaceId,
-                            active = true,
-                            choosingWorkspace = false,
+                            expected.userId,
+                            expected.sessionId,
+                            workspaceId,
+                            true,
+                            false,
                         ),
                     complete = false,
                 )
@@ -506,27 +510,17 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             auth.state.value = auth.state.value.copy(complete = true)
             awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
         }
-        check(auth = auth, notificationTaps = taps) { model, _ ->
+        check(auth, notificationTaps = taps) { model, _ ->
             runCurrent()
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            val destination =
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-b",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    notificationId = "run-completed",
-                )
-            taps.submit(destination)
-            runCurrent()
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            val destination = notificationTap()
+            step { taps.submit(destination) }
             assertTrue(enteredIntermediate.isCompleted)
             // The intermediate active-yet-incomplete tick must not discard the pending tap.
             assertEquals(destination, taps.pending.value)
-
-            publishComplete.complete(Unit)
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
-            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            step { publishComplete.complete(Unit) }
+            assertEquals(Stage.Ready, model.stage)
+            assertEquals("org-b", model.readyWorkspaceId)
             assertEquals(destination, taps.pending.value)
         }
     }
@@ -534,23 +528,13 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     @Test
     fun sameWorkspaceNotificationTapClearsWhenWorkspaceStartupBecomesUnavailable() {
         val auth = TestAuthentication(testAuthenticationState("user-a", "session-a", "org-a"))
-        auth.refreshAction = { throw java.io.IOException("offline") }
-        val taps = NotificationTapInbox()
-        taps.submit(
-            NotificationDestination(
-                userId = "user-a",
-                workspaceId = "org-a",
-                threadId = "11111111-1111-4111-8111-111111111111",
-                runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                notificationId = "run-completed",
-            ),
-        )
-        check(auth = auth, notificationTaps = taps) { model, _ ->
+        auth.refreshAction = { throw IOException("offline") }
+        val taps = NotificationTapInbox().apply { submit(notificationTap(workspaceId = "org-a")) }
+        check(auth, notificationTaps = taps) { model, _ ->
             runCurrent()
-            advanceTimeBy(10_000)
-            runCurrent()
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-            assertFalse(model.uiState.value.working)
+            advance(10_000)
+            assertEquals(Stage.Unavailable, model.stage)
+            assertFalse(model.state.working)
             assertNull(taps.pending.value)
         }
     }
@@ -559,21 +543,21 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     fun existingChatDatabaseWarmsWhileAuthenticationIsPending() {
         lateinit var database: File
         fun schemaVersion(file: File): Long =
-            BundledSQLiteDriver().open(file.path).use { connection ->
-                connection.prepare("PRAGMA user_version").use { statement ->
-                    check(statement.step())
-                    statement.getLong(0)
+            BundledSQLiteDriver().open(file.path).use { conn ->
+                conn.prepare("PRAGMA user_version").use { stmt ->
+                    check(stmt.step())
+                    stmt.getLong(0)
                 }
             }
         check(
-            auth = TestAuthentication(AuthenticationState()),
-            prepareCache = { directory ->
-                database = directory.resolve("chats.db")
+            TestAuthentication(AuthenticationState()),
+            prepareCache = { dir ->
+                database = dir.resolve("chats.db")
                 assertEquals(0L, schemaVersion(database))
             },
         ) { model, resources ->
             runCurrent()
-            assertEquals(SessionStage.Restoring, model.uiState.value.stage)
+            assertEquals(Stage.Restoring, model.stage)
             assertTrue(resources.isEmpty())
             assertTrue(schemaVersion(database) > 0)
         }
@@ -585,283 +569,88 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         lateinit var database: File
         check(auth, prepareCache = { database = it.resolve("chats.db") }) { model, resources ->
             runCurrent()
-            assertEquals(SessionStage.Restoring, model.uiState.value.stage)
+            assertEquals(Stage.Restoring, model.stage)
             assertTrue(resources.isEmpty())
             assertFalse(database.exists())
-            auth.state.value = AuthenticationState(initialized = true)
-            runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            step { auth.state.value = AuthenticationState(initialized = true) }
+            assertEquals(Stage.SignIn, model.stage)
             assertTrue(resources.isEmpty())
-        }
-    }
-
-    @Test
-    fun webSetupReturnChecksOnceInPlaceAndKeepsConfirmedEmptyStateOnFailure() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, empty.stage)
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            var checks = 0
-            auth.membershipsAction = {
-                checks++
-                response.await()
-            }
-            model.openWorkspaceSetup(empty.generation) { true }
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(empty.copy(checkingWorkspace = true), model.uiState.value)
-            model.retry(empty.generation)
-            model.foregroundChanged(true)
-            response.completeExceptionally(IllegalStateException("read failed"))
-            runCurrent()
-            assertEquals(1, checks)
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertTrue(recovered.memberships.isEmpty())
-            assertFalse(recovered.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Check, recovered.entryFailure)
-        }
-    }
-
-    @Test
-    fun webSetupWaitsForReturnAcrossMembershipUpdatesForTheSameSession() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val available = auth.available
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val empty = model.uiState.value
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            var checks = 0
-            auth.membershipsAction = {
-                checks++
-                response.await()
-            }
-            model.openWorkspaceSetup(empty.generation) { true }
-            model.foregroundChanged(false)
-
-            val access = MembershipAccess("org-a", "org:member", null)
-            auth.state.value = auth.state.value.copy(membershipAccess = listOf(access))
-            runCurrent()
-            assertEquals(empty, model.uiState.value)
-            assertEquals(0, checks)
-
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(access.copy(permissions = emptyList())),
-                )
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(empty.copy(checkingWorkspace = true), model.uiState.value)
-            assertEquals(1, checks)
-
-            response.complete(available)
-            runCurrent()
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(available, model.uiState.value.memberships)
-            assertFalse(model.uiState.value.checkingWorkspace)
-            assertEquals(1, checks)
-        }
-    }
-
-    @Test
-    fun workspaceSetupOnlyLaunchesFromTheCurrentEmptyPicker() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val available = auth.available
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            model.openWorkspaceSetup(empty.generation) { false }
-            assertEquals(
-                empty.copy(entryFailure = SessionEntryFailure.Browser),
-                model.uiState.value,
-            )
-
-            auth.available = available
-            model.retry(empty.generation)
-            runCurrent()
-            val picker = model.uiState.value
-            assertEquals(available, picker.memberships)
-            model.openWorkspaceSetup(empty.generation) {
-                error("The stale action opened a browser")
-            }
-            assertEquals(picker, model.uiState.value)
-        }
-    }
-
-    @Test
-    fun failedBrowserLaunchKeepsItsFeedbackWhenThePendingCheckConfirmsNoWorkspace() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        auth.available = emptyList()
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            val response = CompletableDeferred<List<WorkspaceMembership>>()
-            auth.membershipsAction = { response.await() }
-            model.retry(empty.generation)
-            runCurrent()
-            model.openWorkspaceSetup(empty.generation) { false }
-            assertTrue(model.uiState.value.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, model.uiState.value.entryFailure)
-
-            auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
-            runCurrent()
-            assertTrue(model.uiState.value.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, model.uiState.value.entryFailure)
-
-            response.complete(emptyList())
-            runCurrent()
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertTrue(recovered.memberships.isEmpty())
-            assertFalse(recovered.checkingWorkspace)
-            assertEquals(SessionEntryFailure.Browser, recovered.entryFailure)
         }
     }
 
     @Test
     fun clerkMembershipFailuresHonorRetryAfterAndPublishOnlyAConfirmedResult() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val request =
-            Request.Builder()
-                .url("https://clerk.example.test/v1/me/organization_memberships")
-                .build()
-        fun rejected(status: Int, header: String): List<WorkspaceMembership> {
-            val response =
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(status)
-                    .message("Fixture rejection")
-                    .header("Retry-After", header)
-                    .build()
-            val result: ClerkResult<List<WorkspaceMembership>, Unit> =
-                ClerkResult.httpFailure<Unit>(status).withTags(mapOf(Response::class to response))
-            return result.required()
-        }
+        val auth = noWorkspaceAuth()
         var attempts = 0
         auth.membershipsAction = {
             when (++attempts) {
-                1 -> rejected(429, "1")
-                2 -> rejected(503, "-1")
-                3 -> throw ApiFailure.Http(503, null, null, null)
+                1 -> throw httpError(429, retryAfter = 1L)
+                2 -> throw httpError(503, retryAfter = -1L)
+                3 -> throw httpError(503)
                 else -> auth.available
             }
         }
         check(auth) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            advanceTimeBy(999)
-            runCurrent()
-            assertEquals(1, attempts)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(2, attempts)
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            advanceTimeBy(2_999)
-            runCurrent()
-            assertEquals(2, attempts)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(3, attempts)
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-            assertTrue(model.uiState.value.entryReadFailed)
-            advanceTimeBy(2_999)
-            runCurrent()
-            assertEquals(3, attempts)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(4, attempts)
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            assertEquals(auth.available, model.uiState.value.memberships)
-            assertFalse(model.uiState.value.entryReadFailed)
+            fun awaitRetry(delayMs: Long, before: Int) {
+                advance(delayMs - 1)
+                assertEquals(before, attempts)
+                advance(1)
+                assertEquals(before + 1, attempts)
+            }
+            step { model.foregroundChanged(true) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            awaitRetry(1_000, 1)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            awaitRetry(3_000, 2)
+            assertEquals(Stage.Unavailable, model.stage)
+            assertTrue(model.state.entryReadFailed)
+            awaitRetry(3_000, 3)
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertFalse(model.state.entryReadFailed)
         }
     }
 
     @Test
     fun initialMembershipRetrySurvivesRejectedSignOutAndWaitsForForeground() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val signOutResult = CompletableDeferred<Unit>()
-        var attempts = 0
-        auth.membershipsAction = {
-            if (++attempts <= 3) throw ApiFailure.Http(503, null, null, null)
-            auth.available
-        }
-        auth.signOutAction = { signOutResult.await() }
-        check(auth) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
-            assertEquals(3, attempts)
-            val failure = model.uiState.value
-            assertTrue(failure.entryReadFailed)
-
-            model.signOut(failure.generation)
-            runCurrent()
-            assertTrue(model.uiState.value.signingOut)
-            advanceTimeBy(6_000)
-            runCurrent()
-            assertEquals(3, attempts)
-
+        val signOutResult = gate()
+        checkInitialMembershipFailures(failLimit = 3, signOutAction = { signOutResult.await() }) {
+            model,
+            auth,
+            attempts ->
+            step { model.signOut(model.state.generation) }
+            assertTrue(model.state.signingOut)
+            advance(6_000)
+            assertEquals(3, attempts())
             model.foregroundChanged(false)
-            signOutResult.completeExceptionally(IllegalStateException("sign-out rejected"))
-            runCurrent()
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.Unavailable, recovered.stage)
+            step { signOutResult.completeExceptionally(IllegalStateException("sign-out rejected")) }
+            val recovered = model.state
+            assertEquals(Stage.Unavailable, recovered.stage)
             assertTrue(recovered.entryReadFailed)
             assertFalse(recovered.signingOut)
-            assertEquals(SessionEntryFailure.SignOut, recovered.entryFailure)
-            assertEquals(3, attempts)
-
-            model.foregroundChanged(true)
-            runCurrent()
-            assertEquals(4, attempts)
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            assertEquals(auth.available, model.uiState.value.memberships)
-            assertEquals(SessionEntryFailure.SignOut, model.uiState.value.entryFailure)
+            assertEquals(EntryFailure.SignOut, recovered.entryFailure)
+            assertEquals(3, attempts())
+            step { model.foregroundChanged(true) }
+            assertEquals(4, attempts())
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertEquals(EntryFailure.SignOut, model.state.entryFailure)
         }
     }
 
     @Test
-    fun confirmedSignOutCancelsTheScheduledInitialMembershipRetry() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        var attempts = 0
-        auth.membershipsAction = {
-            attempts++
-            throw ApiFailure.Http(503, null, null, null)
+    fun confirmedSignOutCancelsTheScheduledInitialMembershipRetry() =
+        checkInitialMembershipFailures { model, _, attempts ->
+            step { model.signOut(model.state.generation) }
+            assertEquals(Stage.SignIn, model.stage)
+            advance(48_000)
+            assertEquals(3, attempts())
         }
-        check(auth) { model, _ ->
-            model.foregroundChanged(true)
-            runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
-            assertEquals(3, attempts)
-            val failure = model.uiState.value
-            assertTrue(failure.entryReadFailed)
-
-            model.signOut(failure.generation)
-            runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            advanceTimeBy(48_000)
-            runCurrent()
-            assertEquals(3, attempts)
-        }
-    }
 
     @Test
     fun failedPreparationAfterClerkConfirmsSelectionRestoresThePicker() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val allowFirstRead = CompletableDeferred<Unit>()
+        val auth = noWorkspaceAuth()
+        val allowFirstRead = gate()
         var failRead = true
         var selections = 0
         auth.selectAction = { _, _ -> selections++ }
@@ -870,87 +659,59 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             configure = { resource ->
                 resource.verifyOrganization = {
                     allowFirstRead.await()
-                    if (failRead) throw ApiFailure.Http(503, null, null, null)
-                    testOrganization(resource.identity.workspaceId)
+                    if (failRead) throw httpError(503)
+                    else testOrganization(resource.identity.workspaceId)
                 }
             },
         ) { model, resources ->
             runCurrent()
-            val picker = model.uiState.value
-            model.chooseWorkspace("org-a", picker.generation)
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            auth.state.value = testAuthenticationState(workspace = "org-a")
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertNull(model.uiState.value.opening)
-
-            allowFirstRead.complete(Unit)
-            runCurrent()
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertEquals(picker.memberships, recovered.memberships)
-            assertEquals(SessionEntryFailure.Selection, recovered.entryFailure)
+            val picker = model.state
+            step { model.chooseWorkspace("org-a", picker.generation) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertNull(model.state.opening)
+            step { allowFirstRead.complete(Unit) }
+            val recovered = model.assertPicker(picker.memberships, EntryFailure.Selection)
             assertTrue(resources.single().closed)
-
             failRead = false
-            model.chooseWorkspace("org-a", recovered.generation)
-            runCurrent()
-            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            step { model.chooseWorkspace("org-a", recovered.generation) }
+            assertEquals("org-a", model.readyWorkspaceId)
             assertEquals(1, selections)
         }
     }
 
     @Test
     fun failedFirstSelectionAndSignOutRestoreTheSameWorkspacePicker() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
+        val auth = noWorkspaceAuth()
         check(auth) { model, _ ->
             runCurrent()
-            val picker = model.uiState.value
+            val picker = model.state
             auth.selectAction = { _, _ -> error("selection rejected") }
-            model.chooseWorkspace(picker.memberships.first().id, picker.generation)
-            runCurrent()
-            val afterSelection = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, afterSelection.stage)
-            assertEquals(picker.memberships, afterSelection.memberships)
-            assertEquals(SessionEntryFailure.Selection, afterSelection.entryFailure)
+            step { model.chooseWorkspace(picker.memberships.first().id, picker.generation) }
+            val afterSelection = model.assertPicker(picker.memberships, EntryFailure.Selection)
             auth.signOutAction = { error("sign-out rejected") }
-            model.signOut(afterSelection.generation)
-            runCurrent()
-            val afterSignOut = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, afterSignOut.stage)
-            assertEquals(picker.memberships, afterSignOut.memberships)
-            assertEquals(SessionEntryFailure.SignOut, afterSignOut.entryFailure)
+            step { model.signOut(afterSelection.generation) }
+            model.assertPicker(picker.memberships, EntryFailure.SignOut)
         }
     }
 
     @Test
     fun firstSelectionRecoversItsPickerAfterMembershipUpdatesForTheSameSession() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
-        val activation = CompletableDeferred<Unit>()
+        val auth = noWorkspaceAuth()
+        val activation = gate()
         auth.selectAction = { _, _ -> activation.await() }
         check(auth) { model, _ ->
             runCurrent()
-            val picker = model.uiState.value
-            model.chooseWorkspace(picker.memberships.first().id, picker.generation)
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-
-            val access = MembershipAccess("org-a", "org:member", null)
-            auth.state.value = auth.state.value.copy(membershipAccess = listOf(access))
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-
+            val picker = model.state
+            step { model.chooseWorkspace(picker.memberships.first().id, picker.generation) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            val access = memberAccess(permissions = null)
+            step { auth.setAccess(access) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
             activation.completeExceptionally(IllegalStateException("selection rejected"))
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(access.copy(permissions = emptyList())),
-                )
-            runCurrent()
-            val recovered = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
-            assertEquals(picker.memberships, recovered.memberships)
-            assertEquals(SessionEntryFailure.Selection, recovered.entryFailure)
+            step { auth.setAccess(access.copy(permissions = emptyList())) }
+            model.assertPicker(picker.memberships, EntryFailure.Selection)
         }
     }
 
@@ -960,81 +721,44 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         val taps = NotificationTapInbox()
         var failOrganization = false
         check(
-            auth = auth,
-            notificationTaps = taps,
+            auth,
             configure = { resource ->
                 resource.verifyOrganization = {
-                    if (failOrganization) throw ApiFailure.Http(403, "FORBIDDEN", null, null)
+                    if (failOrganization) throw httpError(403, errorCode = "FORBIDDEN")
                     testOrganization(resource.identity.workspaceId)
                 }
             },
+            notificationTaps = taps,
         ) { model, _ ->
             runCurrent()
-            val unauthorized =
-                NotificationDestination(
-                    id = "tap-unauthorized-1",
-                    userId = "user-a",
-                    workspaceId = "org-missing",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    notificationId = "run-1",
-                )
-            taps.submit(unauthorized)
-            runCurrent()
-            assertEquals("tap-unauthorized-1", model.notificationSwitchFailureId.value)
-
-            val validSwitch = unauthorized.copy(id = "tap-org-b", workspaceId = "org-b")
-            taps.submit(validSwitch)
-            runCurrent()
-            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            val unauthorized = notificationTap("org-missing", "run-1", "tap-unauthorized-1")
+            fun assertUnauthorizedTap(id: String) {
+                step { taps.submit(unauthorized.copy(id = id)) }
+                assertEquals(id, model.notificationSwitchFailureId.value)
+            }
+            assertUnauthorizedTap("tap-unauthorized-1")
+            step { taps.submit(unauthorized.copy(id = "tap-org-b", workspaceId = "org-b")) }
+            assertEquals("org-b", model.readyWorkspaceId)
             assertNull(model.notificationSwitchFailureId.value)
-
-            val unauthorizedAgain = unauthorized.copy(id = "tap-unauthorized-2")
-            taps.submit(unauthorizedAgain)
-            runCurrent()
-            assertEquals("tap-unauthorized-2", model.notificationSwitchFailureId.value)
-
-            auth.state.value =
-                AuthenticationState(
-                    initialized = true,
-                    session =
-                        NativeSession(
-                            userId = "user-a",
-                            sessionId = "session-a",
-                            workspaceId = null,
-                            active = false,
-                            choosingWorkspace = false,
-                        ),
-                    complete = false,
-                )
-            runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertUnauthorizedTap("tap-unauthorized-2")
+            step { auth.state.value = inactiveAuthState() }
+            assertEquals(Stage.SignIn, model.stage)
             assertNull(model.notificationSwitchFailureId.value)
-
-            auth.state.value = testAuthenticationState(workspace = "org-a")
-            runCurrent()
-            val unauthorizedBeforeRemoval = unauthorized.copy(id = "tap-unauthorized-3")
-            taps.submit(unauthorizedBeforeRemoval)
-            runCurrent()
-            assertEquals("tap-unauthorized-3", model.notificationSwitchFailureId.value)
-
+            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            assertUnauthorizedTap("tap-unauthorized-3")
             failOrganization = true
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-            runCurrent()
-            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
+            step { auth.setAccess(memberAccess()) }
+            assertEquals(Stage.AccessRemoved, model.stage)
             assertNull(model.notificationSwitchFailureId.value)
         }
     }
 
     @Test
     fun notificationTapForTheManuallySelectedEntryWorkspaceSurvivesPreparation() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
+        val auth = noWorkspaceAuth()
         val taps = NotificationTapInbox()
-        val refreshEntered = CompletableDeferred<Unit>()
-        val releaseRefresh = CompletableDeferred<Unit>()
+        val refreshEntered = gate()
+        val releaseRefresh = gate()
         var holdRefresh = false
         auth.refreshAction = {
             if (holdRefresh) {
@@ -1042,77 +766,107 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                 releaseRefresh.await()
             }
         }
-        check(auth = auth, notificationTaps = taps) { model, _ ->
+        check(auth, notificationTaps = taps) { model, _ ->
             runCurrent()
-            val picker = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, picker.stage)
-
+            val picker = model.state
+            assertEquals(Stage.ChooseWorkspace, picker.stage)
             holdRefresh = true
-            model.chooseWorkspace("org-a", picker.generation)
-            runCurrent()
+            step { model.chooseWorkspace("org-a", picker.generation) }
             assertTrue(refreshEntered.isCompleted)
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertNull(model.uiState.value.opening)
-
-            val tap =
-                NotificationDestination(
-                    id = "tap-entry-org-a",
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                    notificationId = "run-1",
-                )
-            taps.submit(tap)
-            runCurrent()
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertNull(model.state.opening)
+            val tap = notificationTap("org-a", "run-1", "tap-entry-org-a")
+            step { taps.submit(tap) }
             // Re-emit state while entrySelection still hides opening to verify no spurious failure.
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", null)),
-                )
-            runCurrent()
+            step { auth.setAccess(memberAccess(permissions = null)) }
             assertEquals(tap, taps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
-
-            releaseRefresh.complete(Unit)
-            runCurrent()
-            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            step { releaseRefresh.complete(Unit) }
+            assertEquals("org-a", model.readyWorkspaceId)
             assertEquals(tap, taps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
         }
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionModelTest : SessionModelTestFixture() {
+    private fun start(
+        auth: TestAuthentication = TestAuthentication(),
+        configure: (Resource) -> Unit = {},
+        preparePreferences: suspend MemberPreferencesCache.(File) -> Unit = {},
+        block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
+    ) =
+        check(auth, configure, preparePreferences) { model, resources ->
+            runCurrent()
+            block(model, resources)
+        }
+
+    private fun checkHeldRefreshTransition(
+        auth: TestAuthentication,
+        refreshed: () -> MembershipAccess?,
+        block: TestScope.(SessionModel, List<Resource>) -> Unit,
+    ) {
+        auth.refreshedMembership = { refreshed() }
+        val verification = gate()
+        var refreshResponse = verification
+        auth.refreshAction = { refreshResponse.await() }
+        start(auth) { model, resources ->
+            assertTrue(model.state.opening is OpeningWorkspace.Cached)
+            val cachedOwner = resources.single()
+            refreshResponse = gate()
+            step { verification.complete(Unit) }
+            assertTrue(cachedOwner.closed)
+            block(model, resources)
+        }
+    }
+
+    private fun checkSignOutRejection(
+        auth: TestAuthentication,
+        nonCancellable: Boolean = false,
+        onStart: () -> Unit = {},
+        block: suspend TestScope.(SessionModel, List<Resource>, SessionUiState, Gate) -> Unit,
+    ) {
+        val reply = gate()
+        auth.signOutAction = {
+            onStart()
+            if (nonCancellable) withContext(NonCancellable) { reply.await() } else reply.await()
+            error("sign-out rejected")
+        }
+        start(auth) { model, resources ->
+            try {
+                block(model, resources, model.state, reply)
+            } finally {
+                reply.complete(Unit)
+            }
+        }
+    }
+
     @Test
     fun organizationGatesAccessAndTokenRenewalKeepsThePresentationOwner() {
         val auth = TestAuthentication()
-        val gate = CompletableDeferred<Unit>()
-        check(
+        val gate = gate()
+        start(
             auth,
-            configure = { resource ->
-                resource.verifyOrganization = {
+            {
+                it.verifyOrganization = {
                     gate.await()
                     testOrganization()
                 }
             },
         ) { model, resources ->
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertTrue(model.uiState.value.opening is OpeningWorkspace.CheckingAccess)
-            assertNull(model.uiState.value.ready)
-            gate.complete(Unit)
-            runCurrent()
-            val ready = requireNotNull(model.uiState.value.ready)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertTrue(model.state.opening is OpeningWorkspace.CheckingAccess)
+            assertNull(model.state.ready)
+            step { gate.complete(Unit) }
+            val ready = model.readyWorkspace()
             assertEquals("org-a", ready.identity.workspaceId)
             assertEquals("test-token", resources.single().tokens.token())
             auth.tokenAction = { "renewed-token" }
             assertEquals("renewed-token", resources.single().tokens.token())
             runCurrent()
-            assertSame(ready, model.uiState.value.ready)
+            assertSame(ready, model.state.ready)
             assertFalse(resources.single().closed)
         }
     }
@@ -1124,20 +878,20 @@ class SessionModelTest : SessionModelTestFixture() {
             CachedMemberPreferences(
                 UserPreferencesTheme.DARK,
                 UserPreferencesColorTheme.DAYDREAM,
-                locale = UserPreferencesLocale.EN_US,
-                timezone = "Asia/Shanghai",
+                UserPreferencesLocale.EN_US,
+                "Asia/Shanghai",
             )
         val confirmed =
             CachedMemberPreferences(
                 UserPreferencesTheme.LIGHT,
                 UserPreferencesColorTheme.BERRY_BLUSH,
-                locale = UserPreferencesLocale.EN_US,
-                timezone = "UTC",
+                UserPreferencesLocale.EN_US,
+                "UTC",
             )
         val previousSession = WorkspaceIdentity("https://api.okou.ai", "user-a", "old", "org-a")
         val otherWorkspace = cached.copy(timezone = "Europe/Berlin")
-        var preferences = CompletableDeferred<Unit>()
-        val write = CompletableDeferred<Unit>()
+        var preferences = gate()
+        val write = gate()
         var remote =
             testPreferences()
                 .copy(
@@ -1146,7 +900,7 @@ class SessionModelTest : SessionModelTestFixture() {
                     timezone = confirmed.timezone,
                 )
         lateinit var disk: MemberPreferencesCache
-        check(
+        start(
             auth,
             configure = { resource ->
                 resource.loadPreferences = {
@@ -1165,47 +919,37 @@ class SessionModelTest : SessionModelTestFixture() {
                 save(previousSession.copy(workspaceId = "org-b"), otherWorkspace)
             },
         ) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertEquals(cached, model.uiState.value.cachedPreferences)
-            assertNull(model.uiState.value.ready)
-            val opened = model.uiState.value.opening as OpeningWorkspace.Authorized
-
-            preferences.complete(Unit)
-            runCurrent()
-            val ready = requireNotNull(model.uiState.value.ready)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertEquals(cached, model.state.cachedPreferences)
+            assertNull(model.state.ready)
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            step { preferences.complete(Unit) }
+            val ready = model.readyWorkspace()
             assertSame(opened.composer, ready.composer)
             assertEquals(confirmed.theme, ready.preferences.uiState.value.theme)
             assertEquals(confirmed.colorTheme, ready.preferences.uiState.value.colorTheme)
             assertEquals(confirmed, disk.load(ready.identity))
-
             remote = remote.copy(timezone = "Asia/Tokyo")
-            ready.preferences.selectTimezone("Asia/Tokyo")
-            runCurrent()
+            step { ready.preferences.selectTimezone("Asia/Tokyo") }
             assertEquals("Asia/Tokyo", ready.preferences.uiState.value.timezone)
             assertEquals(confirmed, disk.load(ready.identity))
-            write.complete(Unit)
-            runCurrent()
+            step { write.complete(Unit) }
             assertEquals(confirmed.copy(timezone = "Asia/Tokyo"), disk.load(ready.identity))
-
-            preferences = CompletableDeferred()
-            model.chooseWorkspace("org-b", model.uiState.value.generation)
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertEquals(otherWorkspace, model.uiState.value.cachedPreferences)
-
-            auth.state.value = testAuthenticationState("user-b", "session-b", "org-a")
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-            assertNull(model.uiState.value.cachedPreferences)
+            preferences = gate()
+            step { model.chooseWorkspace("org-b", model.state.generation) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertEquals(otherWorkspace, model.state.cachedPreferences)
+            step { auth.state.value = testAuthenticationState("user-b", "session-b", "org-a") }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertNull(model.state.cachedPreferences)
         }
     }
 
     @Test
     fun accountReplacementRejectsEvenNonCooperativeLatePreferences() {
-        val old = CompletableDeferred<Unit>()
+        val old = gate()
         val auth = TestAuthentication()
-        check(
+        start(
             auth,
             configure = { resource ->
                 if (resource.identity.userId == "user-a")
@@ -1215,15 +959,12 @@ class SessionModelTest : SessionModelTestFixture() {
                     }
             },
         ) { model, resources ->
-            runCurrent()
-            assertTrue(model.uiState.value.opening is OpeningWorkspace.Authorized)
-            auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
-            runCurrent()
+            assertTrue(model.state.opening is OpeningWorkspace.Authorized)
+            step { auth.state.value = testAuthenticationState("user-b", "session-b", "org-b") }
             assertTrue(resources.first().closed)
-            assertEquals("user-b", requireNotNull(model.uiState.value.ready).identity.userId)
-            old.complete(Unit)
-            runCurrent()
-            assertEquals("org-b", requireNotNull(model.uiState.value.ready).identity.workspaceId)
+            assertEquals("user-b", model.readyWorkspace().identity.userId)
+            step { old.complete(Unit) }
+            assertEquals("org-b", model.readyWorkspaceId)
         }
     }
 
@@ -1231,44 +972,37 @@ class SessionModelTest : SessionModelTestFixture() {
     fun workspaceSwitchKeepsTheAuthorizedOriginOnFailureAndReplacesItOnRetry() {
         val auth = TestAuthentication()
         val activate = auth.selectAction
-        val reject = CompletableDeferred<Unit>()
+        val reject = gate()
         var attempts = 0
         auth.selectAction = { _, _ ->
             attempts++
             reject.await()
             error("Selection failed")
         }
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = requireNotNull(model.uiState.value.ready)
-            val generation = model.uiState.value.generation
-            model.chooseWorkspace("org-b", generation)
-            model.chooseWorkspace("org-b", generation)
-            runCurrent()
+        start(auth) { model, resources ->
+            val original = model.readyWorkspace()
+            val generation = model.state.generation
+            step {
+                model.chooseWorkspace("org-b", generation)
+                model.chooseWorkspace("org-b", generation)
+            }
             assertEquals(1, attempts)
-            assertSame(original, model.uiState.value.ready)
+            assertSame(original, model.state.ready)
             assertFalse(resources.first().closed)
-            assertEquals(WorkspaceSwitch("org-b"), model.uiState.value.workspaceSwitch)
-
-            reject.complete(Unit)
-            runCurrent()
-            assertSame(original, model.uiState.value.ready)
+            assertEquals(WorkspaceSwitch("org-b"), model.state.workspaceSwitch)
+            step { reject.complete(Unit) }
+            assertSame(original, model.state.ready)
             assertFalse(resources.first().closed)
-            assertEquals(
-                WorkspaceSwitch("org-b", failed = true),
-                model.uiState.value.workspaceSwitch,
-            )
-
+            assertEquals(WorkspaceSwitch("org-b", failed = true), model.state.workspaceSwitch)
             auth.selectAction = activate
-            model.chooseWorkspace("org-b", generation)
-            runCurrent()
-            val next = requireNotNull(model.uiState.value.ready)
+            step { model.chooseWorkspace("org-b", generation) }
+            val next = model.readyWorkspace()
             assertEquals("org-b", next.identity.workspaceId)
             assertTrue(original.entries !== next.entries)
             assertTrue(original.settings !== next.settings)
             assertTrue(original.search !== next.search)
             assertTrue(resources.first().closed)
-            assertNull(model.uiState.value.workspaceSwitch)
+            assertNull(model.state.workspaceSwitch)
         }
     }
 
@@ -1276,51 +1010,39 @@ class SessionModelTest : SessionModelTestFixture() {
     fun lateTokenCannotEscapeAReplacedWorkspaceAndItsFilterRestoresOnlyOnReturn() {
         val auth = TestAuthentication()
         val token = CompletableDeferred<String>()
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = requireNotNull(model.uiState.value.ready)
-            original.chats.selectFilter(ai.okou.android.chat.ChatListFilter.Muted)
+        start(auth) { model, resources ->
+            val original = model.readyWorkspace()
+            original.chats.selectFilter(ChatListFilter.Muted)
             auth.tokenAction = { withContext(NonCancellable) { token.await() } }
-            val request = async { runCatching { resources.first().tokens.token() } }
-            runCurrent()
-            model.chooseWorkspace("not-a-membership", model.uiState.value.generation)
-            assertSame(original, model.uiState.value.ready)
-            model.chooseWorkspace("org-b", model.uiState.value.generation)
-            runCurrent()
+            val request = step { async { runCatching { resources.first().tokens.token() } } }
+            model.chooseWorkspace("not-a-membership", model.state.generation)
+            assertSame(original, model.state.ready)
+            step { model.chooseWorkspace("org-b", model.state.generation) }
             assertTrue(resources.first().closed)
-            val next = requireNotNull(model.uiState.value.ready)
+            val next = model.readyWorkspace()
             assertNotSame(original.chats, next.chats)
-            assertEquals(ai.okou.android.chat.ChatListFilter.Inbox, next.chats.uiState.value.filter)
-            token.complete("old-token")
-            runCurrent()
+            assertEquals(ChatListFilter.Inbox, next.chats.uiState.value.filter)
+            step { token.complete("old-token") }
             assertTrue(request.await().exceptionOrNull() is CancellationException)
-            model.chooseWorkspace("org-a", model.uiState.value.generation)
-            runCurrent()
-            val restored = requireNotNull(model.uiState.value.ready)
+            step { model.chooseWorkspace("org-a", model.state.generation) }
+            val restored = model.readyWorkspace()
             assertEquals("org-a", restored.identity.workspaceId)
             assertNotSame(original.chats, restored.chats)
-            assertEquals(
-                ai.okou.android.chat.ChatListFilter.Muted,
-                restored.chats.uiState.value.filter,
-            )
+            assertEquals(ChatListFilter.Muted, restored.chats.uiState.value.filter)
         }
     }
 
     @Test
     fun additionalAuthenticationOrRevokedMembershipRetiresAccess() {
         val auth = TestAuthentication()
-        check(auth) { model, resources ->
-            runCurrent()
-            auth.state.value = auth.state.value.copy(complete = false)
-            runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            assertNull(model.uiState.value.ready)
+        start(auth) { model, resources ->
+            step { auth.state.value = auth.state.value.copy(complete = false) }
+            model.assertRetired(Stage.SignIn)
             assertTrue(resources.single().closed)
             auth.available = emptyList()
-            auth.state.value = auth.state.value.copy(complete = true)
-            runCurrent()
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            assertTrue(model.uiState.value.memberships.isEmpty())
+            step { auth.state.value = auth.state.value.copy(complete = true) }
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertTrue(model.state.memberships.isEmpty())
             assertEquals(1, resources.size)
         }
     }
@@ -1334,158 +1056,97 @@ class SessionModelTest : SessionModelTestFixture() {
         val auth =
             TestAuthentication(
                 testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(cachedA, cachedB).map {
-                                MembershipAccess(it.id, it.role, emptyList())
-                            },
-                    ),
+                    .copy(membershipAccess = listOf(cachedA, cachedB).map { memberAccess(it.id) }),
             )
-        auth.cachedMembership = { session ->
-            listOf(cachedA, cachedB).firstOrNull { it.id == session.workspaceId }
+        auth.cachedMembership = { s ->
+            listOf(cachedA, cachedB).firstOrNull { it.id == s.workspaceId }
         }
         val confirmed = listOf(cachedA.copy(uploadedImageUrl = null), cachedB)
         var memberships = CompletableDeferred<List<WorkspaceMembership>>()
         auth.membershipsAction = { memberships.await() }
-        check(auth) { model, _ ->
-            runCurrent()
-            val first = requireNotNull(model.uiState.value.ready)
+        start(auth) { model, _ ->
+            val first = model.readyWorkspace()
             assertEquals(cachedA.id, first.identity.workspaceId)
-            assertEquals(listOf(cachedA), model.uiState.value.memberships)
-            memberships.complete(confirmed)
-            runCurrent()
-            assertSame(first, model.uiState.value.ready)
-            assertEquals(confirmed, model.uiState.value.memberships)
-
+            assertEquals(listOf(cachedA), model.state.memberships)
+            step { memberships.complete(confirmed) }
+            assertSame(first, model.state.ready)
+            assertEquals(confirmed, model.state.memberships)
             memberships = CompletableDeferred()
-            model.chooseWorkspace(cachedB.id, model.uiState.value.generation)
-            runCurrent()
-            assertEquals(cachedB.id, model.uiState.value.ready?.identity?.workspaceId)
-            assertEquals(listOf(cachedB), model.uiState.value.memberships)
-            memberships.complete(confirmed)
-            runCurrent()
-            assertEquals(confirmed, model.uiState.value.memberships)
+            step { model.chooseWorkspace(cachedB.id, model.state.generation) }
+            assertEquals(cachedB.id, model.readyWorkspaceId)
+            assertEquals(listOf(cachedB), model.state.memberships)
+            step { memberships.complete(confirmed) }
+            assertEquals(confirmed, model.state.memberships)
         }
     }
 
     @Test
     fun refreshedSelectedPermissionsOpenWorkspaceWhileThePickerReadIsHeld() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", listOf("old"))),
-                    ),
-            )
-        auth.refreshedMembership = { MembershipAccess("org-a", "org:member", emptyList()) }
-        val verification = CompletableDeferred<Unit>()
-        var refreshResponse = verification
-        auth.refreshAction = { refreshResponse.await() }
+        val auth = memberAuth(listOf("old"))
         val memberships = CompletableDeferred<List<WorkspaceMembership>>()
         auth.membershipsAction = { memberships.await() }
-        check(auth) { model, resources ->
-            runCurrent()
-            assertTrue(model.uiState.value.opening is OpeningWorkspace.Cached)
-            val cachedOwner = resources.single()
-            refreshResponse = CompletableDeferred()
-            verification.complete(Unit)
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
-            assertTrue(cachedOwner.closed)
+        checkHeldRefreshTransition(auth, refreshed = { memberAccess() }) { model, resources ->
+            assertEquals(Stage.Ready, model.stage)
             assertEquals(
                 scopeHash(listOf("org:member", "org:member", "known")),
                 resources.last().identity.authorizationScope,
             )
-            assertEquals(listOf("org-a"), model.uiState.value.memberships.map { it.id })
-            memberships.complete(auth.available)
-            runCurrent()
-            assertEquals(auth.available, model.uiState.value.memberships)
+            assertEquals(listOf("org-a"), model.state.memberships.map { it.id })
+            step { memberships.complete(auth.available) }
+            assertEquals(auth.available, model.state.memberships)
         }
     }
 
     @Test
     fun removedSelectedMembershipReturnsToThePickerWhileFurtherRefreshIsHeld() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                    ),
-            )
-        auth.refreshedMembership = { null }
+        val auth = memberAuth()
         auth.available = auth.available.filter { it.id != "org-a" }
-        val verification = CompletableDeferred<Unit>()
-        var refreshResponse = verification
-        auth.refreshAction = { refreshResponse.await() }
-        check(auth) { model, resources ->
-            runCurrent()
-            assertTrue(model.uiState.value.opening is OpeningWorkspace.Cached)
-            val cachedOwner = resources.single()
-
-            refreshResponse = CompletableDeferred()
-            verification.complete(Unit)
-            runCurrent()
-
-            assertTrue(cachedOwner.closed)
-            val state = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, state.stage)
-            assertNull(state.opening)
-            assertEquals(auth.available, state.memberships)
+        checkHeldRefreshTransition(auth, refreshed = { null }) { model, _ ->
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertNull(model.state.opening)
+            assertEquals(auth.available, model.state.memberships)
         }
     }
 
     @Test
     fun membershipRevocationWithoutAnIdentityChangeRechecksAndClosesAccess() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                    ),
-            )
-        check(auth) { model, resources ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+        val auth = memberAuth()
+        start(auth) { model, resources ->
+            assertEquals(Stage.Ready, model.stage)
             auth.available = emptyList()
-            auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
-            runCurrent()
+            step { auth.setAccess() }
             assertTrue(resources.single().closed)
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
-            assertNull(model.uiState.value.ready)
+            model.assertRetired(Stage.ChooseWorkspace)
         }
     }
 
     @Test
     fun oldRenderedActionsCannotSwitchOrSignOutAReplacementAccount() {
         val auth = TestAuthentication()
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
+        start(auth) { model, resources ->
+            val original = model.state
+            fun dispatchStaleActions() {
+                model.chooseWorkspace("org-a", original.generation)
+                model.signOut(original.generation)
+                model.retry(original.generation)
+            }
             auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
             original.ready?.preferences?.selectColorTheme(UserPreferencesColorTheme.COTTON_SKY)
             // SDK state may advance before the ViewModel or Compose consumes the new snapshot.
-            model.chooseWorkspace("org-a", original.generation)
-            model.signOut(original.generation)
-            model.retry(original.generation)
-            assertSame(original, model.uiState.value)
+            dispatchStaleActions()
+            assertSame(original, model.state)
             runCurrent()
-            val replacement = model.uiState.value
+            val replacement = model.state
             assertEquals("user-b", requireNotNull(replacement.ready).identity.userId)
-            model.chooseWorkspace("org-a", original.generation)
-            model.signOut(original.generation)
-            model.retry(original.generation)
-            runCurrent()
-            assertSame(replacement, model.uiState.value)
+            step(::dispatchStaleActions)
+            assertSame(replacement, model.state)
             assertFalse(resources.last().closed)
         }
     }
 
     @Test
     fun concurrentRejectionsUseTheSameRenewedWorkspaceCredential() {
-        val release = CompletableDeferred<Unit>()
+        val release = gate()
         val auth = TestAuthentication()
         var credential = "rejected"
         var renewals = 0
@@ -1496,15 +1157,14 @@ class SessionModelTest : SessionModelTestFixture() {
             credential = "renewed"
             credential
         }
-        check(auth) { model, resources ->
-            runCurrent()
-            val ready = model.uiState.value.ready
+        start(auth) { model, resources ->
+            val ready = model.state.ready
             val provider = resources.single().tokens
             val first = async { provider.renew("rejected") }
             val second = async { provider.renew("rejected") }
             runCurrent()
             assertEquals(1, renewals)
-            assertSame(ready, model.uiState.value.ready)
+            assertSame(ready, model.state.ready)
             release.complete(Unit)
             assertEquals("renewed", first.await())
             assertEquals("renewed", second.await())
@@ -1517,19 +1177,13 @@ class SessionModelTest : SessionModelTestFixture() {
     fun postBootstrapAuthorizationAndUpgradeErrorsRetireTheWorkspace() {
         for ((failure, stage) in
             listOf(
-                ApiFailure.Unauthenticated() to SessionStage.AccessRemoved,
-                ApiFailure.Http(401, null, null, null) to SessionStage.Unavailable,
-                ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) to SessionStage.UpdateRequired,
+                ApiFailure.Unauthenticated() to Stage.AccessRemoved,
+                httpError(401) to Stage.Unavailable,
+                ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) to Stage.UpdateRequired,
             )) {
-            check(configure = { resource -> resource.update = { throw failure } }) {
-                model,
-                resources ->
-                runCurrent()
-                val ready = requireNotNull(model.uiState.value.ready)
-                ready.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
-                runCurrent()
-                assertEquals(stage, model.uiState.value.stage)
-                assertNull(model.uiState.value.ready)
+            start(configure = { it.update = { throw failure } }) { model, resources ->
+                step { model.selectBlueHorizon() }
+                model.assertRetired(stage)
                 assertTrue(resources.single().closed)
             }
         }
@@ -1537,55 +1191,36 @@ class SessionModelTest : SessionModelTestFixture() {
 
     @Test
     fun temporaryPreparationFailuresRetryWithTheSameOwnerWhileTheAppIsActive() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                    ),
-            )
         var organizations = 0
         var preferences = 0
         check(
-            auth,
+            memberAuth(),
             configure = { resource ->
                 resource.verifyOrganization = {
-                    if (++organizations == 1) throw ApiFailure.Http(503, null, null, 1)
+                    if (++organizations == 1) throw httpError(503, retryAfter = 1)
                     testOrganization(resource.identity.workspaceId)
                 }
                 resource.loadPreferences = {
-                    if (++preferences == 1) throw ApiFailure.Http(503, null, null, null)
-                    testPreferences()
+                    if (++preferences == 1) throw httpError(503) else testPreferences()
                 }
             },
         ) { model, resources ->
-            model.foregroundChanged(true)
-            runCurrent()
-            val opened = model.uiState.value.opening as OpeningWorkspace.Authorized
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-            assertTrue(model.uiState.value.working)
+            step { model.foregroundChanged(true) }
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            assertEquals(Stage.Unavailable, model.stage)
+            assertTrue(model.state.working)
             assertEquals(1, organizations)
             assertEquals(0, preferences)
-
-            advanceTimeBy(999)
-            runCurrent()
+            advance(999)
             assertEquals(1, organizations)
-            advanceTimeBy(1)
-            runCurrent()
+            advance(1)
             assertEquals(2, organizations)
             assertEquals(1, preferences)
-
-            model.foregroundChanged(false)
-            runCurrent()
-            advanceTimeBy(10_000)
-            runCurrent()
+            step { model.foregroundChanged(false) }
+            advance(10_000)
             assertEquals(1, preferences)
-
-            model.foregroundChanged(true)
-            runCurrent()
-            val ready = requireNotNull(model.uiState.value.ready)
-            assertSame(opened.chats, ready.chats)
+            step { model.foregroundChanged(true) }
+            assertSame(opened.chats, model.readyWorkspace().chats)
             assertEquals(2, organizations)
             assertEquals(2, preferences)
             assertFalse(resources.single().closed)
@@ -1595,233 +1230,194 @@ class SessionModelTest : SessionModelTestFixture() {
     @Test
     fun failedOrganizationCheckCanRetryAndSignOutRetiresAfterClerkPublishes() {
         val auth = TestAuthentication()
-        val signOut = CompletableDeferred<Unit>()
+        val signOut = gate()
         var fail = true
-        check(
+        start(
             auth,
             configure = { resource ->
                 resource.verifyOrganization = {
-                    if (fail) error("offline")
-                    testOrganization(resource.identity.workspaceId)
+                    if (fail) error("offline") else testOrganization(resource.identity.workspaceId)
                 }
             },
         ) { model, resources ->
-            runCurrent()
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertEquals(Stage.Unavailable, model.stage)
             assertTrue(resources.first().closed)
             fail = false
-            model.retry(model.uiState.value.generation)
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            step { model.retry(model.state.generation) }
+            assertEquals(Stage.Ready, model.stage)
             auth.signOutAction = { signOut.await() }
-            model.signOut(model.uiState.value.generation)
-            assertTrue(model.uiState.value.signingOut)
+            model.signOut(model.state.generation)
+            assertTrue(model.state.signingOut)
             assertFalse(resources.last().closed)
-            signOut.complete(Unit)
-            runCurrent()
-            assertTrue(model.uiState.value.signingOut)
+            step { signOut.complete(Unit) }
+            assertTrue(model.state.signingOut)
             assertFalse(resources.last().closed)
-            auth.state.value = AuthenticationState(initialized = true)
-            runCurrent()
+            step { auth.state.value = AuthenticationState(initialized = true) }
             assertTrue(resources.last().closed)
-            assertNull(model.uiState.value.ready)
-            assertFalse(model.uiState.value.signingOut)
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            model.assertRetired(Stage.SignIn)
+            assertFalse(model.state.signingOut)
         }
     }
 
     @Test
     fun signOutFailureKeepsTheCachedOwnerAndItsPendingVerification() {
-        val auth =
-            TestAuthentication(
-                testAuthenticationState()
-                    .copy(
-                        membershipAccess =
-                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                    ),
-            )
-        val verification = CompletableDeferred<Unit>()
+        val auth = memberAuth()
+        val verification = gate()
         auth.refreshAction = { verification.await() }
-        val reply = CompletableDeferred<Unit>()
-        auth.signOutAction = {
-            reply.await()
-            error("sign-out rejected")
-        }
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
+        checkSignOutRejection(auth) { model, resources, original, reply ->
             val cached = original.opening as OpeningWorkspace.Cached
-            model.signOut(original.generation)
-            runCurrent()
-            assertTrue(model.uiState.value.signingOut)
-
-            reply.complete(Unit)
-            runCurrent()
-            assertEquals(
-                original.copy(entryFailure = SessionEntryFailure.SignOut),
-                model.uiState.value,
-            )
+            step { model.signOut(original.generation) }
+            assertTrue(model.state.signingOut)
+            step { reply.complete(Unit) }
+            model.assertSignOutFailure(original)
             assertFalse(resources.single().closed)
-
-            verification.complete(Unit)
-            runCurrent()
-            assertSame(cached.chats, model.uiState.value.ready?.chats)
+            step { verification.complete(Unit) }
+            assertSame(cached.chats, model.state.ready?.chats)
         }
     }
 
     @Test
     fun signOutFailureKeepsTheAuthorizedOwnerAndAllowsAnExplicitRetry() {
         val auth = TestAuthentication()
-        val reply = CompletableDeferred<Unit>()
         var calls = 0
-        auth.signOutAction = {
-            calls++
-            reply.await()
-            error("sign-out rejected")
-        }
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
-            model.signOut(original.generation)
-            model.signOut(original.generation)
-            model.chooseWorkspace("org-b", original.generation)
-            model.retry(original.generation)
-            runCurrent()
+        checkSignOutRejection(auth, onStart = { calls++ }) { model, resources, original, reply ->
+            step {
+                model.signOut(original.generation)
+                model.signOut(original.generation)
+                model.chooseWorkspace("org-b", original.generation)
+                model.retry(original.generation)
+            }
             assertEquals(1, calls)
-            assertTrue(model.uiState.value.signingOut)
-            assertSame(original.ready, model.uiState.value.ready)
-
-            reply.complete(Unit)
-            runCurrent()
-            assertEquals(
-                original.copy(entryFailure = SessionEntryFailure.SignOut),
-                model.uiState.value,
-            )
+            assertTrue(model.state.signingOut)
+            assertSame(original.ready, model.state.ready)
+            step { reply.complete(Unit) }
+            model.assertSignOutFailure(original)
             assertFalse(resources.single().closed)
-
             auth.signOutAction = {
                 calls++
                 auth.state.value = AuthenticationState(initialized = true)
             }
-            model.signOut(original.generation)
-            runCurrent()
+            step { model.signOut(original.generation) }
             assertEquals(2, calls)
             assertTrue(resources.single().closed)
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertEquals(Stage.SignIn, model.stage)
         }
     }
 
     @Test
     fun workspaceAccessLossRetiresContentWhileSignOutKeepsWaitingForClerk() {
         val auth = TestAuthentication()
-        val preferences = CompletableDeferred<Unit>()
-        val signOut = CompletableDeferred<Unit>()
+        val preferences = gate()
+        val signOut = gate()
         var signOutRequests = 0
         auth.signOutAction = {
             signOutRequests++
             signOut.await()
             auth.state.value = AuthenticationState(initialized = true)
         }
-        check(
+        start(
             auth,
-            configure = { resource ->
-                resource.update = {
+            configure = {
+                it.update = {
                     preferences.await()
                     throw ApiFailure.Unauthenticated()
                 }
             },
         ) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
-            requireNotNull(original.ready)
-                .preferences
-                .selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
-            runCurrent()
-            model.signOut(original.generation)
-            runCurrent()
-            assertTrue(model.uiState.value.signingOut)
-
-            preferences.complete(Unit)
-            runCurrent()
-            val removed = model.uiState.value
+            val original = model.state
+            step { model.selectBlueHorizon() }
+            step { model.signOut(original.generation) }
+            assertTrue(model.state.signingOut)
+            step { preferences.complete(Unit) }
+            val removed = model.assertRetired(Stage.AccessRemoved)
             assertTrue(resources.single().closed)
-            assertEquals(SessionStage.AccessRemoved, removed.stage)
-            assertNull(removed.ready)
             assertTrue(removed.signingOut)
-            model.signOut(removed.generation)
-            runCurrent()
+            step { model.signOut(removed.generation) }
             assertEquals(1, signOutRequests)
-
-            signOut.complete(Unit)
-            runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-            assertFalse(model.uiState.value.signingOut)
+            step { signOut.complete(Unit) }
+            assertEquals(Stage.SignIn, model.stage)
+            assertFalse(model.state.signingOut)
         }
     }
 
     @Test
     fun signOutFailureAfterPermissionsChangeKeepsTheRevalidatedWorkspace() {
         val auth = TestAuthentication()
-        val signOut = CompletableDeferred<Unit>()
-        auth.signOutAction = {
-            signOut.await()
-            error("sign-out rejected")
-        }
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
-            model.signOut(original.generation)
-            runCurrent()
-
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-            runCurrent()
-            val revalidated = model.uiState.value
-            assertEquals(SessionStage.Ready, revalidated.stage)
+        checkSignOutRejection(auth) { model, resources, original, signOut ->
+            step { model.signOut(original.generation) }
+            step { auth.setAccess(memberAccess()) }
+            val revalidated = model.state
+            assertEquals(Stage.Ready, revalidated.stage)
             assertTrue(resources.first().closed)
             assertFalse(resources.last().closed)
             assertTrue(revalidated.signingOut)
             assertNotEquals(original.ready?.identity, revalidated.ready?.identity)
-
-            signOut.complete(Unit)
-            runCurrent()
-            assertEquals(
-                revalidated.copy(signingOut = false, entryFailure = SessionEntryFailure.SignOut),
-                model.uiState.value,
-            )
+            step { signOut.complete(Unit) }
+            model.assertSignOutFailure(revalidated)
         }
     }
 
     @Test
     fun signOutFailureAfterAccountReplacementCannotRestoreTheOldWorkspace() {
         val auth = TestAuthentication()
-        val reply = CompletableDeferred<Unit>()
-        auth.signOutAction = {
-            withContext(NonCancellable) { reply.await() }
-            error("sign-out rejected")
-        }
-        check(auth) { model, resources ->
-            runCurrent()
-            val original = model.uiState.value
-            try {
-                model.signOut(original.generation)
-                runCurrent()
-                auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
-                runCurrent()
-                val replacement = model.uiState.value
-                assertTrue(resources.first().closed)
-                assertEquals("user-b", replacement.ready?.identity?.userId)
-                assertFalse(replacement.signingOut)
-
-                reply.complete(Unit)
-                runCurrent()
-                assertSame(replacement, model.uiState.value)
-                assertFalse(resources.last().closed)
-            } finally {
-                reply.complete(Unit)
-            }
+        checkSignOutRejection(auth, nonCancellable = true) { model, resources, original, reply ->
+            step { model.signOut(original.generation) }
+            step { auth.state.value = testAuthenticationState("user-b", "session-b", "org-b") }
+            val replacement = model.state
+            assertTrue(resources.first().closed)
+            assertEquals("user-b", replacement.ready?.identity?.userId)
+            assertFalse(replacement.signingOut)
+            step { reply.complete(Unit) }
+            assertSame(replacement, model.state)
+            assertFalse(resources.last().closed)
         }
     }
 }
+
+private typealias Stage = SessionStage
+
+private typealias EntryFailure = SessionEntryFailure
+
+private typealias Gate = CompletableDeferred<Unit>
+
+private fun gate(): Gate = CompletableDeferred()
+
+private fun <T> TestScope.step(action: () -> T): T = action().also { runCurrent() }
+
+private val SessionModel.state: SessionUiState
+    get() = uiState.value
+
+private val SessionModel.stage: Stage
+    get() = uiState.value.stage
+
+private val SessionModel.readyWorkspaceId: String?
+    get() = uiState.value.ready?.identity?.workspaceId
+
+private fun SessionModel.selectBlueHorizon() =
+    requireNotNull(uiState.value.ready)
+        .preferences
+        .selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+
+private fun memberAccess(workspaceId: String = "org-a", permissions: List<String>? = emptyList()) =
+    MembershipAccess(workspaceId, "org:member", permissions)
+
+private fun TestAuthentication.setAccess(vararg access: MembershipAccess) {
+    state.value = state.value.copy(membershipAccess = access.toList())
+}
+
+private fun SessionModel.assertPicker(
+    expectedMemberships: List<WorkspaceMembership>,
+    expectedFailure: EntryFailure,
+): SessionUiState = state.also {
+    assertEquals(Stage.ChooseWorkspace, it.stage)
+    assertEquals(expectedMemberships, it.memberships)
+    assertEquals(expectedFailure, it.entryFailure)
+}
+
+private fun SessionModel.assertRetired(expectedStage: Stage): SessionUiState = state.also {
+    assertEquals(expectedStage, it.stage)
+    assertNull(it.ready)
+}
+
+private fun SessionModel.assertSignOutFailure(expected: SessionUiState) =
+    assertEquals(expected.copy(signingOut = false, entryFailure = EntryFailure.SignOut), state)

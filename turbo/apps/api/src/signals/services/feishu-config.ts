@@ -1,7 +1,6 @@
 import {
   featureSwitchContextFromRows,
   userFeatureSwitchRowCondition,
-  type UserFeatureSwitchOverrideRow,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -118,7 +117,7 @@ export function feishuCallbackUrl(installationId: string): string {
 /**
  * The redirect URI for the OAuth branch that does not hand off to the frontend,
  * reached only when `callbackTarget` is absent. The Feishu console holds
- * `feishuOAuthAppCallbackUrl()` instead, so nothing outside this service pins
+ * `feishuAppCallbackUrl()` instead, so nothing outside this service pins
  * this path. It uses the neutral path declared by its contract.
  */
 export function feishuOAuthCallbackUrl(): string {
@@ -128,7 +127,7 @@ export function feishuOAuthCallbackUrl(): string {
   ).toString();
 }
 
-export function feishuOAuthAppCallbackUrl(
+export function feishuAppCallbackUrl(
   platform: FeishuPlatform = "feishu",
 ): string {
   return new URL(
@@ -219,20 +218,6 @@ export function feishuInstallationAvailabilityReadPlan(installation: {
   } as const;
 }
 
-export function feishuInstallationEnabledFromRows(
-  scope: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly installationType?: "custom" | "official";
-  },
-  rows: readonly UserFeatureSwitchOverrideRow[],
-): boolean {
-  return isFeishuInstallationFeatureEnabled(
-    scope.installationType,
-    featureSwitchContextFromRows(scope.orgId, scope.userId, rows),
-  );
-}
-
 export function isFeishuInstallationFeatureEnabled(
   installationType: "custom" | "official" | undefined,
   context: FeatureSwitchContext,
@@ -262,7 +247,10 @@ export const isFeishuInstallationEnabled$ = command(
       .from(userFeatureSwitches)
       .where(plan.condition);
     signal?.throwIfAborted();
-    return feishuInstallationEnabledFromRows(plan.scope, rows);
+    return isFeishuInstallationFeatureEnabled(
+      plan.scope.installationType,
+      featureSwitchContextFromRows(plan.scope.orgId, plan.scope.userId, rows),
+    );
   },
 );
 

@@ -1,12 +1,10 @@
-import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { command, computed, type Computed } from "ccstate";
+import { command, computed } from "ccstate";
 import type { infer as zInfer } from "zod";
 import {
   slackOrgStatusSchema,
   integrationsSlackContract,
 } from "@okouai/api-contracts/contracts/integrations-slack";
 import { integrationsSlackDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
-import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { and, eq } from "drizzle-orm";
@@ -17,7 +15,7 @@ import { queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { slackOrgStatus } from "../services/slack-data.service";
 import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
-import { publishSlackAdminSignal$ } from "../services/slack-connect.service";
+import { publishOrgAdminSignal$ } from "../services/integration-oauth-callback";
 import {
   getFileInfo,
   isSlackApiClientError,
@@ -28,15 +26,17 @@ import {
   isSlackFileFetchError,
   MAX_SLACK_FILE_SIZE_BYTES,
 } from "../external/slack-file-fetcher";
-import type { SlackView } from "../external/slack-block-kit";
 import { createSlackClient } from "../external/slack-message-client";
 import { writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
 import { decryptPersistentSecretValue } from "../services/crypto.utils";
-import { userFeatureSwitchContext } from "../services/feature-switches.service";
-import { env } from "../../lib/env";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { getOAuthApiOrigin } from "../../lib/oauth-origin";
-import { OFFICIAL_SLACK_APP_NAME } from "../../lib/slack-official-app";
+import { buildAppHomeView } from "../../lib/slack-webhook-blocks";
+import {
+  buildDownloadFileHeaders,
+  jsonErrorResponse,
+} from "../../lib/uploads-constants";
 import type { RouteEntry } from "../route-entry";
 import { settle } from "../utils";
 import {
@@ -100,69 +100,13 @@ function contractErrorResponse(
   };
 }
 
-function buildUninstalledAppHomeView(): SlackView {
-  const { assistantName, brandName } = BRAND_PRESENTATION;
-  return {
-    type: "home",
-    blocks: [
-      {
-        type: "header",
-        text: {
-          type: "plain_text",
-          text: `Welcome to ${assistantName}! :wave:`,
-        },
-      },
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: "Connect your AI agents to Slack and interact with them through messages.",
-        },
-      },
-      { type: "divider" },
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: `:warning: *${OFFICIAL_SLACK_APP_NAME} is not installed for this workspace*\nAsk a workspace admin to install ${OFFICIAL_SLACK_APP_NAME} from the platform.`,
-        },
-      },
-      {
-        type: "actions",
-        elements: [
-          {
-            type: "button",
-            text: { type: "plain_text", text: `Open ${brandName} Settings` },
-            url: `${env("APP_URL")}${INTEGRATION_SETTINGS_PATHS.slack}`,
-            action_id: "home_open_settings",
-            style: "primary",
-          },
-        ],
-      },
-    ],
-  };
-}
-
 const deleteSlackIntegrationQuery$ = queryOf(
   integrationsSlackContract.disconnect,
 );
 
-function decryptSlackInstallationToken(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly encryptedBotToken: string;
-}): Computed<Promise<string>> {
-  return computed(async (get): Promise<string> => {
-    return await decryptPersistentSecretValue(
-      args.encryptedBotToken,
-      await get(userFeatureSwitchContext(args.orgId, args.userId)),
-    );
-  });
-}
-
 const uninstallSlackIntegration$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -197,16 +141,25 @@ const uninstallSlackIntegration$ = command(
     signal.throwIfAborted();
 
     if (connections.length > 0) {
+      const featureContext = await set(
+        loadUserFeatureSwitchContext$,
+        args.orgId,
+        args.userId,
+        signal,
+      );
       const client = createSlackClient(
-        await get(
-          decryptSlackInstallationToken({
-            orgId: args.orgId,
-            userId: args.userId,
-            encryptedBotToken: installation.encryptedBotToken,
-          }),
+        await decryptPersistentSecretValue(
+          installation.encryptedBotToken,
+          featureContext,
         ),
       );
-      const view = buildUninstalledAppHomeView();
+      const view = buildAppHomeView({
+        isLinked: false,
+        isInstalled: false,
+        botUserId: "",
+        subtitle:
+          "Connect your AI agents to Slack and interact with them through messages.",
+      });
       await Promise.allSettled(
         connections.map((connection) => {
           return client.publishAppHome(connection.slackUserId, view);
@@ -222,7 +175,7 @@ const uninstallSlackIntegration$ = command(
     );
 
     await set(
-      publishSlackAdminSignal$,
+      publishOrgAdminSignal$,
       { orgId: args.orgId, topic: "slack:changed" },
       signal,
     );
@@ -305,15 +258,23 @@ const deleteSlackIntegration$ = command(
   },
 );
 
-function jsonErrorResponse(
-  status: number,
-  message: string,
-  code: string,
-): Response {
-  return new Response(JSON.stringify({ error: { message, code } }), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+async function settleSlackError<T>(
+  promise: Promise<T>,
+  mapError: (error: unknown) => Response | null,
+  signal: AbortSignal,
+): Promise<
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly response: Response }
+> {
+  const result = await settle(promise, signal);
+  if (result.ok) {
+    return result;
+  }
+  const response = mapError(result.error);
+  if (response) {
+    return { ok: false, response };
+  }
+  throw result.error;
 }
 
 function slackApiErrorResponse(error: unknown): Response | null {
@@ -377,16 +338,13 @@ function slackFileFetchErrorResponse(error: unknown): Response | null {
 
 const slackDownloadInstallation$ = command(
   async ({ set }, signal: AbortSignal) => {
-    const result = await settle(
+    const result = await settleSlackError(
       set(resolveSlackReadInstallation$, {}, signal),
+      slackApiErrorResponse,
       signal,
     );
     if (!result.ok) {
-      const response = slackApiErrorResponse(result.error);
-      if (response) {
-        return response;
-      }
-      throw result.error;
+      return result.response;
     }
     const installation = result.value;
     if ("status" in installation) {
@@ -422,16 +380,13 @@ const getSlackDownloadFileInner$ = command(
     if ("status" in installation) {
       return installation;
     }
-    const fileInfoResult = await settle(
+    const fileInfoResult = await settleSlackError(
       getFileInfo(installation.botToken, fileId, signal),
+      slackApiErrorResponse,
       signal,
     );
     if (!fileInfoResult.ok) {
-      const response = slackApiErrorResponse(fileInfoResult.error);
-      if (response) {
-        return response;
-      }
-      throw fileInfoResult.error;
+      return fileInfoResult.response;
     }
     const fileInfo = fileInfoResult.value;
     if (fileInfo.id !== fileId) {
@@ -441,7 +396,7 @@ const getSlackDownloadFileInner$ = command(
         "NOT_FOUND",
       );
     }
-    const access = await settle(
+    const access = await settleSlackError(
       isSlackFileShared(
         installation.botToken,
         installation.slackUserId,
@@ -449,14 +404,11 @@ const getSlackDownloadFileInner$ = command(
         signal,
         installation.source,
       ),
+      slackApiErrorResponse,
       signal,
     );
     if (!access.ok) {
-      const response = slackApiErrorResponse(access.error);
-      if (response) {
-        return response;
-      }
-      throw access.error;
+      return access.response;
     }
     if (!access.value) {
       return jsonErrorResponse(
@@ -483,16 +435,13 @@ const getSlackDownloadFileInner$ = command(
       );
     }
 
-    const fileResponseResult = await settle(
+    const fileResponseResult = await settleSlackError(
       fetchSlackFile(downloadUrl, installation.botToken, signal),
+      slackFileFetchErrorResponse,
       signal,
     );
     if (!fileResponseResult.ok) {
-      const response = slackFileFetchErrorResponse(fileResponseResult.error);
-      if (response) {
-        return response;
-      }
-      throw fileResponseResult.error;
+      return fileResponseResult.response;
     }
     const fileResponse = fileResponseResult.value;
 
@@ -505,19 +454,16 @@ const getSlackDownloadFileInner$ = command(
       );
     }
 
-    const headers = new Headers();
-    const contentLength = fileResponse.headers.get("content-length");
     const contentType =
       fileInfo.mimetype || responseContentType || "application/octet-stream";
-
-    headers.set("Content-Type", contentType);
-    headers.set("X-File-Name", encodeURIComponent(fileInfo.name ?? fileId));
-    headers.set("X-File-Mimetype", contentType);
-    if (contentLength) {
-      headers.set("Content-Length", contentLength);
-    }
-
-    return new Response(fileResponse.body, { status: 200, headers });
+    return new Response(fileResponse.body, {
+      status: 200,
+      headers: buildDownloadFileHeaders({
+        contentType,
+        filename: fileInfo.name ?? fileId,
+        contentLength: fileResponse.headers.get("content-length"),
+      }),
+    });
   },
 );
 

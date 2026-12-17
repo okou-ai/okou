@@ -78,7 +78,8 @@ final class WorkspaceStoreTests: XCTestCase {
             {"id":"\(storeThreadID)","title":"Existing chat","selectedModel":"gpt-5.6-sol","computerUseHostId":null,"cloudBrowserEnabled":false}
             """)
       case "/api/chat/events":
-        guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
+        // History below replays this input, so only a write to this chat may be recorded.
+        try requireChatEventTarget(request, threadID: storeThreadID)
         let input = try JSONDecoder().decode(SentInput.self, from: chatRequestBody(request))
         sentInputs.withLock { $0.append(input) }
         // The server accepted this identity, but the response never reaches the client.

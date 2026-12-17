@@ -1,7 +1,7 @@
 import type { infer as zInfer } from "zod";
 import {
   composerDraftSchema,
-  userMessageInputDocumentSchema,
+  readStoredDraftMessage,
 } from "@okouai/api-contracts/validators/chat-threads";
 import {
   chatEventRowSchema,
@@ -153,7 +153,7 @@ export function continuityDraft(
   return {
     draftUserMessage:
       inputParts.length > 0
-        ? userMessageInputDocumentSchema.parse({
+        ? readStoredDraftMessage({
             version: 1,
             parts: inputParts,
           })
@@ -180,9 +180,7 @@ export function textContinuityDraft(
   }
   return {
     draftUserMessage:
-      parts.length > 0
-        ? userMessageInputDocumentSchema.parse({ version: 1, parts })
-        : null,
+      parts.length > 0 ? readStoredDraftMessage({ version: 1, parts }) : null,
     draftAttachments: attachments.length > 0 ? [...attachments] : null,
   };
 }
@@ -296,6 +294,7 @@ export function installContinuityWorkspace(
         serviceTier: thread.serviceTier,
         pinnedAt: thread.pinnedAt,
         archived: thread.archived,
+        hidden: thread.hidden,
         muted: thread.muted ?? false,
         workspace: thread.workspace ?? null,
         computerUseHostId: thread.computerUseHostId,
@@ -329,7 +328,7 @@ export function installContinuityWorkspace(
         draftUserMessage:
           patch.draftUserMessage === null
             ? null
-            : userMessageInputDocumentSchema.parse(patch.draftUserMessage),
+            : readStoredDraftMessage(patch.draftUserMessage),
         draftAttachments: patch.draftAttachments,
       });
       return respond(204);

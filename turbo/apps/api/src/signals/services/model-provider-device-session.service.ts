@@ -396,7 +396,7 @@ export const loadPendingDeviceSession$ = command(
 
 export const claimDeviceSession$ = command(
   async ({ set }, session: DeviceSession, signal: AbortSignal) => {
-    const [claimed] = await set(writeDb$)
+    const claimed = await set(writeDb$)
       .update(sessions)
       .set({ status: "completing", updatedAt: nowDate() })
       .where(
@@ -404,9 +404,8 @@ export const claimDeviceSession$ = command(
           sessionWhere(session),
           eq(sessions.status, "awaiting_user_approval"),
         ),
-      )
-      .returning({ id: sessions.id });
+      );
     signal.throwIfAborted();
-    return Boolean(claimed);
+    return Boolean(claimed.rowCount);
   },
 );

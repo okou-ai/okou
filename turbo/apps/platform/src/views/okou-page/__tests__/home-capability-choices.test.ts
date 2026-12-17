@@ -3,7 +3,7 @@ import { sendComposerMessage } from "./chat-composer-template-gallery-test-helpe
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
@@ -118,28 +118,23 @@ test("capability-home-page-030 Closing Find people restores the original draft a
   await closeTray();
   expect(editor.textContent).toBe("Keep my own brief.");
 });
-test("capability-home-page-009 Moving focus from Create to Workflow selects the Workflow content on Enter", async () => {
+test("capability-home-page-009 Moving focus from Presentation to Image selects the image styles on Enter", async () => {
   await home();
   await cover("Create");
-  const create = await findFastControl("tab", "Create");
-  const workflow = await findFastControl("tab", "Workflow");
-  expect(create).toHaveAttribute("aria-selected", "true");
+  const presentation = await findFastControl("tab", "Presentation");
+  const image = await findFastControl("tab", "Image");
+  expect(presentation).toHaveAttribute("aria-selected", "true");
   const user = userEvent.setup({ delay: null });
-  create.focus();
+  presentation.focus();
   await user.keyboard("{ArrowRight}");
-  expect(workflow).toHaveFocus();
+  expect(image).toHaveFocus();
   await user.keyboard("{Enter}");
-  await screen.findByRole("region", { name: "Schedule a task" });
-  expect(workflow).toHaveAttribute("aria-selected", "true");
+  await screen.findByRole("group", { name: "Image styles" });
+  expect(image).toHaveAttribute("aria-selected", "true");
 });
 
-test("capability-home-page-031 Without capability tabs, Workflow's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerTrayCategories]: true },
-  });
-  await screen.findByRole("region", { name: "Find people" });
+test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
+  await home();
   await cover("Workflow");
   const kinds = await screen.findByRole("tablist", { name: "Workflow" });
   await screen.findByRole("region", { name: "Schedule a task" });
@@ -179,7 +174,8 @@ test("capability-home-page-006 Leaving Presentation for Find people sends the ed
   await home();
   await cover("Create");
   await screen.findAllByText("Presentation", { exact: true });
-  click(await findFastControl("tab", "Find people"));
+  await closeTray();
+  await cover("Find people");
   await screen.findByText("Potential customers");
   const text = "Find the right sources for my launch research.";
   await sendComposerMessage(userEvent.setup({ delay: null }), text);
@@ -188,18 +184,18 @@ test("capability-home-page-006 Leaving Presentation for Find people sends the ed
     { type: "text", text },
   ]);
 });
-test("capability-home-page-008 Switching capability within an open tray keeps the draft and only card-to-tray changes start a home transition", async () => {
+test("capability-home-page-008 Switching type within an open tray keeps the draft and only card-to-tray changes start a home transition", async () => {
   const transitions = context.mocks.browser.viewTransition();
   const editor = await home();
   await fill(editor, "Keep my launch brief.");
   const prior = transitions.startedTypes.length;
-  await cover("Research");
-  await screen.findByText("Compare website traffic");
+  await cover("Create");
+  await screen.findByRole("group", { name: "Presentation templates" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
-  click(await findFastControl("tab", "Find people"));
-  await screen.findByText("Potential customers");
+  click(await findFastControl("tab", "Image"));
+  await screen.findByRole("group", { name: "Image styles" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
     ["capability-home"],
   ]);
@@ -213,20 +209,14 @@ test("capability-home-page-008 Switching capability within an open tray keeps th
 test("capability-home-page-010 Create shows the Presentation shelf and switches to Chart", async () => {
   await home();
   await cover("Create");
-  const tray = await screen.findByRole("tabpanel");
-  expect(
-    within(tray).getAllByText("Presentation", { exact: true }),
-  ).toHaveLength(1);
+  const tray = await screen.findByRole("tabpanel", { name: "Presentation" });
   await within(tray).findByRole("group", { name: "Presentation templates" });
-  click(await within(tray).findByText("Chart", { exact: true }));
-  await within(tray).findByRole("region", { name: "Visualization options" });
+  click(await findFastControl("tab", "Chart"));
+  const chart = await screen.findByRole("tabpanel", { name: "Chart" });
+  await within(chart).findByRole("region", { name: "Visualization options" });
   expect(
-    within(tray).queryByRole("group", { name: "Presentation templates" }),
+    screen.queryByRole("group", { name: "Presentation templates" }),
   ).toBeNull();
-  click(await findFastControl("tab", "Find people"));
-  await expect(
-    screen.findByText(/Customers, creators, decision-makers/),
-  ).resolves.toBeVisible();
 });
 test("capability-home-page-016 A News digest prompt remains editable with the user's draft and starts no run", async () => {
   const prompts: string[] = [];
@@ -238,8 +228,8 @@ test("capability-home-page-016 A News digest prompt remains editable with the us
   const editor = await home();
   await fill(editor, "Focus on product launches.");
   await cover("Workflow");
-  const tray = await screen.findByRole("tabpanel");
-  click(await within(tray).findByText("Triggers", { exact: true }));
+  click(await findFastControl("tab", "Triggers"));
+  const tray = await screen.findByRole("tabpanel", { name: "Triggers" });
   click(await findFastControl("button", /News digest/, tray));
   await waitFor(() => {
     expect(editor).toHaveTextContent(/News digest/i);
@@ -258,32 +248,31 @@ test("capability-home-page-016 A News digest prompt remains editable with the us
   expect(prompts).toStrictEqual([]);
 });
 
-test("capability-home-page-005 Moving between capability tabs retains the draft, restores Image, and displays each active chip", async () => {
+test("capability-home-page-005 Moving between capabilities from Add retains the draft, restores Image, and displays each active chip", async () => {
   const editor = await home();
   await fill(editor, "Keep my launch brief.");
   await cover("Create");
-  const tray = await screen.findByRole("tabpanel");
-  click(await findFastControl("radio", "Image", tray));
+  click(await findFastControl("tab", "Image"));
   await expect(
     findFastControl("button", "Remove Image"),
   ).resolves.toBeVisible();
   expect(queryFastControl("button", "Tools")).toBeNull();
-  for (const [tab, sample] of [
+  for (const [capability, sample] of [
     ["Find people", "Potential customers"],
     ["Research", "Compare website traffic"],
   ] as const) {
-    click(await findFastControl("tab", tab));
+    await clickComposerAddMenuItem(capability);
     await expect(screen.findByText(sample)).resolves.toBeVisible();
     await expect(
-      findFastControl("button", "Remove " + tab),
+      findFastControl("button", "Remove " + capability),
     ).resolves.toBeVisible();
   }
-  click(await findFastControl("tab", "Create"));
-  await expect(findFastControl("radio", "Image")).resolves.toHaveAttribute(
-    "aria-checked",
+  await clickComposerAddMenuItem("Create");
+  await expect(findFastControl("tab", "Image")).resolves.toHaveAttribute(
+    "aria-selected",
     "true",
   );
-  click(await findFastControl("tab", "Workflow"));
+  await clickComposerAddMenuItem("Workflow");
   await screen.findByRole("region", { name: "Schedule a task" });
   await expect(
     findFastControl("button", "Remove Workflow"),
@@ -295,7 +284,7 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
   const editor = await home();
   await fill(editor, "Focus on customer meetings.");
   await cover("Workflow");
-  click(await findFastControl("radio", "Advanced"));
+  click(await findFastControl("tab", "Advanced"));
   click(await findFastControl("button", "Start your day with a clear plan"));
   await waitFor(() => {
     expect(editor).toHaveTextContent(/morning brief/i);
@@ -307,7 +296,7 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
   expect(editor).toHaveTextContent(/meetings.*priorities/i);
   await closeTray();
   await cover("Workflow");
-  click(await findFastControl("radio", "Triggers"));
+  click(await findFastControl("tab", "Triggers"));
   await expect(
     screen.findByText("Email replies", { exact: true }),
   ).resolves.toBeVisible();

@@ -2,7 +2,7 @@ import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, asc, eq, or, ne, sql } from "drizzle-orm";
+import { and, asc, eq, or, ne, sql, type SQL } from "drizzle-orm";
 import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -75,30 +75,34 @@ function approvalExpiry(at: Date) {
   return new Date(at.getTime() + policyDurationHours["allow-1h"] * 3_600_000);
 }
 
-export const grantMemberConnectorAccount$ = command(
+const applyConnectorAccountPolicy$ = command(
   async (
     { set },
-    owner: ConnectorAccessOwner,
-    connectionId: string,
+    args: {
+      readonly owner: ConnectorAccessOwner;
+      readonly connectionId: string;
+      readonly allowed: boolean;
+      readonly expiresAt: Date | SQL | null;
+      readonly expiresDistinct: SQL;
+      readonly at: Date;
+    },
     signal: AbortSignal,
   ) => {
-    const at = nowDate();
-    const expiresAt = approvalExpirySql(approvalExpiry(at));
     const db = set(writeDb$);
     const [changed] = await db
       .update(connectors)
       .set({
-        chatAccessAllowed: true,
-        chatAccessExpiresAt: expiresAt,
-        updatedAt: at,
+        chatAccessAllowed: args.allowed,
+        chatAccessExpiresAt: args.expiresAt,
+        updatedAt: args.at,
       })
       .where(
         and(
-          connectorAccessAccountOwner(owner),
-          eq(connectors.id, connectionId),
+          connectorAccessAccountOwner(args.owner),
+          eq(connectors.id, args.connectionId),
           or(
-            ne(connectors.chatAccessAllowed, true),
-            sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${expiresAt}`,
+            ne(connectors.chatAccessAllowed, args.allowed),
+            args.expiresDistinct,
           ),
         ),
       )
@@ -117,8 +121,8 @@ export const grantMemberConnectorAccount$ = command(
           .from(connectors)
           .where(
             and(
-              connectorAccessAccountOwner(owner),
-              eq(connectors.id, connectionId),
+              connectorAccessAccountOwner(args.owner),
+              eq(connectors.id, args.connectionId),
             ),
           )
           .limit(1)
@@ -127,8 +131,32 @@ export const grantMemberConnectorAccount$ = command(
     if (!row) {
       return null;
     }
-    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
-    return accountPolicy(row, at);
+    await set(synchronizeChatConnectorAutomationAccounts$, args.owner, signal);
+    return accountPolicy(row, args.at);
+  },
+);
+
+export const grantMemberConnectorAccount$ = command(
+  async (
+    { set },
+    owner: ConnectorAccessOwner,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => {
+    const at = nowDate();
+    const expiresAt = approvalExpirySql(approvalExpiry(at));
+    return await set(
+      applyConnectorAccountPolicy$,
+      {
+        owner,
+        connectionId,
+        allowed: true,
+        expiresAt,
+        expiresDistinct: sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${expiresAt}`,
+        at,
+      },
+      signal,
+    );
   },
 );
 
@@ -142,54 +170,20 @@ export const updateConnectorAccountPolicy$ = command(
   ) => {
     const at = nowDate();
     const hours = policyDurationHours[policy];
-    const allowed = policy !== "deny";
     const expiresAt =
       hours === null ? null : new Date(at.getTime() + hours * 3_600_000);
-    const db = set(writeDb$);
-    const [changed] = await db
-      .update(connectors)
-      .set({
-        chatAccessAllowed: allowed,
-        chatAccessExpiresAt: expiresAt,
-        updatedAt: at,
-      })
-      .where(
-        and(
-          connectorAccessAccountOwner(owner),
-          eq(connectors.id, connectionId),
-          or(
-            ne(connectors.chatAccessAllowed, allowed),
-            sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}::timestamp`,
-          ),
-        ),
-      )
-      .returning({
-        ...policyColumns(),
-        auditEventId: connectorAccountAuditSql("account.access_changed").as(
-          "audit_event_id",
-        ),
-      });
-    signal.throwIfAborted();
-    const row =
-      changed ??
-      (
-        await db
-          .select(policyColumns())
-          .from(connectors)
-          .where(
-            and(
-              connectorAccessAccountOwner(owner),
-              eq(connectors.id, connectionId),
-            ),
-          )
-          .limit(1)
-      )[0];
-    signal.throwIfAborted();
-    if (!row) {
-      return null;
-    }
-    await set(synchronizeChatConnectorAutomationAccounts$, owner, signal);
-    return accountPolicy(row, at);
+    return await set(
+      applyConnectorAccountPolicy$,
+      {
+        owner,
+        connectionId,
+        allowed: policy !== "deny",
+        expiresAt,
+        expiresDistinct: sql`${connectors.chatAccessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}::timestamp`,
+        at,
+      },
+      signal,
+    );
   },
 );
 
@@ -213,10 +207,11 @@ export const setChatConnectorCurrent$ = command(
     if (!saved.ok) {
       // A concurrent deletion can win after the statement has read the account.
       if (
-        owner.target.kind === "custom" &&
         isForeignKeyViolation(
           saved.error,
-          "fk_chat_thread_connector_selections_custom_connector",
+          owner.target.kind === "builtin"
+            ? "fk_chat_thread_connector_selections_connector_slug"
+            : "fk_chat_thread_connector_selections_custom_connector",
         )
       ) {
         return false;

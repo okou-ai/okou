@@ -15,6 +15,7 @@ import {
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
 import { recordTemplateUsage } from "../../lib/template-usage-log";
@@ -31,12 +32,14 @@ import {
   type ActiveInputSourceRow,
 } from "./active-input-prompt.service";
 import { runTimeBudgetEventIdForRun } from "./assistant-event-id";
-import { chatEventReplacementInsertSql } from "./chat-event.service";
 import {
+  chatEventReplacementInsertSql,
+  type NewChatEvent,
+} from "./chat-event.service";
+import {
+  loadRevokedChatEventIds$,
   pendingChatInputsReadPlan,
   pendingChatInputsFromRows,
-  revokedChatEventReadPlan,
-  revokedChatEventIdsFromRows,
 } from "./chat-event-queue.service";
 import type { VoiceInput } from "@okouai/api-contracts/contracts/runners";
 import {
@@ -199,6 +202,45 @@ function replacementTarget(source: ActiveInputSourceRow) {
   };
 }
 
+const loadActiveInputSource$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly chatThreadId: string;
+      readonly eventId: string;
+      readonly write?: boolean;
+    },
+  ): Promise<ActiveInputSourceRow | undefined> => {
+    const db = args.write ? set(writeDb$) : get(db$);
+    const [source] = await db
+      .select(activeInputSourceFields())
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, args.chatThreadId),
+          eq(chatEvents.id, args.eventId),
+        ),
+      );
+    return source;
+  },
+);
+
+const appendActiveInputReplacement$ = command(
+  async (
+    { set },
+    source: ActiveInputSourceRow,
+    replacement: NewChatEvent,
+  ): Promise<boolean> => {
+    const [row] = parseRawRows(
+      chatEventCommandResultSchema,
+      await set(writeDb$).execute(
+        chatEventReplacementInsertSql(replacementTarget(source), replacement),
+      ),
+    );
+    return row !== undefined;
+  },
+);
+
 interface SteeringAnchor {
   readonly seqId: number;
   /** The frozen default of the input the run consumed last. */
@@ -208,19 +250,26 @@ interface SteeringAnchor {
 /**
  * The thread position of the queue input the run consumed last. Its latest
  * replacement is appended when it consumes the input, after prompts queued in
- * the meantime, so the anchor is the position of the input it revoked. Two
- * bounded reads: the run's latest replacement, then its source by primary key.
+ * the meantime, so the anchor is the position of the input it revoked.
  */
 const steeringAnchor$ = command(
   async ({ get }, scope: ActiveInputRunThread): Promise<SteeringAnchor> => {
-    const db = get(db$);
-    const [ownInput] = await db
+    const sourceEvents = alias(chatEvents, "steering_source_event");
+    const [ownInput] = await get(db$)
       .select({
         seqId: chatEvents.seqId,
         revokesEventId: chatEvents.revokesEventId,
         userMessage: canonicalChatEventUserMessage(),
+        sourceSeqId: sourceEvents.seqId,
       })
       .from(chatEvents)
+      .leftJoin(
+        sourceEvents,
+        and(
+          eq(sourceEvents.chatThreadId, chatEvents.chatThreadId),
+          eq(sourceEvents.id, chatEvents.revokesEventId),
+        ),
+      )
       .where(
         and(
           eq(chatEvents.chatThreadId, scope.chatThreadId),
@@ -242,20 +291,10 @@ const steeringAnchor$ = command(
     if (ownInput.revokesEventId === null) {
       return { seqId: ownInput.seqId, presentationPreference };
     }
-    const [source] = await db
-      .select({ seqId: chatEvents.seqId })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, scope.chatThreadId),
-          eq(chatEvents.id, ownInput.revokesEventId),
-        ),
-      )
-      .limit(1);
-    if (!source) {
+    if (ownInput.sourceSeqId === null) {
       throw new Error("Consumed run input source is missing from its thread");
     }
-    return { seqId: source.seqId, presentationPreference };
+    return { seqId: ownInput.sourceSeqId, presentationPreference };
   },
 );
 
@@ -288,49 +327,32 @@ export const loadNextSteerableInput$ = command(
     }
     const anchor = await set(steeringAnchor$, scope);
     signal.throwIfAborted();
-    const pendingInputArgs: Parameters<typeof pendingChatInputsReadPlan>[0] = {
+    const read = pendingChatInputsReadPlan({
       chatThreadId: scope.chatThreadId,
       eventTypes: ["input.prompt"],
       budgetForRunId: scope.runId,
       afterSeqId: anchor.seqId,
-    };
-    const [next] = await (async () => {
-      const read = pendingChatInputsReadPlan(pendingInputArgs);
-      const candidates = await db
-        .select(read.columns)
-        .from(read.from)
-        .where(read.where);
-      const eventIds = candidates.map(({ id }) => {
-        return id;
-      });
-      const revoked = await (async (): Promise<ReadonlySet<string>> => {
-        const read = revokedChatEventReadPlan(eventIds);
-        if (read === null) {
-          return new Set();
-        }
-        const rows = await db
-          .select(read.columns)
-          .from(read.from)
-          .where(read.where);
-        return revokedChatEventIdsFromRows(rows);
-      })();
-      return pendingChatInputsFromRows(candidates, revoked);
-    })();
+    });
+    const candidates = await db
+      .select(read.columns)
+      .from(read.from)
+      .where(read.where);
     signal.throwIfAborted();
+    const revoked = await set(
+      loadRevokedChatEventIds$,
+      candidates.map(({ id }) => {
+        return id;
+      }),
+    );
+    signal.throwIfAborted();
+    const [next] = pendingChatInputsFromRows(candidates, revoked);
     if (!next) {
       return { outcome: "found", input: null };
     }
-    const sourceChatThreadId = scope.chatThreadId;
-    const sourceEventIds = [next.id];
-    const [source] = await db
-      .select(activeInputSourceFields())
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, sourceChatThreadId),
-          inArray(chatEvents.id, sourceEventIds),
-        ),
-      );
+    const source = await set(loadActiveInputSource$, {
+      chatThreadId: scope.chatThreadId,
+      eventId: next.id,
+    });
     signal.throwIfAborted();
     if (!source) {
       throw new Error("Pending steerable input disappeared from its thread");
@@ -404,17 +426,11 @@ export const declareSteeredInput$ = command(
     const sourceEventId = args.eventId;
     const append = running;
     const consumed = await (async (): Promise<ActiveInputConsumption> => {
-      const sourceChatThreadId = scope.chatThreadId;
-      const sourceEventIds = [sourceEventId];
-      const [source] = await db
-        .select(activeInputSourceFields())
-        .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.chatThreadId, sourceChatThreadId),
-            inArray(chatEvents.id, sourceEventIds),
-          ),
-        );
+      const source = await set(loadActiveInputSource$, {
+        chatThreadId: scope.chatThreadId,
+        eventId: sourceEventId,
+        write: true,
+      });
       if (
         !source?.userMessage ||
         (source.eventType !== "input.prompt" &&
@@ -430,19 +446,14 @@ export const declareSteeredInput$ = command(
           runId: scope.runId,
           userMessage: source.userMessage,
         };
-        const replacement =
-          parseRawRows(
-            chatEventCommandResultSchema,
-            await db.execute(
-              chatEventReplacementInsertSql(
-                replacementTarget(source),
-                source.eventType === "input.budget"
-                  ? { ...steeredInput, eventType: "input.budget" }
-                  : { ...steeredInput, eventType: "input.prompt" },
-              ),
-            ),
-          )[0] ?? null;
-        if (replacement) {
+        const appended = await set(
+          appendActiveInputReplacement$,
+          source,
+          source.eventType === "input.budget"
+            ? { ...steeredInput, eventType: "input.budget" }
+            : { ...steeredInput, eventType: "input.prompt" },
+        );
+        if (appended) {
           // Record the committed winner before the caller observes cancellation.
           if (source.eventType === "input.prompt") {
             const projection = projectUserMessage(source.userMessage);
@@ -530,32 +541,18 @@ export const expireRunTimeBudgetInput$ = command(
 
 const revokePendingRunTimeBudgetInput$ = command(
   async ({ set }, args: ActiveInputRunThread): Promise<boolean> => {
-    const db = set(writeDb$);
-    const sourceChatThreadId = args.chatThreadId;
-    const sourceEventIds = [runTimeBudgetEventIdForRun(args.runId)];
-    const [source] = await db
-      .select(activeInputSourceFields())
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, sourceChatThreadId),
-          inArray(chatEvents.id, sourceEventIds),
-        ),
-      );
+    const source = await set(loadActiveInputSource$, {
+      chatThreadId: args.chatThreadId,
+      eventId: runTimeBudgetEventIdForRun(args.runId),
+      write: true,
+    });
     if (!source) {
       return false;
     }
-    const revoked =
-      parseRawRows(
-        chatEventCommandResultSchema,
-        await db.execute(
-          chatEventReplacementInsertSql(replacementTarget(source), {
-            chatThreadId: args.chatThreadId,
-            eventType: "control.revoke",
-            runId: args.runId,
-          }),
-        ),
-      )[0] ?? null;
-    return revoked !== null;
+    return await set(appendActiveInputReplacement$, source, {
+      chatThreadId: args.chatThreadId,
+      eventType: "control.revoke",
+      runId: args.runId,
+    });
   },
 );

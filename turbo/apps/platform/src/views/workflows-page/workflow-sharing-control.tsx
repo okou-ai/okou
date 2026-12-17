@@ -1,3 +1,7 @@
+import {
+  AccessSelect,
+  type AccessOption,
+} from "../components/access-select.tsx";
 import type {
   WorkflowAccess,
   WorkflowAccessUpdate,
@@ -11,17 +15,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, LockKeyhole, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { i18n } from "../../i18n/index.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { currentOrgInfo$ } from "../../signals/auth.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -65,6 +65,57 @@ export function useWorkflowAccessDescription(detail: WorkflowDetailResponse) {
   return `${baseHelp} ${roleHelp}`;
 }
 
+function workflowAudienceOptions(
+  orgLabel: string,
+): readonly AccessOption<WorkflowAudience>[] {
+  return [
+    {
+      value: "private",
+      label: i18n.t(($) => {
+        return $.artifacts.sharing.onlyMeOption;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.detail.access.onlyMeHelp;
+      }),
+      Icon: LockKeyhole,
+    },
+    {
+      value: "organization",
+      label: orgLabel,
+      description: i18n.t(
+        ($) => {
+          return $.artifacts.people.workspaceMembers;
+        },
+        { organization: orgLabel },
+      ),
+      Icon: Users,
+    },
+  ];
+}
+
+function workflowRoleOptions(): readonly AccessOption<WorkflowRole>[] {
+  return [
+    {
+      value: "viewer",
+      label: i18n.t(($) => {
+        return $.artifacts.people.canView;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.detail.access.viewerHelp;
+      }),
+    },
+    {
+      value: "editor",
+      label: i18n.t(($) => {
+        return $.artifacts.people.canEdit;
+      }),
+      description: i18n.t(($) => {
+        return $.workflows.detail.access.editorHelp;
+      }),
+    },
+  ];
+}
+
 export function WorkflowSharingControl({
   detail,
 }: {
@@ -74,6 +125,7 @@ export function WorkflowSharingControl({
   const signal = useGet(pageSignal$);
   const access = useLastResolved(currentWorkflowAccess$);
   const loadable = useLoadable(currentWorkflowAccess$);
+  const org = useLastResolved(currentOrgInfo$);
   const reload = useSet(reloadWorkflows$);
   const [operation, save] = useLoadableSet(changeWorkflowAccess$);
   const setConfirmOpen = useSet(setWorkflowDemoteConfirmOpen$);
@@ -107,6 +159,11 @@ export function WorkflowSharingControl({
   }
 
   const disabled = !access.canManage || saving;
+  const orgLabel =
+    org?.name ??
+    t(($) => {
+      return $.artifacts.people.workspace;
+    });
   const saveOrganizationAccess = (organizationRole: WorkflowRole) => {
     detach(
       save(
@@ -125,10 +182,15 @@ export function WorkflowSharingControl({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <WorkflowAudienceSelect
-        access={access}
+      <AccessSelect<WorkflowAudience>
+        value={access.visibility}
         disabled={disabled}
         saving={saving}
+        ariaLabel={t(($) => {
+          return $.workflows.detail.access.label;
+        })}
+        triggerClassName="w-auto min-w-0 max-w-full"
+        options={workflowAudienceOptions(orgLabel)}
         onChange={(next) => {
           if (next === access.visibility) {
             return;
@@ -141,9 +203,14 @@ export function WorkflowSharingControl({
         }}
       />
       {access.visibility === "organization" && (
-        <WorkflowRoleSelect
-          role={access.organizationRole}
+        <AccessSelect<WorkflowRole>
+          value={access.organizationRole}
           disabled={disabled}
+          ariaLabel={t(($) => {
+            return $.artifacts.people.workspace;
+          })}
+          triggerClassName="w-auto shrink-0"
+          options={workflowRoleOptions()}
           onChange={(next) => {
             if (next === access.organizationRole) {
               return;
@@ -154,203 +221,6 @@ export function WorkflowSharingControl({
       )}
       <WorkflowPrivateConfirmation detail={detail} />
     </div>
-  );
-}
-
-function WorkflowAudienceSelect({
-  access,
-  disabled,
-  saving,
-  onChange,
-}: {
-  readonly access: WorkflowAccess;
-  readonly disabled: boolean;
-  readonly saving: boolean;
-  readonly onChange: (audience: WorkflowAudience) => void;
-}) {
-  const { t } = useTranslation();
-  const org = useLastResolved(currentOrgInfo$);
-  const workspaceLabel = t(($) => {
-    return $.artifacts.people.workspace;
-  });
-  const orgLabel = org?.name ?? workspaceLabel;
-  const options = [
-    {
-      value: "private" as const,
-      label: t(($) => {
-        return $.artifacts.sharing.onlyMeOption;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.onlyMeHelp;
-      }),
-      Icon: LockKeyhole,
-    },
-    {
-      value: "organization" as const,
-      label: orgLabel,
-      description: t(
-        ($) => {
-          return $.artifacts.people.workspaceMembers;
-        },
-        { organization: orgLabel },
-      ),
-      Icon: Users,
-    },
-  ];
-  const items = options.map(({ value, label }) => {
-    return { value, label };
-  });
-  const current = options.find((option) => {
-    return option.value === access.visibility;
-  });
-
-  return (
-    <Select<WorkflowAudience>
-      items={items}
-      disabled={disabled}
-      value={access.visibility}
-      onValueChange={(next) => {
-        if (next) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={t(($) => {
-          return $.workflows.detail.access.label;
-        })}
-        aria-description={current?.description}
-        aria-busy={saving}
-        className="w-auto min-w-0 max-w-full"
-      >
-        {saving ? (
-          <Loader2
-            size={16}
-            aria-hidden="true"
-            className="shrink-0 animate-spin text-muted-foreground"
-          />
-        ) : (
-          current && (
-            <current.Icon
-              size={16}
-              aria-hidden="true"
-              className="shrink-0 text-muted-foreground"
-            />
-          )
-        )}
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end" className="min-w-60">
-        {options.map(({ value, Icon, label, description }) => {
-          return (
-            <SelectItem
-              key={value}
-              value={value}
-              label={label}
-              aria-label={label}
-              aria-description={description}
-              className="items-start"
-            >
-              <span className="flex items-start gap-2">
-                <Icon
-                  size={16}
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-muted-foreground"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm leading-5">{label}</span>
-                  <span className="block text-xs leading-4 text-muted-foreground">
-                    {description}
-                  </span>
-                </span>
-              </span>
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function WorkflowRoleSelect({
-  role,
-  disabled,
-  onChange,
-}: {
-  readonly role: WorkflowRole;
-  readonly disabled: boolean;
-  readonly onChange: (role: WorkflowRole) => void;
-}) {
-  const { t } = useTranslation();
-  const options = [
-    {
-      value: "viewer" as const,
-      label: t(($) => {
-        return $.artifacts.people.canView;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.viewerHelp;
-      }),
-    },
-    {
-      value: "editor" as const,
-      label: t(($) => {
-        return $.artifacts.people.canEdit;
-      }),
-      description: t(($) => {
-        return $.workflows.detail.access.editorHelp;
-      }),
-    },
-  ];
-  const items = options.map(({ value, label }) => {
-    return { value, label };
-  });
-  const current = options.find((option) => {
-    return option.value === role;
-  });
-
-  return (
-    <Select<WorkflowRole>
-      items={items}
-      disabled={disabled}
-      value={role}
-      onValueChange={(next) => {
-        if (next) {
-          onChange(next);
-        }
-      }}
-    >
-      <SelectTrigger
-        aria-label={t(($) => {
-          return $.artifacts.people.workspace;
-        })}
-        aria-description={current?.description}
-        className="w-auto shrink-0"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end" className="min-w-60">
-        {options.map(({ value, label, description }) => {
-          return (
-            <SelectItem
-              key={value}
-              value={value}
-              label={label}
-              aria-label={label}
-              aria-description={description}
-              className="items-start"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm leading-5">{label}</span>
-                <span className="block text-xs leading-4 text-muted-foreground">
-                  {description}
-                </span>
-              </span>
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
   );
 }
 

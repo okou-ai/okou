@@ -6,8 +6,6 @@ use super::{
     with_carried_failure_reason, write_pi_launch_payload_file,
 };
 use crate::active_input::ActiveInputRuntime;
-use crate::paths;
-use crate::session_metadata::SessionHistoryLaunchSource;
 use crate::{constants, env};
 use api_contracts::generated::types::runners::runs::CodexRuntimeConfig;
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
@@ -21,6 +19,7 @@ use std::time::{Duration, Instant};
 
 fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestConfig {
     env::GuestConfig {
+        defer_on_home_pressure: false,
         sandbox_startup_path: None,
         run_id: "run-okou-env-test".to_string(),
         api_url: "https://runner.example".to_string(),
@@ -28,7 +27,7 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         sandbox_id: String::new(),
         prompt: "prompt".to_string(),
         append_system_prompt: String::new(),
-        native_continuation: None,
+        continue_session: true,
         resume_session_id: String::new(),
         api_start_time: String::new(),
         debug_run: false,
@@ -94,7 +93,7 @@ pub(super) fn runtime_for_command_test<'a>(
         prompt: Cow::Borrowed(prompt),
         resume_session_id: Cow::Borrowed(""),
         append_system_prompt: Cow::Borrowed(append_system_prompt),
-        native_continuation: None,
+        continue_session: true,
         disallowed_tools: Cow::Borrowed(""),
         use_mock_claude: false,
         mock_claude_path: Cow::Borrowed(""),
@@ -109,6 +108,7 @@ pub(super) fn runtime_for_command_test<'a>(
         openai_model: Cow::Borrowed(""),
         codex_runtime_config: None,
         codex_oauth_mode: false,
+        claude_todo_list: false,
         codex_fast_mode: false,
         codex_ultrafast_mode: false,
         reasoning_effort: None,
@@ -120,24 +120,8 @@ pub(super) fn runtime_for_command_test<'a>(
             Duration::from_secs(constants::POST_RESULT_TOTAL_CAP_SECS),
             Duration::from_secs(constants::POST_RESULT_SIGKILL_GRACE_SECS),
         ),
-        session_id_file: Cow::Borrowed("/tmp/session-id"),
         activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
         debug_run: false,
-        session_history_launch_source: match framework {
-            env::Framework::ClaudeCode => SessionHistoryLaunchSource::ClaudeCode {
-                config_dir: Some("/tmp/home/.claude".to_string()),
-                working_dir: paths::CANONICAL_WORKING_DIR.to_string(),
-            },
-            env::Framework::Codex => SessionHistoryLaunchSource::Codex {
-                sessions_dir: Some("/tmp/codex-home/sessions".to_string()),
-            },
-            env::Framework::Pi => SessionHistoryLaunchSource::Pi,
-            env::Framework::Antigravity => SessionHistoryLaunchSource::Antigravity {
-                conversations_dir: Some(
-                    "/tmp/home/.gemini/antigravity-cli/conversations".to_string(),
-                ),
-            },
-        },
         claude_append_system_prompt_file: Cow::Borrowed("/tmp/claude-append-system-prompt"),
         voice: None,
         pi_session_id: Cow::Borrowed(""),
@@ -288,7 +272,7 @@ fn framework_web_search_requires_exact_positive_opt_in() {
 }
 
 #[test]
-fn codex_image_generation_requires_exact_positive_opt_in() {
+fn framework_image_generation_requires_exact_positive_opt_in() {
     for (value, expected_enabled) in [
         ("true", true),
         ("false", false),
@@ -300,12 +284,19 @@ fn codex_image_generation_requires_exact_positive_opt_in() {
             super::ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.to_string(),
             value.to_string(),
         )]);
-        let runtime = runtime_for_command_test(env::Framework::Codex, "prompt", "", &user_env);
-
+        let codex = runtime_for_command_test(env::Framework::Codex, "prompt", "", &user_env);
+        assert_eq!(codex.framework_image_generation_enabled(), expected_enabled);
         assert!(
-            runtime
+            codex
                 .codex_startup_config_overrides()
                 .contains(&format!("features.image_generation={expected_enabled}"))
+        );
+
+        let antigravity =
+            runtime_for_command_test(env::Framework::Antigravity, "prompt", "", &user_env);
+        assert_eq!(
+            antigravity.framework_image_generation_enabled(),
+            expected_enabled
         );
     }
 }
@@ -511,11 +502,6 @@ fn codex_home_is_independent_of_child_home() {
 
     assert_eq!(runtime.home_dir, "/tmp/home");
     assert_eq!(runtime.codex_home(), "/tmp/codex-home");
-    let SessionHistoryLaunchSource::Codex { sessions_dir } = &runtime.session_history_launch_source
-    else {
-        panic!("expected Codex session-history source");
-    };
-    assert_eq!(sessions_dir.as_deref(), Some("/tmp/codex-home/sessions"));
 }
 
 #[tokio::test]
@@ -643,12 +629,14 @@ fn specific_codex_failure_diagnostic_survives_later_generic_event() {
                     source: FailureDetailSource::CodexJsonl,
                     failure_reason: None,
                     codex_failure: None,
+                    antigravity_failure: None,
                 }),
                 CliFailureDiagnostic {
                     message: generic_message.to_string(),
                     source: FailureDetailSource::CodexJsonl,
                     failure_reason: None,
                     codex_failure: None,
+                    antigravity_failure: None,
                 },
             ),
             None,
@@ -671,6 +659,7 @@ fn codex_native_evidence_follows_the_selected_error_without_cross_event_status()
             native_kind: Some(CodexNativeFailureKind::Other),
             http_status: None,
         }),
+        antigravity_failure: None,
     };
     let response = CliFailureDiagnostic {
         message: "response disconnected".to_string(),
@@ -681,12 +670,14 @@ fn codex_native_evidence_follows_the_selected_error_without_cross_event_status()
             native_kind: Some(CodexNativeFailureKind::ResponseStreamDisconnected),
             http_status: Some(200),
         }),
+        antigravity_failure: None,
     };
     let generic = CliFailureDiagnostic {
         message: "turn failed".to_string(),
         source: FailureDetailSource::CodexJsonl,
         failure_reason: None,
         codex_failure: None,
+        antigravity_failure: None,
     };
     assert_eq!(
         select_failure_diagnostic(Some(&original), generic.clone()),
@@ -749,12 +740,14 @@ fn generic_codex_failure_diagnostic_replaces_prior_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "Unknown error".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -765,6 +758,7 @@ fn generic_codex_failure_diagnostic_replaces_prior_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         })
     );
 }
@@ -778,12 +772,14 @@ fn generic_codex_failure_diagnostic_does_not_replace_specific_claude_result() {
                 source: FailureDetailSource::ClaudeResult,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             }),
             CliFailureDiagnostic {
                 message: "Unknown error".to_string(),
                 source: FailureDetailSource::CodexJsonl,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             },
         ),
         None,
@@ -798,12 +794,14 @@ fn specific_codex_failure_diagnostic_replaces_generic_event() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "You've hit your usage limit.".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -821,12 +819,14 @@ fn codex_failure_reason_replaces_generic_diagnostic() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "turn failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 
@@ -844,12 +844,14 @@ fn generic_codex_reason_preserves_existing_specific_message() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "turn failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         },
     )
     .expect("reason-bearing generic diagnostic should update existing diagnostic");
@@ -866,12 +868,14 @@ fn carried_failure_reason_survives_message_replacement() {
             source: FailureDetailSource::CodexJsonl,
             failure_reason: Some(FailureReason::InvalidApiKey),
             codex_failure: None,
+            antigravity_failure: None,
         }),
         CliFailureDiagnostic {
             message: "request failed".to_string(),
             source: FailureDetailSource::CodexJsonl,
             failure_reason: None,
             codex_failure: None,
+            antigravity_failure: None,
         },
     );
 

@@ -75,6 +75,7 @@ export interface CreditAddition {
   readonly label: string;
   readonly amount: number;
   readonly remaining: number;
+  readonly overdraftApplied?: number | undefined;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly neverExpires?: boolean;
@@ -150,6 +151,84 @@ function neverExpires(grant: CreditAddition): boolean {
   return !Number.isNaN(expiresAt) && expiresAt - now() > NEVER_EXPIRES_AFTER_MS;
 }
 
+function CreditAdditionRow({
+  grant,
+  testIdPrefix,
+}: {
+  grant: CreditAddition;
+  testIdPrefix: string;
+}) {
+  const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const expiryDate = neverExpires(grant)
+    ? null
+    : dateFormat.format(new Date(grant.expiresAt));
+  const expiryText =
+    expiryDate ??
+    t(($) => {
+      return $.billing.usage.neverExpires;
+    });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <tr
+            tabIndex={0}
+            data-testid={`${testIdPrefix}-${grant.id}`}
+            className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <td className="text-foreground">
+              {dateFormat.format(new Date(grant.createdAt))}
+            </td>
+            <td className="text-muted-foreground">{expiryText}</td>
+            <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
+              {`+${numberFormat.format(grant.amount)}`}
+            </td>
+            <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
+              {grant.overdraftApplied ? (
+                <span className="cursor-help underline decoration-dashed underline-offset-4">
+                  {numberFormat.format(grant.remaining)}
+                </span>
+              ) : (
+                numberFormat.format(grant.remaining)
+              )}
+            </td>
+          </tr>
+        }
+      />
+      <TooltipContent
+        side="top"
+        align={grant.overdraftApplied ? "end" : "center"}
+        sideOffset={8}
+        className="border shadow-md bg-popover! text-popover-foreground!"
+      >
+        <div className="font-medium text-foreground">{grant.label}</div>
+        <div className="mt-0.5 text-muted-foreground">
+          {expiryDate
+            ? t(
+                ($) => {
+                  return $.billing.usage.expires;
+                },
+                { date: expiryDate },
+              )
+            : expiryText}
+        </div>
+        {grant.overdraftApplied ? (
+          <div className="mt-1">
+            {t(
+              ($) => {
+                return $.billing.usage.grantsTable.overdraft;
+              },
+              { amount: numberFormat.format(grant.overdraftApplied) },
+            )}
+          </div>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function CreditAdditionTable({
   grants,
   showHeading = true,
@@ -160,8 +239,6 @@ export function CreditAdditionTable({
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
-  const dateFormat = useGet(monthDayYearFormat$);
-  const numberFormat = useGet(numberFormat$);
   if (grants.length === 0) {
     return null;
   }
@@ -210,58 +287,12 @@ export function CreditAdditionTable({
           <TooltipProvider delay={100}>
             <tbody className="[&_td]:py-2.5">
               {grants.map((grant) => {
-                const expiryDate = neverExpires(grant)
-                  ? null
-                  : dateFormat.format(new Date(grant.expiresAt));
-                const expiryText =
-                  expiryDate ??
-                  t(($) => {
-                    return $.billing.usage.neverExpires;
-                  });
                 return (
-                  <Tooltip key={grant.id}>
-                    <TooltipTrigger
-                      render={
-                        <tr
-                          tabIndex={0}
-                          data-testid={`${testIdPrefix}-${grant.id}`}
-                          className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        >
-                          <td className="text-foreground">
-                            {dateFormat.format(new Date(grant.createdAt))}
-                          </td>
-                          <td className="text-muted-foreground">
-                            {expiryText}
-                          </td>
-                          <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
-                            {`+${numberFormat.format(grant.amount)}`}
-                          </td>
-                          <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
-                            {numberFormat.format(grant.remaining)}
-                          </td>
-                        </tr>
-                      }
-                    />
-                    <TooltipContent
-                      side="top"
-                      sideOffset={8}
-                      className="border shadow-md bg-popover! text-popover-foreground!"
-                    >
-                      <div className="font-medium text-foreground">
-                        {grant.label}
-                      </div>
-                      <div className="mt-0.5 text-muted-foreground">
-                        {expiryDate
-                          ? t(
-                              ($) => {
-                                return $.billing.usage.expires;
-                              },
-                              { date: expiryDate },
-                            )
-                          : expiryText}
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
+                  <CreditAdditionRow
+                    key={grant.id}
+                    grant={grant}
+                    testIdPrefix={testIdPrefix}
+                  />
                 );
               })}
             </tbody>
@@ -289,14 +320,24 @@ function OrgCreditHeader({ total }: { total: number }) {
   );
 }
 
-/** The composition of the balance, separated into credit sources. */
-function CreditBreakdownBar({
+export interface CreditBarSegment {
+  readonly key: string;
+  readonly credits: number;
+  readonly label: string;
+  readonly color: string;
+  readonly description?: string;
+  readonly testId: string;
+  readonly ariaLabel?: string;
+}
+
+/** Proportional segmented balance bar with per-segment tooltips. */
+export function CreditSegmentBar({
+  barTestId,
   segments,
-  tier,
   total,
 }: {
-  segments: readonly CreditSegment[];
-  tier: string;
+  barTestId?: string;
+  segments: readonly CreditBarSegment[];
   total: number;
 }) {
   const numberFormat = useGet(numberFormat$);
@@ -305,21 +346,30 @@ function CreditBreakdownBar({
   }
   return (
     <TooltipProvider delay={100}>
-      <div className="mt-4 flex h-2 w-full gap-[3px]">
-        {segments.map((s) => {
-          const color = colorForSegment(s);
-          const desc = descriptionForSegment(s, tier);
+      <div data-testid={barTestId} className="mt-4 flex h-2 w-full gap-[3px]">
+        {segments.map((segment) => {
+          const formattedCredits = numberFormat.format(segment.credits);
+          const sharedClass = `h-2 ${segment.color} cursor-default first:rounded-l-full last:rounded-r-full ring-0 outline-none transition-shadow hover:z-10 hover:ring-2 hover:ring-foreground/30 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-foreground/30`;
+          const style = { width: `${(segment.credits / total) * 100}%` };
           return (
-            <Tooltip key={segmentKey(s)}>
+            <Tooltip key={segment.key}>
               <TooltipTrigger
                 render={
-                  <div
-                    data-testid={`credit-balance-segment-${segmentKey(s)}`}
-                    className={`h-2 first:rounded-l-full last:rounded-r-full ${color} cursor-default ring-0 hover:ring-2 hover:ring-foreground/30 hover:z-10 transition-shadow`}
-                    style={{
-                      width: `${(s.credits / total) * 100}%`,
-                    }}
-                  />
+                  segment.ariaLabel !== undefined ? (
+                    <button
+                      type="button"
+                      data-testid={segment.testId}
+                      aria-label={segment.ariaLabel}
+                      className={sharedClass}
+                      style={style}
+                    />
+                  ) : (
+                    <div
+                      data-testid={segment.testId}
+                      className={sharedClass}
+                      style={style}
+                    />
+                  )
                 }
               />
               <TooltipContent
@@ -328,9 +378,13 @@ function CreditBreakdownBar({
                 className="border shadow-md bg-popover! text-popover-foreground!"
               >
                 <div className="font-medium text-foreground">
-                  {labelForSegment(s)} — {numberFormat.format(s.credits)}
+                  {segment.label} — {formattedCredits}
                 </div>
-                <div className="text-muted-foreground mt-0.5">{desc}</div>
+                {segment.description ? (
+                  <div className="mt-0.5 text-muted-foreground">
+                    {segment.description}
+                  </div>
+                ) : null}
               </TooltipContent>
             </Tooltip>
           );
@@ -350,9 +404,21 @@ function CreditBalanceChart({
   onComparePlans: () => void;
 }) {
   const { t } = useTranslation();
-  const segments = billing.creditBreakdown.filter((s) => {
-    return s.credits > 0;
-  });
+  const segments: readonly CreditBarSegment[] = billing.creditBreakdown
+    .filter((s) => {
+      return s.credits > 0;
+    })
+    .map((s) => {
+      const key = segmentKey(s);
+      return {
+        key,
+        credits: s.credits,
+        label: labelForSegment(s),
+        color: colorForSegment(s),
+        description: descriptionForSegment(s, billing.tier),
+        testId: `credit-balance-segment-${key}`,
+      };
+    });
   const total = billing.credits;
   const showFreeEmptyPrompt = billing.tier === "limited-free-1" && total <= 0;
   const grants = billing.creditGrants.map((grant: CreditGrant) => {
@@ -396,11 +462,7 @@ function CreditBalanceChart({
         </div>
       ) : null}
 
-      <CreditBreakdownBar
-        segments={segments}
-        tier={billing.tier}
-        total={total}
-      />
+      <CreditSegmentBar segments={segments} total={total} />
       <CreditAdditionTable grants={grants} />
       <CreditBalanceActions billing={billing} onBuyCredits={onBuyCredits} />
     </div>

@@ -8,7 +8,7 @@ Header preflight and completed-snapshot validation share these same rules.
 import json
 import math
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
 from mitmproxy import http
 
@@ -54,6 +54,12 @@ class ResponseValidationSnapshot:
     body: bytes = field(repr=False)
     upstream_encoding: str | None
     compressed_content_length: int | None
+
+
+class ValidatedHeaders(NamedTuple):
+    content_type: str
+    etag: str
+    content_length: int | None
 
 
 @dataclass(frozen=True)
@@ -233,20 +239,8 @@ def parse_content_length(headers: http.Headers) -> content_length.ContentLengthR
     )
 
 
-def _validate_response_headers(
-    status_code: int,
-    headers: http.Headers,
-    *,
-    allow_brotli: bool = False,
-) -> tuple[str, str, content_length.ContentLengthResult] | str:
-    if status_code != _HTTP_STATUS_OK:
-        return "response_status"
-    encoding_values = content_encoding.read_values(headers)
-    if encoding_values is None:
-        return "response_encoding"
-    encoding = single_content_encoding(encoding_values)
-    if encoding != IDENTITY_ENCODING and not (allow_brotli and encoding == BROTLI_ENCODING):
-        return "response_encoding"
+def validate_response_fields(headers: http.Headers) -> ValidatedHeaders | str:
+    """Check cacheability after the caller accepts the response status and coding."""
     content_type = _bounded_content_type(headers)
     if content_type is None or not _content_type_is_json(content_type):
         return "response_content_type"
@@ -267,17 +261,11 @@ def _validate_response_headers(
         )
     ):
         return "response_size"
-    return content_type, etag, parsed_content_length
-
-
-def response_headers_bypass_reason(
-    status_code: int,
-    headers: http.Headers,
-    *,
-    allow_brotli: bool = False,
-) -> str | None:
-    result = _validate_response_headers(status_code, headers, allow_brotli=allow_brotli)
-    return result if isinstance(result, str) else None
+    return ValidatedHeaders(
+        content_type,
+        etag,
+        parsed_content_length.value if parsed_content_length.kind == "valid" else None,
+    )
 
 
 def validate_response_snapshot(
@@ -301,21 +289,26 @@ def validate_response_snapshot(
         if decode_error is not None:
             return "response_encoding"
 
-    validated_headers = _validate_response_headers(
-        snapshot.status_code,
-        headers,
-        allow_brotli=snapshot.upstream_encoding == BROTLI_ENCODING,
-    )
+    if snapshot.status_code != _HTTP_STATUS_OK:
+        return "response_status"
+    encoding_values = content_encoding.read_values(headers)
+    if encoding_values is None:
+        return "response_encoding"
+    encoding = single_content_encoding(encoding_values)
+    if encoding != IDENTITY_ENCODING and not (
+        snapshot.upstream_encoding == BROTLI_ENCODING and encoding == BROTLI_ENCODING
+    ):
+        return "response_encoding"
+    validated_headers = validate_response_fields(headers)
     if isinstance(validated_headers, str):
         return validated_headers
     if snapshot.has_trailers:
         return "response_body"
 
-    content_type, etag, parsed_content_length = validated_headers
     if (
         snapshot.upstream_encoding == IDENTITY_ENCODING
-        and parsed_content_length.kind == "valid"
-        and parsed_content_length.value != len(body)
+        and validated_headers.content_length is not None
+        and validated_headers.content_length != len(body)
     ):
         return "response_body"
     try:
@@ -334,4 +327,6 @@ def validate_response_snapshot(
         return "response_json"
     if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
         return "response_shape"
-    return ValidatedResponse(body=body, content_type=content_type, etag=etag)
+    return ValidatedResponse(
+        body=body, content_type=validated_headers.content_type, etag=validated_headers.etag
+    )

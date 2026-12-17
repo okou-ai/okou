@@ -10,13 +10,19 @@ serializes publications; never rerun a publisher pinned to retired tooling.
 The same `publish-presentation-template-archives.yml` workflow publishes either
 family independently. Its `format` choice defaults to `html`:
 
-| Format | Configuration                                | Source directory               | Archive roots and resource IDs                             |
-| ------ | -------------------------------------------- | ------------------------------ | ---------------------------------------------------------- |
-| `html` | `../presentation-template-release.json`      | `Template-Presentation`        | Existing style roots and `template:html-ppt-*-runbook` IDs |
-| `pptx` | `../presentation-template-release-pptx.json` | `Template-Presentation-Native` | `*-native` roots and `template:pptx-*-runbook` IDs         |
+| Format    | Configuration                                | Source directory               | Archive roots and resource IDs                             |
+| --------- | -------------------------------------------- | ------------------------------ | ---------------------------------------------------------- |
+| `html`    | `../presentation-template-release.json`      | `Template-Presentation`        | Existing style roots and `template:html-ppt-*-runbook` IDs |
+| `pptx`    | `../presentation-template-release-pptx.json` | `Template-Presentation-Native` | `*-native` roots and `template:pptx-*-runbook` IDs         |
+| `website` | `../website-template-release.json`           | `Template-Website`             | `<slug>` roots and digest-pinned `template:<slug>` IDs     |
 
-Each configuration contains 23 packages. HTML configuration, hash namespaces and
-historical digest-pinned downloads are unchanged. Native hash namespaces are
+The HTML configuration publishes 36 packages, including one shared by all eight
+Ambient scenes, the standalone Chalkboard presentation-lite package from
+`Template-Presentation-Lite/chalkboard/html`, and seven standalone locked-material
+CMF packages (`presentation-cmf`) under `Template-Presentation/cmf-*`. The native
+configuration publishes 27. Plain remains deferred
+in both formats. Existing hash namespaces and historical digest-pinned
+downloads are unchanged. Native hash namespaces are
 independent; their `storageId` values do not create or resolve Storage rows.
 The native build checks the generator, type declarations, locked npm manifests
 and default JSON palette, not HTML layout/CSS files. Bloom retains its original
@@ -32,8 +38,9 @@ the selected resources. Both configurations are bundled with the same dispatched
 tooling. Build, verify and publish commands accept `--format html|pptx`; omitting
 it retains HTML, and a bundle from the other format is rejected.
 
-For the **first native publication**, also select `initialize_missing_heads=true`.
-This explicit option is restricted to PPTX and defaults to false. The production
+For the **first publication of a new presentation template** (HTML or native PPTX),
+also select `initialize_missing_heads=true`. This explicit option is supported for
+`html` and `pptx` (rejected for `website`) and defaults to false. The production
 database must already include `1561_presentation_pptx_resource_heads.sql`, and the
 serving API/CLI must recognize the native resource IDs. For PPTX the CI cutover
 gate additionally checks both serving API commits against the native config's
@@ -67,6 +74,35 @@ node .github/scripts/release/publish-presentation-template-archives.mjs verify \
 
 These commands need Node.js and the dependencies described below. A local bundle
 is not a production publication or proof of successful PowerPoint generation.
+
+## Website templates
+
+`website` publishes industry website templates from `Template-Website`. These
+resources are **digest-pinned in Core**, like the original website packages, so a
+website publication is archive-only: it uploads
+`registry-archives/v1/<sha256>.tar.gz` and inserts the immutable
+`registry_resource_archives` row, and never reads or writes a HEAD (the HEAD
+table only accepts presentation runbook IDs). Website ids are exactly
+`template:<slug>`; the build requires `SKILL.md`, a JSON-object `template.json`
+and `design-system.md`. The eleven original Website Studio skins stay in
+`deferredTemplates`: their pinned archives already exist and are not
+republished. Every other `Template-Website` directory must be listed in
+`templates` (publish) or `deferredTemplates` (hold), or the build fails.
+Website `storageId` values are UUIDv5 in the URL namespace of
+`https://github.com/okou-ai/Template-artifact/tree/main/Template-Website/<slug>`;
+like the native ids they only salt the version-ID hash.
+
+```bash
+gh workflow run publish-presentation-template-archives.yml \
+  --repo okou-ai/okou --ref main -f format=website -f initialize_missing_heads=false
+```
+
+After the production publication, the `VERIFIED`/`PUBLISHED` receipts give each
+package's SHA-256 and version id. Pin those in Core
+(`WEBSITE_TEMPLATE_ITEMS`, the website archive digests and
+`CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS`) in a follow-up change; the pinned
+download route then serves the archive. Publishing alone changes nothing users
+can see.
 
 ## Independent publication
 

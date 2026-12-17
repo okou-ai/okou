@@ -9,11 +9,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -49,6 +51,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 
+private const val WORKFLOW_TITLE = "Release automation"
+private const val RELATED_TITLE = "Related conversation"
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h840dp", application = ChatListApplication::class)
 internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestFixture() {
@@ -59,13 +64,10 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         val today = LocalDate.now(zone)
         val rows =
             (1..20).map { seq ->
-                val id = UUID(0, seq.toLong()).toString()
-                val label = "Launch marker %02d".format(seq)
                 historyEventWire(
-                    id = id,
+                    id = UUID(0, seq.toLong()).toString(),
                     seq = seq.toLong(),
-                    type = "output.message",
-                    payload = """{"content":"$label"}""",
+                    payload = """{"content":"Launch marker %02d"}""".format(seq),
                     createdAt =
                         today
                             .minusDays((20 - seq) / 7L)
@@ -83,144 +85,80 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                     payload = "null",
                 )
         app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            app.responseGate.countDown()
-            awaitListAndNames()
-            compose.onNodeWithText("Personal chat").performClick()
-            awaitText("Launch marker", partial = true)
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Launch marker", partial = true)
 
-            compose.onNodeWithContentDescription("Chat actions").performClick()
-            compose.onNodeWithText("Find messages").performClick()
-            val query = compose.onNodeWithTag("conversation_find_query")
-            query.performTextInput("Launch marker")
-            compose.waitUntilExactlyOneExists(hasFindMatchCount(20), 10_000)
-            compose.onNodeWithText("Today").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Find messages").performClick()
+        val query = compose.onNodeWithTag("conversation_find_query")
+        query.performTextInput("Launch marker")
+        compose.waitUntilExactlyOneExists(hasFindMatchCount(20), 10_000)
+        compose.onNodeWithText("Today").assertIsDisplayed()
 
-            val findList =
-                compose.onNode(
-                    hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("conversation_find")),
-                )
-            findList.performScrollToKey(targetId)
-            val targetRow = compose.onNodeWithText("Launch marker 01", substring = true)
-            targetRow.assertIsDisplayed().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
+        compose
+            .onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("conversation_find")))
+            .performScrollToKey(targetId)
+        val targetRow = compose.onNodeWithText("Launch marker 01", substring = true)
+        targetRow.assertIsDisplayed().performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
 
-            RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h300dp")
-            compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        recreateAt("en-rUS-w412dp-h300dp", "conversation")
 
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithTag("conversation_find").assertIsDisplayed()
-            query.assertTextContains("Launch marker")
-            compose.waitUntil(10_000) {
-                compose
-                    .onAllNodesWithText("Launch marker 01", substring = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            targetRow.assertIsDisplayed().assertIsFocused()
-        } finally {
-            RuntimeEnvironment.setQualifiers(originalQualifiers)
-        }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("conversation_find").assertIsDisplayed()
+        query.assertTextContains("Launch marker")
+        awaitText("Launch marker 01", partial = true)
+        targetRow.assertIsDisplayed().assertIsFocused()
     }
 
     @Test
     @Config(application = ArtifactWorkflowResourcesApplication::class)
     fun chatResourcesRevealsOffscreenWorkflowAndRelatedRowsAfterWindowShrink() =
         withHardwareKeyboard {
-            val workflowTitle = "Release automation"
-            val relatedTitle = "Related conversation"
-            val fixture = ArtifactApiFixture(app.fixture, extraFiles = 14)
-            fixture.install()
-            val workflows = WorkflowApiFixture(chats = app.fixture)
-            workflows.releaseTitle = workflowTitle
-            installAutomationAndRelatedHistory(fixture.sourceTitle, workflowTitle, relatedTitle)
-            val originalQualifiers = RuntimeEnvironment.getQualifiers()
-            try {
-                app.responseGate.countDown()
-                awaitText(fixture.sourceTitle)
-                seedWorkflowResource(workflowTitle)
-                openChatResources(fixture.sourceTitle)
-                awaitText(fixture.summary.title)
-                awaitAutomationAndRelatedResources()
+            val list = openAutomationAndRelatedResources(extraFiles = 14)
 
-                val list = compose.onNodeWithTag("chat_resources_list")
-                list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
-                val workflowRow = compose.onNodeWithText(workflowTitle).assertIsDisplayed()
-                workflowRow.performClick()
-                compose.waitUntilExactlyOneExists(hasTestTag("workflow_detail"), 10_000)
+            list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
+            val workflowRow = compose.onNodeWithText(WORKFLOW_TITLE).assertIsDisplayed()
+            workflowRow.performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("workflow_detail"), 10_000)
 
-                RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h300dp")
-                compose.activityRule.scenario.recreate()
-                compose.waitUntilExactlyOneExists(hasTestTag("workflow_detail"), 10_000)
-                compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            workflowRow.assertIsDisplayed().assertIsFocused()
 
-                workflowRow.assertIsDisplayed().assertIsFocused()
+            list.performScrollToKey("related:$CHAT_IN_PROJECT")
+            val relatedRow = compose.onNodeWithText(RELATED_TITLE).assertIsDisplayed()
+            relatedRow.performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
 
-                list.performScrollToKey("related:$CHAT_IN_PROJECT")
-                val relatedRow = compose.onNodeWithText(relatedTitle).assertIsDisplayed()
-                relatedRow.performClick()
-                compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
-
-                RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h280dp")
-                compose.activityRule.scenario.recreate()
-                compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
-                compose.onNodeWithContentDescription("Back").performClick()
-
-                relatedRow.assertIsDisplayed().assertIsFocused()
-            } finally {
-                RuntimeEnvironment.setQualifiers(originalQualifiers)
-            }
+            recreateAt("en-rUS-w412dp-h280dp", "conversation")
+            compose.onNodeWithContentDescription("Back").performClick()
+            relatedRow.assertIsDisplayed().assertIsFocused()
         }
 
     @Test
     @Config(application = ArtifactWorkflowResourcesApplication::class)
     fun chatResourcesFallsBackToNearestVisibleRowWhenRelatedRowDisappears() = withHardwareKeyboard {
-        val workflowTitle = "Release automation"
-        val relatedTitle = "Related conversation"
         val hideRelated = AtomicBoolean(false)
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        val workflows = WorkflowApiFixture(chats = app.fixture)
-        workflows.releaseTitle = workflowTitle
-        installAutomationAndRelatedHistory(
-            fixture.sourceTitle,
-            workflowTitle,
-            relatedTitle,
-            hideRelated = hideRelated,
-        )
+        val list = openAutomationAndRelatedResources(hideRelated = hideRelated)
 
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        seedWorkflowResource(workflowTitle)
-        openChatResources(fixture.sourceTitle)
-        awaitText(fixture.summary.title)
-        awaitAutomationAndRelatedResources()
-
-        val list = compose.onNodeWithTag("chat_resources_list")
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
-        compose.onNodeWithText(relatedTitle).assertIsDisplayed().performClick()
+        compose.onNodeWithText(RELATED_TITLE).assertIsDisplayed().performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
 
         hideRelated.set(true)
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(relatedTitle).fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithText(RELATED_TITLE).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText(workflowTitle).assertIsDisplayed().assertIsFocused()
+        compose.onNodeWithText(WORKFLOW_TITLE).assertIsDisplayed().assertIsFocused()
     }
 
     @Test
     fun chatListUndoTimeoutRestoresListFocusInsteadOfSettings() = withHardwareKeyboard {
-        installArchiveUndoHandler()
-        app.responseGate.countDown()
-        awaitListAndNames()
-
-        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
-        compose.onNodeWithText("Archive chat").performClick()
-        val undo = compose.onNodeWithText("Undo")
-        compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
+        val undo = archivePersonalChatFromInbox()
         undo.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
 
         advanceUndoTimeBy(5_500)
@@ -232,24 +170,12 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
     @Test
     fun chatListUndoDismissRestoresOriginatingRowWhenVisibleOrListWhenGone() =
         withHardwareKeyboard {
-            installArchiveUndoHandler()
-            app.responseGate.countDown()
-            awaitListAndNames()
-
             // Archive CHAT_PERSONAL in Inbox, then view Archived where CHAT_PERSONAL is visible.
-            compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
-            compose.onNodeWithText("Archive chat").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
-
-            compose.onNodeWithContentDescription("Filter").performClick()
-            compose.onNodeWithText("Archived").performClick()
-            val archivedRow = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
-            compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
+            archivePersonalChatFromInbox()
+            val archivedRow = openArchivedFilter()
 
             val dismiss = compose.onNodeWithContentDescription("Dismiss")
-            dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            dismiss.performKeyInput { pressKey(Key.Enter) }
-            dismiss.assertDoesNotExist()
+            dismissByKeyboard(dismiss)
             archivedRow.assertIsDisplayed().assertIsFocused()
 
             // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
@@ -258,9 +184,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
             archivedRow.assertDoesNotExist()
 
-            dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            dismiss.performKeyInput { pressKey(Key.Enter) }
-            dismiss.assertDoesNotExist()
+            dismissByKeyboard(dismiss)
             compose.onNodeWithTag("chat_list").assertIsFocused()
             compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
         }
@@ -268,47 +192,33 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
     @Test
     fun chatListUndoTimeoutPreservesManualFocusAndConversationUndoDismissRestoresActions() =
         withHardwareKeyboard {
-            installArchiveUndoHandler()
-            app.responseGate.countDown()
-            awaitListAndNames()
-
             // Manual focus move off the list Undo Snackbar is preserved when it times out.
-            compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
-            compose.onNodeWithText("Archive chat").performClick()
-            val undo = compose.onNodeWithText("Undo")
-            compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
+            val undo = archivePersonalChatFromInbox()
             undo.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val otherControl = compose.onNodeWithContentDescription("Filter")
-            otherControl.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val otherControl =
+                compose
+                    .onNodeWithContentDescription("Filter")
+                    .performSemanticsAction(SemanticsActions.RequestFocus)
+                    .assertIsFocused()
 
             advanceUndoTimeBy(5_500)
             undo.assertDoesNotExist()
             otherControl.assertIsFocused()
 
             // Conversation Undo Snackbar Dismiss restores focus to Chat actions.
-            compose.onNodeWithContentDescription("Filter").performClick()
-            compose.onNodeWithText("Archived").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
-            compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
+            openArchivedFilter().performClick()
             awaitText("Native history reply")
 
             compose.onNodeWithContentDescription("Chat actions").performClick()
             compose.onNodeWithText("Unarchive chat").performClick()
             val conversationFeedback = hasAnyAncestor(hasTestTag("conversation_feedback"))
-            val convDismiss =
-                compose.onNode(hasText("Undo") and conversationFeedback).let {
-                    compose.waitUntilExactlyOneExists(
-                        hasText("Undo") and conversationFeedback and isEnabled(),
-                        10_000,
-                    )
-                    compose.onNode(
-                        androidx.compose.ui.test.hasContentDescription("Dismiss") and
-                            conversationFeedback,
-                    )
-                }
-            convDismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            convDismiss.performKeyInput { pressKey(Key.Enter) }
-            convDismiss.assertDoesNotExist()
+            compose.waitUntilExactlyOneExists(
+                hasText("Undo") and conversationFeedback and isEnabled(),
+                10_000,
+            )
+            dismissByKeyboard(
+                compose.onNode(hasContentDescription("Dismiss") and conversationFeedback),
+            )
             compose.onNodeWithContentDescription("Chat actions").assertIsFocused()
         }
 
@@ -329,13 +239,13 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                 | https://pv-demo.okou.app/ |
                 """
                     .trimIndent()
-            val rows =
+            app.fixture.setHistoryEvents(
+                CHAT_PERSONAL,
                 listOf(
                     historyEventWire(
                         id = UUID(0, 1L).toString(),
                         seq = 1L,
-                        type = "output.message",
-                        payload = """{"content":${body.replace("\n", "\\n").let { "\"$it\"" }}}""",
+                        payload = """{"content":"${body.replace("\n", "\\n")}"}""",
                     ),
                     historyEventWire(
                         id = HISTORY_LAST_EVENT,
@@ -343,72 +253,128 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                         type = "run.completed",
                         payload = "null",
                     ),
-                )
-            app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
+                ),
+            )
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
             compose.onNodeWithText(fixture.sourceTitle).performClick()
             awaitText("Open summary again")
 
-            val duplicateLink =
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                    hasAnyAncestor(hasText("Open summary again"))
-            compose.onNodeWithText("Open summary again").performFirstLinkClick()
             val summaryFirstLine = fixture.summaryBody.lineSequence().first().substringAfter(". ")
-            awaitText(summaryFirstLine, partial = true)
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            listOf("Open summary again", "/artifacts/artifacts2.md").forEach { label ->
+                compose.onNodeWithText(label).performFirstLinkClick()
+                awaitText(summaryFirstLine, partial = true)
+                assertNull(
+                    "Expected in-app preview for $label",
+                    shadowOf(compose.activity).nextStartedActivity,
+                )
+                compose.onNodeWithContentDescription("Back").performClick()
+                awaitText(label)
+                compose.onNode(linkMatcher(label), useUnmergedTree = true).assertIsFocused()
+            }
 
-            compose.onNodeWithContentDescription("Back").performClick()
-            awaitText("Open summary again")
-            compose.onNode(duplicateLink, useUnmergedTree = true).assertIsFocused()
-
-            val tableLink =
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                    hasAnyAncestor(hasText("/artifacts/artifacts2.md"))
-            compose.onNodeWithText("/artifacts/artifacts2.md").performFirstLinkClick()
-            awaitText(summaryFirstLine, partial = true)
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
-
-            compose.onNodeWithContentDescription("Back").performClick()
-            awaitText("/artifacts/artifacts2.md")
-            compose.onNode(tableLink, useUnmergedTree = true).assertIsFocused()
-
-            val capabilityLink =
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                    hasAnyAncestor(hasText("https://pv-demo.okou.app/"))
-            compose.onNodeWithText("https://pv-demo.okou.app/").performFirstLinkClick()
+            val capabilityUrl = "https://pv-demo.okou.app/"
+            compose.onNodeWithText(capabilityUrl).performFirstLinkClick()
             awaitText("pv-demo.okou.app")
-            compose.runOnIdle { ready.chatArtifacts.select(null) }
             compose.activityRule.scenario.recreate()
-            awaitText("https://pv-demo.okou.app/")
-            compose.onNode(capabilityLink, useUnmergedTree = true).assertIsFocused()
+            awaitText("pv-demo.okou.app")
+            // Simulate losing the in-memory visit that owns the capability URL.
+            compose.runOnIdle { ready.chatArtifacts.showArtifactVisit(null) }
+            compose.activityRule.scenario.recreate()
+            awaitText(capabilityUrl)
+            compose.onNode(linkMatcher(capabilityUrl), useUnmergedTree = true).assertIsFocused()
         }
 
-    private fun installArchiveUndoHandler() {
+    private fun recreateAt(qualifiers: String, expectedTag: String) {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasTestTag(expectedTag), 10_000)
+    }
+
+    private fun openAutomationAndRelatedResources(
+        extraFiles: Int = 0,
+        hideRelated: AtomicBoolean = AtomicBoolean(false),
+    ): SemanticsNodeInteraction {
+        val fixture = ArtifactApiFixture(app.fixture, extraFiles = extraFiles)
+        fixture.install()
+        WorkflowApiFixture(chats = app.fixture).releaseTitle = WORKFLOW_TITLE
+        installAutomationAndRelatedHistory(fixture.sourceTitle, hideRelated)
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        runBlocking {
+            val store = ready.chats.cache
+            val checkpoint =
+                ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
+            val now = System.currentTimeMillis()
+            store.saveHistory(checkpoint, now)
+            store.saveWorkflowResources(
+                CHAT_PERSONAL,
+                ConfirmedWorkflowResources(
+                    listOf(WorkflowResource(WORKFLOW_RELEASE, WORKFLOW_TITLE)),
+                    now,
+                ),
+            )
+        }
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        val catalog = chatCatalog
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                val state = catalog.value
+                state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
+                    !state.workflows.checking &&
+                    state.relatedChats.confirmed?.communicating != null &&
+                    !state.relatedChats.checking &&
+                    state.reading == null
+            }
+        }
+        return compose.onNodeWithTag("chat_resources_list")
+    }
+
+    private fun archivePersonalChatFromInbox(): SemanticsNodeInteraction {
         val events = app.fixture.rowEventTail()
         var seq = 24L
         app.fixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
-                    val nextSeq = seq++
-                    events.add(nextSeq to request.rowEvent(nextSeq, CHAT_PERSONAL, "archived"))
-                    MockResponse().setResponseCode(204)
+            val kind =
+                when (request.requestUrl?.encodedPath) {
+                    "/api/chat-threads/$CHAT_PERSONAL/archive" -> "archived"
+                    "/api/chat-threads/$CHAT_PERSONAL/unarchive" -> "unarchived"
+                    else -> null
                 }
-                "/api/chat-threads/$CHAT_PERSONAL/unarchive" -> {
-                    val nextSeq = seq++
-                    events.add(nextSeq to request.rowEvent(nextSeq, CHAT_PERSONAL, "unarchived"))
-                    MockResponse().setResponseCode(204)
-                }
-                else -> null
+            kind?.let {
+                val nextSeq = seq++
+                events.add(nextSeq to request.rowEvent(nextSeq, CHAT_PERSONAL, it))
+                MockResponse().setResponseCode(204)
             }
         }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
+        compose.onNodeWithText("Archive chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
+        return compose.onNodeWithText("Undo")
     }
+
+    private fun openArchivedFilter(): SemanticsNodeInteraction {
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Archived").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
+        return compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+    }
+
+    private fun dismissByKeyboard(control: SemanticsNodeInteraction) {
+        control.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        control.performKeyInput { pressKey(Key.Enter) }
+        control.assertDoesNotExist()
+    }
+
+    private fun linkMatcher(label: String) =
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+            hasAnyAncestor(hasText(label))
 
     private fun installAutomationAndRelatedHistory(
         sourceTitle: String,
-        workflowTitle: String,
-        relatedTitle: String,
-        hideRelated: AtomicBoolean = AtomicBoolean(false),
+        hideRelated: AtomicBoolean,
     ) {
         val events = app.fixture.events
         app.fixture.events = { request ->
@@ -419,7 +385,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                         id = "77777777-7777-4777-8777-777777777777",
                         seq = 23,
                         thread = CHAT_IN_PROJECT,
-                        title = relatedTitle,
+                        title = RELATED_TITLE,
                     )}],"hasMore":false}""",
                 )
         }
@@ -435,7 +401,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                         seq = 1,
                         type = "input.automation",
                         payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"$workflowTitle"}]}}""",
+                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"$WORKFLOW_TITLE"}]}}""",
                     )
                 val rows =
                     if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
@@ -452,44 +418,13 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                 "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
                     jsonResponse("""{"items":[]}""")
                 "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
-                    if (hideRelated.get()) jsonResponse("""{"items":[]}""")
-                    else
-                        jsonResponse(
-                            """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"$relatedTitle","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                        )
+                    jsonResponse(
+                        if (hideRelated.get()) """{"items":[]}"""
+                        else
+                            """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"$RELATED_TITLE","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
+                    )
                 else -> beforeCommand(request)
             }
-        }
-    }
-
-    private fun awaitAutomationAndRelatedResources() {
-        val model = ready.chatArtifacts
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val state = model.state.value
-                state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
-                    !state.workflows.checking &&
-                    state.relatedChats.confirmed?.communicating != null &&
-                    !state.relatedChats.checking &&
-                    state.reading == null
-            }
-        }
-    }
-
-    private fun seedWorkflowResource(workflowTitle: String) {
-        runBlocking {
-            val store = ready.chats.cache
-            val checkpoint =
-                ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
-            val now = System.currentTimeMillis()
-            store.saveHistory(checkpoint, now)
-            store.saveWorkflowResources(
-                CHAT_PERSONAL,
-                ConfirmedWorkflowResources(
-                    listOf(WorkflowResource(WORKFLOW_RELEASE, workflowTitle)),
-                    now,
-                ),
-            )
         }
     }
 
@@ -519,11 +454,15 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
 
     private fun withHardwareKeyboard(run: () -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
             run()
         } finally {
+            if (RuntimeEnvironment.getQualifiers() != originalQualifiers) {
+                RuntimeEnvironment.setQualifiers(originalQualifiers)
+            }
             instrumentation.resetInTouchMode()
         }
     }

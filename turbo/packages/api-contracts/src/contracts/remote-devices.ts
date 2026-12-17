@@ -17,19 +17,19 @@ import { apiErrorSchema } from "./errors";
 
 import { computerUseHostStatusSchema } from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
-import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
+import { computerAccessDurationSchema } from "../validators/computer-access";
 
 const servicePolicy = object({
   service: remoteServiceSchema,
   action: zEnum(["ask", "allow", "deny"]),
   expiresAt: iso.datetime().nullable(),
 });
-const accessTarget = remoteServiceSchema.or(literal("mac"));
+const accessTarget = remoteServiceSchema.or(zEnum(["all", "mac", "control"]));
 const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
     action: literal("allow"),
-    expiresIn: userPermissionGrantExpiresInSchema,
+    expiresIn: computerAccessDurationSchema.or(literal("2h")),
   }).strict(),
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
@@ -48,7 +48,7 @@ const access = discriminatedUnion("mode", [
   object({ mode: literal("until"), expiresAt: iso.datetime() }),
   object({
     mode: literal("for"),
-    hours: union([literal(1), literal(24), literal(168)]),
+    hours: union([literal(1), literal(2), literal(24), literal(168)]),
   }),
 ]);
 
@@ -60,7 +60,7 @@ const device = object({
 });
 // Old move URLs are decoded only to return the retired operation response.
 const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
-export const remoteDeviceConnectionKindSchema = zEnum(["desktop", "ios"]);
+const remoteDeviceConnectionKindSchema = zEnum(["desktop"]);
 const connection = object({
   supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
@@ -80,15 +80,26 @@ const remoteAudience = discriminatedUnion("scope", [
   }).strict(),
 ]);
 export type RemoteAudience = Infer<typeof remoteAudience>;
+export const REMOTE_UPDATE_CAPABILITY = "node.update.v1";
 const directoryDevice = device.extend({
   connections: array(connection),
+  accessDurations: array(string()).optional(),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
   managed: literal(true).optional(),
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
+  supportsTunnelV3: boolean().optional(),
+  desktopUpdateRequired: literal(true).optional(),
   unifiedAccess: boolean().optional(),
+  batchAccess: boolean().optional(),
+  serviceSessions: boolean().optional(),
   services: array(servicePolicy).optional(),
+  software: object({
+    product: zEnum(["desktop", "node"]),
+    version: string(),
+    supportsRemoteUpdate: boolean(),
+  }).optional(),
 });
 // Installed directory readers decode a closed set of service names.
 const wireDevice = directoryDevice.extend({
@@ -131,6 +142,28 @@ export const remoteDevicesContract = c.router({
     path: "/api/remote-devices/directory",
     headers: authHeadersSchema,
     responses: { ...errors, 200: directory },
+  },
+  releases: {
+    method: "GET",
+    path: "/api/remote-devices/releases",
+    headers: authHeadersSchema,
+    responses: {
+      ...errors,
+      200: object({ desktop: string().nullable(), node: string().nullable() }),
+    },
+  },
+  update: {
+    method: "POST",
+    path: "/api/remote-devices/:deviceId/update",
+    pathParams: devicePath,
+    headers: authHeadersSchema,
+    body: object({ currentVersion: string().min(1).max(64) }).strict(),
+    responses: {
+      ...errors,
+      202: c.noBody(),
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
   },
   listForRun: {
     method: "GET",

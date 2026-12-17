@@ -1,3 +1,4 @@
+import { reverify$ } from "../reverification.ts";
 import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
 import type {
@@ -159,8 +160,11 @@ function createBankingMutationSignals(
         readonly duration: BankingGrantDuration;
       },
       signal: AbortSignal,
-    ): Promise<BankingWorkspaceStatus> => {
+    ): Promise<BankingWorkspaceStatus | null> => {
       const client = get(apiClient$)(bankingWorkspaceContract);
+      if (!(await set(reverify$, signal))) {
+        return null;
+      }
       const result = await accept(
         client.saveGrant({
           body: {
@@ -265,8 +269,9 @@ function createBankingUiSignals(): Pick<
 
 export function createBankingSignals(
   descriptor: BankingActionDescriptor,
+  sharedStatusSignals?: ReturnType<typeof createBankingStatusSignals>,
 ): BankingSignals {
-  const statusSignals = createBankingStatusSignals();
+  const statusSignals = sharedStatusSignals ?? createBankingStatusSignals();
   const mutationSignals = createBankingMutationSignals(
     descriptor,
     statusSignals.refresh$,
@@ -293,9 +298,11 @@ export function createBankingSignals(
           return;
         }
         case "save": {
-          await set(mutationSignals.saveGrant$, action, signal);
+          const saved = await set(mutationSignals.saveGrant$, action, signal);
           signal.throwIfAborted();
-          set(uiSignals.updateUiState$, { editing: false });
+          if (saved) {
+            set(uiSignals.updateUiState$, { editing: false });
+          }
           return;
         }
         case "revoke": {
@@ -324,13 +331,15 @@ export function createBankingSignals(
 export function createBankingCardSignalsRegistry(
   receipts$: CardInputReceipts,
 ): BankingCardSignalsRegistry {
+  const sharedStatusSignals = createBankingStatusSignals();
   return createCardSignalsRegistry(
     bankingActionResourceKey,
     (descriptor) => {
-      return createBankingSignals(withCardReceipt(descriptor, receipts$));
+      return createBankingSignals(
+        withCardReceipt(descriptor, receipts$),
+        sharedStatusSignals,
+      );
     },
-    (signals) => {
-      return signals.subscribe$;
-    },
+    createBankingSubscription(sharedStatusSignals.refresh$),
   );
 }

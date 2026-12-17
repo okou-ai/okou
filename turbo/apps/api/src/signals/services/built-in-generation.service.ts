@@ -10,7 +10,10 @@ import type { BuiltInGenerationResponse } from "@okouai/api-contracts/contracts/
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishBuiltInGenerationChanged } from "../external/realtime";
+import {
+  getBuiltInGenerationEventName,
+  publishUserSignal,
+} from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 
@@ -72,6 +75,38 @@ interface BuiltInGenerationJobRow {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly completedAt: Date | null;
+}
+
+function builtInGenerationJobColumns() {
+  return {
+    id: builtInGenerationJobs.id,
+    type: builtInGenerationJobs.type,
+    status: builtInGenerationJobs.status,
+    userId: builtInGenerationJobs.userId,
+    result: builtInGenerationJobs.result,
+    request: builtInGenerationJobs.request,
+    error: builtInGenerationJobs.error,
+    createdAt: builtInGenerationJobs.createdAt,
+    startedAt: builtInGenerationJobs.startedAt,
+    completedAt: builtInGenerationJobs.completedAt,
+  };
+}
+
+export interface BuiltInGenerationErrorResponse {
+  readonly status: number;
+  readonly body: {
+    readonly error: BuiltInGenerationError;
+  };
+}
+
+export function isBuiltInGenerationErrorResponse(
+  value: unknown,
+): value is BuiltInGenerationErrorResponse {
+  if (!isRecord(value) || !isRecord(value.body)) {
+    return false;
+  }
+  const error = value.body.error;
+  return isRecord(error) && "message" in error && "code" in error;
 }
 
 const BUILT_IN_GENERATION_INTERNAL_REQUEST_KEY = "__builtInGeneration";
@@ -292,34 +327,35 @@ function isStuckBuiltInGenerationJob(
 
 async function publishJobSafely(job: BuiltInGenerationJobRow): Promise<void> {
   const payload = serializeBuiltInGenerationJob(job);
-  await publishBuiltInGenerationChanged(job.userId, job.id, payload);
+  await publishUserSignal(
+    [job.userId],
+    getBuiltInGenerationEventName(job.id),
+    payload,
+  );
 }
 
 export const createImageGenerationJob$ = command(
-  async ({ set }, args: CreateImageGenerationJobArgs, signal: AbortSignal) => {
+  async (
+    { set },
+    args: CreateImageGenerationJobArgs,
+    signal: AbortSignal,
+  ): Promise<void> => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
-    const [job] = await writeDb
-      .insert(builtInGenerationJobs)
-      .values({
-        id: args.generationId,
-        type: "image",
-        orgId: args.orgId,
-        userId: args.userId,
-        runId: args.runId ?? null,
-        billingRunId: args.runId ?? null,
-        billingContext: args.runId === undefined ? "runless" : "run",
-        request: builtInGenerationRequestWithInternal(args.request, {
-          ...readBuiltInGenerationRequestInternal(args.request),
-          privateArtifacts: true,
-        }),
-      })
-      .returning({ id: builtInGenerationJobs.id });
+    await writeDb.insert(builtInGenerationJobs).values({
+      id: args.generationId,
+      type: "image",
+      orgId: args.orgId,
+      userId: args.userId,
+      runId: args.runId ?? null,
+      billingRunId: args.runId ?? null,
+      billingContext: args.runId === undefined ? "runless" : "run",
+      request: builtInGenerationRequestWithInternal(args.request, {
+        ...readBuiltInGenerationRequestInternal(args.request),
+        privateArtifacts: true,
+      }),
+    });
     signal.throwIfAborted();
-    if (!job) {
-      throw new Error("Failed to create built-in generation job");
-    }
-    return { id: job.id, privateArtifacts: true };
   },
 );
 
@@ -336,17 +372,8 @@ export const getBuiltInGenerationJob$ = command(
     const writeDb = set(writeDb$);
     const [job] = await writeDb
       .select({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
+        ...builtInGenerationJobColumns(),
         updatedAt: builtInGenerationJobs.updatedAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
       })
       .from(builtInGenerationJobs)
       .where(
@@ -388,18 +415,7 @@ export const getBuiltInGenerationJob$ = command(
           lte(builtInGenerationJobs.updatedAt, cutoff),
         ),
       )
-      .returning({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      });
+      .returning(builtInGenerationJobColumns());
     signal.throwIfAborted();
     if (expiredJob) {
       await publishJobSafely(expiredJob);
@@ -408,18 +424,7 @@ export const getBuiltInGenerationJob$ = command(
     }
 
     const [latestJob] = await writeDb
-      .select({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      })
+      .select(builtInGenerationJobColumns())
       .from(builtInGenerationJobs)
       .where(
         and(
@@ -558,18 +563,7 @@ export const completeBuiltInGenerationJob$ = command(
             ]),
           ),
         )
-        .returning({
-          id: builtInGenerationJobs.id,
-          type: builtInGenerationJobs.type,
-          status: builtInGenerationJobs.status,
-          userId: builtInGenerationJobs.userId,
-          result: builtInGenerationJobs.result,
-          request: builtInGenerationJobs.request,
-          error: builtInGenerationJobs.error,
-          createdAt: builtInGenerationJobs.createdAt,
-          startedAt: builtInGenerationJobs.startedAt,
-          completedAt: builtInGenerationJobs.completedAt,
-        }),
+        .returning(builtInGenerationJobColumns()),
     );
     // Counted in the completing statement, so a failure leaves the job active
     // for the provider retry and a replay that completes nothing counts nothing.
@@ -625,18 +619,7 @@ export const failBuiltInGenerationJob$ = command(
           ]),
         ),
       )
-      .returning({
-        id: builtInGenerationJobs.id,
-        type: builtInGenerationJobs.type,
-        status: builtInGenerationJobs.status,
-        userId: builtInGenerationJobs.userId,
-        result: builtInGenerationJobs.result,
-        request: builtInGenerationJobs.request,
-        error: builtInGenerationJobs.error,
-        createdAt: builtInGenerationJobs.createdAt,
-        startedAt: builtInGenerationJobs.startedAt,
-        completedAt: builtInGenerationJobs.completedAt,
-      });
+      .returning(builtInGenerationJobColumns());
     signal.throwIfAborted();
     if (!job) {
       return false;
@@ -644,5 +627,23 @@ export const failBuiltInGenerationJob$ = command(
     await publishJobSafely(job);
     signal.throwIfAborted();
     return true;
+  },
+);
+
+export const failBuiltInGenerationJobWithErrorResponse$ = command(
+  async (
+    { set },
+    args: {
+      readonly generationId: string;
+      readonly errorResponse: BuiltInGenerationErrorResponse;
+    },
+    signal: AbortSignal,
+  ): Promise<BuiltInGenerationErrorResponse> => {
+    await set(
+      failBuiltInGenerationJob$,
+      { generationId: args.generationId, error: args.errorResponse.body.error },
+      signal,
+    );
+    return args.errorResponse;
   },
 );

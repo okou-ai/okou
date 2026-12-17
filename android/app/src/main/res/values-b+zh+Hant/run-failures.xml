@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">檢查工作區的方案或剩餘額度。</string>
     <string name="run_failure_account_verification_required_title">Claude 帳號需要驗證</string>
     <string name="run_failure_account_verification_required_description">你的 Claude 帳號目前無法接收回覆。請前往 Anthropic 驗證入口查看下一步操作。</string>
+    <string name="run_failure_google_account_verification_required_title">Google 帳戶需要驗證</string>
+    <string name="run_failure_google_account_verification_required_description">請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。</string>
     <string name="run_failure_provider_bad_request_title">模型服務商傳回錯誤</string>
     <string name="run_failure_provider_bad_request_description">可以重試，或切換模型繼續。</string>
     <string name="run_failure_provider_model_restricted_title">所選模型不可用</string>

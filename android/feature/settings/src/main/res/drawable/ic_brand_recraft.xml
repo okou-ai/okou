@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lobe Icons (@lobehub/icons-static-svg 1.107.0) Recraft mark. MIT license in assets/licenses. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/white"
+        android:fillType="evenOdd"
+        android:pathData="M18.937 16.017h-6.42c4.293-1.067 6.45-3.727 6.45-7.435C18.968 4.01 15.322 1 10.997 1 7.69 1 5.125 3.966 5.125 8.725c0 1.514.309 3.152.71 4.45H3.488L1.201 23h8.598v-6.982L13.906 23H22.8zm-8.366-2.929c-1.064 0-2.09-1.806-2.09-4.41 0-2.465 1.026-4.202 2.09-4.202s2.09 1.736 2.09 4.202c0 2.604-1.026 4.41-2.09 4.41" />
+</vector>

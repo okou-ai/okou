@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UserModels
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
@@ -803,71 +804,52 @@ class DefaultModelSettingsTest {
             assertTrue(fixture.writes.isEmpty())
         }
     }
+
+    @Test
+    fun modelCatalogPropagatesEveryProviderIntoChoices() = runTest {
+        ChatListApiFixture().use { api ->
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/v2/models") {
+                    jsonResponse(
+                        """
+                        {
+                          "preference": {"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},
+                          "models": [
+                            {"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},
+                            {"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},
+                            {"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},
+                            {"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},
+                            {"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}
+                          ]
+                        }
+                        """
+                            .trimIndent(),
+                    )
+                } else {
+                    previous(request)
+                }
+            }
+            val model = model(api)
+            model.showSettings(SettingsDestination.Overview)
+            model.foreground(true)
+            val choices = checkNotNull(model.state.first { it.options != null }.options).choices
+            assertEquals(
+                mapOf(
+                    "okou-pro" to UserModelsModelsItemProvider.BUILT_IN,
+                    "gpt-5" to UserModelsModelsItemProvider.CODEX,
+                    "claude-sonnet" to UserModelsModelsItemProvider.CLAUDE,
+                    "gemini-3" to UserModelsModelsItemProvider.ANTIGRAVITY,
+                ),
+                choices.associate { it.id to it.provider },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultModelQueuedSaveTest {
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun throttledDefaultModelSaveHonorsRetryAfterAndRollsBackOnce() = runTest {
-        ChatListApiFixture().use { api ->
-            DefaultModelApiFixture(api)
-            val userModels = api.service.userModels()
-            val times = mutableListOf<Long>()
-            var reads = 0
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun userModels(): UserModels {
-                        reads++
-                        return userModels
-                    }
-
-                    override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
-                    ): DefaultModelPreference {
-                        times += currentTime
-                        throw ApiFailure.Http(429, null, null, 2)
-                    }
-                }
-            val file = temporary.newFolder().resolve("default-model.preferences_pb")
-            val store =
-                DefaultModelStore(
-                    PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
-                    backgroundScope,
-                )
-            val model =
-                DefaultModelSettings(
-                    backgroundScope,
-                    service,
-                    api.identity,
-                    store,
-                    { true },
-                    nowMillis = { currentTime },
-                    onFailure = {},
-                )
-            model.showSettings(null)
-            model.foreground(true)
-            model.state.first { it.record?.lastRefreshMillis != null }
-            model.showSettings(SettingsDestination.Overview)
-            model.state.first { it.selected?.fastMultiplier != null }
-            val start = currentTime
-            model.fast(true)
-            runCurrent()
-            advanceTimeBy(1_999)
-            runCurrent()
-            assertEquals(listOf(start), times)
-            assertTrue(model.state.value.fast)
-            assertNull(model.state.value.saveFeedback)
-            advanceTimeBy(2_001)
-            runCurrent()
-            assertEquals(listOf(start, start + 2_000, start + 4_000), times)
-            assertEquals(2, reads)
-            assertFalse(model.state.value.fast)
-            assertNull(model.state.value.pending)
-            assertEquals(DefaultModelNotice.SaveRolledBack, model.state.value.saveFeedback?.value)
-        }
-    }
 
     @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = runTest {

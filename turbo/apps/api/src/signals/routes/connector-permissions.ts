@@ -1,3 +1,4 @@
+import { checkReverification$ } from "../auth/reverification";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 
 import { command, computed } from "ccstate";
@@ -11,10 +12,8 @@ import type { RouteEntry } from "../route-entry";
 import {
   applyConnectorPermissions$,
   connectorPermissions,
+  publishConnectorPermissionChanges$,
 } from "../services/connector-permissions.service";
-
-import { publishConnectorRuntimeSyncWakeups$ } from "../services/connector-runtime-wakeup.service";
-import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
 
 const ownerAuth = {
   requireOrganization: true,
@@ -51,9 +50,22 @@ const applyHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
+  if (
+    body.data.mode === "replace" ||
+    body.data.grants.some((grant) => {
+      return grant.action === "allow";
+    })
+  ) {
+    const denied = await set(checkReverification$, "connectorPermissions");
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+  }
+  const owner = { ...get(owner$), target: body.data.target };
   const result = await set(
     applyConnectorPermissions$,
-    { ...get(owner$), target: body.data.target },
+    owner,
     body.data,
     signal,
   );
@@ -63,14 +75,8 @@ const applyHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result !== "updated") {
     return badRequestMessage(result);
   }
-  await set(
-    publishConnectorRuntimeSyncWakeups$,
-    { scope: get(owner$), targets: [body.data.target] },
-    signal,
-  );
+  await set(publishConnectorPermissionChanges$, owner, signal);
   const response = await get(appliedPermissions$);
-  signal.throwIfAborted();
-  await publishConnectorPermissionUpdatedSafely(get(owner$).userId);
   signal.throwIfAborted();
   return response ? { status: 200 as const, body: response } : missing;
 });

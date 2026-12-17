@@ -1,18 +1,5 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { command } from "ccstate";
 import { env, optionalEnv } from "../../lib/env";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { isAgentPhoneWhatsappNumberEnabled } from "../external/agentphone-client";
-
-export const whatsappEnabled$ = command(
-  async ({ set }, orgId: string, userId: string, signal: AbortSignal) => {
-    return isFeatureEnabled(
-      FeatureSwitchKey.WhatsappIntegration,
-      await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
-    );
-  },
-);
 
 export function whatsappPhoneNumber(): string | null {
   return optionalEnv("AGENTPHONE_PHONE_NUMBER") ?? null;

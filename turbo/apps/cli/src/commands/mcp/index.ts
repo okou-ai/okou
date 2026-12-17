@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
-import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
+import {
+  toolNameSchema,
+  productAllowsTool,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  type CallToolResult,
+  type JSONObject,
+} from "@modelcontextprotocol/client";
 import {
   mcpConnectorsContract,
   type McpConnector,
+  type ToolRequest,
+  type ToolResult,
+  toolRequestSchema,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { mcpElicitationConsumeSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mcpToolErrorContentSchema,
   type McpToolErrorIssue,
@@ -18,7 +26,6 @@ import {
   MCP_ELICITATION_MAX_SOURCE_LENGTH,
   buildElicitationActionUrl,
   mcpElicitationActionSchema,
-  mcpElicitationPayloadSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
   type McpElicitationRequestedSchema,
@@ -27,17 +34,21 @@ import { Command, Option } from "commander";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
 import { uuid } from "zod";
 
+import { createFormCommand } from "../shared/chat-form";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   getClientConfig,
   handleError,
 } from "../../lib/api/core/client-factory";
+import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   callMcpTool,
+  createMcpDeadline,
   listMcpTools,
   McpCallFailure,
+  type McpDeadline,
   type McpPendingFormElicitation,
   type McpToolInput,
 } from "./client";
@@ -45,32 +56,27 @@ import {
   DEFAULT_TIMEOUT_SECONDS,
   parseMcpTimeoutSeconds,
   resolveMcpToolInput,
-  readMcpInputFile,
+  parseJsonObjectArg,
 } from "./input";
-import { listRunMcpConnectors, resolveRunMcpConnector } from "./run-connectors";
+import { resolveRunMcpConnectors } from "./run-connectors";
 
 const CHAT_THREAD_ID_SCHEMA = uuid();
-const MAX_SCHEMA_FILE_BYTES = 64 * 1024;
 
 interface JsonOptions {
   readonly json?: boolean;
 }
 
-interface CallOptions extends JsonOptions {
+interface ServerOptions extends JsonOptions {
+  readonly server?: string;
+}
+
+interface CallOptions extends ServerOptions {
   readonly input?: string;
   readonly inputFile?: string;
   readonly elicitationId?: string;
   readonly elicitationAction?: string;
   readonly elicitationContent?: string;
   readonly timeout: number;
-}
-
-interface ElicitationUrlOptions extends JsonOptions {
-  readonly message: string;
-  readonly title?: string;
-  readonly source?: string;
-  readonly schema?: string;
-  readonly schemaFile?: string;
 }
 
 interface McpJsonElicitationRequired {
@@ -155,49 +161,18 @@ function resolveCurrentChatThreadId(): string {
   return parsed.data.toLowerCase();
 }
 
-async function requireFormElicitationEnabled(): Promise<void> {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const features = await client.enabled({});
-  if (features.status !== 200) {
-    handleError(features, "Unable to verify MCP form availability");
-  }
-  if (!features.body.enabled.includes(FeatureSwitchKey.McpFormElicitation)) {
-    throw new McpCallFailure(
-      "client",
-      "elicitation_disabled",
-      "MCP forms are not enabled for this account",
-      false,
-    );
-  }
-}
-
-function parseJsonObjectArg(
-  raw: string,
-  flagName: string,
-): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error(`${flagName} must be valid JSON`);
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${flagName} must be a JSON object`);
-  }
-  return parsed as Record<string, unknown>;
-}
-
 async function resolveCallReplayOrInput(
   connector: McpConnector,
   toolName: string,
   options: CallOptions,
+  signal: AbortSignal,
 ): Promise<McpToolInput> {
   const hasAnyElicitationOption =
     options.elicitationId !== undefined ||
     options.elicitationAction !== undefined ||
     options.elicitationContent !== undefined;
   if (!hasAnyElicitationOption) {
-    return resolveMcpToolInput(options);
+    return resolveMcpToolInput(options, signal);
   }
 
   if (options.elicitationId === undefined) {
@@ -244,7 +219,7 @@ async function resolveCallReplayOrInput(
       : { action },
   );
   const api = initClient(mcpConnectorsContract, await getClientConfig());
-  return async (protocolEra, signal) => {
+  return async (protocolEra, replaySignal) => {
     const result = await api.consumeElicitation({
       body: {
         requestId,
@@ -257,7 +232,7 @@ async function resolveCallReplayOrInput(
         },
         answer,
       },
-      fetchOptions: { signal },
+      fetchOptions: { signal: replaySignal },
     });
     if (result.status !== 200) {
       const error = apiErrorSchema.safeParse(result.body);
@@ -297,13 +272,16 @@ function shellQuoteArg(value: string): string {
   return `'${value.replace(/'/gu, "'\\''")}'`;
 }
 
-async function emitPendingElicitation(args: {
-  readonly connector: McpConnector;
-  readonly toolName: string;
-  readonly input: JSONObject;
-  readonly elicitation: McpPendingFormElicitation;
-  readonly jsonOutput: boolean;
-}): Promise<void> {
+async function emitPendingElicitation(
+  args: {
+    readonly connector: McpConnector;
+    readonly toolName: string;
+    readonly input: JSONObject;
+    readonly elicitation: McpPendingFormElicitation;
+    readonly jsonOutput: boolean;
+  },
+  signal: AbortSignal,
+): Promise<void> {
   const threadId = resolveCurrentChatThreadId();
   const origin = await getPlatformOrigin();
   const requestId = randomUUID();
@@ -332,6 +310,7 @@ async function emitPendingElicitation(args: {
 
   const api = initClient(mcpConnectorsContract, await getClientConfig());
   const saved = await api.createElicitation({
+    fetchOptions: { signal },
     body: {
       requestId,
       invocation: {
@@ -349,7 +328,15 @@ async function emitPendingElicitation(args: {
     handleError(saved, "Unable to save the pending MCP form");
   }
 
-  const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  const selector = args.connector.server
+    ? " --server " + shellQuoteArg(args.connector.server)
+    : "";
+  const target = `${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)}`;
+  const options = `${selector} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  // Shell quoting alone cannot stop the CLI from interpreting a name as an option.
+  const resumeCommand = args.toolName.startsWith("-")
+    ? `okou mcp call${options} -- ${target}`
+    : `okou mcp call ${target}${options}`;
   const nextStep =
     "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn. When the user responds, run resumeCommand with their chosen action and content.";
 
@@ -383,24 +370,226 @@ async function emitPendingElicitation(args: {
   console.log(`When the user responds, resume with: ${resumeCommand}`);
 }
 
-async function readRawSchemaOption(
-  options: ElicitationUrlOptions,
-): Promise<unknown> {
-  if (options.schema === undefined && options.schemaFile === undefined) {
-    throw new Error("Provide either --schema or --schema-file");
-  }
-  const rawText =
-    options.schema !== undefined
-      ? options.schema
-      : await readMcpInputFile(
-          options.schemaFile!,
-          MAX_SCHEMA_FILE_BYTES,
-          "schema",
-        );
-  return parseJsonObjectArg(
-    rawText,
-    options.schema !== undefined ? "--schema" : "--schema-file",
+function printToolResult(result: CallToolResult, jsonOutput: boolean) {
+  if (result.isError) process.exitCode = 1;
+  console.log(
+    JSON.stringify(
+      result.isError && jsonOutput ? toolFailure(result) : result,
+      null,
+      jsonOutput ? undefined : 2,
+    ),
   );
+}
+
+async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
+  const client = initClient(mcpConnectorsContract, {
+    ...(await getClientConfig()),
+    validateResponse: true,
+    throwOnUnknownStatus: true,
+  });
+  function failure() {
+    if (request.action === "confirm") {
+      return new McpCallFailure(
+        "transport",
+        "confirmation_failed",
+        "Could not save the provider confirmation. Check the account before retrying.",
+        false,
+      );
+    }
+    return new McpCallFailure(
+      "transport",
+      "permission_check_failed",
+      "Could not check MCP permissions. No tool was called.",
+      false,
+    );
+  }
+  let response;
+  try {
+    response = await client.tools({
+      headers: {},
+      body: request,
+      fetchOptions: { signal },
+    });
+  } catch {
+    throw failure();
+  }
+  if (response.status >= 500) throw failure();
+  if (response.status !== 200) {
+    const { code, message } = response.body.error;
+    throw new McpCallFailure("client", code, message, false);
+  }
+  return response.body;
+}
+
+function showApproval(result: ToolResult, options: CallOptions) {
+  if (result.kind === "refused") {
+    throw new McpCallFailure(
+      "client",
+      "declined",
+      "The operation was declined. Do not retry.",
+      false,
+    );
+  }
+  if (result.kind !== "approval")
+    throw new Error("Unexpected tool confirmation response");
+  console.log(
+    options.json
+      ? JSON.stringify({
+          ...result,
+          status: "elicitation_required",
+          elicitationId: result.requestId,
+        })
+      : "Share this confirmation with the user and wait for their response. " +
+          result.actionUrl,
+  );
+}
+
+async function prepareAccountTool(
+  routes: McpConnector[],
+  toolName: string,
+  options: CallOptions,
+  signal: AbortSignal,
+): Promise<ToolResult> {
+  const accountRoute = routes[0];
+  if (!accountRoute) throw new Error("MCP connector is unavailable");
+  const account = {
+    slug: accountRoute.slug,
+    connectionId: accountRoute.connectionId,
+    toolName,
+  };
+  if (options.elicitationId !== undefined) {
+    return await runAccountTool(
+      toolRequestSchema.parse({
+        ...account,
+        action: "resume",
+        requestId: options.elicitationId,
+      }),
+      signal,
+    );
+  }
+  // Resolve ambiguity before reading stdin. An explicit --server already
+  // narrowed the routes. Otherwise only a unique preset can select a server.
+  const candidates =
+    routes.length === 1
+      ? routes
+      : routes.filter((route) => {
+          return route.toolPermissions?.presets.includes(toolName);
+        });
+  const selected = candidates[0];
+  if (candidates.length !== 1 || !selected?.server)
+    throw new Error(
+      "Multiple MCP servers are available. Use --server <id> to select one.",
+    );
+  const input = await resolveMcpToolInput(options, signal);
+  const request = toolRequestSchema.parse({
+    ...account,
+    action: "call",
+    server: selected.server,
+    arguments: input,
+  });
+  if (selected.toolPermissions?.allowed.includes(toolName))
+    return { kind: "ready", server: selected.server, arguments: input };
+  return await runAccountTool(request, signal);
+}
+
+async function callAccountTool(
+  routes: McpConnector[],
+  toolName: string,
+  options: CallOptions,
+  deadline: McpDeadline,
+  signal: AbortSignal,
+) {
+  if (
+    options.elicitationAction !== undefined ||
+    options.elicitationContent !== undefined
+  )
+    throw new Error("Only the signed-in member can answer this confirmation");
+  if (options.elicitationId && options.server !== undefined)
+    throw new Error("A saved confirmation already identifies its MCP server");
+  const result = await prepareAccountTool(routes, toolName, options, signal);
+  if (result.kind === "approval" && result.verifyToolOn) {
+    const selected = routes.find((route) => {
+      return route.server === result.verifyToolOn;
+    });
+    if (!selected) throw new Error("MCP server is unavailable");
+    const listing = await listMcpTools(selected, deadline, signal);
+    printCleanupWarning(listing.cleanupWarning);
+    if (
+      !listing.value.some(({ name }) => {
+        return name === toolName;
+      })
+    ) {
+      throw new McpCallFailure(
+        "client",
+        "tool_not_found",
+        "The MCP server does not list this tool.",
+        false,
+      );
+    }
+  }
+  if (result.kind !== "ready") return showApproval(result, options);
+  const route = routes.find((item) => {
+    return item.server === result.server && item.toolPermissions;
+  });
+  if (!route) throw new Error("Confirmed MCP server is unavailable");
+  const { replay } = result;
+  const input: McpToolInput = replay
+    ? async (era) => {
+        if (era !== "modern")
+          throw new Error("The MCP protocol changed during confirmation");
+        return {
+          input: result.arguments,
+          replay: {
+            protocolEra: "modern",
+            requestKey: replay.key,
+            requestState: replay.state,
+            expectedMessage: replay.payload.message,
+            expectedTitle: replay.payload.title,
+            expectedSchema: replay.payload.requestedSchema,
+            response: replay.answer,
+          },
+        };
+      }
+    : result.arguments;
+  const outcome = await callMcpTool(
+    route,
+    toolName,
+    input,
+    deadline,
+    replay ? options.elicitationId : undefined,
+    signal,
+  );
+  printCleanupWarning(outcome.cleanupWarning);
+  if (outcome.value.kind === "completed")
+    return printToolResult(outcome.value.result, Boolean(options.json));
+  const { elicitation } = outcome.value;
+  if (elicitation.protocolEra !== "modern")
+    throw new Error("Unsupported MCP confirmation");
+  const prompt = await runAccountTool(
+    {
+      slug: route.slug,
+      connectionId: route.connectionId,
+      toolName,
+      action: "confirm",
+      arguments: outcome.value.input,
+      server: result.server,
+      prompt: {
+        key: elicitation.requestKey,
+        state: elicitation.requestState,
+        payload: {
+          v: 1,
+          source: route.slug,
+          title: elicitation.title,
+          message: elicitation.message,
+          requestedSchema: normalizeRequestedSchema(
+            elicitation.requestedSchema,
+          ),
+        },
+      },
+    },
+    signal,
+  );
+  showApproval(prompt, options);
 }
 
 const listCommand = new Command()
@@ -416,6 +605,7 @@ const listCommand = new Command()
           connectionId: connector.connectionId,
           displayName: connector.displayName,
           transport: connector.transport,
+          server: connector.server,
           endpoint: connector.endpoint,
           runtimeAvailable: connector.runtimeAvailable,
           connectionStatus: connector.connectionStatus,
@@ -463,6 +653,7 @@ const listCommand = new Command()
             status.padEnd(statusWidth),
             connector.transport,
             connector.endpoint,
+            ...(connector.server ? ["--server " + connector.server] : []),
           ].join("  "),
         );
       }
@@ -476,31 +667,63 @@ const listToolsCommand = new Command()
     "<selector>",
     "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
   )
+  .option("--server <id>", "List tools on one MCP server")
   .option("--json", "Print compact JSON")
   .action(
-    withErrorHandler(async (connectorSlug: string, options: JsonOptions) => {
-      const connector = await resolveRunMcpConnector(connectorSlug);
-      const result = await listMcpTools(connector, DEFAULT_TIMEOUT_SECONDS);
-      printCleanupWarning(result.cleanupWarning);
-
-      if (options.json) {
+    withErrorHandler(async (connectorSlug: string, options: ServerOptions) => {
+      const routes = await resolveRunMcpConnectors(
+        connectorSlug,
+        options.server,
+      );
+      const tools = [];
+      for (const route of routes) {
+        const { deadline, signal } = createMcpDeadline(DEFAULT_TIMEOUT_SECONDS);
+        const result = await listMcpTools(route, deadline, signal);
+        printCleanupWarning(result.cleanupWarning);
+        if (route.toolPermissions && route.server) {
+          const allowed = new Set(route.toolPermissions.allowed);
+          for (const tool of result.value) {
+            if (
+              !toolNameSchema.safeParse(tool.name).success ||
+              !productAllowsTool(route.slug, tool.name)
+            )
+              continue;
+            tools.push({
+              ...tool,
+              server: route.server,
+              permission: allowed.has(tool.name) ? "allowed" : "requestable",
+            });
+          }
+        } else {
+          for (const tool of result.value)
+            tools.push({ ...tool, server: route.server });
+        }
+      }
+      const slug = routes[0]?.slug;
+      if (
+        options.json ||
+        routes.some((route) => {
+          return route.toolPermissions;
+        })
+      ) {
         console.log(
-          JSON.stringify({
-            connectorSlug: connector.slug,
-            tools: result.value,
-          }),
+          JSON.stringify(
+            { connectorSlug: slug, tools },
+            null,
+            options.json ? undefined : 2,
+          ),
         );
         return;
       }
-      if (result.value.length === 0) {
-        console.log(
-          chalk.dim(`MCP connector "${connector.slug}" exposes no tools`),
-        );
+      if (tools.length === 0) {
+        console.log(chalk.dim(`MCP connector "${slug}" exposes no tools`));
         return;
       }
-
-      for (const tool of result.value) {
-        console.log(chalk.cyan(`Tool: ${JSON.stringify(tool.name)}`));
+      for (const tool of tools) {
+        const selector = tool.server ? " --server " + tool.server : "";
+        console.log(
+          chalk.cyan(`Tool: ${JSON.stringify(tool.name)}${selector}`),
+        );
         if (tool.description !== undefined) {
           console.log(`  Description: ${JSON.stringify(tool.description)}`);
         }
@@ -537,6 +760,7 @@ const callCommand = new Command()
     "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
   )
   .argument("<tool-name>", "Exact MCP tool name")
+  .option("--server <id>", "Select the MCP server by its catalog ID")
   .addOption(inputOption)
   .addOption(inputFileOption)
   .addOption(elicitationIdOption)
@@ -559,53 +783,71 @@ const callCommand = new Command()
     withErrorHandler(
       async (connectorSlug: string, toolName: string, options: CallOptions) => {
         let clientFailureCode = "connector_resolution_failed";
+        const { deadline, signal } = createMcpDeadline(options.timeout);
         try {
-          const connector = await resolveRunMcpConnector(connectorSlug);
+          const routes = await resolveRunMcpConnectors(
+            connectorSlug,
+            options.server,
+            signal,
+          );
           clientFailureCode = "invalid_input";
+          const restricted = routes.filter((route) => {
+            return route.toolPermissions;
+          });
+          if (
+            restricted.length &&
+            (restricted.length === routes.length ||
+              (options.elicitationId && !options.elicitationAction))
+          ) {
+            await callAccountTool(
+              restricted,
+              toolName,
+              options,
+              deadline,
+              signal,
+            );
+            return;
+          }
+          const connector = routes[0];
+          if (!connector || routes.length !== 1)
+            throw new Error(
+              "Multiple MCP servers are available. Use --server <id> to select one.",
+            );
           const execution = await resolveCallReplayOrInput(
             connector,
             toolName,
             options,
+            signal,
           );
           clientFailureCode = "command_failed";
           const result = await callMcpTool(
             connector,
             toolName,
             execution,
-            options.timeout,
+            deadline,
+            undefined,
+            signal,
           );
           printCleanupWarning(result.cleanupWarning);
           if (result.value.kind === "elicitation_required") {
-            await emitPendingElicitation({
-              connector,
-              toolName,
-              input: result.value.input,
-              elicitation: result.value.elicitation,
-              jsonOutput: Boolean(options.json),
-            });
-            return;
-          }
-          if (result.value.result.isError === true) {
-            console.log(
-              JSON.stringify(
-                options.json
-                  ? toolFailure(result.value.result)
-                  : result.value.result,
-                null,
-                options.json ? undefined : 2,
-              ),
+            await emitPendingElicitation(
+              {
+                connector,
+                toolName,
+                input: result.value.input,
+                elicitation: result.value.elicitation,
+                jsonOutput: Boolean(options.json),
+              },
+              signal,
             );
-            process.exitCode = 1;
             return;
           }
-          console.log(
-            JSON.stringify(
-              result.value.result,
-              null,
-              options.json ? undefined : 2,
-            ),
-          );
-        } catch (error) {
+          printToolResult(result.value.result, Boolean(options.json));
+        } catch (cause) {
+          const error =
+            signal.aborted && !(cause instanceof McpCallFailure)
+              ? deadline.failure()
+              : cause;
           if (!options.json) {
             throw error;
           }
@@ -625,89 +867,13 @@ const callCommand = new Command()
     ),
   );
 
-const schemaOption = new Option(
-  "--schema <json>",
-  "Flat MCP form requestedSchema as a JSON object",
-).conflicts("schemaFile");
-const schemaFileOption = new Option(
-  "--schema-file <path>",
-  "Read the flat MCP form requestedSchema JSON from a file",
-).conflicts("schema");
-
-const elicitationUrlCommand = new Command()
-  .name("elicitation-url")
-  .description(
-    "Generate a validated Okou form elicitation card URL for the current chat",
-  )
-  .requiredOption(
-    "--message <text>",
-    "Human-readable prompt explaining why user input or confirmation is needed",
-  )
-  .option("--title <text>", "Optional short heading for the card")
-  .option("--source <text>", "Optional requesting service or tool display name")
-  .addOption(schemaOption)
-  .addOption(schemaFileOption)
-  .option("--json", "Print compact JSON")
-  .action(
-    withErrorHandler(async (options: ElicitationUrlOptions) => {
-      const threadId = resolveCurrentChatThreadId();
-      await requireFormElicitationEnabled();
-      const rawSchema = await readRawSchemaOption(options);
-      const parsedPayload = mcpElicitationPayloadSchema.safeParse({
-        v: 1,
-        ...(options.source !== undefined ? { source: options.source } : {}),
-        ...(options.title !== undefined ? { title: options.title } : {}),
-        message: options.message,
-        requestedSchema: rawSchema,
-      });
-      if (!parsedPayload.success) {
-        const issue = parsedPayload.error.issues[0];
-        throw new Error(
-          `Invalid elicitation payload: ${issue?.message ?? "schema validation failed"}`,
-        );
-      }
-
-      const requestId = randomUUID();
-      const actionUrl = buildElicitationActionUrl({
-        origin: await getPlatformOrigin(),
-        requestId,
-        threadId,
-        payload: {
-          ...parsedPayload.data,
-          requestedSchema: normalizeRequestedSchema(
-            parsedPayload.data.requestedSchema,
-          ),
-        },
-      });
-
-      if (options.json) {
-        console.log(
-          JSON.stringify({
-            status: "ok",
-            elicitationId: requestId,
-            actionUrl,
-            nextStep:
-              "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
-          }),
-        );
-        return;
-      }
-
-      console.log(actionUrl);
-      console.log("");
-      console.log(
-        "Return the exact action URL above verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
-      );
-    }),
-  );
-
 export const mcpCommand = new Command()
   .name("mcp")
   .description("Use this Chat's current MCP connector accounts")
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
   .addCommand(callCommand)
-  .addCommand(elicitationUrlCommand)
+  .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(
     "after",
     `
@@ -723,10 +889,12 @@ Examples:
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
-  - Runner remains execution authority; authorization changes may require a new Run
-  - Runner applies endpoint policy and injects connector credentials
+  - Use --server <id> from list-tools to select a server when names overlap
+  - For tool names starting with a hyphen, put all options first, then -- <selector> <tool-name>
+  - The CLI connects to the MCP server. Runner Firewall checks the endpoint and any tool permissions before injecting credentials
+  - When Okou requests member confirmation, the signed-in user answers in Okou. Resume with --elicitation-id alone
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope
   - When a tool requests MCP form elicitation, okou mcp call outputs an action URL and saves server-side state for --elicitation-id replay
   - Tool errors preserve the raw MCP result and exit nonzero; Okou structured details are used when present
-  - Tool calls are never automatically retried`,
+  - Tool calls are never automatically retried. A new call can repeat a write, so check the account if the outcome is unknown`,
   );

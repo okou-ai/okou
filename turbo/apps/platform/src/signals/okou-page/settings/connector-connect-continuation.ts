@@ -1,5 +1,6 @@
 import { command, type Command, type Computed } from "ccstate";
 import type { ChatThreadArtifactGoogleDriveRecovery } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 
 import { captureSourceOnboardingConnected$ } from "../../bootstrap/source-onboarding-telemetry.ts";
@@ -24,7 +25,6 @@ import {
   reloadDirectedConnectAccounts$,
   setDirectedConnectCustomDialogKey$,
   setDirectedConnectModalKey$,
-  setManualGrantDialogKey$,
 } from "../../connectors-page/directed-connect-slug.ts";
 import {
   closeGoogleCalendarReconnect$,
@@ -59,31 +59,34 @@ import {
   submitBuiltinManualGrant$,
 } from "./connectors.ts";
 
+/** Where a custom connector connection was started; see ConnectorConnectOrigin. */
+export type CustomConnectorConnectOrigin =
+  /** Connector settings: add or reconnect an account of this connector. */
+  | { readonly kind: "account"; readonly mode: ConnectorAccountConnectMode }
+  /** The action card that owns this dialog, in Chat or on its exact reconnect route. */
+  | { readonly kind: "chat-action" }
+  /** The standalone connect route that a chat action linked to. */
+  | { readonly kind: "directed-connect" }
+  /** The composer registered under this key. */
+  | { readonly kind: "composer"; readonly hostKey: string };
+
 /**
  * Where a built-in connector connection was started. The connect command
  * derives what follows an accepted connection from it, and which surface to
  * close, so a view describes where it is instead of passing a continuation.
  */
 export type ConnectorConnectOrigin =
+  | CustomConnectorConnectOrigin
   /** Nothing follows beyond the connection itself. */
   | { readonly kind: "none" }
-  /** Connector settings: add or reconnect an account of this connector. */
-  | { readonly kind: "account"; readonly mode: ConnectorAccountConnectMode }
   /** A surface that tracks its connector as the selected built-in connector. */
   | {
       readonly kind: "selected-connector";
       /** The onboarding source step records the connection. */
       readonly captureOnboardingSource: boolean;
     }
-  /** The chat connector action that opened the connect dialog. */
-  | { readonly kind: "chat-action" }
   /** The Google Calendar automation being recovered. */
   | { readonly kind: "google-calendar-recovery" }
-  /** The standalone connect route that a chat action linked to. */
-  | { readonly kind: "directed-connect" }
-  /** The standalone authorize route that a chat action linked to. */
-  /** The composer registered under this key. */
-  | { readonly kind: "composer"; readonly hostKey: string }
   /** Syncing this artifact to Google Drive, which needed a connection. */
   | ({ readonly kind: "artifact-drive-sync" } & ArtifactDriveSyncTarget)
   /** Restore Drive consent for this artifact without resuming an upload. */
@@ -108,12 +111,11 @@ interface ArtifactDriveSyncTarget {
  * The form surface that started the connection. A dialog surface is closed by
  * the command once the origin's continuation has settled.
  */
-type ConnectorConnectSurface =
-  "inline" | "connect-modal" | "directed-manual-grant-dialog";
+type ConnectorConnectSurface = "inline" | "connect-modal";
 
-interface ConnectedConnector {
-  readonly slug: ConnectorSlug;
-  readonly label?: string;
+interface ConnectedConnectorTarget {
+  readonly target: ConnectorAccountTarget;
+  readonly label: string;
 }
 
 type ResolvedValue<Target> =
@@ -130,7 +132,7 @@ type ConnectorConnectPlan =
   | { readonly kind: "none" }
   | {
       readonly kind: "account";
-      readonly connector: ConnectedConnector;
+      readonly connector: ConnectedConnectorTarget;
       readonly mode: ConnectorAccountConnectMode;
     }
   | {
@@ -146,6 +148,7 @@ type ConnectorConnectPlan =
   | {
       readonly kind: "directed-connect";
       readonly callback: ChatActionCallback;
+      readonly reloadDirectedAccounts: boolean;
     }
   | ({ readonly kind: "artifact-drive-sync" } & ArtifactDriveSyncTarget)
   | ({
@@ -154,7 +157,6 @@ type ConnectorConnectPlan =
   | {
       readonly kind: "composer";
       readonly host: ComposerConnectHost;
-      readonly connector: ConnectedConnector;
     };
 
 /**
@@ -166,7 +168,7 @@ const resolveConnectorConnectPlan$ = command(
   (
     { get },
     origin: ConnectorConnectOrigin,
-    connector: ConnectedConnector,
+    connector: ConnectedConnectorTarget,
   ): ConnectorConnectPlan => {
     switch (origin.kind) {
       case "none": {
@@ -176,15 +178,24 @@ const resolveConnectorConnectPlan$ = command(
         return { kind: "account", connector, mode: origin.mode };
       }
       case "selected-connector": {
-        return {
-          kind: "selected-connector",
-          connectorSlug: connector.slug,
-          captureOnboardingSource: origin.captureOnboardingSource,
-        };
+        return connector.target.kind === "builtin"
+          ? {
+              kind: "selected-connector",
+              connectorSlug: connector.target.connectorSlug,
+              captureOnboardingSource: origin.captureOnboardingSource,
+            }
+          : { kind: "none" };
       }
       case "chat-action": {
         const action = get(activeChatConnectorAction$);
-        return action ? { kind: "chat-action", action } : { kind: "none" };
+        if (!action) {
+          return { kind: "none" };
+        }
+        const isCustomAction =
+          action.kind === "custom" || action.kind === "custom-reconnect";
+        return isCustomAction === (connector.target.kind === "custom")
+          ? { kind: "chat-action", action }
+          : { kind: "none" };
       }
       case "google-calendar-recovery": {
         const recovery = get(googleCalendarRecoveryTarget$);
@@ -196,6 +207,7 @@ const resolveConnectorConnectPlan$ = command(
         return {
           kind: "directed-connect",
           callback: get(routeChatActionCallback$),
+          reloadDirectedAccounts: connector.target.kind === "custom",
         };
       }
       case "artifact-drive-sync":
@@ -204,28 +216,9 @@ const resolveConnectorConnectPlan$ = command(
       }
       case "composer": {
         const host = get(composerConnectHosts$).get(origin.hostKey);
-        if (!host) {
-          return { kind: "none" };
-        }
-        return {
-          kind: "composer",
-          host,
-          connector,
-        };
+        return host ? { kind: "composer", host } : { kind: "none" };
       }
     }
-  },
-);
-
-const finishComposerConnectorAddition$ = command(
-  (
-    { set },
-    plan: Extract<ConnectorConnectPlan, { kind: "composer" }>,
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    set(plan.host.refreshConnectors$);
-    set(plan.host.connector.updateConnectorUiState$, { showAddDialog: false });
   },
 );
 
@@ -244,9 +237,9 @@ const continueConnectorConnectPlan$ = command(
         await set(
           finishConnectorAccountConnection$,
           {
-            target: { kind: "builtin", connectorSlug: plan.connector.slug },
+            target: plan.connector.target,
             connectionId,
-            connectorLabel: plan.connector.label ?? plan.connector.slug,
+            connectorLabel: plan.connector.label,
             mode: plan.mode,
           },
           signal,
@@ -260,7 +253,10 @@ const continueConnectorConnectPlan$ = command(
         return;
       }
       case "chat-action": {
-        if (plan.action.kind === "catalog-reconnect") {
+        if (
+          plan.action.kind === "catalog-reconnect" ||
+          plan.action.kind === "custom-reconnect"
+        ) {
           await set(
             completeExactReconnectChatAction$,
             plan.action,
@@ -269,6 +265,8 @@ const continueConnectorConnectPlan$ = command(
           );
         } else if (plan.action.kind === "catalog") {
           await set(completeCatalogConnectorChatAction$, plan.action, signal);
+        } else {
+          await set(completeCustomConnectorChatAction$, plan.action, signal);
         }
         return;
       }
@@ -282,11 +280,18 @@ const continueConnectorConnectPlan$ = command(
         return;
       }
       case "directed-connect": {
+        if (plan.reloadDirectedAccounts) {
+          set(reloadDirectedConnectAccounts$, signal);
+        }
         await set(completeDirectedConnectorAction$, plan.callback, signal);
         return;
       }
       case "composer": {
-        set(finishComposerConnectorAddition$, plan, signal);
+        signal.throwIfAborted();
+        set(plan.host.refreshConnectors$);
+        set(plan.host.connector.updateConnectorUiState$, {
+          showAddDialog: false,
+        });
         return;
       }
       case "artifact-drive-reconnect": {
@@ -318,9 +323,6 @@ const closeConnectorConnectModal$ = command(
     set(clearBuiltinConnectorOAuthDeviceAuth$);
     set(clearBuiltinConnectorExternalCode$);
     switch (plan.kind) {
-      case "none": {
-        return;
-      }
       case "account": {
         set(closeBuiltinAccountConnectDialog$);
         return;
@@ -348,29 +350,11 @@ const closeConnectorConnectModal$ = command(
         });
         return;
       }
+      case "none":
       case "artifact-drive-sync":
       case "artifact-drive-reconnect": {
         return;
       }
-    }
-  },
-);
-
-/** Runs the plan, then closes the dialog surface that started the connection. */
-const finishConnectorConnect$ = command(
-  async (
-    { set },
-    plan: ConnectorConnectPlan,
-    surface: ConnectorConnectSurface,
-    connectionId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(continueConnectorConnectPlan$, plan, connectionId, signal);
-    signal.throwIfAborted();
-    if (surface === "connect-modal") {
-      set(closeConnectorConnectModal$, plan, signal);
-    } else if (surface === "directed-manual-grant-dialog") {
-      set(setManualGrantDialogKey$, null, signal);
     }
   },
 );
@@ -401,21 +385,23 @@ function createConnectorContinuation<
       parentSignal: AbortSignal,
     ) => {
       const plan = set(resolveConnectorConnectPlan$, args.origin, {
-        slug: args.connectorSlug,
-        label: args.options.connectorLabel,
+        target: { kind: "builtin", connectorSlug: args.connectorSlug },
+        label: args.options.connectorLabel ?? args.connectorSlug,
       });
       const result = await set(connect$, args, parentSignal);
       if (result) {
         const signal = result.attemptSignal;
         signal.throwIfAborted();
         await set(
-          finishConnectorConnect$,
+          continueConnectorConnectPlan$,
           plan,
-          args.surface ?? "inline",
           result.connectionId,
           signal,
         );
         signal.throwIfAborted();
+        if (args.surface === "connect-modal") {
+          set(closeConnectorConnectModal$, plan, signal);
+        }
       }
     },
   );
@@ -437,125 +423,10 @@ export const completeBuiltinConnectorExternalCodeAndContinue$ =
 // Custom connectors
 // ---------------------------------------------------------------------------
 
-/** Where a custom connector connection was started; see ConnectorConnectOrigin. */
-export type CustomConnectorConnectOrigin =
-  /** Connector settings: add or reconnect an account of this connector. */
-  | { readonly kind: "account"; readonly mode: ConnectorAccountConnectMode }
-  /** The action card that owns this dialog, in Chat or on its exact reconnect route. */
-  | { readonly kind: "chat-action" }
-  /** The standalone connect route that a chat action linked to. */
-  | { readonly kind: "directed-connect" }
-  /** The composer registered under this key. */
-  | { readonly kind: "composer"; readonly hostKey: string };
-
 interface ConnectedCustomConnector {
   readonly id: string;
   readonly displayName: string;
 }
-
-type CustomConnectorConnectPlan =
-  | { readonly kind: "none" }
-  | {
-      readonly kind: "account";
-      readonly connector: ConnectedCustomConnector;
-      readonly mode: ConnectorAccountConnectMode;
-    }
-  | {
-      readonly kind: "chat-action";
-      readonly action: Extract<
-        ActiveChatConnectorAction,
-        { kind: "custom" | "custom-reconnect" }
-      >;
-    }
-  | {
-      readonly kind: "directed-connect";
-      readonly callback: ChatActionCallback;
-    }
-  | { readonly kind: "composer"; readonly host: ComposerConnectHost };
-
-const resolveCustomConnectorConnectPlan$ = command(
-  (
-    { get },
-    origin: CustomConnectorConnectOrigin,
-    connector: ConnectedCustomConnector,
-  ): CustomConnectorConnectPlan => {
-    switch (origin.kind) {
-      case "account": {
-        return { kind: "account", connector, mode: origin.mode };
-      }
-      case "chat-action": {
-        const action = get(activeChatConnectorAction$);
-        return action?.kind === "custom" || action?.kind === "custom-reconnect"
-          ? { kind: "chat-action", action }
-          : { kind: "none" };
-      }
-      case "directed-connect": {
-        return {
-          kind: "directed-connect",
-          callback: get(routeChatActionCallback$),
-        };
-      }
-      case "composer": {
-        const host = get(composerConnectHosts$).get(origin.hostKey);
-        return host ? { kind: "composer", host } : { kind: "none" };
-      }
-    }
-  },
-);
-
-/** Follows a connection that is ready for the surface that started it. */
-const continueCustomConnectorSucceeded$ = command(
-  async (
-    { set },
-    plan: CustomConnectorConnectPlan,
-    connectionId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    switch (plan.kind) {
-      case "none": {
-        return;
-      }
-      case "account": {
-        await set(
-          finishConnectorAccountConnection$,
-          {
-            target: { kind: "custom", customConnectorId: plan.connector.id },
-            connectionId,
-            connectorLabel: plan.connector.displayName,
-            mode: plan.mode,
-          },
-          signal,
-        );
-        return;
-      }
-      case "chat-action": {
-        if (plan.action.kind === "custom-reconnect") {
-          await set(
-            completeExactReconnectChatAction$,
-            plan.action,
-            connectionId,
-            signal,
-          );
-        } else {
-          await set(completeCustomConnectorChatAction$, plan.action, signal);
-        }
-        return;
-      }
-      case "directed-connect": {
-        set(reloadDirectedConnectAccounts$, signal);
-        await set(completeDirectedConnectorAction$, plan.callback, signal);
-        return;
-      }
-      case "composer": {
-        set(plan.host.refreshConnectors$);
-        set(plan.host.connector.updateConnectorUiState$, {
-          showAddDialog: false,
-        });
-        return;
-      }
-    }
-  },
-);
 
 /** Closes the connect dialog of the surface that started the connection. */
 const closeCustomConnectorConnectSurface$ = command(
@@ -590,6 +461,15 @@ const closeCustomConnectorConnectSurface$ = command(
   },
 );
 
+function customConnectorTarget(
+  connector: ConnectedCustomConnector,
+): ConnectedConnectorTarget {
+  return {
+    target: { kind: "custom", customConnectorId: connector.id },
+    label: connector.displayName,
+  };
+}
+
 /** Verify the default account exactly once, at the point the chat action runs. */
 export const submitCustomConnectorConnectionAndContinue$ = command(
   async (
@@ -600,9 +480,9 @@ export const submitCustomConnectorConnectionAndContinue$ = command(
     parentSignal: AbortSignal,
   ) => {
     const plan = set(
-      resolveCustomConnectorConnectPlan$,
+      resolveConnectorConnectPlan$,
       args.origin,
-      args.connector,
+      customConnectorTarget(args.connector),
     );
     const result = await set(
       submitCustomConnectorConnection$,
@@ -614,12 +494,7 @@ export const submitCustomConnectorConnectionAndContinue$ = command(
     }
     const signal = result.attemptSignal;
     signal.throwIfAborted();
-    await set(
-      continueCustomConnectorSucceeded$,
-      plan,
-      result.connectionId,
-      signal,
-    );
+    await set(continueConnectorConnectPlan$, plan, result.connectionId, signal);
     signal.throwIfAborted();
     set(resetCustomConnectorConnectInput$);
     set(closeCustomConnectorConnectSurface$, args.origin, parentSignal);
@@ -647,9 +522,9 @@ export const connectCustomConnectorAuthorizationAndContinue$ = command(
     parentSignal: AbortSignal,
   ) => {
     const plan = set(
-      resolveCustomConnectorConnectPlan$,
+      resolveConnectorConnectPlan$,
       args.origin,
-      args.connector,
+      customConnectorTarget(args.connector),
     );
     const result = await set(
       connectCustomConnectorAuthorization$,
@@ -659,7 +534,7 @@ export const connectCustomConnectorAuthorizationAndContinue$ = command(
     if (result) {
       result.attemptSignal.throwIfAborted();
       await set(
-        continueCustomConnectorSucceeded$,
+        continueConnectorConnectPlan$,
         plan,
         result.connectionId,
         result.attemptSignal,

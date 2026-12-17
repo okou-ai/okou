@@ -656,7 +656,8 @@ async def send(
         await stream.writer.drain()
         response = await _read_http_response(pooled, progress)
         if not generation.release(key, pooled):
-            if generation.retired:
+            # Waiting for the peer's TLS close_notify can time out a complete response.
+            if generation.retired or tls_context is not None:
                 pooled.close(generation.loop)
             else:
                 stream.writer.close()

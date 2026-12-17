@@ -1,3 +1,9 @@
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { createHostBddApi } from "./helpers/api-bdd-host";
+import {
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -517,6 +523,7 @@ describe("POST /api/image-io/generate", () => {
   it("edits Nano Banana 3 references with a binary mask and transparent PNG output", async () => {
     const admin = await setupNanoBanana3();
     installStorageTracker();
+    mockEnv("FAL_WEBHOOK_BASE_URL", "https://tunnel.example.test");
     const imageUrls = Array.from({ length: 14 }, (_, index) => {
       return `https://images.example.test/reference-${index}.png`;
     });
@@ -539,6 +546,9 @@ describe("POST /api/image-io/generate", () => {
         },
       }),
       [202],
+    );
+    expect(fal.requests[0]?.webhookUrl).toContain(
+      `https://tunnel.example.test/api/webhooks/built-in-generations/fal/${response.body.generationId}?`,
     );
     expect(fal.requests[0]?.body).toStrictEqual({
       prompt: "Replace the white masked area with a blue vase",
@@ -763,6 +773,9 @@ describe("POST /api/image-io/generate", () => {
 
     expect(fal.requests).toHaveLength(1);
     expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
+    expect(fal.requests[0]?.webhookUrl).toContain(
+      `http://localhost:3000/api/webhooks/built-in-generations/fal/${accepted.body.generationId}?`,
+    );
     expect(fal.requests[0]?.body).toStrictEqual({
       prompt: "a late image",
       image_size: { width: 1024, height: 1024 },
@@ -1077,6 +1090,62 @@ describe("POST /api/image-io/generate", () => {
       seed: 42,
     });
     await expect(readBalance(admin)).resolves.toBe(955);
+  });
+
+  it("preserves input order and deployment identity for repeated hosted image references", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "fal-ai/flux-2-pro",
+    });
+    installArtifactStorageHttp(context);
+    const host = createHostBddApi(context);
+    const prepared = await host.prepareHostedSite(admin, {
+      site: `refs-${randomUUID().slice(0, 8)}`,
+      title: "Artwork",
+      artifactKind: "hosted-site",
+      spaFallback: false,
+      files: [
+        hostedTextFile("/index.html", "Artwork"),
+        hostedTextFile("/a-d4dc5666.svg", "<svg/>", "image/svg+xml"),
+        hostedTextFile("/b-f68e724d.svg", "<svg />", "image/svg+xml"),
+      ],
+    });
+    await uploadHostedTextFiles(prepared, {
+      "/index.html": "Artwork",
+      "/a-d4dc5666.svg": "<svg/>",
+      "/b-f68e724d.svg": "<svg />",
+    });
+    await host.completeHostedSite(admin, prepared.deploymentId);
+    const fal = installFalSuccessFixture({
+      endpointPath: "fal-ai/flux-2-pro/edit",
+      imageUrl: "https://fal.media/edited.png",
+      contentType: "image/png",
+    });
+    const first = `https://${prepared.publicSlug}.okou.app/b-f68e724d.svg`;
+    const external = "https://images.example.test/input.png";
+    const exact = `https://dpl-${prepared.deploymentId}.okou.app/a-d4dc5666.svg`;
+    await accept(
+      generateClient(admin).post({
+        headers,
+        body: { prompt: "blend", imageUrls: [first, external, exact, first] },
+      }),
+      [202],
+    );
+    const urls = fal.requests[0]?.body.image_urls;
+    if (!Array.isArray(urls)) {
+      throw new Error("Expected image references");
+    }
+    expect(urls).toHaveLength(4);
+    expect(urls[1]).toBe(external);
+    for (const [index, path] of [
+      [0, "/b-f68e724d.svg"],
+      [2, "/a-d4dc5666.svg"],
+      [3, "/b-f68e724d.svg"],
+    ] as const) {
+      const url = new URL(String(urls[index]));
+      expect(url.hostname).toBe(`dpl-${prepared.deploymentId}.okou.app`);
+      expect(url.searchParams.get("path")).toBe(path);
+    }
   });
 
   it("image-io-generate-069 edits up to nine references with FLUX.2 Pro and uses Fal billing units", async () => {

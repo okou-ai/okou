@@ -1,28 +1,16 @@
+import { computerDirectoryPath$ } from "../../signals/computers.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { now } from "../../lib/time.ts";
-import { ServiceDialogContent } from "./remote-service-permissions.tsx";
+import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import {
-  Button,
-  Dialog,
-  DialogTrigger,
-  Input,
-  Skeleton,
-  buttonVariants,
-  cn,
-} from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
-import {
-  ChevronDown,
-  ChevronRight,
-  Monitor,
-  Plus,
-  Settings2,
-} from "lucide-react";
+import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
+import { ChevronDown, ChevronRight, Laptop, Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import { openThreadDesktop$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import {
+  mountRemoteHostStatus$,
+  deviceAccessAllowed,
+} from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
@@ -30,12 +18,14 @@ import {
   PermissionsAction,
   SidebarConnectors,
 } from "./chat-connector-menu.tsx";
-import { useComposerDevices } from "./composer-remote-devices.tsx";
 import {
-  connectionIcons,
-  connectionKindLabel,
+  NodeShortcut,
+  useComposerDevices,
+} from "./composer-remote-devices.tsx";
+import {
+  computerUseLabel,
+  ComputerGroups,
   deviceLink,
-  directoryParams,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
   RemoteDevicePolicyControl,
@@ -44,18 +34,17 @@ import {
 function DeviceDetails({
   device,
   enabled,
-  threadId,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly enabled: boolean;
-  readonly threadId: string;
 }) {
+  const directoryPath =
+    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
-  const openDesktop = useSet(openThreadDesktop$);
   return (
     <>
       <Link
-        pathname="/connectors"
+        pathname={directoryPath}
         options={deviceLink(device.id)}
         className="block wrap-anywhere px-2 py-1 text-sm font-medium hover:underline"
       >
@@ -69,11 +58,10 @@ function DeviceDetails({
         </p>
       )}
       {device.connections.map((connection) => {
-        const Icon = connectionIcons[connection.kind];
         return (
           <div key={connection.id} className="flex items-center gap-1">
             <Link
-              pathname="/connectors"
+              pathname={directoryPath}
               options={{
                 searchParams: remoteResourceSearchParams(
                   deviceLink(device.id).searchParams,
@@ -86,33 +74,15 @@ function DeviceDetails({
                 "min-w-0 flex-1 px-2 text-left font-normal text-foreground",
               )}
             >
-              <Icon size={16} className="shrink-0" aria-hidden />
+              <Laptop size={16} className="shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate">
                 {connection.displayName}
               </span>
-              {connection.kind !== "desktop" && (
-                <span className="text-xs text-muted-foreground">
-                  {connectionKindLabel(connection.kind)}
-                </span>
-              )}
+              <span className="text-xs text-muted-foreground">
+                {computerUseLabel()}
+              </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
-            {connection.supportsRemoteDesktop &&
-              connection.kind === "desktop" &&
-              (device.ownerAccess ||
-                deviceAccessAllowed(device, now(), "desktop")) && (
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  onClick={() => {
-                    openDesktop(threadId, connection.id, device.displayName);
-                  }}
-                >
-                  {t(($) => {
-                    return $.remoteDesktop.view;
-                  })}
-                </Button>
-              )}
           </div>
         );
       })}
@@ -138,17 +108,14 @@ function DeviceRow({
   device,
   expanded,
   time,
-  threadId,
   toggle,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
   readonly expanded: boolean;
   readonly time: number;
-  readonly threadId: string;
   readonly toggle: (id: string) => void;
 }) {
   const enabled = deviceAccessAllowed(device, time);
-  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
   return (
     <Collapsible.Root
       className="@container"
@@ -169,7 +136,7 @@ function DeviceRow({
         >
           <span className="flex min-w-0 items-center gap-2 px-2">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-              <Icon aria-hidden />
+              <Laptop aria-hidden />
             </span>
             <span
               className="truncate text-sm font-medium"
@@ -187,22 +154,14 @@ function DeviceRow({
           </span>
         </Collapsible.Trigger>
         {device.services && (
-          <Dialog>
-            <DialogTrigger
-              render={
-                <PermissionsAction
-                  inline
-                  label={device.displayName}
-                  disabled={!device.services.length}
-                />
-              }
-            />
-            <ServiceDialogContent device={device} />
-          </Dialog>
+          <ServiceMenu
+            device={device}
+            trigger={<PermissionsAction inline label={device.displayName} />}
+          />
         )}
       </div>
       <Collapsible.Panel className="border-t border-border/50 p-2">
-        <DeviceDetails threadId={threadId} device={device} enabled={enabled} />
+        <DeviceDetails device={device} enabled={enabled} />
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -218,85 +177,57 @@ function DeviceList({
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.composer.connector.chatAccess.panel;
+  const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
-  const all = useGet(panel.showAll$);
-  const expand = useSet(panel.expandDevices$);
   const term = search.trim().toLocaleLowerCase();
   const matches =
     devices?.filter((device) => {
       return matchesRemoteDevice(device, term);
     }) ?? [];
-  const visible = term || all ? matches : matches.slice(0, 2);
+  const renderDevice = (device: RemoteDeviceDirectoryItem) => {
+    if (
+      device.connections.some((c) => {
+        return c.kind === "desktop";
+      })
+    ) {
+      return (
+        <NodeShortcut
+          key={device.id}
+          device={device}
+          threadId={thread.threadId}
+          time={time}
+        />
+      );
+    }
+    return (
+      <DeviceRow
+        key={device.id}
+        device={device}
+        expanded={device.id === id}
+        time={time}
+        toggle={toggle}
+      />
+    );
+  };
   return (
     <section ref={mount}>
       {expiry}
-      <div className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 text-sm font-medium">
-          {t(($) => {
-            return $.remoteDevices.title;
-          })}
-        </h3>
-        <Link
-          pathname="/connectors"
-          options={deviceLink()}
-          aria-label={t(($) => {
-            return $.remoteDevices.manage;
-          })}
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-        >
-          <Settings2 size={16} />
-        </Link>
-      </div>
       {load.state === "hasError" && <RemoteDeviceLoadError />}
       {load.state === "loading" && !devices && (
         <Skeleton className="h-20 w-full" />
       )}
-      {load.state === "hasData" &&
-        !matches.length &&
-        (term ? (
-          <p className="p-2 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.remoteDevices.noMatches;
-            })}
-          </p>
-        ) : (
-          <Link
-            pathname="/connectors"
-            options={{
-              searchParams: new URLSearchParams({
-                ...directoryParams,
-              }),
-            }}
-            className={buttonVariants({ variant: "quiet", size: "sm" })}
-          >
-            {t(($) => {
-              return $.remoteDevices.manage;
-            })}
-          </Link>
-        ))}
-      {visible.length > 0 && (
-        <div className="min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card">
-          {visible.map((device) => {
-            return (
-              <DeviceRow
-                key={device.id}
-                device={device}
-                expanded={device.id === id}
-                time={time}
-                threadId={thread.threadId}
-                toggle={toggle}
-              />
-            );
-          })}
-        </div>
-      )}
-      {visible.length < matches.length && (
-        <Button variant="quiet" size="sm" onClick={expand}>
+      {load.state === "hasData" && !matches.length && (
+        <p className="p-2 text-sm text-muted-foreground">
           {t(($) => {
-            return $.chat.resources.showMore;
+            return term ? $.remoteDevices.noMatches : $.remoteDevices.empty;
           })}
-        </Button>
+        </p>
+      )}
+      {matches.length > 0 && (
+        <div ref={monitor} className="min-w-0">
+          <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
+        </div>
       )}
     </section>
   );
@@ -304,20 +235,23 @@ function DeviceList({
 
 export function ConnectionsPanel({
   thread,
+  remote,
 }: {
+  readonly remote: boolean;
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
   const signals = thread.composer;
   const panel = signals.connector.chatAccess.panel;
   const mount = useSet(panel.mount$);
+  const connectorsRef = useSet(panel.connectorsRef$);
   const search = useGet(panel.search$);
   const change = useSet(panel.searchConnections$);
   const add = useSet(signals.connector.openAddConnectorsDialog$);
   const connect = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
   const trigger = useSet(signals.connector.setTriggerRef$);
   const label = t(($) => {
-    return $.chat.connectors.findConnections;
+    return remote ? $.remoteDevices.find : $.connectors.catalog.search;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col">
@@ -333,33 +267,36 @@ export function ConnectionsPanel({
         />
       </div>
       <PageScrollArea className="overscroll-contain px-4 pb-3">
-        <DeviceList thread={thread} search={search} />
-        <h3 className="mt-4 border-t border-divider pt-4 text-sm font-medium">
-          {t(($) => {
-            return $.chat.connectors.title;
-          })}
-        </h3>
-        <SidebarConnectors signals={signals} search={search} />
+        {remote ? (
+          <DeviceList thread={thread} search={search} />
+        ) : (
+          <div ref={connectorsRef}>
+            <SidebarConnectors signals={signals} search={search} />
+          </div>
+        )}
       </PageScrollArea>
       <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
-        <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
-          <Plus size={16} />
-          {t(($) => {
-            return $.chat.connectors.addConnectors;
-          })}
-        </Button>
-        <Button
-          variant="quiet"
-          size="sm"
-          onClick={() => {
-            connect(true);
-          }}
-        >
-          <Monitor size={16} />
-          {t(($) => {
-            return $.chat.computerUse.connectMyComputer;
-          })}
-        </Button>
+        {!remote ? (
+          <Button ref={trigger} variant="quiet" size="sm" onClick={add}>
+            <Plus size={16} />
+            {t(($) => {
+              return $.chat.connectors.addConnectors;
+            })}
+          </Button>
+        ) : (
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              connect(true);
+            }}
+          >
+            <Monitor size={16} />
+            {t(($) => {
+              return $.remoteDevices.addNode;
+            })}
+          </Button>
+        )}
       </footer>
     </div>
   );

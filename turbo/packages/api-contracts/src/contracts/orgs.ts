@@ -1,5 +1,13 @@
-import { object, string, enum as zEnum, type infer as zInfer } from "zod";
+import {
+  boolean,
+  number,
+  object,
+  string,
+  enum as zEnum,
+  type infer as zInfer,
+} from "zod";
 
+import { computerAccessDurationSchema } from "../validators/computer-access";
 import { orgRoleSchema } from "./org-members";
 
 /**
@@ -21,6 +29,14 @@ export const orgResponseSchema = object({
   id: string(),
   name: string(),
   tier: string().optional(),
+  computerLimit: number().int().nonnegative().optional(),
+  computerUpgrade: object({
+    tier: zEnum(["pro", "team"]),
+    limit: number().int().positive(),
+  }).optional(),
+  // Omitted when this organization cannot manage reverification.
+  requireReverification: boolean().optional(),
+  computerAccessLimit: computerAccessDurationSchema.optional(),
   role: orgRoleSchema.optional(),
   createdBy: string().optional(),
 });

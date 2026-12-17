@@ -1,7 +1,7 @@
 import type { githubInstallations } from "@okouai/db/schema/github-installation";
 
 import { optionalEnv } from "../../lib/env";
-import { getGithubInstallationAccessToken } from "./github-app.service";
+import { getGithubInstallationAccessToken } from "./github-oauth.service";
 
 type ActiveGithubInstallation = typeof githubInstallations.$inferSelect;
 
@@ -21,7 +21,7 @@ export async function getGithubIntegrationAccessToken(
     throw new Error("GitHub App credentials are not configured");
   }
 
-  const { token } = await getGithubInstallationAccessToken(
+  const token = await getGithubInstallationAccessToken(
     {
       appId,
       privateKey,

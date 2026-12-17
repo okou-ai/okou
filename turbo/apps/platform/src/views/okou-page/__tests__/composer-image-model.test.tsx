@@ -5,7 +5,6 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -24,13 +23,10 @@ import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const chatModel = "GPT 5.6 Sol, Max";
 
-function openHome(enabled = true) {
+function openHome() {
   return setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageModelPicker]: enabled,
-    },
   });
 }
 
@@ -77,19 +73,6 @@ test("The Image picker keeps the chat model available as an icon until Image is 
   );
 });
 
-test("The composer retains its chat model label in Image mode when the switch is off", async () => {
-  configureChatModel();
-  await openHome(false);
-  click(await findFastControl("button", "Image"));
-  await findFastControl("button", "Remove Image");
-  expect(
-    screen.queryByRole("combobox", { name: "Image generation" }),
-  ).toBeNull();
-  await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
-    "5.6 Sol",
-  );
-});
-
 test("The composer lists available image models by vendor priority", async () => {
   const expectedOptions = [
     ["GPT Image 2 $$$", "OpenAI"],
@@ -122,7 +105,8 @@ test("The composer lists available image models by vendor priority", async () =>
   });
   click(picker);
   const options = await screen.findAllByRole("option");
-  expect(options).toHaveLength(expectedOptions.length);
+  expect(options).toHaveLength(expectedOptions.length + 1);
+  expect(options.at(-1)).toHaveAccessibleName("Off");
   for (const [index, [name, vendor]] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
     expect(
@@ -316,9 +300,6 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageModelPicker]: true,
-    },
   });
   click(await findFastControl("button", "Image"));
   const picker = await imageModelPicker();

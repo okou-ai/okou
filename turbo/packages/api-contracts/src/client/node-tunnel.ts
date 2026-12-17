@@ -7,6 +7,31 @@ import type { ClientDescriptor } from "./types";
 export const nodeTunnelContract: ClientDescriptor<
   typeof OriginalNodeTunnelContract
 > = {
+  sandboxActivity: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/activity",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
+  openSandboxPort: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/port",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   openAgentContext: {
     method: "POST",
     path: "/api/node-tunnel/sandbox/context",
@@ -17,6 +42,7 @@ export const nodeTunnelContract: ClientDescriptor<
       403: true,
       404: true,
       409: true,
+      503: true,
     },
   },
   offerSandbox: {
@@ -43,6 +69,15 @@ export const nodeTunnelContract: ClientDescriptor<
       409: true,
     },
   },
+  relayCity: {
+    method: "GET",
+    path: "/api/node-tunnel/relay-city",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+    },
+  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",
@@ -66,6 +101,19 @@ export const nodeTunnelContract: ClientDescriptor<
   createTicket: {
     method: "POST",
     path: "/api/node-tunnel/tickets",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
+  pairStream: {
+    method: "POST",
+    path: "/api/node-tunnel/pair-stream",
     statuses: {
       200: true,
       400: true,
@@ -105,6 +153,19 @@ export const nodeTunnelContract: ClientDescriptor<
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
+  connectV3: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/connect",
     statuses: {
       200: true,
       400: true,

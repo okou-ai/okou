@@ -18,11 +18,20 @@ import {
   subscriptionUsageDue,
 } from "./subscription-usage-cache";
 import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
+import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
 import { logger } from "../../lib/log";
-import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
+import {
+  now,
+  nowDate,
+  nowDateSql,
+  timestampWithoutTimeZone,
+} from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
@@ -33,11 +42,13 @@ import {
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
 import {
-  antigravityQuotaRetryAfterMs,
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
+import {
+  claudeCodeUsageRetryAfterMs,
+  fetchClaudeCodeSubscriptionMetadata,
+} from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
   fetchCodexUsageMetadata,
@@ -67,6 +78,7 @@ const READ_TIMEOUT_MS = 30_000;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
 
 interface SubscriptionMetadata {
+  readonly ineligible?: boolean;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
@@ -76,6 +88,7 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
+  readonly usageError?: unknown;
 }
 
 function snapshotFields(
@@ -105,13 +118,19 @@ export function buildUsageCacheSnapshot(
   }
   const fiveHour = metadata.subscriptionUsage?.fiveHour ?? null;
   const weekly = metadata.subscriptionUsage?.weekly ?? null;
+  const modelWindows = (metadata.subscriptionUsage?.modelWindows ?? []).map(
+    (window) => {
+      return { ...window, resetAt: window.resetAt?.toISOString() ?? null };
+    },
+  );
   return {
     ...snapshotFields(metadata),
     subscriptionUsage:
-      fiveHour || weekly
+      fiveHour || weekly || modelWindows.length > 0
         ? {
             fiveHour: serialize(fiveHour),
             weekly: serialize(weekly),
+            ...(modelWindows.length > 0 ? { modelWindows } : {}),
           }
         : null,
   };
@@ -217,11 +236,12 @@ const readProviderUsage$ = command(
       if (!accountId || !accessToken) {
         return null;
       }
+      const idToken = bundle.values.get("CHATGPT_ID_TOKEN");
       return await fetchCodexUsageMetadata(
         {
           accessToken,
           accountId,
-          idToken: bundle.values.get("CHATGPT_ID_TOKEN"),
+          idToken,
           readResetCreditExpiry,
         },
         signal,
@@ -245,9 +265,16 @@ const readProviderUsage$ = command(
         { accessToken },
         signal,
       );
-      return metadata && (metadata.usageResolved || metadata.planType)
-        ? metadata
-        : null;
+      if (!metadata) {
+        return null;
+      }
+      if (metadata.usageResolved || metadata.planType) {
+        return metadata;
+      }
+      if (metadata.usageError !== undefined) {
+        throw metadata.usageError;
+      }
+      return null;
     }
     return null;
   },
@@ -329,34 +356,38 @@ const startSubscriptionReads$ = command(
     const { request, candidates, pendingRead } = args;
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+    const run = get(runSubscriptionQuery$);
     // Compare the exact state used to decide freshness, including an
     // in-progress read on an account without a successful quota observation.
-    const started = await set(writeDb$)
-      .update(modelProviderAccounts)
-      .set({
-        subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
-      })
-      .where(
-        and(
-          connectedPersonalAccounts(request),
-          eq(modelProviderAccounts.needsReconnect, false),
-          or(
-            ...candidates.map((account) => {
-              return and(
-                eq(modelProviderAccounts.id, account.id),
-                eq(modelProviderAccounts.type, account.type),
-                account.subscriptionUsageCache
-                  ? eq(cache, account.subscriptionUsageCache)
-                  : isNull(cache),
-                account.subscriptionUsageCachedAt
-                  ? eq(cachedAt, account.subscriptionUsageCachedAt)
-                  : isNull(cachedAt),
-              );
-            }),
+    const started = await run(
+      set(writeDb$)
+        .update(modelProviderAccounts)
+        .set({
+          subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
+        })
+        .where(
+          and(
+            connectedPersonalAccounts(request),
+            eq(modelProviderAccounts.needsReconnect, false),
+            or(
+              ...candidates.map((account) => {
+                return and(
+                  eq(modelProviderAccounts.id, account.id),
+                  eq(modelProviderAccounts.type, account.type),
+                  account.subscriptionUsageCache
+                    ? eq(cache, account.subscriptionUsageCache)
+                    : isNull(cache),
+                  account.subscriptionUsageCachedAt
+                    ? eq(cachedAt, account.subscriptionUsageCachedAt)
+                    : isNull(cachedAt),
+                );
+              }),
+            ),
           ),
-        ),
-      )
-      .returning({ id: modelProviderAccounts.id });
+        )
+        .returning({ id: modelProviderAccounts.id }),
+      signal,
+    );
     signal.throwIfAborted();
     if (!started.length) {
       return null;
@@ -369,20 +400,16 @@ const startSubscriptionReads$ = command(
         return id;
       }),
     });
-    const rows = await get(db$)
-      .select(plan.columns)
-      .from(plan.from)
-      .leftJoin(plan.join.table, plan.join.on)
-      .where(plan.where);
-    signal.throwIfAborted();
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(request.orgId, request.userId),
+    const rows = await run(
+      get(db$)
+        .select(plan.columns)
+        .from(plan.from)
+        .leftJoin(plan.join.table, plan.join.on)
+        .where(plan.where),
+      signal,
     );
     signal.throwIfAborted();
-    return {
-      credentials: personalSubscriptionAccountsCiphertextsByIdFromRows(rows),
-      featureSwitchContext,
-    };
+    return personalSubscriptionAccountsCiphertextsByIdFromRows(rows);
   },
 );
 
@@ -401,33 +428,52 @@ const refreshSubscription$ = command(
     const { account } = credentials;
     const result = await settle(set(readProviderUsage$, args, signal), signal);
     signal.throwIfAborted();
-    if (
-      !result.ok &&
-      !(result.error instanceof AntigravityAccountUnavailable)
-    ) {
-      logRefreshProviderError(account, result.error);
-    }
     const metadata = result.ok ? result.value : null;
+    const ineligible = metadata?.ineligible === true;
+    const providerError = !result.ok ? result.error : metadata?.usageError;
+    if (
+      providerError !== undefined &&
+      !(providerError instanceof AntigravityAccountUnavailable)
+    ) {
+      logRefreshProviderError(account, providerError);
+    }
     const nowMs = now();
-    const update = subscriptionCacheUpdate({
-      account,
-      readId: pendingRead.id,
-      nowMs,
-      observed: metadata
-        ? {
-            snapshot: snapshotFields(metadata),
-            usage: metadata.subscriptionUsage,
-            startedAtMs: pendingRead.startedAtMs,
-          }
-        : undefined,
-      retryAfterMs:
-        !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError
-          ? antigravityQuotaRetryAfterMs()
-          : undefined,
-    });
+    const codexAuthRejected =
+      !result.ok &&
+      account.type === "codex-oauth-token" &&
+      isCodexUsageRequestError(result.error) &&
+      result.error.status === 401;
+    const usageRetryAfterMs =
+      providerError !== undefined
+        ? resolveUsageRetryAfterMs(account.type, providerError, nowMs)
+        : ineligible
+          ? usageAuthRetryAfterMs(nowMs)
+          : undefined;
+    const update = {
+      ...subscriptionCacheUpdate({
+        account,
+        readId: pendingRead.id,
+        nowMs,
+        observed:
+          metadata && !ineligible
+            ? {
+                snapshot: snapshotFields(metadata),
+                usage: metadata.subscriptionUsage,
+                startedAtMs: pendingRead.startedAtMs,
+                ...(metadata.usageError !== undefined
+                  ? { preserveUsageRetryAfter: true }
+                  : {}),
+              }
+            : undefined,
+        usageRetryAfterMs,
+      }),
+      // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
+      // reconciles this account's shared refresh_token group on its next run.
+      ...(codexAuthRejected ? { tokenExpiresAt: null } : {}),
+    };
     const cache = modelProviderAccounts.subscriptionUsageCache;
-    // Reset, rebinding and terminal refresh failures revoke the attempt.
-    // Same-grant token renewal leaves it intact.
+    // Reset, rebinding, Codex cron rotation, and terminal refresh failures
+    // revoke the attempt. Same-grant Antigravity token renewal leaves it intact.
     const publish = set(writeDb$)
       .update(modelProviderAccounts)
       .set(update)
@@ -453,6 +499,38 @@ const refreshSubscription$ = command(
   },
 );
 
+function resolveUsageRetryAfterMs(
+  providerType: AccountRow["type"],
+  error: unknown,
+  nowMs: number,
+): number | undefined {
+  if (providerType === "codex-oauth-token" && isCodexUsageRequestError(error)) {
+    if (error.status === 401) {
+      return usageAuthRetryAfterMs(nowMs);
+    }
+    if (error.status === 429) {
+      return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+    }
+    return undefined;
+  }
+  if (providerType === "antigravity") {
+    if (error instanceof AntigravityCloudCodeForbiddenError) {
+      return usageAuthRetryAfterMs(nowMs);
+    }
+    if (error instanceof HttpStatusError && error.status === 429) {
+      return usageRateLimitRetryAfterMs(
+        error.response.headers.get("retry-after"),
+        nowMs,
+      );
+    }
+    return undefined;
+  }
+  if (providerType === "claude-code-oauth-token") {
+    return claudeCodeUsageRetryAfterMs(error, nowMs);
+  }
+  return undefined;
+}
+
 function logRefreshProviderError(account: AccountRow, error: unknown): void {
   const providerFields = {
     modelProviderAccountId: account.id,
@@ -476,9 +554,40 @@ function logRefreshProviderError(account: AccountRow, error: unknown): void {
   });
 }
 
-const refreshDueSubscriptions$ = command(
+const observeRefreshedSubscriptions$ = command(
   async (
     { set },
+    args: {
+      readonly request: SubscriptionRequest;
+      readonly due: ReadonlyMap<string, AccountRow>;
+    },
+    signal: AbortSignal,
+  ) => {
+    // A list can change membership or selection during I/O. Read the whole
+    // requested scope together, even if it started with just one account.
+    // Only attempts due at admission can make this request wait.
+    let rows = await set(readSubscriptionAccounts$, args.request, signal);
+    for (const wait of OBSERVATION_DELAYS_MS) {
+      const nowMs = now();
+      const waiting = rows.some((account) => {
+        return (
+          subscriptionReadStatus(account, args.due.get(account.id), nowMs) ===
+          "pending"
+        );
+      });
+      if (!waiting) {
+        break;
+      }
+      await delay(wait, { signal });
+      rows = await set(readSubscriptionAccounts$, args.request, signal);
+    }
+    return rows.map(storedSubscription);
+  },
+);
+
+const refreshDueSubscriptions$ = command(
+  async (
+    { get, set },
     args: {
       readonly request: SubscriptionRequest;
       readonly due: ReadonlyMap<string, AccountRow>;
@@ -502,55 +611,42 @@ const refreshDueSubscriptions$ = command(
           signal,
         )
       : null;
+
     if (started && now() < pendingRead.expiresAtMs) {
-      // Publish independently, so other requests can reuse early results.
-      const reads: Promise<AccountRow | undefined>[] = [];
-      for (const credentials of started.credentials.values()) {
-        if (
-          credentials.account.subscriptionUsageCache?.pendingRead?.id !==
+      const owned = Array.from(started.values()).filter((credentials) => {
+        return (
+          credentials.account.subscriptionUsageCache?.pendingRead?.id ===
           pendingRead.id
-        ) {
-          continue;
-        }
-        reads.push(
-          set(
-            refreshSubscription$,
-            {
-              request,
-              pendingRead,
-              credentials,
-              featureSwitchContext: started.featureSwitchContext,
-            },
-            signal,
-          ),
         );
-      }
-      const [detail] = await joinAll(reads);
-      signal.throwIfAborted();
-      if (detail) {
-        return [storedSubscription(detail)];
+      });
+      if (owned.length > 0) {
+        const featureSwitchContext = await get(
+          userFeatureSwitchContext(request.orgId, request.userId),
+        );
+        signal.throwIfAborted();
+        // Publish independently, so other requests can reuse early results.
+        const [detail] = await joinAll(
+          owned.map((credentials) => {
+            return set(
+              refreshSubscription$,
+              {
+                request,
+                pendingRead,
+                credentials,
+                featureSwitchContext,
+              },
+              signal,
+            );
+          }),
+        );
+        signal.throwIfAborted();
+        if (detail) {
+          return [storedSubscription(detail)];
+        }
       }
     }
 
-    // A list can change membership or selection during I/O. Read the whole
-    // requested scope together, even if it started with just one account.
-    // Only attempts due at admission can make this request wait.
-    let rows = await set(readSubscriptionAccounts$, request, signal);
-    for (const wait of OBSERVATION_DELAYS_MS) {
-      const nowMs = now();
-      const waiting = rows.some((account) => {
-        return (
-          subscriptionReadStatus(account, due.get(account.id), nowMs) ===
-          "pending"
-        );
-      });
-      if (!waiting) {
-        break;
-      }
-      await delay(wait, { signal });
-      rows = await set(readSubscriptionAccounts$, request, signal);
-    }
-    return rows.map(storedSubscription);
+    return await set(observeRefreshedSubscriptions$, { request, due }, signal);
   },
 );
 
@@ -668,6 +764,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .set({
           subscriptionUsageCache: null,
           subscriptionUsageCachedAt: null,
+          updatedAt: nowDate(),
         })
         .where(
           and(

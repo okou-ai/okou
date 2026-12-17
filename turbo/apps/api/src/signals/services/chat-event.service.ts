@@ -1,14 +1,8 @@
 import { chatWechatContext } from "@okouai/db/schema/wechat";
 /** Typed append-only commands for the canonical ChatEvent stream. */
-import {
-  chatInputModelSelectionSchema,
-  type ChatInputModelSelection,
-} from "@okouai/api-contracts/contracts/chat-input-model";
+import type { ChatInputModelSelection } from "@okouai/api-contracts/contracts/chat-input-model";
 import { randomUUID } from "node:crypto";
-import {
-  chatEventTypeSchema,
-  isValidChatEventRevocation,
-} from "@okouai/api-contracts/contracts/chat-events";
+import { isValidChatEventRevocation } from "@okouai/api-contracts/contracts/chat-events";
 import {
   normalizeRunFailureReason,
   type RunFailureReasonToken,
@@ -23,10 +17,7 @@ import type { ChatTeamsMessageFiles } from "@okouai/db/jsonb-contracts/chat-team
 import type { ChatEventPayload } from "@okouai/db/jsonb-contracts/chat-event";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatDiscordContext } from "@okouai/db/schema/chat-discord-context";
-import { eq, sql, type SQL } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
-import { number, object, string, uuid } from "zod";
-import { pgTimestampWithoutTimezoneToDateSchema } from "../../lib/db-raw-rows";
+import type { SQL } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import type {
   WorkflowAutomationEventPayload,
@@ -34,11 +25,8 @@ import type {
 } from "./workflow-automation-context.service";
 import {
   appendCanonicalChatEventsSql,
-  type ChatEventRelationSource,
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
-
-import { canonicalChatInputModelSelection } from "./canonical-chat-event-read.service";
 
 type CanonicalChatEventInsert = typeof chatEvents.$inferInsert;
 
@@ -72,172 +60,102 @@ type EmailChatEventContext = {
   readonly messageText: string;
 };
 
+interface ChannelDisplayContextMap {
+  readonly emailContext: EmailChatEventContext;
+  readonly wechatContext: WechatChatEventContext;
+  readonly discordContext: DiscordChatEventContext;
+  readonly slackContext: {
+    readonly workspaceId?: string;
+    readonly channelId: string;
+    readonly messageTs: string;
+    readonly botUserId: string;
+    readonly conversationContext: string;
+    readonly messageText: string;
+    readonly messageFiles: ChatSlackMessageFiles;
+    readonly messageAssets: ChatSlackMessageAssets;
+    readonly mentionDisplayNames: ChatSlackMentionDisplayNames;
+    readonly senderDisplayName: string | null;
+    readonly senderUserId: string | null;
+    readonly channelType: "channel" | "dm" | "group_dm";
+    readonly threadTs: string;
+    readonly routeThreadTs: string | null;
+  };
+  readonly feishuContext: {
+    readonly conversationHistory: string;
+    readonly messageText: string;
+    readonly messageFiles: ChatFeishuMessageFiles;
+    readonly chatType: "group" | "p2p" | "topic_group";
+    readonly chatId: string;
+    readonly messageId: string;
+    readonly threadId: string;
+    readonly replyInThread: boolean;
+    readonly reactionId: string | null;
+    readonly senderOpenId: string;
+    readonly connectionId: string;
+    readonly installationId: string;
+  };
+  readonly teamsContext: {
+    readonly tenantId: string;
+    readonly teamId: string | null;
+    readonly channelId: string | null;
+    readonly conversationId: string;
+    readonly conversationType: string | null;
+    readonly activityId: string | null;
+    readonly threadContext: string;
+    readonly messageText: string;
+    readonly messageFiles: ChatTeamsMessageFiles;
+    readonly tenantName: string | null;
+    readonly teamName: string | null;
+    readonly threadId: string;
+    readonly serviceUrl: string;
+    readonly teamsAppId: string | null;
+    readonly senderUserId: string;
+    readonly senderDisplayName: string | null;
+    readonly senderPrincipalName: string | null;
+    readonly connectionId: string;
+  };
+  readonly telegramContext: {
+    readonly chatId: string;
+    readonly messageId: string;
+    readonly messageThreadId: number | null;
+    readonly messageText: string;
+    readonly threadContext: string;
+    readonly rootMessageId: string | null;
+    readonly thinkingMessageId: string | null;
+    readonly userLinkId: string;
+    readonly userLinkKind: "official";
+    readonly chatType: string;
+    readonly senderUserId: string | null;
+    readonly senderDisplayName: string | null;
+    readonly senderUsername: string | null;
+    readonly senderLanguage: string | null;
+  };
+  readonly agentphoneContext: {
+    readonly messageText: string;
+    readonly threadContext: string;
+    readonly messageId: string;
+    readonly rootMessageId: string;
+    readonly conversationId: string | null;
+    readonly groupId: string | null;
+    readonly channel: "imessage" | "sms" | "mms" | "whatsapp";
+    readonly isGroup: boolean;
+    readonly phoneHandle: string;
+    readonly fromNumber: string;
+    readonly toNumber: string;
+    readonly userLinkId: string;
+    readonly agentphoneAgentId: string;
+  };
+}
+
+type ExclusiveDisplayContext<TMap> =
+  | Readonly<Partial<Record<keyof TMap, never>>>
+  | {
+      [K in keyof TMap]: Readonly<Record<K, TMap[K]>> &
+        Readonly<Partial<Record<Exclude<keyof TMap, K>, never>>>;
+    }[keyof TMap];
+
 type ChatEventDisplayContext =
-  | {
-      readonly emailContext: EmailChatEventContext;
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext: WechatChatEventContext;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext: DiscordChatEventContext;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext: {
-        readonly workspaceId?: string;
-        readonly channelId: string;
-        readonly messageTs: string;
-        readonly botUserId: string;
-        readonly conversationContext: string;
-        readonly messageText: string;
-        readonly messageFiles: ChatSlackMessageFiles;
-        readonly messageAssets: ChatSlackMessageAssets;
-        readonly mentionDisplayNames: ChatSlackMentionDisplayNames;
-        readonly senderDisplayName: string | null;
-        readonly senderUserId: string | null;
-        readonly channelType: "channel" | "dm" | "group_dm";
-        readonly threadTs: string;
-        readonly routeThreadTs: string | null;
-      };
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext: {
-        readonly conversationHistory: string;
-        readonly messageText: string;
-        readonly messageFiles: ChatFeishuMessageFiles;
-        readonly chatType: "group" | "p2p" | "topic_group";
-        readonly chatId: string;
-        readonly messageId: string;
-        readonly threadId: string;
-        readonly replyInThread: boolean;
-        readonly reactionId: string | null;
-        readonly senderOpenId: string;
-        readonly connectionId: string;
-        readonly installationId: string;
-      };
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext: {
-        readonly tenantId: string;
-        readonly teamId: string | null;
-        readonly channelId: string | null;
-        readonly conversationId: string;
-        readonly conversationType: string | null;
-        readonly activityId: string | null;
-        readonly threadContext: string;
-        readonly messageText: string;
-        readonly messageFiles: ChatTeamsMessageFiles;
-        readonly tenantName: string | null;
-        readonly teamName: string | null;
-        readonly threadId: string;
-        readonly serviceUrl: string;
-        readonly teamsAppId: string | null;
-        readonly senderUserId: string;
-        readonly senderDisplayName: string | null;
-        readonly senderPrincipalName: string | null;
-        readonly connectionId: string;
-      };
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext: {
-        readonly chatId: string;
-        readonly messageId: string;
-        readonly messageThreadId: number | null;
-        readonly messageText: string;
-        readonly threadContext: string;
-        readonly rootMessageId: string | null;
-        readonly thinkingMessageId: string | null;
-        readonly userLinkId: string;
-        readonly userLinkKind: "official";
-        readonly chatType: string;
-        readonly senderUserId: string | null;
-        readonly senderDisplayName: string | null;
-        readonly senderUsername: string | null;
-        readonly senderLanguage: string | null;
-      };
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly agentphoneContext: {
-        readonly messageText: string;
-        readonly threadContext: string;
-        readonly messageId: string;
-        readonly rootMessageId: string;
-        readonly conversationId: string | null;
-        readonly groupId: string | null;
-        readonly channel: "imessage" | "sms" | "mms" | "whatsapp";
-        readonly isGroup: boolean;
-        readonly phoneHandle: string;
-        readonly fromNumber: string;
-        readonly toNumber: string;
-        readonly userLinkId: string;
-        readonly agentphoneAgentId: string;
-      };
-    }
-  | {
-      readonly wechatContext?: never;
-      readonly discordContext?: never;
-      readonly slackContext?: never;
-      readonly feishuContext?: never;
-      readonly teamsContext?: never;
-      readonly telegramContext?: never;
-      readonly emailContext?: never;
-      readonly agentphoneContext?: never;
-    };
+  ExclusiveDisplayContext<ChannelDisplayContextMap>;
 
 type ChatEventInputPayload = {
   readonly userMessage: NonNullable<ChatEventPayload["userMessage"]>;
@@ -260,6 +178,7 @@ type InputPromptEvent = ChatEventIdentity &
   ChatEventInputPayload & {
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly sourceNodeAccess?: boolean;
     readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
@@ -396,135 +315,36 @@ export interface LoadedChatEventReplacementTarget extends StoredChatEventContext
   readonly eventType: NonNullable<CanonicalChatEventInsert["eventType"]>;
 }
 
+type DisplayContextHeader<TType extends string> = {
+  readonly type: TType;
+  readonly id: string;
+  readonly chatThreadId: string;
+};
+
 type NewDisplayContext =
-  | ({
-      readonly type: "email";
-      readonly id: string;
-      readonly chatThreadId: string;
-    } & EmailChatEventContext)
-  | {
-      readonly type: "wechat";
-      readonly id: string;
-      readonly chatThreadId: string;
+  | { readonly type: "agent_run"; readonly id: string }
+  | (DisplayContextHeader<"wechat"> & {
       readonly snapshot: WechatChatEventContext;
-    }
-  | {
-      readonly type: "discord";
-      readonly id: string;
-      readonly chatThreadId: string;
+    })
+  | (DisplayContextHeader<"discord"> & {
       readonly snapshot: DiscordChatEventContext;
-    }
-  | {
-      readonly type: "agent_run";
-      readonly id: string;
-    }
-  | {
-      readonly type: "slack";
-      readonly workspaceId?: string;
-      readonly id: string;
-      readonly chatThreadId: string;
-      readonly channelId: string;
-      readonly messageTs: string;
-      readonly botUserId: string;
-      readonly conversationContext: string;
-      readonly messageText: string;
-      readonly messageFiles: ChatSlackMessageFiles;
-      readonly messageAssets: ChatSlackMessageAssets;
-      readonly mentionDisplayNames: ChatSlackMentionDisplayNames;
-      readonly senderDisplayName: string | null;
-      readonly senderUserId: string | null;
-      readonly channelType: "channel" | "dm" | "group_dm";
-      readonly threadTs: string;
-      readonly routeThreadTs: string | null;
-    }
-  | {
-      readonly type: "feishu";
-      readonly id: string;
-      readonly chatThreadId: string;
-      readonly conversationHistory: string;
-      readonly messageText: string;
-      readonly messageFiles: ChatFeishuMessageFiles;
-      readonly chatType: "group" | "p2p" | "topic_group";
-      readonly chatId: string;
-      readonly messageId: string;
-      readonly threadId: string;
-      readonly replyInThread: boolean;
-      readonly reactionId: string | null;
-      readonly senderOpenId: string;
-      readonly connectionId: string;
-      readonly installationId: string;
-    }
-  | {
-      readonly type: "teams";
-      readonly id: string;
-      readonly chatThreadId: string;
-      readonly tenantId: string;
-      readonly teamId: string | null;
-      readonly channelId: string | null;
-      readonly conversationId: string;
-      readonly conversationType: string | null;
-      readonly activityId: string | null;
-      readonly threadContext: string;
-      readonly messageText: string;
-      readonly messageFiles: ChatTeamsMessageFiles;
-      readonly tenantName: string | null;
-      readonly teamName: string | null;
-      readonly threadId: string;
-      readonly serviceUrl: string;
-      readonly teamsAppId: string | null;
-      readonly senderUserId: string;
-      readonly senderDisplayName: string | null;
-      readonly senderPrincipalName: string | null;
-      readonly connectionId: string;
-    }
-  | {
-      readonly type: "telegram";
-      readonly id: string;
-      readonly chatThreadId: string;
-      readonly chatId: string;
-      readonly messageId: string;
-      readonly messageThreadId: number | null;
-      readonly messageText: string;
-      readonly threadContext: string;
-      readonly rootMessageId: string | null;
-      readonly thinkingMessageId: string | null;
-      readonly userLinkId: string;
-      readonly userLinkKind: "official";
-      readonly chatType: string;
-      readonly senderUserId: string | null;
-      readonly senderDisplayName: string | null;
-      readonly senderUsername: string | null;
-      readonly senderLanguage: string | null;
-    }
-  | {
-      readonly type: "agentphone";
-      readonly id: string;
-      readonly chatThreadId: string;
-      readonly messageText: string;
-      readonly threadContext: string;
-      readonly messageId: string;
-      readonly rootMessageId: string;
-      readonly conversationId: string | null;
-      readonly groupId: string | null;
-      readonly channel: "imessage" | "sms" | "mms" | "whatsapp";
-      readonly isGroup: boolean;
-      readonly phoneHandle: string;
-      readonly fromNumber: string;
-      readonly toNumber: string;
-      readonly userLinkId: string;
-      readonly agentphoneAgentId: string;
-    }
-  | {
-      readonly type: "automation";
-      readonly id: string;
-      readonly chatThreadId: string;
+    })
+  | (DisplayContextHeader<"email"> & ChannelDisplayContextMap["emailContext"])
+  | (DisplayContextHeader<"slack"> & ChannelDisplayContextMap["slackContext"])
+  | (DisplayContextHeader<"feishu"> & ChannelDisplayContextMap["feishuContext"])
+  | (DisplayContextHeader<"teams"> & ChannelDisplayContextMap["teamsContext"])
+  | (DisplayContextHeader<"telegram"> &
+      ChannelDisplayContextMap["telegramContext"])
+  | (DisplayContextHeader<"agentphone"> &
+      ChannelDisplayContextMap["agentphoneContext"])
+  | (DisplayContextHeader<"automation"> & {
       readonly automationId: string;
       readonly workflowName: string | null;
       readonly workflowAutomationEventType: WorkflowAutomationEventType | null;
       readonly workflowAutomationEventPayload: WorkflowAutomationEventPayload | null;
       readonly connectorSourceId: string | null;
       readonly triggerBrief: string | null;
-    };
+    });
 
 function newAutomationDisplayContext(
   eventId: string,
@@ -557,126 +377,65 @@ function newAutomationDisplayContext(
   };
 }
 
-function newDisplayContext(
-  eventId: string,
+function newChannelDisplayContext(
+  id: string,
   values: NewChatEvent,
 ): NewDisplayContext | undefined {
-  const agentRunContext =
-    "agentRunContext" in values ? values.agentRunContext : undefined;
-  if (agentRunContext !== undefined) {
-    return {
-      type: "agent_run",
-      id: agentRunContext.sourceRunId,
-    };
+  const chatThreadId = values.chatThreadId;
+  if ("slackContext" in values && values.slackContext !== undefined) {
+    return { type: "slack", id, chatThreadId, ...values.slackContext };
   }
-
-  const wechatContext =
-    "wechatContext" in values ? values.wechatContext : undefined;
-  if (wechatContext !== undefined) {
-    return {
-      type: "wechat",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      snapshot: wechatContext,
-    };
+  if ("feishuContext" in values && values.feishuContext !== undefined) {
+    return { type: "feishu", id, chatThreadId, ...values.feishuContext };
   }
-
-  const discordContext =
-    "discordContext" in values ? values.discordContext : undefined;
-  if (discordContext !== undefined) {
-    return {
-      type: "discord",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      snapshot: discordContext,
-    };
+  if ("teamsContext" in values && values.teamsContext !== undefined) {
+    return { type: "teams", id, chatThreadId, ...values.teamsContext };
   }
-
-  const slackContext =
-    "slackContext" in values ? values.slackContext : undefined;
-  if (slackContext !== undefined) {
-    return {
-      type: "slack",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      channelId: slackContext.channelId,
-      workspaceId: slackContext.workspaceId,
-      messageTs: slackContext.messageTs,
-      botUserId: slackContext.botUserId,
-      conversationContext: slackContext.conversationContext,
-      messageText: slackContext.messageText,
-      messageFiles: slackContext.messageFiles,
-      messageAssets: slackContext.messageAssets,
-      mentionDisplayNames: slackContext.mentionDisplayNames,
-      senderDisplayName: slackContext.senderDisplayName,
-      senderUserId: slackContext.senderUserId,
-      channelType: slackContext.channelType,
-      threadTs: slackContext.threadTs,
-      routeThreadTs: slackContext.routeThreadTs,
-    };
+  if ("emailContext" in values && values.emailContext !== undefined) {
+    return { type: "email", id, chatThreadId, ...values.emailContext };
   }
-
-  const feishuContext =
-    "feishuContext" in values ? values.feishuContext : undefined;
-  if (feishuContext !== undefined) {
-    return {
-      type: "feishu",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      ...feishuContext,
-    };
+  if ("telegramContext" in values && values.telegramContext !== undefined) {
+    return { type: "telegram", id, chatThreadId, ...values.telegramContext };
   }
-
-  const teamsContext =
-    "teamsContext" in values ? values.teamsContext : undefined;
-  if (teamsContext !== undefined) {
-    return {
-      type: "teams",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      ...teamsContext,
-    };
-  }
-
-  const emailContext =
-    "emailContext" in values ? values.emailContext : undefined;
-  if (emailContext) {
-    return {
-      type: "email",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      ...emailContext,
-    };
-  }
-
-  const telegramContext =
-    "telegramContext" in values ? values.telegramContext : undefined;
-  if (telegramContext !== undefined) {
-    return {
-      type: "telegram",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      ...telegramContext,
-    };
-  }
-
-  const agentphoneContext =
-    "agentphoneContext" in values ? values.agentphoneContext : undefined;
-  if (agentphoneContext !== undefined) {
+  if ("agentphoneContext" in values && values.agentphoneContext !== undefined) {
     return {
       type: "agentphone",
-      id: eventId,
-      chatThreadId: values.chatThreadId,
-      ...agentphoneContext,
+      id,
+      chatThreadId,
+      ...values.agentphoneContext,
     };
   }
-
-  const automationContext = newAutomationDisplayContext(eventId, values);
-  if (automationContext !== undefined) {
-    return automationContext;
-  }
-
   return undefined;
+}
+
+function newDisplayContext(
+  id: string,
+  values: NewChatEvent,
+): NewDisplayContext | undefined {
+  if ("agentRunContext" in values && values.agentRunContext !== undefined) {
+    return { type: "agent_run", id: values.agentRunContext.sourceRunId };
+  }
+  const chatThreadId = values.chatThreadId;
+  if ("wechatContext" in values && values.wechatContext !== undefined) {
+    return {
+      type: "wechat",
+      id,
+      chatThreadId,
+      snapshot: values.wechatContext,
+    };
+  }
+  if ("discordContext" in values && values.discordContext !== undefined) {
+    return {
+      type: "discord",
+      id,
+      chatThreadId,
+      snapshot: values.discordContext,
+    };
+  }
+  return (
+    newChannelDisplayContext(id, values) ??
+    newAutomationDisplayContext(id, values)
+  );
 }
 
 function displayContextPointer(
@@ -739,6 +498,8 @@ function canonicalChatEventValues(
     chatThreadId: values.chatThreadId,
     userId: values.userId,
     orgId: values.orgId,
+    sourceNodeAccess:
+      "sourceNodeAccess" in values ? values.sourceNodeAccess : undefined,
     autonomyBudget:
       "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:
@@ -797,83 +558,8 @@ export function prepareChatEvent(values: AppendChatEvent): PreparedChatEvent {
 export function chatEventInsertSql(
   values: AppendChatEvent,
   conflict: InsertChatEventConflict = "none",
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  return appendCanonicalChatEventsSql(
-    [prepareChatEvent(values).row],
-    conflict,
-    undefined,
-    relationSource,
-  );
-}
-
-export function assistantErrorEventType(
-  lifecycleEvent: "failed" | "cancelled",
-): "run.failed" | "run.cancelled" {
-  return lifecycleEvent === "failed" ? "run.failed" : "run.cancelled";
-}
-
-export function assistantErrorEventInsertSql(
-  input: {
-    readonly threadId: string;
-    readonly lifecycleEvent: "failed" | "cancelled";
-    readonly runId: string;
-    readonly failureReason: RunFailureReasonToken | null;
-  },
-  displayErrorMessage: string,
-): SQL {
-  return chatEventInsertSql(
-    {
-      chatThreadId: input.threadId,
-      eventType: assistantErrorEventType(input.lifecycleEvent),
-      content: displayErrorMessage,
-      runId: input.runId,
-      ...(input.lifecycleEvent === "failed"
-        ? { failureReason: normalizeRunFailureReason(input.failureReason) }
-        : {}),
-    },
-    "run-lifecycle",
-  );
-}
-
-export function runCompletionMarkerInsertSql(
-  input: {
-    readonly threadId: string;
-    readonly runId: string;
-  },
-  markerCreatedAt: Date,
-): SQL {
-  return chatEventInsertSql(
-    {
-      chatThreadId: input.threadId,
-      eventType: "run.completed",
-      content: null,
-      runId: input.runId,
-      createdAt: markerCreatedAt,
-    },
-    "run-lifecycle",
-  );
-}
-
-export function integrationCompletionFallbackInsertSql(
-  eventId: string,
-  input: {
-    readonly runId: string;
-    readonly threadId: string;
-    readonly createdAt: Date;
-  },
-): SQL {
-  return chatEventInsertSql(
-    {
-      id: eventId,
-      chatThreadId: input.threadId,
-      eventType: "output.message",
-      content: "Task completed successfully.",
-      runId: input.runId,
-      createdAt: input.createdAt,
-    },
-    "id",
-  );
+  return appendCanonicalChatEventsSql([prepareChatEvent(values).row], conflict);
 }
 
 /** Empty batches reserve nothing and return no rows. */
@@ -884,46 +570,6 @@ export function chatEventsInsertSql(values: readonly AppendChatEvent[]): SQL {
     }),
     "any",
   );
-}
-
-export const chatEventReplacementTargetSchema = object({
-  id: uuid(),
-  chatThreadId: uuid(),
-  createdAt: pgTimestampWithoutTimezoneToDateSchema,
-  eventType: chatEventTypeSchema,
-  contextType: string().nullable(),
-  contextId: uuid().nullable(),
-  modelSelection: chatInputModelSelectionSchema.nullable(),
-  autonomyBudget: number().int().nullable(),
-});
-
-/** Execute on the caller's transaction when replacement needs its snapshot. */
-export function chatEventReplacementTargetSql(eventId: string): SQL {
-  return new QueryBuilder()
-    .select({
-      id: chatEvents.id,
-      chatThreadId: sql`${chatEvents.chatThreadId}`.as("chatThreadId"),
-      createdAt: sql`${chatEvents.createdAt}::text`.as("createdAt"),
-      eventType: sql`${chatEvents.eventType}`.as("eventType"),
-      contextType: sql`${chatEvents.contextType}`.as("contextType"),
-      contextId: sql`${chatEvents.contextId}`.as("contextId"),
-      modelSelection: canonicalChatInputModelSelection().as("modelSelection"),
-      autonomyBudget: sql`${chatEvents.autonomyBudget}`.as("autonomyBudget"),
-    })
-    .from(chatEvents)
-    .where(eq(chatEvents.id, eventId))
-    .limit(1)
-    .getSQL();
-}
-
-export function requireChatEventReplacementTarget(
-  rows: readonly LoadedChatEventReplacementTarget[],
-): LoadedChatEventReplacementTarget {
-  const target = rows[0];
-  if (!target) {
-    throw new Error("Cannot revoke a missing chat event");
-  }
-  return target;
 }
 
 /** Pure replacement preparation for a target loaded by an authoritative read. */
@@ -995,13 +641,7 @@ export function prepareChatEventReplacement(
 export function chatEventReplacementInsertSql(
   target: LoadedChatEventReplacementTarget,
   replacement: NewChatEvent,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
   const prepared = prepareChatEventReplacement(target, replacement);
-  return appendCanonicalChatEventsSql(
-    [prepared.row],
-    "any",
-    undefined,
-    relationSource,
-  );
+  return appendCanonicalChatEventsSql([prepared.row], "any");
 }

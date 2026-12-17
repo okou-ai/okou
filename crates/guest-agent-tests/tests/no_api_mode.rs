@@ -69,22 +69,9 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
     });
     guest_agent::events::send_event_for_config(&http, event, 1, &runtime.config, &runtime.paths)
         .await?;
-    assert_eq!(
-        std::fs::read_to_string(runtime.paths.session_id_file())?,
-        "session-no-api"
-    );
-    let _ = std::fs::remove_file(runtime.paths.session_id_file());
-
     let complete_log_path = tmp.path().join("complete-system.log");
     let complete_log_guard = SystemLogOverrideGuard::set(&complete_log_path);
-    guest_agent::complete::report_user_cancellation_for_run(
-        &http,
-        &runtime.config.run_id,
-        "sandbox-no-api",
-        Some(1),
-        false,
-    )
-    .await;
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(1)).await;
     drop(complete_log_guard);
     let complete_log = std::fs::read_to_string(&complete_log_path).unwrap_or_default();
     assert!(
@@ -142,10 +129,10 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
         "no-API execute_cli must not enqueue webhook events"
     );
     assert!(cli_result.event_delivery.is_none());
-    let cli_session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let cli_session_id = common::claude_history_id(&runtime.config)?;
     assert!(
         cli_session_id.starts_with("mock-"),
-        "no-API execute_cli should capture session metadata from stdout events, got {cli_session_id}"
+        "no-API execution should retain native history, got {cli_session_id}"
     );
     let cli_history_path = common::claude_history_path_for_home(
         std::path::Path::new(&runtime.config.home_dir),

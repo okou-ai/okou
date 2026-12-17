@@ -42,6 +42,7 @@ private struct ComputerAuthorizationCardPhase: View {
 }
 
 private struct ComputerAuthorizationCardValue: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: ComputerAuthorizationStore
   let attempt: ComputerAuthorizationStore.Attempt
   @LoadableValue private var value: Loadable<ChatComputerAuthorizationRequest>
@@ -58,7 +59,7 @@ private struct ComputerAuthorizationCardValue: View {
       error: attempt.error ?? value.error.map(ChatRequestFailure.message(for:)),
       isWorking: attempt.isWorking, needsContinuation: attempt.needsContinuation,
       hasContinued: attempt.hasContinued,
-      decide: { decision in Task { await store.decide(decision) } },
+      decide: { decision in requireAIDataSharing { Task { await store.decide(decision) } } },
       retry: { Task { await store.refresh() } })
   }
 }

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -38,6 +37,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -85,20 +85,36 @@ internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardSelectsChatAndBackspaceDeletesItsWholeToken() {
+    fun keyboardSelectsCrossesAndDeletesAChatMentionEndingInEmoji() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
+            val title = "Personal chat🚀"
+            val app = compose.activity.application as ComposerRootApplication
+            app.fixture.additionalCreatedChatListEvent = { _, since ->
+                if (since < 24)
+                    chatEventWire(HISTORY_LAST_EVENT, 24, kind = "renamed", title = title)
+                else null
+            }
             compose.activityRule.scenario.recreate()
-            val input = openComposer("Personal chat")
+            val input = openComposer(title)
             input.performClick().performTextInput("@pers")
-            compose.waitUntilExactlyOneExists(personal, 8_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("$title, chat"), 8_000)
             input.performKeyInput {
                 pressKey(Key.DirectionDown)
                 pressKey(Key.Enter)
             }
-            input.assertIsFocused().assertTextContains("@Personal chat ")
-            input.performTextInputSelection(TextRange("@Personal chat".length))
+            input.assertIsFocused().assertTextContains("@$title ")
+            fun pressAndCheckCaret(key: Key, offset: Int) {
+                input.performKeyInput { pressKey(key) }
+                assertEquals(
+                    TextRange(offset),
+                    input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+                )
+            }
+            pressAndCheckCaret(Key.DirectionLeft, "@$title".length)
+            pressAndCheckCaret(Key.DirectionLeft, 0)
+            pressAndCheckCaret(Key.DirectionRight, "@$title".length)
             input.performKeyInput { pressKey(Key.Backspace) }
             input.assertTextEquals(" ")
             compose.onNode(popup).assertDoesNotExist()
@@ -187,10 +203,12 @@ internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
         compose.onNode(research).performClick()
         input.assertIsDisplayed().assertTextContains("@Research ")
         val layouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val text = layouts.single().layoutInput.text
         val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         assertEquals(colors.secondaryContainer, span.item.background)
         assertEquals(colors.onSecondaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)

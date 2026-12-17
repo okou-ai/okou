@@ -1,9 +1,11 @@
 """Response streaming setup and parser state for the mitmproxy addon.
 
 Lifecycle:
-- ``mitm_addon.responseheaders()`` calls ``configure_response_stream()`` to
-  install the streaming callback, exact byte accounting, optional capped body
-  buffer, and incremental or bounded terminal response inspectors.
+- On the general streaming path, ``mitm_addon.responseheaders()`` calls
+  ``configure_response_stream()``. The pass-through callback counts bytes
+  and feeds optional buffering and inspection. If inspection rejects the
+  response during setup, the addon returns an empty 502 and discards the
+  upstream body without counting it.
 - ``mitm_addon.response()`` finalizes HTTP model and connector usage before
   reporting it.
 - ``mitm_addon.error()`` may finalize partial SSE or opted-in connector usage
@@ -29,6 +31,7 @@ import openrouter_routing_log
 import response_inspection
 import run_usage
 import stream_capture
+import subscription_usage_webhook
 import usage
 import websocket_handshake
 from body_limits import STREAM_BUFFER_LIMIT
@@ -129,13 +132,9 @@ class _ConnectorResponseFinalizer:
         self._report_on_interruption = False
         return opted_in
 
-    def has_finish_hooks(self) -> bool:
-        return self._parser.finish is not None or self._parser.finish_decode_error is not None
-
     def fail_decode(self, error: str) -> None:
         self._inspection_failed = True
-        if self._parser.finish_decode_error is not None:
-            self._parser.finish_decode_error(error)
+        self._parser.finish_decode_error(error)
 
     def interrupt(self, error: str) -> None:
         self.fail_decode(error)
@@ -146,7 +145,7 @@ class _ConnectorResponseFinalizer:
         )
 
     def finish(self) -> None:
-        if self._inspection_failed or not self.has_finish_hooks():
+        if self._inspection_failed:
             return
         decode_error = self._finish_decode() if self._finish_decode is not None else None
         if decode_error is not None:
@@ -223,9 +222,8 @@ def _log_response_encoding_fail_closed(
 def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
     """Defer bounded capture inspection to the normal response hook's owner."""
     parser = usage.create_connector_response_parser(flow, buffered_response=True)
-    if parser is None or parser.feed_steps is None or parser.finish_decode_error is None:
-        raise RuntimeError("buffered connector inspection requires cooperative parser hooks")
-    feed_steps = parser.feed_steps
+    if parser is None:
+        raise RuntimeError("buffered connector inspection requires a parser")
     finalizer = _ConnectorResponseFinalizer(flow, parser, report_on_interruption=False)
 
     def inspect_body(_chunk: bytes) -> Generator[None]:
@@ -236,7 +234,7 @@ def _configure_buffered_connector_inspection(flow: http.HTTPFlow) -> None:
         if error is not None:
             finalizer.fail_decode(error)
             return
-        yield from feed_steps(body)
+        yield from parser.feed_steps(body)
 
     inspection = response_inspection.BufferedResponseInspection(
         inspect_body, finalizer.interrupt, allow_interrupted_start=False
@@ -524,44 +522,31 @@ def _configure_connector_response_inspection(
             needs_buffered_fallback,
             rejection_reason=None if needs_buffered_fallback else skip_reason,
         )
-    connector_parser = usage.create_connector_response_parser(flow, buffered_response=False)
-    if connector_parser is not None:
-        decode_session = body_decoding.create_stream_decode_session(
-            encoding,
-            connector_parser.feed,
-            should_continue=connector_parser.should_continue,
-        )
-        if decode_session is None:
-            raise RuntimeError("stream-decodable connector response did not create a decoder")
-        connector_inspection: response_inspection.CooperativeResponseInspection | None = None
-        report_on_interruption = connector_parser.report_on_interruption
-        finalizer = _ConnectorResponseFinalizer(
-            flow,
-            connector_parser,
-            report_on_interruption=report_on_interruption,
-            finish_decode=decode_session.finish_error,
-        )
-        if connector_parser.feed_steps is not None:
-            feed_steps = connector_parser.feed_steps
-            if connector_parser.finish_decode_error is None:
-                raise RuntimeError(
-                    "cooperative response parser requires an inspection failure hook"
-                )
+    parser = usage.create_connector_response_parser(flow, buffered_response=False)
+    if parser is None:
+        return _ResponseStreamSetup(None, False)
 
-            connector_inspection = response_inspection.inspect_decoded_response(
-                decode_session.iter_chunks,
-                feed_steps,
-                finalizer.interrupt,
-            )
-            flow.metadata[_RESPONSE_INSPECTION] = connector_inspection
-        if report_on_interruption or finalizer.has_finish_hooks():
-            flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
-        return _ResponseStreamSetup(
-            connector_inspection.feed if connector_inspection is not None else decode_session.feed,
-            False,
-        )
-
-    return _ResponseStreamSetup(None, False)
+    decode_session = body_decoding.create_stream_decode_session(
+        encoding,
+        parser.feed,
+        should_continue=parser.should_continue,
+    )
+    if decode_session is None:
+        raise RuntimeError("stream-decodable connector response did not create a decoder")
+    finalizer = _ConnectorResponseFinalizer(
+        flow,
+        parser,
+        report_on_interruption=parser.report_on_interruption,
+        finish_decode=decode_session.finish_error,
+    )
+    inspection = response_inspection.inspect_decoded_response(
+        decode_session.iter_chunks,
+        parser.feed_steps,
+        finalizer.interrupt,
+    )
+    flow.metadata[_RESPONSE_INSPECTION] = inspection
+    flow.metadata[_CONNECTOR_RESPONSE_FINALIZER] = finalizer
+    return _ResponseStreamSetup(inspection.feed, False)
 
 
 def _configure_response_inspection_stream(
@@ -626,6 +611,7 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
 
 def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
     """Replace the response with an empty 502 and discard the upstream body."""
+    subscription_usage_webhook.release_flow(flow)
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
@@ -639,10 +625,14 @@ def configure_response_stream(
     *,
     websocket_header_work_limit: int,
 ) -> None:
-    """Enable pass-through response streaming and body consumers.
+    """Set up response streaming and body consumers.
 
-    Every configured response records exact streamed bytes. A capped raw-wire
-    body prefix is retained only for network capture or bounded terminal
+    If inspection rejects the response, replace it with an empty 502, install
+    a callback that discards upstream chunks and return before publishing
+    the byte counter.
+
+    The pass-through callback counts every byte it receives. It retains a
+    capped raw-wire body prefix only for network capture or bounded terminal
     inspection that cannot use incremental decoding.
     """
     if not flow.response:
@@ -662,6 +652,7 @@ def configure_response_stream(
         return
 
     response_parser = setup.parser
+    subscription_usage_observer = subscription_usage_webhook.response_stream_observer(flow)
     needs_buffered_fallback = setup.needs_buffered_fallback
     retain_body = flow_metadata.should_capture_body(flow.metadata) or needs_buffered_fallback
     capture = stream_capture.StreamCapture() if retain_body else None
@@ -673,6 +664,8 @@ def configure_response_stream(
         if response_parser is not None:
             response_parser(chunk)
             run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
+        if subscription_usage_observer is not None:
+            subscription_usage_observer(chunk)
         return chunk
 
     flow.response.stream = stream_and_observe
@@ -722,11 +715,13 @@ def abandon_response_inspection(flow: http.HTTPFlow) -> None:
 
 
 def streamed_response_size(flow: http.HTTPFlow) -> int | None:
-    """Return total bytes observed by the response streaming callback.
+    """Return the pass-through byte count, including zero, or ``None`` if absent.
 
-    Read-only helper used by ``response()`` network logging. Reads
-    ``metadata_keys.RESPONSE_STREAM_STATE`` and returns ``None`` when
-    ``responseheaders()`` did not configure streaming for this flow.
+    A callable ``flow.response.stream`` can exist without
+    ``metadata_keys.RESPONSE_STREAM_STATE``. After inspection rejects a
+    response during setup, the discard callback leaves no counter. Network
+    logging then uses the empty 502's Content-Length, so it can log zero
+    even when the upstream sent body bytes.
     """
     return stream_capture.streamed_byte_count(
         flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)

@@ -46,7 +46,6 @@ interface RealtimeSubscriptionChannel {
     topic: string | null,
     callback: ChannelCallback,
     signal: AbortSignal,
-    onRecovered?: () => void,
   ) => Promise<unknown>;
   readonly unsubscribe: (
     topic: string | null,
@@ -82,8 +81,6 @@ const pendingAblySubscriptions$ = state<readonly PendingAblySubscription[]>([]);
 
 interface RealtimeSubscribeOptions {
   readonly onSubscribed?: () => void;
-  /** Repair feature state after a previously attached channel attaches again. */
-  readonly onRecovered?: () => void;
   /** Handle a background subscription failure in its owning feature. */
   readonly onError?: (error: unknown) => void;
 }
@@ -165,12 +162,11 @@ interface SubscribeChannelArgs {
   readonly channel: RealtimeSubscriptionChannel;
   readonly topic: string | null;
   readonly callback: ChannelCallback;
-  readonly onRecovered?: () => void;
   readonly run: () => Promise<void>;
 }
 
 async function subscribeChannel(
-  { channel, topic, callback, onRecovered, run }: SubscribeChannelArgs,
+  { channel, topic, callback, run }: SubscribeChannelArgs,
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
@@ -189,7 +185,7 @@ async function subscribeChannel(
 
   // A rejected attach does not remove Ably's listener. Keep it registered
   // until the owner aborts, rather than undoing SDK-owned recovery.
-  await channel.subscribe(topic, callback, signal, onRecovered);
+  await channel.subscribe(topic, callback, signal);
   signal.throwIfAborted();
 
   // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
@@ -235,7 +231,6 @@ const runWithChannel$ = command(
         channel,
         topic,
         callback,
-        onRecovered: options?.onRecovered,
         run: async () => {
           options?.onSubscribed?.();
           L.debug("subscribed to topic: " + topic);
@@ -355,7 +350,6 @@ const runWithChannelPayload$ = command(
         channel,
         topic,
         callback,
-        onRecovered: options?.onRecovered,
         run: async () => {
           options?.onSubscribed?.();
           signal.throwIfAborted();
@@ -386,7 +380,6 @@ const runWithChannelPayload$ = command(
 interface ActiveChannelSubscription {
   readonly topic: string | null;
   readonly ablyCallback: (message: InboundMessage) => void;
-  readonly onRecovered?: (change: ChannelStateChange) => void;
 }
 
 function subscribeToRealtimeChannel(
@@ -403,9 +396,6 @@ function unsubscribeFromRealtimeChannel(
   channel: RealtimeChannel,
   subscription: ActiveChannelSubscription,
 ): void {
-  if (subscription.onRecovered) {
-    channel.off(subscription.onRecovered);
-  }
   if (subscription.topic === null) {
     channel.unsubscribe(subscription.ablyCallback);
     return;
@@ -418,19 +408,9 @@ function createRealtimeSubscriptionChannel(
 ): RealtimeSubscriptionChannel {
   const subscriptions = new Map<ChannelCallback, ActiveChannelSubscription>();
   return {
-    subscribe: async (topic, callback, subscriptionSignal, onRecovered) => {
+    subscribe: async (topic, callback, subscriptionSignal) => {
       const subscription: ActiveChannelSubscription = {
         topic,
-        onRecovered: onRecovered
-          ? (change) => {
-              if (
-                change.current === "attached" &&
-                !subscriptionSignal.aborted
-              ) {
-                onRecovered();
-              }
-            }
-          : undefined,
         ablyCallback: (message) => {
           callback({ data: message.data, name: message.name ?? null });
         },
@@ -440,8 +420,6 @@ function createRealtimeSubscriptionChannel(
       await whenChannelAttached(channel, subscriptionSignal);
       if (subscriptions.get(callback) !== subscription) {
         unsubscribeFromRealtimeChannel(channel, subscription);
-      } else if (subscription.onRecovered) {
-        channel.on(subscription.onRecovered);
       }
     },
     unsubscribe: (_topic, callback) => {
@@ -626,12 +604,15 @@ interface ConnectedRealtimeClient {
   readonly channels: ConnectedRealtimeChannels;
 }
 
+// A token renewal rotates the private answer namespace. Never open a second
+// realtime connection or wait for the first connection on the tunnel path.
 const connectRealtimeClient$ = command(
   async ({ get }, signal: AbortSignal): Promise<ConnectedRealtimeClient> => {
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
     const createClient = get(apiClient$);
-    const ably = createAblyRealtime({
+    let closed = false;
+    const ably: AblyRealtime = createAblyRealtime({
       // See lib/ably-auth.ts for why every invocation must fetch a fresh
       // token.
       authCallback: createAblyAuthCallback(() => {
@@ -643,7 +624,6 @@ const connectRealtimeClient$ = command(
       closeOnUnload: false,
     });
 
-    let closed = false;
     const closeConnection = (): void => {
       if (closed) {
         return;

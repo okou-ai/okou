@@ -4,6 +4,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isShortWindowHeight
@@ -100,7 +101,7 @@ internal fun ConversationQueueButton(
                 }
             },
         ) {
-            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
         }
     }
 }
@@ -245,7 +246,7 @@ private fun QueueRow(
                 disabledContainerColor = Color.Transparent,
             ),
         leadingContent = {
-            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
         },
         supportingContent =
             if (summary.isNotBlank()) {
@@ -263,7 +264,7 @@ private fun QueueRow(
                         contentDescription = "$action, ${summary.ifBlank { metadata }}"
                     },
             ) {
-                Icon(painterResource(R.drawable.ic_close), null, Modifier.size(24.dp))
+                Icon(painterResource(UiR.drawable.okou_ic_close), null, Modifier.size(24.dp))
             }
         },
     ) {

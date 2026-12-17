@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.31.1](https://github.com/okou-ai/okou/compare/sandbox-v0.31.0...sandbox-v0.31.1) (2026-12-17)
+
+## [0.31.0](https://github.com/okou-ai/okou/compare/sandbox-v0.30.26...sandbox-v0.31.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.30.26](https://github.com/okou-ai/okou/compare/sandbox-v0.30.25...sandbox-v0.30.26) (2026-12-16)
+
+## [0.30.25](https://github.com/okou-ai/okou/compare/sandbox-v0.30.24...sandbox-v0.30.25) (2026-12-16)
+
+## [0.30.24](https://github.com/okou-ai/okou/compare/sandbox-v0.30.23...sandbox-v0.30.24) (2026-12-16)
+
+## [0.30.23](https://github.com/okou-ai/okou/compare/sandbox-v0.30.22...sandbox-v0.30.23) (2026-12-16)
+
+## [0.30.22](https://github.com/okou-ai/okou/compare/sandbox-v0.30.21...sandbox-v0.30.22) (2026-12-16)
+
+## [0.30.21](https://github.com/okou-ai/okou/compare/sandbox-v0.30.20...sandbox-v0.30.21) (2026-12-15)
+
+## [0.30.20](https://github.com/okou-ai/okou/compare/sandbox-v0.30.19...sandbox-v0.30.20) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** drop shell-era stderr capture from agent launches ([#56722](https://github.com/okou-ai/okou/issues/56722)) ([93813b7](https://github.com/okou-ai/okou/commit/93813b791ccc9baf0858630cbeee880e50263a7c))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
+## [0.30.19](https://github.com/okou-ai/okou/compare/sandbox-v0.30.18...sandbox-v0.30.19) (2026-12-15)
+
+## [0.30.18](https://github.com/okou-ai/okou/compare/sandbox-v0.30.17...sandbox-v0.30.18) (2026-12-15)
+
+
+### Documentation
+
+* **rust:** clarify gated storage pipeline execution and failure reporting ([#56538](https://github.com/okou-ai/okou/issues/56538)) ([0aee6dc](https://github.com/okou-ai/okou/commit/0aee6dcd8e52ff8893013ed7ca636866c16ccd3c))
+
+## [0.30.17](https://github.com/okou-ai/okou/compare/sandbox-v0.30.16...sandbox-v0.30.17) (2026-12-15)
+
+## [0.30.16](https://github.com/okou-ai/okou/compare/sandbox-v0.30.15...sandbox-v0.30.16) (2026-12-14)
+
+## [0.30.15](https://github.com/okou-ai/okou/compare/sandbox-v0.30.14...sandbox-v0.30.15) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.30.14](https://github.com/okou-ai/okou/compare/sandbox-v0.30.13...sandbox-v0.30.14) (2026-12-13)
 
 ## [0.30.13](https://github.com/okou-ai/okou/compare/sandbox-v0.30.12...sandbox-v0.30.13) (2026-12-13)

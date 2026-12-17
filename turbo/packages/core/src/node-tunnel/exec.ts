@@ -59,6 +59,8 @@ export interface NodeExecRequest {
   readonly timeoutMs?: number;
   /** Script output relayed per stream; the rest stays on the node. */
   readonly maxTransferBytes?: number;
+  /** Shared budget for a completion preview of both script output files. */
+  readonly previewBytes?: number;
   readonly onStarted?: (started: NodeExecStarted) => void;
   readonly onTruncated?: (truncated: NodeExecTruncated) => void;
   readonly reason?: string;
@@ -203,6 +205,7 @@ export async function openNodeExec(
   const stream = await session.openStream("svc:exec", {
     reason: request.reason,
     signal: request.signal,
+    pipelined: true,
   });
   const body = encoder.encode(
     JSON.stringify({
@@ -212,6 +215,9 @@ export async function openNodeExec(
       ...(request.timeoutMs === undefined
         ? {}
         : { timeoutMs: request.timeoutMs }),
+      ...(request.previewBytes === undefined
+        ? {}
+        : { previewBytes: request.previewBytes }),
       ...(request.maxTransferBytes === undefined
         ? {}
         : { maxTransferBytes: request.maxTransferBytes }),

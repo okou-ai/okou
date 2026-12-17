@@ -566,6 +566,10 @@ fn failure_reason_maps_exhaustively_to_the_public_completion_contract() {
             "account_verification_required",
         ),
         (
+            FailureReason::GoogleAccountVerificationRequired,
+            "google_account_verification_required",
+        ),
+        (
             FailureReason::ContextWindowExceeded,
             "context_window_exceeded",
         ),
@@ -968,4 +972,108 @@ fn failure_diagnostic_deserializes_without_optional_fields() {
     assert_eq!(diagnostic.event_delivery, None);
     assert_eq!(diagnostic.heartbeat, None);
     assert_eq!(diagnostic.workload_resource_limit, None);
+}
+
+#[test]
+fn provider_network_auth_classification_eligibility_matches_antigravity_and_codex_rules() {
+    let antigravity = |reason| {
+        let mut diagnostic = FailureDiagnostic::new(
+            FailureClass::CliNonzero,
+            AgentFramework::Antigravity,
+            PromptMetadata::from_prompt("continue"),
+        )
+        .with_cli_exit_code(1);
+        diagnostic.failure_reason = reason;
+        diagnostic
+    };
+
+    for reason in [
+        None,
+        Some(FailureReason::InvalidCredentials),
+        Some(FailureReason::UnsupportedModel),
+        Some(FailureReason::ProviderServerError),
+    ] {
+        assert!(
+            antigravity(reason).eligible_for_provider_network_auth_classification("any error"),
+            "antigravity reason {reason:?} should be eligible"
+        );
+    }
+
+    for reason in [
+        Some(FailureReason::UsageLimit),
+        Some(FailureReason::ContextWindowExceeded),
+        Some(FailureReason::GuestHomeFilesystemFull),
+        Some(FailureReason::FirewallAuthFailed),
+        Some(FailureReason::ReconnectRequired),
+    ] {
+        assert!(
+            !antigravity(reason).eligible_for_provider_network_auth_classification("any error"),
+            "antigravity reason {reason:?} should not be eligible"
+        );
+    }
+
+    let codex = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Codex,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1);
+    assert!(
+        codex.eligible_for_provider_network_auth_classification(
+            "workspace routing discovery failed"
+        )
+    );
+    assert!(!codex.eligible_for_provider_network_auth_classification("unrelated error"));
+    assert!(
+        !codex
+            .clone()
+            .with_failure_reason(FailureReason::ProviderServerError)
+            .eligible_for_provider_network_auth_classification(
+                "workspace routing discovery failed"
+            )
+    );
+
+    for framework in [AgentFramework::ClaudeCode, AgentFramework::Pi] {
+        let diagnostic = FailureDiagnostic::new(
+            FailureClass::CliNonzero,
+            framework,
+            PromptMetadata::from_prompt("continue"),
+        );
+        assert!(
+            !diagnostic.eligible_for_provider_network_auth_classification(
+                "workspace routing discovery failed"
+            )
+        );
+    }
+
+    let wrong_class = FailureDiagnostic::new(
+        FailureClass::CliExecutionError,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    );
+    assert!(!wrong_class.eligible_for_provider_network_auth_classification(""));
+
+    for termination_reason in [
+        CliTerminationReason::UserCancellation,
+        CliTerminationReason::ExecutionTimeout,
+        CliTerminationReason::StuckToolWatchdog,
+        CliTerminationReason::PostResultReap,
+    ] {
+        let terminated_antigravity = antigravity(Some(FailureReason::UnsupportedModel))
+            .with_cli_termination(CliTerminationDiagnostic::new(termination_reason));
+        assert!(
+            !terminated_antigravity
+                .eligible_for_provider_network_auth_classification("model error"),
+            "terminated antigravity ({termination_reason:?}) must not be eligible"
+        );
+        let terminated_codex = codex
+            .clone()
+            .with_cli_termination(CliTerminationDiagnostic::new(termination_reason));
+        assert!(
+            !terminated_codex.eligible_for_provider_network_auth_classification(
+                "workspace routing discovery failed"
+            ),
+            "terminated codex ({termination_reason:?}) must not be eligible"
+        );
+    }
 }

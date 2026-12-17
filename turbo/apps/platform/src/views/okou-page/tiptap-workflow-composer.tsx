@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
   useLastLoadable,
@@ -10,6 +9,8 @@ import {
 import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { computersEnabled$ } from "../../signals/computers.ts";
+import { EditorDeviceReferences } from "./device-reference.tsx";
 import { useEditorState } from "@tiptap/react";
 import {
   Button,
@@ -20,11 +21,13 @@ import {
   type KeyboardEventLike,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { captureRecommendedFollowupSelected } from "../../lib/posthog.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
-import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
+import {
+  mergeMentionSuggestions,
+  type ComposerChatThreadSuggestionResult,
+} from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
@@ -592,6 +595,8 @@ function useComposerMentionSuggestions(
   );
   // The last result stays while the same query refreshes (a catalog change or
   // a directory search), so its rows and the selection over them hold still.
+  const directory = useLoadable(composer.suggestion.computers$);
+  const computers = directory.state === "hasData" ? directory.data : [];
   const merged = useLastResolved(composer.suggestion.chatThreadSuggestions$);
   const mergedState = useLoadableState(
     composer.suggestion.chatThreadSuggestions$,
@@ -615,21 +620,21 @@ function useComposerMentionSuggestions(
   let loading = false;
   let resolved = false;
   if (current(merged)) {
-    chatThreads = merged.chatThreads;
+    chatThreads = mergeMentionSuggestions(merged, computers);
     // Artifacts that became part of this query after its first rows (the
     // Project's candidates load once the query starts) are still to come.
     loading =
       merged.artifactsPending === true ||
       (artifactsActive &&
         mergedState === "loading" &&
-        !merged.chatThreads.some((row) => {
+        !chatThreads.some((row) => {
           return row.kind === "artifact";
         }));
     resolved = true;
   } else if (current(local) && artifactsActive && mergedState !== "hasError") {
     // The query's artifacts are on their way; a failed load keeps the menu's
     // previous behavior and is reported where the query started it.
-    chatThreads = local.chatThreads;
+    chatThreads = mergeMentionSuggestions(local, computers);
     loading = true;
     resolved = true;
   }
@@ -770,24 +775,6 @@ function suggestionRowScrollTarget(
   return rows.workflows[index - rows.headCount];
 }
 
-function suggestionNavigationOrder(
-  count: number,
-  reversed: boolean,
-  overviewActionCount: number | null,
-): readonly number[] {
-  return Array.from({ length: count }, (_, visualIndex) => {
-    // The desktop overview reads workflows from most recent to least recent,
-    // then actions in their anchored order below them. On narrow screens it
-    // reads actions then workflows top-down, so callers pass null there.
-    if (overviewActionCount !== null) {
-      return visualIndex < count - overviewActionCount
-        ? overviewActionCount + visualIndex
-        : count - visualIndex - 1;
-    }
-    return reversed ? count - visualIndex - 1 : visualIndex;
-  });
-}
-
 function scrollSuggestionRowIntoView(
   index: number,
   rows: SuggestionRows,
@@ -868,13 +855,22 @@ function useComposerSuggestionMenu({
     workflowActions: workflowOverview && workflowsExpanded,
     chatThreads,
   });
+  const rowCount = suggestionRowCount(rows);
+  const overviewActionCount =
+    reversedSuggestions && workflowOverview ? rows.headCount : null;
   const suggestionOrder =
     actionsOverview?.order ??
-    suggestionNavigationOrder(
-      suggestionRowCount(rows),
-      reversedSuggestions,
-      reversedSuggestions && workflowOverview ? rows.headCount : null,
-    );
+    Array.from({ length: rowCount }, (_, visualIndex) => {
+      // The desktop overview reads workflows from most recent to least recent,
+      // then actions in their anchored order below them. On narrow screens it
+      // reads actions then workflows top-down, so callers pass null there.
+      if (overviewActionCount !== null) {
+        return visualIndex < rowCount - overviewActionCount
+          ? overviewActionCount + visualIndex
+          : rowCount - visualIndex - 1;
+      }
+      return reversedSuggestions ? rowCount - visualIndex - 1 : visualIndex;
+    });
 
   function selectSuggestion(index: number): void {
     if (actionsOverview) {
@@ -1000,10 +996,13 @@ function ComposerSuggestionSession({
   };
   const setSlashHintMenuRef = useSet(composer.suggestion.setSlashHintMenuRef$);
   const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
+  const computers = useLastResolved(computersEnabled$);
   const setMentionHintMenuRef = useSet(
     artifactsActive
       ? composer.suggestion.setArtifactMentionHintMenuRef$
-      : composer.suggestion.setMentionHintMenuRef$,
+      : computers
+        ? composer.suggestion.setComputerMentionHintMenuRef$
+        : composer.suggestion.setMentionHintMenuRef$,
   );
 
   return (
@@ -1201,10 +1200,7 @@ function ComposerSuggestionMenu({
   readonly children: ReactNode;
 }) {
   const sessionActive = useGet(composer.suggestion.sessionActive$);
-  const features = useLastResolved(featureSwitches$);
-  const showDefaultPlaceholder =
-    features?.[FeatureSwitchKey.ComposerPlaceholder] === true &&
-    !composer.editor.forwardComposer;
+  const showDefaultPlaceholder = !composer.editor.forwardComposer;
   const { followup, placeholderRef, acceptFollowup } = useFollowupPlaceholder(
     composer,
     sessionActive,
@@ -1215,6 +1211,7 @@ function ComposerSuggestionMenu({
   const onKeyDown = useComposerKeyboard(composer, actions);
   return (
     <>
+      <EditorDeviceReferences composer={composer} />
       <div
         ref={placeholderRef}
         className="relative flex min-h-full flex-col [&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none"

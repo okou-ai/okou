@@ -1,16 +1,15 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
-import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
 import {
   hasEnabledGmailConsumer$,
   resolveGmailLabelForUser$,
   ensureGmailWatchForUser$,
 } from "./gmail-automation-watch.service";
-import { readGoogleCalendarAutomationConnectorId$ } from "./google-calendar-automation-account.service";
 import {
-  readGoogleFormsActivationAccount$,
   prepareGoogleFormsResponseEventConfigForPersist$,
   ensureGoogleFormsWatchForUser$,
   reprojectGoogleFormsAutomationOwnership$,
@@ -18,9 +17,7 @@ import {
 } from "./google-forms-automation-watch.service";
 import { ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$ } from "./google-meet-automation-watch.service";
 import {
-  prepareNotionChildPageEventConfigForPersist$,
-  prepareNotionDatabaseItemEventConfigForPersist$,
-  prepareNotionPageContentUpdatedEventConfigForPersist$,
+  prepareNotionEventConfigForPersist$,
   validateNotionEventConfigForConnector$,
 } from "./notion-automation-preparation.service";
 import { builtInWorkflow, builtinCronBindings } from "./builtin-workflows";
@@ -30,13 +27,8 @@ import {
   workflowAutomationSnapshotColumns,
 } from "./workflow-automation-snapshot";
 import { githubInstallations } from "@okouai/db/schema/github-installation";
-import { parseRawRows } from "../../lib/db-raw-rows";
-import { object, string, type ZodType } from "zod";
+import type { ZodType } from "zod";
 import { randomUUID } from "node:crypto";
-import {
-  chatThreadEventInsertPlan,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
 
 import {
   automationEventTypeSchema,
@@ -74,11 +66,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { parseScheduledAtTime } from "@okouai/core/timezone";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
-import { connectors } from "@okouai/db/runtime/connector";
+
 import { googleCalendarWatchStates } from "@okouai/db/schema/google-calendar-event";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
@@ -114,7 +102,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishChatThreadAutomationsChangedSafely } from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -127,26 +115,18 @@ import {
   parseGithubWebhookAutomationConfig,
   type GithubAutomationEventType,
 } from "./github-webhook-automation-config";
+import { gmailSelectedAccountCondition } from "./gmail-automation-account.service";
 import {
-  gmailSelectedAccountCondition,
-  readGmailAutomationConnectorId$,
-} from "./gmail-automation-account.service";
-import {
-  normalizeGoogleCalendarId,
   type StagedGoogleCalendarWatchTarget,
   normalizeGoogleCalendarIdForConnector$,
-  reconcileGoogleCalendarWatchTarget$,
-  releaseStagedGoogleCalendarWatchTarget$,
+  reconcileGoogleCalendarWatchState$,
   ensureGoogleCalendarWatchForUser$,
   hasEnabledGoogleCalendarConsumer$,
   stageGoogleCalendarWatchTargetForReconfiguration$,
 } from "./google-calendar-automation-watch.service";
 import { workflowAutomationToggleCondition } from "./workflow-automation-write-condition";
 import { notionConfigWithConnectorId } from "./notion-automation-account.service";
-import {
-  workflowAutomationConnectorSelectionSql,
-  readWorkflowAutomationConnectorAccount$,
-} from "./workflow-automation-account.service";
+import { readWorkflowAutomationConnectorAccount$ } from "./workflow-automation-account.service";
 import {
   OFFICIAL_WORKFLOW_AUTOMATION_READ_ONLY_MESSAGE,
   OFFICIAL_AUTOMATION_CHANGED_MESSAGE,
@@ -177,7 +157,6 @@ import {
   loadWorkflowUserAutomationThreadId$,
   workflowUserAutomationThreadOwnerCondition,
   preparedWorkflowThreadValues,
-  workflowThreadInsertFromBindingSql,
   prepareWorkflowUserAutomationThread$,
 } from "./workflow-user-automation-thread.service";
 import {
@@ -190,17 +169,11 @@ import {
   mintWorkflowWebhookToken,
   buildWorkflowWebhookSummaryFields$,
   revealWorkflowWebhookSecretFields$,
+  type WebhookAutomationRow,
 } from "./workflow-webhook-automation-config.service";
 
 type AutomationRow = typeof workflowAutomations.$inferSelect;
 type WorkflowRow = typeof workflows.$inferSelect;
-
-class GoogleFormsAccountSelectionChangedError extends Error {
-  constructor() {
-    super("Google Forms account selection changed during persistence");
-    this.name = "GoogleFormsAccountSelectionChangedError";
-  }
-}
 
 type GmailAutomationEventType = Extract<
   WorkflowAutomationEventType,
@@ -473,6 +446,28 @@ function rowToSchedule(row: AutomationRow): WorkflowSchedule {
   };
 }
 
+const GITHUB_AUTOMATION_EVENT_TYPES = {
+  "github-deployment-status-created": true,
+  "github-issue-comment-created": true,
+  "github-pull-request": true,
+  "github-pull-request-review-submitted": true,
+  "github-workflow-job-completed": true,
+  "github-workflow-run-completed": true,
+} as const;
+
+const GOOGLE_CALENDAR_EVENT_CONFIG_SCHEMAS = {
+  "google-calendar-event-created": googleCalendarEventCreatedEventConfigSchema,
+  "google-calendar-event-updated": googleCalendarEventUpdatedEventConfigSchema,
+  "google-calendar-event-cancelled":
+    googleCalendarEventCancelledEventConfigSchema,
+} as const;
+
+const NOTION_AUTOMATION_EVENT_TYPES = {
+  "notion-child-page-created": true,
+  "notion-database-item-created": true,
+  "notion-page-content-updated": true,
+} as const;
+
 function supportedAutomationEventType(
   eventType: string | null,
 ): eventType is WorkflowAutomationEventType {
@@ -494,12 +489,8 @@ function supportedGithubEventType(
   eventType: string | null,
 ): eventType is GithubAutomationEventType {
   return (
-    eventType === "github-deployment-status-created" ||
-    eventType === "github-issue-comment-created" ||
-    eventType === "github-pull-request" ||
-    eventType === "github-pull-request-review-submitted" ||
-    eventType === "github-workflow-job-completed" ||
-    eventType === "github-workflow-run-completed"
+    eventType !== null &&
+    Object.hasOwn(GITHUB_AUTOMATION_EVENT_TYPES, eventType)
   );
 }
 
@@ -507,31 +498,17 @@ function supportedGoogleCalendarEventType(
   eventType: string | null,
 ): eventType is GoogleCalendarAutomationEventType {
   return (
-    eventType === "google-calendar-event-created" ||
-    eventType === "google-calendar-event-updated" ||
-    eventType === "google-calendar-event-cancelled"
+    eventType !== null &&
+    Object.hasOwn(GOOGLE_CALENDAR_EVENT_CONFIG_SCHEMAS, eventType)
   );
-}
-
-function supportedGoogleMeetEventType(
-  eventType: string | null,
-): eventType is GoogleMeetAutomationEventType {
-  return eventType === "google-meet-transcript-generated";
-}
-
-function supportedGoogleFormsEventType(
-  eventType: string | null,
-): eventType is GoogleFormsAutomationEventType {
-  return eventType === "google-forms-response-submitted";
 }
 
 function supportedNotionEventType(
   eventType: string | null,
 ): eventType is NotionAutomationEventType {
   return (
-    eventType === "notion-child-page-created" ||
-    eventType === "notion-database-item-created" ||
-    eventType === "notion-page-content-updated"
+    eventType !== null &&
+    Object.hasOwn(NOTION_AUTOMATION_EVENT_TYPES, eventType)
   );
 }
 
@@ -564,42 +541,17 @@ function rowSummaryBase(
   };
 }
 
-type RowToSummaryOptions = {
-  readonly officialDefinitionName?: string | null;
-  readonly chatThreadId?: string | null;
-  readonly warning?: string;
-} & (
-  | {
-      readonly webhookToken: string;
-      readonly webhookSecret: string;
-    }
-  | {
-      readonly webhookToken?: undefined;
-      readonly webhookSecret?: undefined;
-    }
-);
+interface CalendarWatchWarningRow {
+  readonly reason: GoogleCalendarWatchActionRequiredReason | null;
+  readonly startedAt: Date | null;
+}
 
-const resolveAutomationChatThreadId$ = command(
-  async (
-    { set },
-    row: AutomationRow,
-    options: RowToSummaryOptions,
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    if ("chatThreadId" in options) {
-      return options.chatThreadId ?? null;
-    }
-    return await set(
-      loadWorkflowUserAutomationThreadId$,
-      {
-        orgId: row.orgId,
-        userId: row.ownerUserId,
-        workflowId: row.workflowId,
-      },
-      signal,
-    );
-  },
-);
+interface RowToSummaryOptions {
+  readonly officialDefinitionName?: string | null;
+  readonly chatThreadId: string | null;
+  readonly webhook?: WebhookAutomationRow | null;
+  readonly calendarWatch?: CalendarWatchWarningRow | null;
+}
 
 type EventSummary = Extract<WorkflowAutomationSummary, { kind: "event" }>;
 
@@ -705,13 +657,8 @@ function eventRowToSummary(
   }
 }
 
-function googleCalendarWarningFromState(
-  state:
-    | {
-        readonly reason: GoogleCalendarWatchActionRequiredReason | null;
-        readonly startedAt: Date | null;
-      }
-    | undefined,
+function resolveCalendarWatchWarning(
+  state: CalendarWatchWarningRow | null | undefined,
 ): GoogleCalendarWatchActionRequiredReason | undefined {
   if (state && (state.reason === null) !== (state.startedAt === null)) {
     throw new Error("Incomplete Google Calendar action-required episode");
@@ -722,9 +669,9 @@ function googleCalendarWarningFromState(
 const loadGoogleCalendarAutomationWarning$ = command(
   async (
     { get },
-    row: AutomationRow,
+    row: Pick<AutomationRow, "orgId" | "ownerUserId" | "eventConnectorId">,
     calendarId: string,
-    signal: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<GoogleCalendarWatchActionRequiredReason | undefined> => {
     const db = get(db$);
     if (row.eventConnectorId === null) {
@@ -745,10 +692,75 @@ const loadGoogleCalendarAutomationWarning$ = command(
         ),
       )
       .limit(1);
-    signal.throwIfAborted();
-    return googleCalendarWarningFromState(state);
+    signal?.throwIfAborted();
+    return resolveCalendarWatchWarning(state);
   },
 );
+
+function calendarWatchJoinCondition() {
+  return and(
+    eq(googleCalendarWatchStates.orgId, workflowAutomations.orgId),
+    eq(googleCalendarWatchStates.userId, workflowAutomations.ownerUserId),
+    eq(
+      googleCalendarWatchStates.connectorId,
+      workflowAutomations.eventConnectorId,
+    ),
+    sql`${googleCalendarWatchStates.calendarId} = ${workflowAutomations.eventConfig}->>'calendarId'`,
+  );
+}
+
+function preloadedRowToSummary(
+  row: AutomationRow,
+  options: RowToSummaryOptions & {
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
+  },
+): WorkflowAutomationSummary {
+  const { chatThreadId } = options;
+  if (row.kind === "event") {
+    if (row.eventType === "webhook-received") {
+      if (!options.webhook) {
+        throw new Error(
+          `Workflow webhook automation config missing: ${row.id}`,
+        );
+      }
+      return {
+        ...rowSummaryBase(row, chatThreadId),
+        kind: "event",
+        eventType: "webhook-received",
+        eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
+        schedule: null,
+        scheduleSummary: null,
+        ...workflowWebhookSummaryFields(options.webhook, {}),
+      };
+    }
+    const summary = eventRowToSummary(row, chatThreadId);
+    if (isCalendarSummary(summary)) {
+      const warning =
+        row.eventConnectorId === null
+          ? undefined
+          : resolveCalendarWatchWarning(options.calendarWatch);
+      return warning === undefined ? summary : { ...summary, warning };
+    }
+    if (summary) {
+      return summary;
+    }
+  }
+  const schedule = rowToSchedule(row);
+  const builtin = builtInWorkflow(options.officialDefinitionName ?? null);
+  const bindings =
+    schedule.type === "cron" &&
+    builtin &&
+    builtin.blueprintKey === row.officialBlueprintKey
+      ? builtinCronBindings(schedule.cronExpression)
+      : row.officialParameterBindings;
+  return {
+    ...rowSummaryBase(row, chatThreadId, bindings),
+    kind: "schedule",
+    schedule,
+    scheduleSummary: summarizeSchedule(schedule),
+  };
+}
 
 const rowToSummary$ = command(
   async (
@@ -757,13 +769,7 @@ const rowToSummary$ = command(
     options: RowToSummaryOptions,
     signal: AbortSignal,
   ): Promise<WorkflowAutomationSummary> => {
-    const chatThreadId = await set(
-      resolveAutomationChatThreadId$,
-      row,
-      options,
-      signal,
-    );
-    signal.throwIfAborted();
+    const { chatThreadId } = options;
     if (row.kind === "event") {
       if (row.eventType === "webhook-received") {
         return {
@@ -773,14 +779,7 @@ const rowToSummary$ = command(
           eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
           schedule: null,
           scheduleSummary: null,
-          ...(await set(
-            buildWorkflowWebhookSummaryFields$,
-            {
-              automation: row,
-              ...options,
-            },
-            signal,
-          )),
+          ...(await set(buildWorkflowWebhookSummaryFields$, row.id, signal)),
         };
       }
       const summary = eventRowToSummary(row, chatThreadId);
@@ -794,48 +793,30 @@ const rowToSummary$ = command(
         signal.throwIfAborted();
         return warning === undefined ? summary : { ...summary, warning };
       }
-      if (
-        summary?.eventType === "google-forms-response-submitted" &&
-        options.warning !== undefined
-      ) {
-        return { ...summary, warning: options.warning };
-      }
       if (summary) {
         return summary;
       }
     }
-    const schedule = rowToSchedule(row);
-    const builtin = builtInWorkflow(options.officialDefinitionName ?? null);
-    const bindings =
-      schedule.type === "cron" &&
-      builtin &&
-      builtin.blueprintKey === row.officialBlueprintKey
-        ? builtinCronBindings(schedule.cronExpression)
-        : row.officialParameterBindings;
-    return {
-      ...rowSummaryBase(row, chatThreadId, bindings),
-      kind: "schedule",
-      schedule,
-      scheduleSummary: summarizeSchedule(schedule),
-    };
+    return preloadedRowToSummary(row, {
+      ...options,
+      webhook: null,
+      calendarWatch: null,
+    });
   },
 );
-const rowToPublicSummary$ = command(
-  async (
-    { set },
-    row: AutomationRow,
-    options: {
-      readonly chatThreadId?: string | null;
-      readonly officialDefinitionName: string | null;
-    },
-    signal: AbortSignal,
-  ): Promise<WorkflowAutomationSummary | null> => {
-    if (row.kind === "event" && !supportedAutomationEventType(row.eventType)) {
-      return null;
-    }
-    return await set(rowToSummary$, row, options, signal);
+
+function rowToPublicSummary(
+  row: AutomationRow,
+  options: RowToSummaryOptions & {
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
   },
-);
+): WorkflowAutomationSummary | null {
+  if (row.kind === "event" && !supportedAutomationEventType(row.eventType)) {
+    return null;
+  }
+  return preloadedRowToSummary(row, options);
+}
 
 export const loadAutomationWorkflowRunTarget$ = command(
   async (
@@ -876,24 +857,93 @@ export const loadAutomationWorkflowRunTarget$ = command(
     };
   },
 );
-const loadAutomationRow$ = command(
+function automationThreadJoinCondition() {
+  return and(
+    eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
+    eq(workflowUserAutomationThreads.userId, workflowAutomations.ownerUserId),
+    eq(
+      workflowUserAutomationThreads.workflowId,
+      workflowAutomations.workflowId,
+    ),
+  );
+}
+
+function automationChatThreadSubquery(owner: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly workflowId: string;
+}) {
+  const query = new QueryBuilder()
+    .select({ chatThreadId: workflowUserAutomationThreads.chatThreadId })
+    .from(workflowUserAutomationThreads)
+    .where(workflowUserAutomationThreadOwnerCondition(owner))
+    .limit(1);
+  return sql`(${query})`
+    .mapWith(workflowUserAutomationThreads.chatThreadId)
+    .as("bound_chat_thread_id");
+}
+
+function automationWithChatThreadColumns(owner: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly workflowId: string;
+}) {
+  return {
+    ...workflowAutomationColumns(),
+    chatThreadId: automationChatThreadSubquery(owner),
+  };
+}
+
+function observedAutomationColumns() {
+  const snapshot = workflowAutomationSnapshotColumns();
+  return {
+    ...workflowAutomationColumns(),
+    observedUpdatedAt: snapshot.observedUpdatedAt.as("observed_updated_at"),
+    observedXmin: snapshot.observedXmin.as("observed_xmin"),
+  };
+}
+
+const loadVisibleAutomation$ = command(
   async (
     { get },
     args: {
       readonly orgId: string;
+      readonly userId: string;
       readonly automationId: string;
     },
     signal: AbortSignal,
-  ): Promise<AutomationRow | null> => {
-    const db = get(db$);
-
-    const [row] = await db
-      .select(workflowAutomationColumns())
+  ): Promise<{
+    readonly automation: AutomationRow;
+    readonly officialDefinitionName: string | null;
+    readonly chatThreadId: string | null;
+    readonly webhook: WebhookAutomationRow | null;
+    readonly calendarWatch: CalendarWatchWarningRow | null;
+  } | null> => {
+    const [row] = await get(db$)
+      .select({
+        automation: workflowAutomationColumns(),
+        officialDefinitionName: workflows.officialDefinitionName,
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
+      })
       .from(workflowAutomations)
+      .innerJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
+      .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
-          eq(workflowAutomations.orgId, args.orgId),
           eq(workflowAutomations.id, args.automationId),
+          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflows.orgId, args.orgId),
+          visibleWorkflowCondition(args.userId),
         ),
       )
       .limit(1);
@@ -933,7 +983,7 @@ export const loadAutomationOwnerTimezone$ = command(
  */
 export const loadWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly workflowId: string;
@@ -942,11 +992,23 @@ export const loadWorkflowAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<readonly WorkflowAutomationSummary[]> => {
-    const db = get(db$);
-
-    const rows = await db
-      .select(workflowAutomationColumns())
+    const rows = await get(db$)
+      .select({
+        automation: workflowAutomationColumns(),
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
+      })
       .from(workflowAutomations)
+      .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -956,33 +1018,17 @@ export const loadWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
-    if (rows.length === 0) {
-      return [];
-    }
-    const chatThreadId = await set(
-      loadWorkflowUserAutomationThreadId$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        workflowId: args.workflowId,
+    return rows.flatMap(
+      ({ automation, chatThreadId, webhook, calendarWatch }) => {
+        const summary = rowToPublicSummary(automation, {
+          chatThreadId,
+          officialDefinitionName: args.officialDefinitionName,
+          webhook,
+          calendarWatch,
+        });
+        return summary ? [summary] : [];
       },
-      signal,
     );
-    signal.throwIfAborted();
-    const summaries = await Promise.all(
-      rows.map((row) => {
-        return set(
-          rowToPublicSummary$,
-          row,
-          { chatThreadId, officialDefinitionName: args.officialDefinitionName },
-          signal,
-        );
-      }),
-    );
-    signal.throwIfAborted();
-    return summaries.flatMap((summary) => {
-      return summary ? [summary] : [];
-    });
   },
 );
 
@@ -993,37 +1039,32 @@ export const loadWorkflowAutomations$ = command(
  */
 export const listWorkspaceWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly member: WorkflowMember;
     },
     signal: AbortSignal,
   ): Promise<readonly WorkflowAutomationsListEntry[]> => {
-    const db = get(db$);
-
-    const rows = await db
+    const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
       .innerJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
+      .leftJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
       .leftJoin(
-        workflowUserAutomationThreads,
-        and(
-          eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
-          eq(
-            workflowUserAutomationThreads.userId,
-            workflowAutomations.ownerUserId,
-          ),
-          eq(
-            workflowUserAutomationThreads.workflowId,
-            workflowAutomations.workflowId,
-          ),
-        ),
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
       )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -1034,34 +1075,24 @@ export const listWorkspaceWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt), asc(workflowAutomations.id));
     signal.throwIfAborted();
-
-    const entries = await Promise.all(
-      rows.map(async (row): Promise<WorkflowAutomationsListEntry | null> => {
-        const automation = await set(
-          rowToPublicSummary$,
-          row.automation,
-          {
-            chatThreadId: row.chatThreadId,
-            officialDefinitionName: null,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (!automation) {
-          return null;
-        }
-        return {
-          workflow: workflowSummary({
-            workflow: row.workflow,
-            member: args.member,
-          }),
-          automation,
-        };
-      }),
-    );
-    signal.throwIfAborted();
-    return entries.flatMap((entry) => {
-      return entry ? [entry] : [];
+    return rows.flatMap((row) => {
+      const automation = rowToPublicSummary(row.automation, {
+        chatThreadId: row.chatThreadId,
+        officialDefinitionName: null,
+        webhook: row.webhook,
+        calendarWatch: row.calendarWatch,
+      });
+      return automation
+        ? [
+            {
+              workflow: workflowSummary({
+                workflow: row.workflow,
+                member: args.member,
+              }),
+              automation,
+            },
+          ]
+        : [];
     });
   },
 );
@@ -1095,7 +1126,7 @@ function chatThreadAutomationFromSummary(args: {
  */
 export const listThreadBoundWorkflowAutomations$ = command(
   async (
-    { get, set },
+    { get },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -1103,29 +1134,19 @@ export const listThreadBoundWorkflowAutomations$ = command(
     },
     signal: AbortSignal,
   ): Promise<readonly ChatThreadWorkflowAutomation[]> => {
-    const db = get(db$);
-
-    const rows = await db
+    const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
+        webhook: workflowWebhookAutomations,
+        calendarWatch: {
+          reason: googleCalendarWatchStates.actionRequiredReason,
+          startedAt: googleCalendarWatchStates.actionRequiredAt,
+        },
       })
       .from(workflowAutomations)
-      .innerJoin(
-        workflowUserAutomationThreads,
-        and(
-          eq(workflowUserAutomationThreads.orgId, workflowAutomations.orgId),
-          eq(
-            workflowUserAutomationThreads.userId,
-            workflowAutomations.ownerUserId,
-          ),
-          eq(
-            workflowUserAutomationThreads.workflowId,
-            workflowAutomations.workflowId,
-          ),
-        ),
-      )
+      .innerJoin(workflowUserAutomationThreads, automationThreadJoinCondition())
       .innerJoin(
         workflows,
         and(
@@ -1133,6 +1154,11 @@ export const listThreadBoundWorkflowAutomations$ = command(
           eq(workflows.orgId, workflowAutomations.orgId),
         ),
       )
+      .leftJoin(
+        workflowWebhookAutomations,
+        eq(workflowWebhookAutomations.automationId, workflowAutomations.id),
+      )
+      .leftJoin(googleCalendarWatchStates, calendarWatchJoinCondition())
       .where(
         and(
           eq(workflowAutomations.orgId, args.orgId),
@@ -1144,27 +1170,20 @@ export const listThreadBoundWorkflowAutomations$ = command(
       )
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
-
-    const summaries = await Promise.all(
-      rows.map(async ({ automation, workflow, chatThreadId }) => {
-        const summary = await set(
-          rowToPublicSummary$,
-          automation,
-          {
+    return rows.flatMap(
+      ({ automation, workflow, chatThreadId, webhook, calendarWatch }) => {
+        return chatThreadAutomationFromSummary({
+          workflow,
+          chatThreadId,
+          summary: rowToPublicSummary(automation, {
             officialDefinitionName: workflow.officialDefinitionName,
             chatThreadId,
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-        return { workflow, summary, chatThreadId };
-      }),
+            webhook,
+            calendarWatch,
+          }),
+        });
+      },
     );
-    signal.throwIfAborted();
-
-    return summaries.flatMap((summary) => {
-      return chatThreadAutomationFromSummary(summary);
-    });
   },
 );
 
@@ -1182,37 +1201,16 @@ export const getWorkflowAutomation$ = command(
     },
     signal: AbortSignal,
   ): Promise<WorkflowAutomationSummary | null> => {
-    const automation = await set(
-      loadAutomationRow$,
+    const visible = await set(
+      loadVisibleAutomation$,
       {
         orgId: args.orgId,
+        userId: args.member.userId,
         automationId: args.automationId,
       },
       signal,
     );
-    signal.throwIfAborted();
-    if (!automation) {
-      return null;
-    }
-    const visible = await set(
-      loadVisibleWorkflowById$,
-      {
-        orgId: args.orgId,
-        member: args.member,
-        workflowId: automation.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!visible) {
-      return null;
-    }
-    return await set(
-      rowToPublicSummary$,
-      automation,
-      { officialDefinitionName: visible.workflow.officialDefinitionName },
-      signal,
-    );
+    return visible ? rowToPublicSummary(visible.automation, visible) : null;
   },
 );
 
@@ -1226,39 +1224,26 @@ export const revealWorkflowWebhookSecret$ = command(
     },
     signal: AbortSignal,
   ): Promise<WorkflowWebhookSecretResponse | null> => {
-    const automation = await set(
-      loadAutomationRow$,
+    const visible = await set(
+      loadVisibleAutomation$,
       {
         orgId: args.orgId,
+        userId: args.member.userId,
         automationId: args.automationId,
       },
       signal,
     );
-    signal.throwIfAborted();
     if (
-      !automation ||
-      automation.kind !== "event" ||
-      automation.eventType !== "webhook-received" ||
-      automation.ownerUserId !== args.member.userId
+      !visible ||
+      visible.automation.kind !== "event" ||
+      visible.automation.eventType !== "webhook-received" ||
+      visible.automation.ownerUserId !== args.member.userId
     ) {
-      return null;
-    }
-    const visible = await set(
-      loadVisibleWorkflowById$,
-      {
-        orgId: args.orgId,
-        member: args.member,
-        workflowId: automation.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!visible) {
       return null;
     }
     return await set(
       revealWorkflowWebhookSecretFields$,
-      { automation },
+      { automation: visible.automation, webhook: visible.webhook },
       signal,
     );
   },
@@ -1332,175 +1317,80 @@ type InsertEventAutomationArgs = CreateEventAutomationWorkflowContext & {
   readonly currentTime: Date;
 };
 
-const readEventAutomationConnectorId$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly connectorSlug: string;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    const db = get(rawSqlReadDb$);
-    const [selected] = parseRawRows(
-      object({ connectorId: string().nullable() }),
-      await db.execute(
-        workflowAutomationConnectorSelectionSql({
-          ...args,
-          workflowId: sql`${args.workflowId}`,
-        }),
-      ),
-    );
-    signal.throwIfAborted();
-    return selected?.connectorId ?? null;
-  },
-);
-
-function preparedEventAutomationValues(
-  args: InsertEventAutomationArgs,
-  eventConnectorId: string | null,
-) {
+function eventAutomationRowValues(args: {
+  readonly automationId?: string;
+  readonly orgId: string;
+  readonly workflowId: string;
+  readonly ownerUserId: string;
+  readonly eventType: WorkflowAutomationEventType;
+  readonly eventConfig: WorkflowAutomationEventConfig;
+  readonly eventConnectorId?: string | null;
+  readonly enabled: boolean;
+  readonly autonomyBudget?: number;
+  readonly currentTime: Date;
+}) {
   return {
     id: args.automationId,
-    orgId: args.input.orgId,
+    orgId: args.orgId,
     workflowId: args.workflowId,
-    ownerUserId: args.input.member.userId,
+    ownerUserId: args.ownerUserId,
     kind: "event" as const,
-    eventType: args.input.eventType,
-    eventConfig: args.input.eventConfig,
-    eventConnectorId,
+    eventType: args.eventType,
+    eventConfig: args.eventConfig,
+    ...(args.eventConnectorId === undefined
+      ? {}
+      : { eventConnectorId: args.eventConnectorId }),
     scheduleType: null,
     cronExpression: null,
     intervalSeconds: null,
     atTime: null,
     timezone: "UTC",
-    enabled: args.input.enabled,
+    enabled: args.enabled,
     nextRunAt: null,
-    ...(args.input.autonomyBudget === undefined
+    ...(args.autonomyBudget === undefined
       ? {}
-      : { autonomyBudget: args.input.autonomyBudget }),
+      : { autonomyBudget: args.autonomyBudget }),
     createdAt: args.currentTime,
     updatedAt: args.currentTime,
   };
 }
 
-function workflowThreadCreatedEventValues(
-  owner: {
-    readonly orgId: string;
-    readonly userId: string;
-  },
+function workflowThreadCreationCtes(
+  db: Db,
   values: ReturnType<typeof preparedWorkflowThreadValues>,
 ) {
-  return {
-    ...owner,
-    kind: "created" as const,
-    chatThreadId: values.id,
-    title: values.title,
-    selectedModel: values.selectedModel,
-    hidden: values.hidden,
-    modelSettings: values.modelSettings,
-    serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
-    createdAt: values.createdAt,
-  };
+  const mutation = chatThreadMutation({
+    kind: "insert",
+    name: "inserted_thread",
+    values,
+    eventName: "inserted_thread_event",
+    source: sql`FROM accepted_binding WHERE accepted_binding.chat_thread_id = ${values.id}::uuid`,
+    events: [{ kind: "created", hidden: values.hidden }],
+  });
+  return mutation.clauses.map(({ name, statement }) => {
+    return db.$with(name, {}).as(statement);
+  });
 }
 
-interface CreatedEventAutomation {
-  readonly summary: WorkflowAutomationSummary;
-}
-
-function createdEventAutomationReceipt(
-  row: AutomationRow,
-  chatThreadId: string,
-  warning: GoogleCalendarWatchActionRequiredReason | undefined,
-): CreatedEventAutomation {
-  const summary = eventRowToSummary(row, chatThreadId);
-  if (!summary) {
-    throw new Error("Unsupported created workflow automation event");
-  }
-  if (isCalendarSummary(summary) && warning !== undefined) {
-    return { summary: { ...summary, warning } };
-  }
-  return { summary };
-}
+type InsertEventAutomationResult =
+  | {
+      readonly kind: "ok";
+      readonly summary: WorkflowAutomationSummary;
+    }
+  | {
+      readonly kind: "account-changed";
+      readonly currentConnectorId: string | null;
+    };
 
 function requireCreatedEventAutomation(
-  result: CreatedEventAutomation | null,
-): CreatedEventAutomation {
-  if (!result) {
+  result: InsertEventAutomationResult,
+): WorkflowAutomationSummary {
+  if (result.kind !== "ok") {
     throw new Error(
       "Workflow automation account changed without an expected account guard",
     );
   }
-  return result;
-}
-
-function eventAutomationThreadOwner(args: InsertEventAutomationArgs) {
-  return {
-    orgId: args.input.orgId,
-    userId: args.input.member.userId,
-    workflowId: args.workflowId,
-    workflowTitle: args.workflowTitle,
-    currentTime: args.currentTime,
-  };
-}
-
-function eventAutomationThreadBinding(
-  owner: ReturnType<typeof eventAutomationThreadOwner>,
-  values: ReturnType<typeof preparedWorkflowThreadValues>,
-  args: InsertEventAutomationArgs,
-) {
-  return {
-    orgId: owner.orgId,
-    userId: owner.userId,
-    workflowId: owner.workflowId,
-    chatThreadId: values.id,
-    createdAt: args.currentTime,
-    updatedAt: args.currentTime,
-  };
-}
-
-function eventAutomationBindingConflict(
-  values: ReturnType<typeof preparedWorkflowThreadValues>,
-  args: InsertEventAutomationArgs,
-) {
-  return {
-    target: [
-      workflowUserAutomationThreads.orgId,
-      workflowUserAutomationThreads.userId,
-      workflowUserAutomationThreads.workflowId,
-    ],
-    set: {
-      chatThreadId: sql`coalesce(${workflowUserAutomationThreads.chatThreadId}, ${sql.param(values.id, workflowUserAutomationThreads.chatThreadId)})`,
-      updatedAt: args.currentTime,
-    },
-  };
-}
-
-function eventAutomationReturning() {
-  const snapshot = workflowAutomationSnapshotColumns();
-  return {
-    ...workflowAutomationColumns(),
-    observedUpdatedAt: snapshot.observedUpdatedAt.as("observed_updated_at"),
-    observedXmin: snapshot.observedXmin.as("observed_xmin"),
-    chatThreadId: sql`(SELECT chat_thread_id FROM accepted_binding)`
-      .mapWith(workflowUserAutomationThreads.chatThreadId)
-      .as("bound_chat_thread_id"),
-  };
-}
-
-function eventAutomationCalendarWarningWhere(
-  owner: ReturnType<typeof eventAutomationThreadOwner>,
-  eventConnectorId: string,
-  calendarId: string,
-) {
-  return and(
-    eq(googleCalendarWatchStates.orgId, owner.orgId),
-    eq(googleCalendarWatchStates.userId, owner.userId),
-    eq(googleCalendarWatchStates.connectorId, eventConnectorId),
-    eq(googleCalendarWatchStates.calendarId, calendarId),
-  );
+  return result.summary;
 }
 
 /** An account write lost the race with deletion of the referenced account. */
@@ -1516,6 +1406,84 @@ function isAutomationEventConnectorMissing(error: unknown): boolean {
   );
 }
 
+async function insertEventAutomationRowWithThread(
+  db: Db,
+  args: InsertEventAutomationArgs,
+  owner: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly workflowId: string;
+    readonly workflowTitle: string;
+    readonly currentTime: Date;
+  },
+  eventConnectorId: string | null,
+) {
+  const values = preparedWorkflowThreadValues(
+    owner,
+    args.threadPreparation,
+    randomUUID(),
+  );
+  const binding = db.$with("accepted_binding").as(
+    db
+      .insert(workflowUserAutomationThreads)
+      .values({
+        orgId: owner.orgId,
+        userId: owner.userId,
+        workflowId: owner.workflowId,
+        chatThreadId: values.id,
+        createdAt: args.currentTime,
+        updatedAt: args.currentTime,
+      })
+      .onConflictDoUpdate({
+        target: [
+          workflowUserAutomationThreads.orgId,
+          workflowUserAutomationThreads.userId,
+          workflowUserAutomationThreads.workflowId,
+        ],
+        set: {
+          chatThreadId: sql`coalesce(${workflowUserAutomationThreads.chatThreadId}, ${sql.param(values.id, workflowUserAutomationThreads.chatThreadId)})`,
+          updatedAt: args.currentTime,
+        },
+      })
+      .returning({
+        chatThreadId: workflowUserAutomationThreads.chatThreadId,
+      }),
+  );
+  const threadWrites = workflowThreadCreationCtes(db, values);
+  const automation = db.$with("inserted_event_automation").as(
+    db
+      .insert(workflowAutomations)
+      .values({
+        ...eventAutomationRowValues({
+          automationId: args.automationId,
+          orgId: args.input.orgId,
+          workflowId: args.workflowId,
+          ownerUserId: args.input.member.userId,
+          eventType: args.input.eventType,
+          eventConfig: args.input.eventConfig,
+          eventConnectorId,
+          enabled: args.input.enabled,
+          autonomyBudget: args.input.autonomyBudget,
+          currentTime: args.currentTime,
+        }),
+        workflowId: sql`(SELECT ${sql.param(args.workflowId, workflowAutomations.workflowId)}::uuid
+          FROM accepted_binding
+          CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion)`,
+      })
+      .returning({
+        ...observedAutomationColumns(),
+        chatThreadId: sql`(SELECT chat_thread_id FROM accepted_binding)`
+          .mapWith(workflowUserAutomationThreads.chatThreadId)
+          .as("bound_chat_thread_id"),
+      }),
+  );
+  const [row] = await db
+    .with(binding, ...threadWrites, automation)
+    .select()
+    .from(automation);
+  return row;
+}
+
 // Return the committed receipt before propagating cancellation: watch owners
 // must observe that receipt to finish their existing compensation handoff.
 const insertEventAutomation$ = command(
@@ -1524,110 +1492,72 @@ const insertEventAutomation$ = command(
     args: InsertEventAutomationArgs & {
       readonly expectedEventConnectorId?: string;
     },
-  ): Promise<CreatedEventAutomation | null> => {
+  ): Promise<InsertEventAutomationResult> => {
     const db = set(writeDb$);
-    const owner = eventAutomationThreadOwner(args);
+    const owner = {
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+      workflowId: args.workflowId,
+      workflowTitle: args.workflowTitle,
+      currentTime: args.currentTime,
+    };
     const connectorSlug = workflowAutomationAccountConnectorSlug(
       args.input.eventType,
     );
-    const inserted = await settle(
+    const inserted = await settle<InsertEventAutomationResult>(
       (async () => {
-        let eventConnectorId: string | null = null;
-        if (connectorSlug !== null) {
-          eventConnectorId = await set(
-            readWorkflowAutomationConnectorAccount$,
-            { ...owner, connectorSlug },
-          );
-        }
+        const eventConnectorId =
+          connectorSlug === null
+            ? null
+            : await set(readWorkflowAutomationConnectorAccount$, {
+                ...owner,
+                connectorSlug,
+              });
         if (
           args.expectedEventConnectorId !== undefined &&
           eventConnectorId !== args.expectedEventConnectorId
         ) {
-          return null;
+          return {
+            kind: "account-changed",
+            currentConnectorId: eventConnectorId,
+          };
         }
-        if (
-          args.input.eventType === "google-forms-response-submitted" &&
-          eventConnectorId !== args.input.eventConfig.connectorId
-        ) {
-          throw new GoogleFormsAccountSelectionChangedError();
-        }
-        let warning: GoogleCalendarWatchActionRequiredReason | undefined;
-        if (
+        const warning =
           supportedGoogleCalendarEventType(args.input.eventType) &&
           eventConnectorId !== null
-        ) {
-          const calendarId = parseGoogleCalendarEventConfig(
-            args.input.eventType,
-            args.input.eventConfig,
-          ).calendarId;
-          const [state] = await db
-            .select({
-              reason: googleCalendarWatchStates.actionRequiredReason,
-              startedAt: googleCalendarWatchStates.actionRequiredAt,
-            })
-            .from(googleCalendarWatchStates)
-            .where(
-              eventAutomationCalendarWarningWhere(
-                owner,
-                eventConnectorId,
-                calendarId,
-              ),
-            )
-            .limit(1);
-          warning = googleCalendarWarningFromState(state);
-        }
-        const values = preparedWorkflowThreadValues(
+            ? await set(
+                loadGoogleCalendarAutomationWarning$,
+                {
+                  orgId: owner.orgId,
+                  ownerUserId: owner.userId,
+                  eventConnectorId,
+                },
+                parseGoogleCalendarEventConfig(
+                  args.input.eventType,
+                  args.input.eventConfig,
+                ).calendarId,
+              )
+            : undefined;
+        const row = await insertEventAutomationRowWithThread(
+          db,
+          args,
           owner,
-          args.threadPreparation,
-          randomUUID(),
+          eventConnectorId,
         );
-        const binding = db.$with("accepted_binding").as(
-          db
-            .insert(workflowUserAutomationThreads)
-            .values(eventAutomationThreadBinding(owner, values, args))
-            .onConflictDoUpdate(eventAutomationBindingConflict(values, args))
-            .returning({
-              chatThreadId: workflowUserAutomationThreads.chatThreadId,
-            }),
-        );
-        const thread = db
-          .$with("inserted_thread", {
-            id: chatThreads.id,
-          })
-          .as(workflowThreadInsertFromBindingSql(values, values.id));
-        const event = chatThreadEventInsertPlan(
-          workflowThreadCreatedEventValues(owner, values),
-          {
-            gate: sql`EXISTS (SELECT 1 FROM inserted_thread)`,
-          },
-        );
-        const reserved = db
-          .$with("reserved", {
-            lastSeqId: chatThreadEventSequences.lastSeqId,
-          })
-          .as(event.reservation);
-        const createdEvent = db
-          .$with("inserted_thread_event", { id: chatThreadEvents.id })
-          .as(event.insertion);
-        const automation = db.$with("inserted_event_automation").as(
-          db
-            .insert(workflowAutomations)
-            .values({
-              ...preparedEventAutomationValues(args, eventConnectorId),
-              workflowId: sql`(SELECT ${sql.param(args.workflowId, workflowAutomations.workflowId)}::uuid
-                FROM accepted_binding
-                CROSS JOIN (SELECT count(*) FROM inserted_thread_event) AS event_completion)`,
-            })
-            .returning(eventAutomationReturning()),
-        );
-        const [row] = await db
-          .with(binding, thread, reserved, createdEvent, automation)
-          .select()
-          .from(automation);
         if (!row || !row.chatThreadId) {
           throw new Error("Failed to create workflow automation");
         }
-        return createdEventAutomationReceipt(row, row.chatThreadId, warning);
+        const summary = eventRowToSummary(row, row.chatThreadId);
+        if (!summary) {
+          throw new Error("Unsupported created workflow automation event");
+        }
+        return {
+          kind: "ok",
+          summary:
+            isCalendarSummary(summary) && warning !== undefined
+              ? { ...summary, warning }
+              : summary,
+        };
       })(),
     );
     if (inserted.ok) {
@@ -1638,10 +1568,7 @@ const insertEventAutomation$ = command(
     if (!isAutomationEventConnectorMissing(inserted.error)) {
       throw inserted.error;
     }
-    if (args.input.eventType === "google-forms-response-submitted") {
-      throw new GoogleFormsAccountSelectionChangedError();
-    }
-    return null;
+    return { kind: "account-changed", currentConnectorId: null };
   },
 );
 
@@ -1686,16 +1613,40 @@ interface WebhookAutomationCreateArgs {
   readonly currentTime: Date;
 }
 
+interface WebhookEntitlementOutcome {
+  readonly eligible: boolean;
+  readonly missingEntitlement: boolean;
+  readonly invalidRestriction: boolean;
+}
+
+function checkWebhookEntitlementOutcome(
+  orgId: string,
+  outcome: WebhookEntitlementOutcome | undefined,
+  missingMessage: string,
+): boolean {
+  if (!outcome) {
+    throw new Error(missingMessage);
+  }
+  // These invariant outcomes gate every mutation in the statement.
+  if (outcome.missingEntitlement) {
+    throw new Error(`Missing org plan entitlement for ${orgId}`);
+  }
+  if (outcome.invalidRestriction) {
+    throw new Error(
+      `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
+    );
+  }
+  return outcome.eligible;
+}
+
 function webhookCreationAccessFailure(
   args: WebhookAutomationCreateArgs,
   workflow: WorkflowRow | undefined,
 ): AutomationActionFailure | null {
-  if (!workflow) {
-    return { kind: "not-found" };
-  }
   const visible =
-    workflow.ownerUserId === args.input.member.userId ||
-    workflow.visibility === "public";
+    workflow !== undefined &&
+    (workflow.ownerUserId === args.input.member.userId ||
+      workflow.visibility === "public");
   if (!visible) {
     return { kind: "not-found" };
   }
@@ -1706,98 +1657,6 @@ function webhookCreationAccessFailure(
     };
   }
   return null;
-}
-
-function automationThreadInsertPlan(args: {
-  readonly input: {
-    readonly orgId: string;
-    readonly member: Pick<WorkflowMember, "userId">;
-  };
-  readonly threadPreparation: WorkflowThreadPreparation;
-  readonly currentTime: Date;
-}) {
-  const pin = args.threadPreparation.initialModel;
-  return prepareChatThreadInsert({
-    orgId: args.input.orgId,
-    userId: args.input.member.userId,
-    title: args.threadPreparation.title,
-    hidden: args.threadPreparation.hidden,
-    modelSettings: args.threadPreparation.modelSettings,
-    selectedModel: pin.selectedModel,
-    codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
-    lastMessageAt: args.currentTime,
-    createdAt: args.currentTime,
-    updatedAt: args.currentTime,
-  });
-}
-
-function webhookAutomationValues(args: WebhookAutomationCreateArgs) {
-  return {
-    id: args.automationId,
-    orgId: args.input.orgId,
-    workflowId: args.workflowId,
-    ownerUserId: args.input.member.userId,
-    kind: "event" as const,
-    eventType: args.input.eventType,
-    eventConfig: args.input.eventConfig ?? defaultWebhookReceivedEventConfig(),
-    scheduleType: null,
-    cronExpression: null,
-    intervalSeconds: null,
-    atTime: null,
-    timezone: "UTC",
-    enabled: args.input.enabled,
-    nextRunAt: null,
-    ...(args.input.autonomyBudget === undefined
-      ? {}
-      : { autonomyBudget: args.input.autonomyBudget }),
-    createdAt: args.currentTime,
-    updatedAt: args.currentTime,
-  };
-}
-
-function webhookThreadOwner(args: WebhookAutomationCreateArgs) {
-  return {
-    orgId: args.input.orgId,
-    userId: args.input.member.userId,
-    workflowId: args.workflowId,
-  };
-}
-
-function createdWebhookAutomationResult(
-  row: AutomationRow,
-  chatThreadId: string,
-  webhook: typeof workflowWebhookAutomations.$inferSelect | undefined,
-  credentials: Awaited<ReturnType<typeof prepareWebhookCredentials>>,
-): AutomationResult {
-  if (!webhook) {
-    throw new Error(`Workflow webhook automation config missing: ${row.id}`);
-  }
-  return {
-    kind: "ok",
-    summary: {
-      ...rowSummaryBase(row, chatThreadId),
-      kind: "event",
-      eventType: "webhook-received",
-      eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
-      schedule: null,
-      scheduleSummary: null,
-      ...workflowWebhookSummaryFields(webhook, {
-        webhookToken: credentials.token,
-        webhookSecret: credentials.secret,
-      }),
-    },
-  };
-}
-
-function webhookCreationAccessCondition(
-  args: WebhookAutomationCreateArgs,
-  workflow: ReturnType<typeof webhookCreationAdmissionPlan>["workflow"],
-) {
-  const owned = eq(workflow.ownerUserId, args.input.member.userId);
-  return and(
-    isNull(workflow.officialDefinitionName),
-    or(owned, eq(workflow.visibility, "public")),
-  );
 }
 
 /** Retain the original entitlement -> Workflow protection order. */
@@ -1824,7 +1683,9 @@ function webhookCreationAdmissionPlan(args: WebhookAutomationCreateArgs) {
 function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
   const values = preparedWorkflowThreadValues(
     {
-      ...webhookThreadOwner(args),
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+      workflowId: args.workflowId,
       workflowTitle: args.threadPreparation.title,
       currentTime: args.currentTime,
     },
@@ -1833,7 +1694,18 @@ function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
   );
   const thread = {
     ...values,
-    selectedModel: automationThreadInsertPlan(args).values.selectedModel,
+    selectedModel: prepareChatThreadInsert({
+      orgId: values.orgId,
+      userId: values.userId,
+      title: values.title,
+      hidden: values.hidden,
+      modelSettings: args.threadPreparation.modelSettings,
+      selectedModel: values.selectedModel,
+      codexServiceTier: values.codexServiceTier,
+      lastMessageAt: values.lastMessageAt,
+      createdAt: values.createdAt,
+      updatedAt: values.updatedAt,
+    }).values.selectedModel,
   };
   // The prepared preferences are ordinary inputs. Validate before any write.
   createdChatThreadFromRow(thread);
@@ -1867,32 +1739,32 @@ function webhookBindingSource(
         .as("updated_at"),
     })
     .from(source)
-    .where(webhookCreationAccessCondition(args, source));
-}
-
-function webhookBindingConflict(
-  args: WebhookAutomationCreateArgs,
-  threadId: string,
-) {
-  const binding = workflowUserAutomationThreads;
-  return {
-    target: [binding.orgId, binding.userId, binding.workflowId],
-    set: {
-      chatThreadId: sql`coalesce(${binding.chatThreadId}, ${sql.param(threadId, binding.chatThreadId)})`,
-      updatedAt: sql`CASE WHEN ${isNull(binding.chatThreadId)}
-        THEN ${sql.param(args.currentTime, binding.updatedAt)} ELSE ${binding.updatedAt} END`,
-    },
-  };
+    .where(
+      and(
+        isNull(source.officialDefinitionName),
+        or(
+          eq(source.ownerUserId, args.input.member.userId),
+          eq(source.visibility, "public"),
+        ),
+      ),
+    );
 }
 
 /** INSERT SELECT with omitted schema defaults is not supported by the builder. */
 function webhookAutomationPublicationSql(args: WebhookAutomationCreateArgs) {
-  const original = webhookAutomationValues(args);
-  const values = {
-    ...original,
-    id: args.automationId ?? randomUUID(),
-    eventConfig: webhookReceivedEventConfigSchema.parse(original.eventConfig),
-  };
+  const values = eventAutomationRowValues({
+    automationId: args.automationId ?? randomUUID(),
+    orgId: args.input.orgId,
+    workflowId: args.workflowId,
+    ownerUserId: args.input.member.userId,
+    eventType: args.input.eventType,
+    eventConfig: webhookReceivedEventConfigSchema.parse(
+      args.input.eventConfig ?? defaultWebhookReceivedEventConfig(),
+    ),
+    enabled: args.input.enabled,
+    autonomyBudget: args.input.autonomyBudget,
+    currentTime: args.currentTime,
+  });
   const columns = getTableColumns(workflowAutomations);
   const entries = (Object.keys(values) as (keyof typeof values)[]).map(
     (key) => {
@@ -1918,68 +1790,30 @@ function webhookAutomationPublicationSql(args: WebhookAutomationCreateArgs) {
       ${workflowAutomations}.xmin::text AS observed_xmin`;
 }
 
-function webhookPublicationColumns() {
-  const columns = workflowAutomationColumns();
-  return {
-    ...columns,
-    observedUpdatedAt: columns.observedUpdatedAt.as("observed_updated_at"),
-    observedXmin: columns.observedXmin.as("observed_xmin"),
-  };
-}
-
-function webhookCreationPublicationResult(
-  args: WebhookAutomationCreateArgs,
+function webhookCreatedSummaryResult(
+  row: AutomationRow,
+  threadId: string,
+  webhook: typeof workflowWebhookAutomations.$inferSelect | null,
   credentials: Awaited<ReturnType<typeof prepareWebhookCredentials>>,
-  result:
-    | {
-        readonly enable_outcome: {
-          readonly eligible: boolean;
-          readonly missingEntitlement: boolean;
-          readonly invalidRestriction: boolean;
-        };
-        readonly webhook_creation_workflow: WorkflowRow | null;
-        readonly accepted_binding: {
-          readonly chatThreadId: string | null;
-        } | null;
-        readonly inserted_webhook_automation: AutomationRow | null;
-        readonly inserted_webhook_config:
-          typeof workflowWebhookAutomations.$inferSelect | null;
-      }
-    | undefined,
 ): AutomationResult {
-  if (!result) {
-    throw new Error("Webhook automation publication returned no result");
+  if (!webhook) {
+    throw new Error(`Workflow webhook automation config missing: ${row.id}`);
   }
-  const outcome = result.enable_outcome;
-  if (outcome.missingEntitlement) {
-    throw new Error(`Missing org plan entitlement for ${args.input.orgId}`);
-  }
-  if (outcome.invalidRestriction) {
-    throw new Error(
-      `Unexpected NULL restricted_built_in_models for org plan entitlement ${args.input.orgId}`,
-    );
-  }
-  if (!outcome.eligible) {
-    return workflowWebhookTeamRequiredResult();
-  }
-  const failure = webhookCreationAccessFailure(
-    args,
-    result.webhook_creation_workflow ?? undefined,
-  );
-  if (failure) {
-    return failure;
-  }
-  const row = result.inserted_webhook_automation;
-  const threadId = result.accepted_binding?.chatThreadId;
-  if (!row || !threadId) {
-    throw new Error("Failed to create workflow automation");
-  }
-  return createdWebhookAutomationResult(
-    row,
-    threadId,
-    result.inserted_webhook_config ?? undefined,
-    credentials,
-  );
+  return {
+    kind: "ok",
+    summary: {
+      ...rowSummaryBase(row, threadId),
+      kind: "event",
+      eventType: "webhook-received",
+      eventConfig: webhookReceivedEventConfigSchema.parse(row.eventConfig),
+      schedule: null,
+      scheduleSummary: null,
+      ...workflowWebhookSummaryFields(webhook, {
+        webhookToken: credentials.token,
+        webhookSecret: credentials.secret,
+      }),
+    },
+  };
 }
 
 /** Publish the binding, optional thread/event, automation and signed configuration together. */
@@ -1993,40 +1827,28 @@ const commitWebhookEventAutomation$ = command(
     const db = set(writeDb$);
     const plan = webhookCreationAdmissionPlan(args);
     const values = webhookThreadPublicationValues(args);
+    const bindingTable = workflowUserAutomationThreads;
     const binding = db.$with("accepted_binding").as(
       db
-        .insert(workflowUserAutomationThreads)
+        .insert(bindingTable)
         .select(webhookBindingSource(args, values.id, plan.workflow))
-        .onConflictDoUpdate(webhookBindingConflict(args, values.id))
-        .returning({
-          chatThreadId: workflowUserAutomationThreads.chatThreadId,
-        }),
+        .onConflictDoUpdate({
+          target: [
+            bindingTable.orgId,
+            bindingTable.userId,
+            bindingTable.workflowId,
+          ],
+          set: {
+            chatThreadId: sql`coalesce(${bindingTable.chatThreadId}, ${sql.param(values.id, bindingTable.chatThreadId)})`,
+            updatedAt: sql`CASE WHEN ${isNull(bindingTable.chatThreadId)}
+              THEN ${sql.param(args.currentTime, bindingTable.updatedAt)} ELSE ${bindingTable.updatedAt} END`,
+          },
+        })
+        .returning({ chatThreadId: bindingTable.chatThreadId }),
     );
-    const thread = db
-      .$with("inserted_thread", {
-        id: chatThreads.id,
-      })
-      .as(workflowThreadInsertFromBindingSql(values, values.id));
-    const event = chatThreadEventInsertPlan(
-      workflowThreadCreatedEventValues(
-        {
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-        },
-        values,
-      ),
-      {
-        gate: sql`EXISTS (SELECT 1 FROM inserted_thread)`,
-      },
-    );
-    const reserved = db
-      .$with("reserved", { lastSeqId: chatThreadEventSequences.lastSeqId })
-      .as(event.reservation);
-    const createdEvent = db
-      .$with("inserted_thread_event", { id: chatThreadEvents.id })
-      .as(event.insertion);
+    const threadWrites = workflowThreadCreationCtes(db, values);
     const automation = db
-      .$with("inserted_webhook_automation", webhookPublicationColumns())
+      .$with("inserted_webhook_automation", observedAutomationColumns())
       .as(webhookAutomationPublicationSql(args));
     const config = workflowWebhookAutomations;
     const signed = db.$with("inserted_webhook_config").as(
@@ -2076,9 +1898,7 @@ const commitWebhookEventAutomation$ = command(
         plan.missingEntitlementOrg,
         plan.workflow,
         binding,
-        thread,
-        reserved,
-        createdEvent,
+        ...threadWrites,
         automation,
         signed,
       )
@@ -2089,13 +1909,42 @@ const commitWebhookEventAutomation$ = command(
       .leftJoin(automation, sql`true`)
       .leftJoin(signed, sql`true`);
     signal.throwIfAborted();
-    return webhookCreationPublicationResult(args, credentials, result);
+    if (
+      !checkWebhookEntitlementOutcome(
+        args.input.orgId,
+        result?.enable_outcome,
+        "Webhook automation publication returned no result",
+      )
+    ) {
+      return workflowWebhookTeamRequiredResult();
+    }
+    const failure = webhookCreationAccessFailure(
+      args,
+      result?.webhook_creation_workflow ?? undefined,
+    );
+    if (failure) {
+      return failure;
+    }
+    const row = result?.inserted_webhook_automation;
+    const threadId = result?.accepted_binding?.chatThreadId;
+    if (!row || !threadId) {
+      throw new Error("Failed to create workflow automation");
+    }
+    return webhookCreatedSummaryResult(
+      row,
+      threadId,
+      result.inserted_webhook_config,
+      credentials,
+    );
   },
 );
-const insertWebhookEventAutomation$ = command(
+const createWebhookEventAutomationForWorkflow$ = command(
   async (
     { set },
-    args: WebhookAutomationCreateArgs,
+    args: {
+      readonly context: CreateEventAutomationWorkflowContext;
+      readonly input: CreateWebhookEventAutomationInput;
+    },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
     const capabilities = await set(
@@ -2112,7 +1961,18 @@ const insertWebhookEventAutomation$ = command(
       { orgId: args.input.orgId, userId: args.input.member.userId },
       signal,
     );
-    return await set(commitWebhookEventAutomation$, args, credentials, signal);
+    return await set(
+      commitWebhookEventAutomation$,
+      {
+        input: args.input,
+        threadPreparation: args.context.threadPreparation,
+        workflowId: args.context.workflowId,
+        automationId: args.context.automationId,
+        currentTime: nowDate(),
+      },
+      credentials,
+      signal,
+    );
   },
 );
 
@@ -2182,203 +2042,436 @@ const prepareGmailEventConfigForPersist$ = command(
     };
   },
 );
-const validateCreatedGmailAutomationAccount$ = command(
+
+type CreatedAutomationWatchPlan =
+  | {
+      readonly kind: "gmail";
+      readonly args: {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly connectorId: string;
+        readonly forceRefresh: boolean;
+      };
+    }
+  | {
+      readonly kind: "google-calendar";
+      readonly args: {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly connectorId: string;
+        readonly calendarId: string;
+        readonly forceRefresh: boolean;
+      };
+    }
+  | {
+      readonly kind: "google-forms";
+      readonly args: {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly connectorId: string;
+        readonly formId: string;
+        readonly seedCursor: string;
+      };
+      readonly skipReconcileOnFailure: boolean;
+    }
+  | {
+      readonly kind: "google-meet";
+      readonly args: {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly connectorId: string;
+      };
+    };
+
+const ensureCreatedAutomationWatch$ = command(
   async (
     { set },
     args: {
-      readonly automationId: string;
-      readonly input: CreateGmailEventAutomationInput;
-      readonly eventConfig: GmailAutomationEventConfig;
-      readonly expectedConnectorId: string;
+      readonly summary: WorkflowAutomationSummary;
+      readonly automation: {
+        readonly orgId: string;
+        readonly ownerUserId: string;
+        readonly eventType: WorkflowAutomationEventType;
+        readonly eventConfig: WorkflowAutomationEventConfig;
+        readonly eventConnectorId: string;
+      };
+      readonly watchPlan: CreatedAutomationWatchPlan;
     },
     signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "ok";
-        readonly connectorId: string;
+  ): Promise<AutomationResult> => {
+    const { watchPlan } = args;
+    const isGoogleMeet = watchPlan.kind === "google-meet";
+    const rollback = async (reconcile: boolean): Promise<void> => {
+      await set(writeDb$)
+        .delete(workflowAutomations)
+        .where(eq(workflowAutomations.id, args.summary.id));
+      if (!reconcile) {
+        return;
       }
-    | {
-        readonly kind: "bad-request";
-        readonly message: string;
+      if (!isGoogleMeet) {
+        signal.throwIfAborted();
       }
-  > => {
-    const db = set(writeDb$);
-    const [persistedAccount] = await db
-      .select({ connectorId: workflowAutomations.eventConnectorId })
-      .from(workflowAutomations)
-      .where(eq(workflowAutomations.id, args.automationId))
-      .limit(1);
-    signal.throwIfAborted();
-    const connectorId = persistedAccount?.connectorId ?? null;
-    if (connectorId === args.expectedConnectorId) {
-      return { kind: "ok", connectorId };
-    }
-    // eslint-disable-next-line api/signal-check-await -- Finish the paired watch cleanup after deleting the local automation.
-    await db
-      .delete(workflowAutomations)
-      .where(eq(workflowAutomations.id, args.automationId));
-    await bestEffort(
-      set(
+      await set(
         reconcileAutomationEventWatches$,
-        {
-          automations: [
-            {
-              orgId: args.input.orgId,
-              ownerUserId: args.input.member.userId,
-              eventType: args.input.eventType,
-              eventConfig: args.eventConfig,
-              eventConnectorId: connectorId,
-            },
-          ],
-        },
-        signal,
-      ),
-      signal,
-    );
-    return connectorId === null
-      ? {
-          kind: "bad-request",
-          message: "Connect Gmail before adding a Gmail event automation",
+        { automations: [args.automation] },
+        isGoogleMeet ? new AbortController().signal : signal,
+      );
+    };
+    const watch: Promise<
+      | { readonly kind: "ok" }
+      | { readonly kind: "superseded"; readonly message: string }
+      | {
+          readonly kind: "bad_request" | "bad-request";
+          readonly message: string;
         }
-      : {
-          kind: "bad-request",
-          message:
-            "Gmail account selection changed; retry adding the automation",
-        };
-  },
-);
-const deleteFailedEventAutomation$ = command(
-  async ({ set }, automationId: string): Promise<void> => {
-    const db = set(writeDb$);
-    await db
-      .delete(workflowAutomations)
-      .where(eq(workflowAutomations.id, automationId));
+    > =
+      watchPlan.kind === "gmail"
+        ? set(ensureGmailWatchForUser$, watchPlan.args, signal)
+        : watchPlan.kind === "google-calendar"
+          ? set(ensureGoogleCalendarWatchForUser$, watchPlan.args, signal)
+          : watchPlan.kind === "google-forms"
+            ? set(
+                ensureGoogleFormsWatchForUser$,
+                { ...watchPlan.args, resetAutomationId: args.summary.id },
+                signal,
+              )
+            : set(
+                ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$,
+                watchPlan.args,
+                signal,
+              );
+    // eslint-disable-next-line api/signal-check-await -- Observe provider failure and finish the owned rollback before propagating cancellation.
+    const watchResult = await onRejection(watch, async () => {
+      await rollback(isGoogleMeet);
+    });
+    if (!isGoogleMeet) {
+      signal.throwIfAborted();
+    }
+    if (watchResult.kind === "ok") {
+      signal.throwIfAborted();
+      return { kind: "ok", summary: args.summary };
+    }
+    if (watchResult.kind === "superseded") {
+      return { kind: "conflict", message: watchResult.message };
+    }
+    const skipReconcile =
+      watchPlan.kind === "google-forms" && watchPlan.skipReconcileOnFailure;
+    await rollback(!skipReconcile);
+    signal.throwIfAborted();
+    return { kind: "bad-request", message: watchResult.message };
   },
 );
 
-const createGmailEventAutomationForWorkflow$ = command(
+type CreateConnectorEventAutomationInput =
+  | CreateGmailEventAutomationInput
+  | CreateGoogleCalendarEventAutomationInput
+  | CreateGoogleFormsEventAutomationInput
+  | CreateGoogleMeetEventAutomationInput
+  | CreateNotionEventAutomationInput;
+
+const CREATE_UNAVAILABLE_MESSAGES: Readonly<
+  Record<WorkflowAutomationAccountConnectorSlug, string>
+> = {
+  gmail: "Connect Gmail before adding a Gmail event automation",
+  "google-calendar":
+    "Connect Google Calendar before adding a Google Calendar event automation",
+  "google-forms":
+    "Connect Google Forms before adding a Google Forms response automation",
+  "google-meet":
+    "Connect Google Meet before adding a Google Meet event automation",
+  notion: "Connect Notion before adding a Notion event automation",
+};
+
+const CREATE_ACCOUNT_CHANGED_MESSAGES: Readonly<
+  Record<WorkflowAutomationAccountConnectorSlug, string>
+> = {
+  gmail: "Gmail account selection changed; retry adding the automation",
+  "google-calendar":
+    "Google Calendar account selection changed; retry adding the automation",
+  "google-forms": "Google Forms account selection changed; retry the request",
+  "google-meet": "Google Meet account selection changed; retry the request",
+  notion: "Notion account selection changed; retry adding the automation",
+};
+
+interface PreparedConnectorEventCreation {
+  readonly kind: "ok";
+  readonly insertInput: InsertEventAutomationArgs["input"];
+  readonly expectedEventConnectorId?: string;
+  readonly warning?: string;
+  readonly watch?: CreatedAutomationWatchPlan;
+}
+
+const prepareGoogleConnectorEventCreation$ = command(
+  async (
+    { set },
+    args: {
+      readonly input: Exclude<
+        CreateConnectorEventAutomationInput,
+        | { readonly eventType: "google-meet-transcript-generated" }
+        | {
+            readonly eventType:
+              | "notion-child-page-created"
+              | "notion-database-item-created"
+              | "notion-page-content-updated";
+          }
+      >;
+      readonly owner: { readonly orgId: string; readonly userId: string };
+      readonly connectorId: string;
+    },
+    signal: AbortSignal,
+  ): Promise<PreparedConnectorEventCreation | AutomationActionFailure> => {
+    const { input, owner, connectorId } = args;
+    if (
+      input.eventType === "gmail-new-message" ||
+      input.eventType === "gmail-label-applied"
+    ) {
+      const prepared = await set(
+        prepareGmailEventConfigForPersist$,
+        {
+          ...owner,
+          connectorId,
+          eventType: input.eventType,
+          eventConfig: input.eventConfig,
+        },
+        signal,
+      );
+      if (prepared.kind !== "ok") {
+        return prepared;
+      }
+      const hadConsumer = input.enabled
+        ? await set(hasEnabledGmailConsumer$, { ...owner, connectorId }, signal)
+        : false;
+      return {
+        kind: "ok",
+        insertInput: { ...input, eventConfig: prepared.eventConfig },
+        expectedEventConnectorId: connectorId,
+        watch: {
+          kind: "gmail",
+          args: { ...owner, connectorId, forceRefresh: !hadConsumer },
+        },
+      };
+    }
+    if (input.eventType === "google-forms-response-submitted") {
+      const prepared = await set(
+        prepareGoogleFormsResponseEventConfigForPersist$,
+        { ...owner, connectorId, eventConfig: input.eventConfig },
+        signal,
+      );
+      if (prepared.kind !== "ok") {
+        return prepared;
+      }
+      const watchTarget = {
+        ...owner,
+        connectorId: prepared.eventConfig.connectorId,
+        formId: prepared.eventConfig.form.id,
+      };
+      const hadConsumer = input.enabled
+        ? await set(hasEnabledGoogleFormsConsumer$, watchTarget, signal)
+        : false;
+      return {
+        kind: "ok",
+        insertInput: { ...input, eventConfig: prepared.eventConfig },
+        expectedEventConnectorId: prepared.eventConfig.connectorId,
+        warning: prepared.warning,
+        watch: {
+          kind: "google-forms",
+          args: { ...watchTarget, seedCursor: prepared.seedCursor },
+          skipReconcileOnFailure: hadConsumer,
+        },
+      };
+    }
+    const parsed = parseGoogleCalendarEventConfig(
+      input.eventType,
+      input.eventConfig,
+    );
+    const calendarId = await set(
+      normalizeGoogleCalendarIdForConnector$,
+      { ...owner, connectorId, calendarId: parsed.calendarId },
+      signal,
+    );
+    signal.throwIfAborted();
+    const hadConsumer = input.enabled
+      ? await set(
+          hasEnabledGoogleCalendarConsumer$,
+          { ...owner, connectorId, calendarId },
+          signal,
+        )
+      : false;
+    return {
+      kind: "ok",
+      insertInput: { ...input, eventConfig: { ...parsed, calendarId } },
+      expectedEventConnectorId: connectorId,
+      watch: {
+        kind: "google-calendar",
+        args: { ...owner, connectorId, calendarId, forceRefresh: !hadConsumer },
+      },
+    };
+  },
+);
+
+const prepareConnectorEventCreation$ = command(
+  async (
+    { set },
+    args: {
+      readonly input: CreateConnectorEventAutomationInput;
+      readonly owner: { readonly orgId: string; readonly userId: string };
+      readonly connectorId: string | null;
+    },
+    signal: AbortSignal,
+  ): Promise<PreparedConnectorEventCreation | AutomationActionFailure> => {
+    const { input, owner, connectorId } = args;
+    if (input.eventType === "google-meet-transcript-generated") {
+      const eventConfig = googleMeetTranscriptGeneratedEventConfigSchema.parse(
+        input.eventConfig,
+      );
+      return {
+        kind: "ok",
+        insertInput: { ...input, eventConfig },
+        ...(input.enabled && connectorId !== null
+          ? { expectedEventConnectorId: connectorId }
+          : {}),
+        ...(connectorId === null
+          ? {}
+          : {
+              watch: {
+                kind: "google-meet",
+                args: { ...owner, connectorId },
+              },
+            }),
+      };
+    }
+    if (connectorId === null) {
+      throw new Error(
+        `Connector account required for ${input.eventType} automation`,
+      );
+    }
+    if (
+      input.eventType === "notion-child-page-created" ||
+      input.eventType === "notion-database-item-created" ||
+      input.eventType === "notion-page-content-updated"
+    ) {
+      const prepared = await set(
+        prepareNotionEventConfigForPersist$,
+        { ...owner, connectorId, eventConfig: input.eventConfig },
+        signal,
+      );
+      if (prepared.kind !== "ok") {
+        return prepared;
+      }
+      return {
+        kind: "ok",
+        insertInput: { ...input, eventConfig: prepared.eventConfig },
+        expectedEventConnectorId: connectorId,
+      };
+    }
+    return await set(
+      prepareGoogleConnectorEventCreation$,
+      { input, owner, connectorId },
+      signal,
+    );
+  },
+);
+
+const createConnectorEventAutomationForWorkflow$ = command(
   async (
     { set },
     args: {
       readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateGmailEventAutomationInput;
+      readonly input: CreateConnectorEventAutomationInput;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const eventConnectorId = await set(
-      readGmailAutomationConnectorId$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        workflowId: args.context.workflowId,
-      },
+    const connectorSlug = workflowAutomationAccountConnectorSlug(
+      args.input.eventType,
+    );
+    if (connectorSlug === null) {
+      throw new Error(
+        `Missing connector slug for event type ${args.input.eventType}`,
+      );
+    }
+    const owner = {
+      orgId: args.input.orgId,
+      userId: args.input.member.userId,
+    };
+    const connectorId = await set(
+      readWorkflowAutomationConnectorAccount$,
+      { ...owner, workflowId: args.context.workflowId, connectorSlug },
       signal,
     );
     signal.throwIfAborted();
-    if (eventConnectorId === null) {
+    if (
+      connectorId === null &&
+      (connectorSlug !== "google-meet" || args.input.enabled)
+    ) {
       return {
         kind: "bad-request",
-        message: "Connect Gmail before adding a Gmail event automation",
+        message: CREATE_UNAVAILABLE_MESSAGES[connectorSlug],
       };
     }
-    const preparedConfig = await set(
-      prepareGmailEventConfigForPersist$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        connectorId: eventConnectorId,
-        eventType: args.input.eventType,
-        eventConfig: args.input.eventConfig,
-      },
+    const prepared = await set(
+      prepareConnectorEventCreation$,
+      { input: args.input, owner, connectorId },
       signal,
     );
     signal.throwIfAborted();
-    if (preparedConfig.kind !== "ok") {
-      return preparedConfig;
+    if (prepared.kind !== "ok") {
+      return prepared;
     }
-    const hadConsumer = args.input.enabled
-      ? await set(
-          hasEnabledGmailConsumer$,
-          {
-            orgId: args.input.orgId,
-            userId: args.input.member.userId,
-            connectorId: eventConnectorId,
-          },
-          signal,
-        )
-      : false;
     // eslint-disable-next-line api/signal-check-await -- Complete the committed automation handoff and its watch compensation before propagating cancellation.
     const created = await set(insertEventAutomation$, {
-      input: { ...args.input, eventConfig: preparedConfig.eventConfig },
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
+      ...args.context,
+      input: prepared.insertInput,
       currentTime: nowDate(),
+      ...(prepared.expectedEventConnectorId === undefined
+        ? {}
+        : { expectedEventConnectorId: prepared.expectedEventConnectorId }),
     });
-    if (created === null) {
+    if (created.kind !== "ok") {
       return {
         kind: "bad-request",
-        message: "Gmail account selection changed; retry adding the automation",
+        message:
+          connectorSlug === "gmail" && created.currentConnectorId === null
+            ? CREATE_UNAVAILABLE_MESSAGES.gmail
+            : CREATE_ACCOUNT_CHANGED_MESSAGES[connectorSlug],
       };
     }
-    const { summary } = created;
-    const persistedAccount = await set(
-      validateCreatedGmailAutomationAccount$,
-      {
-        automationId: summary.id,
-        input: args.input,
-        eventConfig: preparedConfig.eventConfig,
-        expectedConnectorId: eventConnectorId,
-      },
-      signal,
-    );
-    if (persistedAccount.kind !== "ok") {
-      return persistedAccount;
+    const summary =
+      prepared.warning !== undefined &&
+      created.summary.kind === "event" &&
+      created.summary.eventType === "google-forms-response-submitted"
+        ? { ...created.summary, warning: prepared.warning }
+        : created.summary;
+    const checkAbortBeforeWatch =
+      connectorSlug !== "google-forms" && connectorSlug !== "google-meet";
+    if (!args.input.enabled || !prepared.watch) {
+      if (checkAbortBeforeWatch) {
+        signal.throwIfAborted();
+      }
+      return { kind: "ok", summary };
     }
-    const persistedConnectorId = persistedAccount.connectorId;
-    if (!args.input.enabled) {
+    if (connectorId === null) {
+      throw new Error(
+        `Enabled ${connectorSlug} automation lost account projection`,
+      );
+    }
+    if (checkAbortBeforeWatch) {
       signal.throwIfAborted();
-      return { kind: "ok", summary };
     }
-    signal.throwIfAborted();
-    const watchResult = await onRejection(
-      set(
-        ensureGmailWatchForUser$,
-        {
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          connectorId: persistedConnectorId,
-          forceRefresh: !hadConsumer,
-        },
-        signal,
-      ),
-      async () => {
-        await set(deleteFailedEventAutomation$, summary.id);
-      },
-    );
-    signal.throwIfAborted();
-    if (watchResult.kind === "ok") {
-      return { kind: "ok", summary };
-    }
-    // eslint-disable-next-line api/signal-check-await -- Finish the paired watch cleanup after deleting the local automation.
-    await set(deleteFailedEventAutomation$, summary.id);
-    await set(
-      reconcileAutomationEventWatches$,
+    return await set(
+      ensureCreatedAutomationWatch$,
       {
-        automations: [
-          {
-            orgId: args.input.orgId,
-            ownerUserId: args.input.member.userId,
-            eventType: args.input.eventType,
-            eventConfig: preparedConfig.eventConfig,
-            eventConnectorId: persistedConnectorId,
-          },
-        ],
+        summary,
+        automation: {
+          orgId: owner.orgId,
+          ownerUserId: owner.userId,
+          eventType: prepared.insertInput.eventType,
+          eventConfig: prepared.insertInput.eventConfig,
+          eventConnectorId: prepared.expectedEventConnectorId ?? connectorId,
+        },
+        watchPlan: prepared.watch,
       },
       signal,
     );
-    return { kind: "bad-request", message: watchResult.message };
   },
 );
 
@@ -2397,17 +2490,6 @@ const insertScheduleAutomation$ = command(
     const db = set(writeDb$);
     // The INSERT snapshot also reads an existing destination. No empty thread
     // is materialized; the first run still creates one when absent.
-    const bindingThreadId = db
-      .select({ chatThreadId: workflowUserAutomationThreads.chatThreadId })
-      .from(workflowUserAutomationThreads)
-      .where(
-        workflowUserAutomationThreadOwnerCondition({
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          workflowId: args.workflowId,
-        }),
-      )
-      .limit(1);
     const [row] = await db
       .insert(workflowAutomations)
       .values({
@@ -2430,12 +2512,13 @@ const insertScheduleAutomation$ = command(
         createdAt: args.currentTime,
         updatedAt: args.currentTime,
       })
-      .returning({
-        ...workflowAutomationColumns(),
-        chatThreadId: sql`(${bindingThreadId})`.mapWith(
-          workflowUserAutomationThreads.chatThreadId,
-        ),
-      });
+      .returning(
+        automationWithChatThreadColumns({
+          orgId: args.input.orgId,
+          userId: args.input.member.userId,
+          workflowId: args.workflowId,
+        }),
+      );
     signal.throwIfAborted();
     if (!row) {
       throw new Error("Failed to create workflow automation");
@@ -2450,91 +2533,72 @@ const insertScheduleAutomation$ = command(
   },
 );
 
-const createWebhookEventAutomationForWorkflow$ = command(
+const requireActiveGithubInstallation$ = command(
   async (
-    { set },
+    { get },
     args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateWebhookEventAutomationInput;
+      readonly orgId: string;
+      readonly eventType: GithubAutomationEventType;
     },
     signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const result = await set(
-      insertWebhookEventAutomation$,
-      {
-        input: args.input,
-        threadPreparation: args.context.threadPreparation,
-        workflowId: args.context.workflowId,
-        automationId: args.context.automationId,
-        currentTime: nowDate(),
-      },
-      signal,
-    );
+  ): Promise<AutomationActionFailure | null> => {
+    const [installation] = await get(db$)
+      .select({ id: githubInstallations.id })
+      .from(githubInstallations)
+      .where(
+        and(
+          eq(githubInstallations.orgId, args.orgId),
+          eq(githubInstallations.status, "active"),
+        ),
+      )
+      .limit(1);
     signal.throwIfAborted();
-    return result;
+    if (installation) {
+      return null;
+    }
+    return {
+      kind: "bad-request",
+      message:
+        args.eventType === "github-workflow-run-completed"
+          ? "Install GitHub before creating GitHub workflow run automations"
+          : "Install GitHub before creating GitHub webhook automations",
+    };
   },
 );
 
-function githubInstallationRequiredMessage(
-  eventType: GithubAutomationEventType,
-): string {
-  return eventType === "github-workflow-run-completed"
-    ? "Install GitHub before creating GitHub workflow run automations"
-    : "Install GitHub before creating GitHub webhook automations";
-}
-
 const createGithubWebhookEventAutomationForWorkflow$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly context: CreateEventAutomationWorkflowContext;
       readonly input: CreateGithubEventAutomationInput;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const db = get(db$);
-    const [installation] = await db
-      .select({ id: githubInstallations.id })
-      .from(githubInstallations)
-      .where(
-        and(
-          eq(githubInstallations.orgId, args.input.orgId),
-          eq(githubInstallations.status, "active"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return {
-        kind: "bad-request",
-        message: githubInstallationRequiredMessage(args.input.eventType),
-      };
+    const missing = await set(
+      requireActiveGithubInstallation$,
+      { orgId: args.input.orgId, eventType: args.input.eventType },
+      signal,
+    );
+    if (missing) {
+      return missing;
     }
     // The create contract has already validated the config for this event type.
     const created = await set(insertEventAutomation$, {
+      ...args.context,
       input: args.input,
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
       currentTime: nowDate(),
     });
     signal.throwIfAborted();
-    const { summary } = requireCreatedEventAutomation(created);
-    return { kind: "ok", summary };
+    return { kind: "ok", summary: requireCreatedEventAutomation(created) };
   },
 );
+
 function parseGoogleCalendarEventConfig(
   eventType: GoogleCalendarAutomationEventType,
   eventConfig: unknown,
 ): GoogleCalendarAutomationEventConfig {
-  if (eventType === "google-calendar-event-created") {
-    return googleCalendarEventCreatedEventConfigSchema.parse(eventConfig);
-  }
-  if (eventType === "google-calendar-event-updated") {
-    return googleCalendarEventUpdatedEventConfigSchema.parse(eventConfig);
-  }
-  return googleCalendarEventCancelledEventConfigSchema.parse(eventConfig);
+  return GOOGLE_CALENDAR_EVENT_CONFIG_SCHEMAS[eventType].parse(eventConfig);
 }
 
 function safeParseGoogleCalendarEventConfig(
@@ -2542,533 +2606,36 @@ function safeParseGoogleCalendarEventConfig(
   eventConfig: unknown,
 ): GoogleCalendarAutomationEventConfig | null {
   const result =
-    eventType === "google-calendar-event-created"
-      ? googleCalendarEventCreatedEventConfigSchema.safeParse(eventConfig)
-      : eventType === "google-calendar-event-updated"
-        ? googleCalendarEventUpdatedEventConfigSchema.safeParse(eventConfig)
-        : googleCalendarEventCancelledEventConfigSchema.safeParse(eventConfig);
+    GOOGLE_CALENDAR_EVENT_CONFIG_SCHEMAS[eventType].safeParse(eventConfig);
   return result.success ? result.data : null;
 }
-const createGoogleCalendarEventAutomationForWorkflow$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateGoogleCalendarEventAutomationInput;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const eventConnectorId = await set(
-      readGoogleCalendarAutomationConnectorId$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        workflowId: args.context.workflowId,
-      },
-    );
-    signal.throwIfAborted();
-    if (eventConnectorId === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Connect Google Calendar before adding a Google Calendar event automation",
-      };
-    }
-    const parsedConfig = parseGoogleCalendarEventConfig(
-      args.input.eventType,
-      args.input.eventConfig,
-    );
-    const calendarId = await set(
-      normalizeGoogleCalendarIdForConnector$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        connectorId: eventConnectorId,
-        calendarId: parsedConfig.calendarId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const preparedConfig = { ...parsedConfig, calendarId };
-    const hadConsumer = args.input.enabled
-      ? await set(
-          hasEnabledGoogleCalendarConsumer$,
-          {
-            orgId: args.input.orgId,
-            userId: args.input.member.userId,
-            connectorId: eventConnectorId,
-            calendarId: preparedConfig.calendarId,
-          },
-          signal,
-        )
-      : false;
-    // eslint-disable-next-line api/signal-check-await -- Complete the committed automation handoff and its watch compensation before propagating cancellation.
-    const created = await set(insertEventAutomation$, {
-      input: { ...args.input, eventConfig: preparedConfig },
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
-      currentTime: nowDate(),
-      expectedEventConnectorId: eventConnectorId,
-    });
-    const summary = created?.summary ?? null;
-    if (summary === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Google Calendar account selection changed; retry adding the automation",
-      };
-    }
-    if (!args.input.enabled) {
-      signal.throwIfAborted();
-      return { kind: "ok", summary };
-    }
-    signal.throwIfAborted();
-    const watchResult = await onRejection(
-      set(
-        ensureGoogleCalendarWatchForUser$,
-        {
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          connectorId: eventConnectorId,
-          calendarId: preparedConfig.calendarId,
-          forceRefresh: !hadConsumer,
-        },
-        signal,
-      ),
-      async () => {
-        await set(deleteFailedEventAutomation$, summary.id);
-      },
-    );
-    signal.throwIfAborted();
-    if (watchResult.kind !== "ok") {
-      // eslint-disable-next-line api/signal-check-await -- Finish the paired watch cleanup after deleting the local automation.
-      await set(deleteFailedEventAutomation$, summary.id);
-      await set(
-        reconcileAutomationEventWatches$,
-        {
-          automations: [
-            {
-              orgId: args.input.orgId,
-              ownerUserId: args.input.member.userId,
-              eventType: args.input.eventType,
-              eventConfig: preparedConfig,
-              eventConnectorId,
-            },
-          ],
-        },
-        signal,
-      );
-      return { kind: "bad-request", message: watchResult.message };
-    }
-    return { kind: "ok", summary };
-  },
-);
 
-function googleFormsSummaryWithWarning(
-  summary: WorkflowAutomationSummary,
-  warning: string | undefined,
-): WorkflowAutomationSummary {
-  if (
-    summary.kind !== "event" ||
-    summary.eventType !== "google-forms-response-submitted"
-  ) {
-    throw new Error("Expected Google Forms workflow automation summary");
-  }
-  return warning === undefined ? summary : { ...summary, warning };
-}
-const deleteUnpublishedGoogleFormsAutomation$ = command(
-  async ({ set }, args: { readonly automationId: string }): Promise<void> => {
-    const db = set(writeDb$);
-    await db
-      .delete(workflowAutomations)
-      .where(eq(workflowAutomations.id, args.automationId));
-  },
-);
-const cleanFailedGoogleFormsAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly automationId: string;
-      readonly hadConsumer: boolean;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly eventConfig: GoogleFormsResponseSubmittedEventConfig;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(deleteUnpublishedGoogleFormsAutomation$, args);
-    signal.throwIfAborted();
-    if (!args.hadConsumer) {
-      await set(
-        reconcileAutomationEventWatches$,
-        {
-          automations: [
-            {
-              orgId: args.orgId,
-              ownerUserId: args.userId,
-              eventType: "google-forms-response-submitted",
-              eventConfig: args.eventConfig,
-              eventConnectorId: args.eventConfig.connectorId,
-            },
-          ],
-        },
-        signal,
-      );
-    }
-  },
-);
-const createGoogleFormsEventAutomationForWorkflow$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateGoogleFormsEventAutomationInput;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const { input, context } = args;
-    const owner = { orgId: input.orgId, userId: input.member.userId };
-    const connectorId = await set(
-      readGoogleFormsActivationAccount$,
-      {
-        ...owner,
-        workflowId: context.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (connectorId === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Connect Google Forms before adding a Google Forms response automation",
-      };
-    }
-    const prepared = await set(
-      prepareGoogleFormsResponseEventConfigForPersist$,
-      {
-        ...owner,
-        connectorId,
-        eventConfig: input.eventConfig,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (prepared.kind !== "ok") {
-      return prepared;
-    }
-    const watch = {
-      ...owner,
-      connectorId: prepared.eventConfig.connectorId,
-      formId: prepared.eventConfig.form.id,
-    };
-    const hadConsumer = input.enabled
-      ? await set(hasEnabledGoogleFormsConsumer$, watch, signal)
-      : false;
-    const inserted = await settle(
-      set(insertEventAutomation$, {
-        ...context,
-        input: { ...input, eventConfig: prepared.eventConfig },
-        currentTime: nowDate(),
-      }),
-      signal,
-    );
-    if (!inserted.ok) {
-      if (inserted.error instanceof GoogleFormsAccountSelectionChangedError) {
-        return {
-          kind: "bad-request",
-          message: "Google Forms account selection changed; retry the request",
-        };
-      }
-      throw inserted.error;
-    }
-    const { summary } = requireCreatedEventAutomation(inserted.value);
-    const resultSummary = googleFormsSummaryWithWarning(
-      summary,
-      prepared.warning,
-    );
-    if (!input.enabled) {
-      return { kind: "ok", summary: resultSummary };
-    }
-    const watchResult = await onRejection(
-      set(
-        ensureGoogleFormsWatchForUser$,
-        {
-          ...watch,
-          resetAutomationId: summary.id,
-          seedCursor: prepared.seedCursor,
-        },
-        signal,
-      ),
-      async () => {
-        await set(deleteUnpublishedGoogleFormsAutomation$, {
-          automationId: summary.id,
-        });
-      },
-    );
-    signal.throwIfAborted();
-    if (watchResult.kind === "ok") {
-      return { kind: "ok", summary: resultSummary };
-    }
-    if (watchResult.kind === "superseded") {
-      return { kind: "conflict", message: watchResult.message };
-    }
-    await set(
-      cleanFailedGoogleFormsAutomation$,
-      {
-        automationId: summary.id,
-        hadConsumer,
-        ...owner,
-        eventConfig: prepared.eventConfig,
-      },
-      signal,
-    );
-    return { kind: "bad-request", message: watchResult.message };
-  },
-);
-const createGoogleMeetEventAutomationForWorkflow$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateGoogleMeetEventAutomationInput;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const preparedConfig = googleMeetTranscriptGeneratedEventConfigSchema.parse(
-      args.input.eventConfig,
-    );
-    const connectorId = await set(
-      readEventAutomationConnectorId$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        workflowId: args.context.workflowId,
-        connectorSlug: "google-meet",
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (args.input.enabled && connectorId === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Connect Google Meet before adding a Google Meet event automation",
-      };
-    }
-    // eslint-disable-next-line api/signal-check-await -- Complete the committed automation handoff and its watch compensation before propagating cancellation.
-    const created = await set(insertEventAutomation$, {
-      input: { ...args.input, eventConfig: preparedConfig },
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
-      currentTime: nowDate(),
-      ...(args.input.enabled && connectorId !== null
-        ? { expectedEventConnectorId: connectorId }
-        : {}),
-    });
-    const summary = created?.summary ?? null;
-    if (summary === null) {
-      return {
-        kind: "bad-request",
-        message: "Google Meet account selection changed; retry the request",
-      };
-    }
-    if (!args.input.enabled) {
-      return { kind: "ok", summary };
-    }
-    if (connectorId === null) {
-      throw new Error("Enabled Google Meet automation lost account projection");
-    }
-    const rollback = async (): Promise<void> => {
-      const cleanupSignal = new AbortController().signal;
-      await set(deleteFailedEventAutomation$, summary.id);
-      await set(
-        reconcileAutomationEventWatches$,
-        {
-          automations: [
-            {
-              orgId: args.input.orgId,
-              ownerUserId: args.input.member.userId,
-              eventType: args.input.eventType,
-              eventConfig: preparedConfig,
-              eventConnectorId: connectorId,
-            },
-          ],
-        },
-        cleanupSignal,
-      );
-    };
-    // eslint-disable-next-line api/signal-check-await -- Observe provider failure and finish the owned rollback before propagating cancellation.
-    const subscriptionResult = await onRejection(
-      set(
-        ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$,
-        {
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          connectorId,
-        },
-        signal,
-      ),
-      rollback,
-    );
-    if (subscriptionResult.kind !== "ok") {
-      await rollback();
-      signal.throwIfAborted();
-      return { kind: "bad-request", message: subscriptionResult.message };
-    }
-    signal.throwIfAborted();
-    return { kind: "ok", summary };
-  },
-);
-const createNotionEventAutomationForWorkflow$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateNotionEventAutomationInput;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const account = await set(
-      resolveNotionAutomationAccountForCreation$,
-      {
-        orgId: args.input.orgId,
-        userId: args.input.member.userId,
-        workflowId: args.context.workflowId,
-      },
-      signal,
-    );
-    if (account.kind !== "ok") {
-      return account;
-    }
-    const eventConnectorId = account.connectorId;
-    const owner = {
-      orgId: args.input.orgId,
-      userId: args.input.member.userId,
-      connectorId: eventConnectorId,
-    };
-    const { eventConfig } = args.input;
-    const preparedConfig =
-      eventConfig.event === "child_page_created"
-        ? await set(
-            prepareNotionChildPageEventConfigForPersist$,
-            { ...owner, eventConfig },
-            signal,
-          )
-        : eventConfig.event === "database_item_created"
-          ? await set(
-              prepareNotionDatabaseItemEventConfigForPersist$,
-              { ...owner, eventConfig },
-              signal,
-            )
-          : await set(
-              prepareNotionPageContentUpdatedEventConfigForPersist$,
-              { ...owner, eventConfig },
-              signal,
-            );
-    signal.throwIfAborted();
-    if (preparedConfig.kind !== "ok") {
-      return preparedConfig;
-    }
-
-    return await set(
-      persistCreatedNotionAutomation$,
-      {
-        ...args,
-        eventConfig: preparedConfig.eventConfig,
-        eventConnectorId,
-      },
-      signal,
-    );
-  },
-);
-const resolveNotionAutomationAccountForCreation$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "ok";
-        readonly connectorId: string;
-      }
-    | AutomationActionFailure
-  > => {
-    const connectorId = await set(
-      readEventAutomationConnectorId$,
-      { ...args, connectorSlug: "notion" },
-      signal,
-    );
-    signal.throwIfAborted();
-    return connectorId === null
-      ? {
-          kind: "bad-request",
-          message: "Connect Notion before adding a Notion event automation",
-        }
-      : { kind: "ok", connectorId };
-  },
-);
-
-const persistCreatedNotionAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly context: CreateEventAutomationWorkflowContext;
-      readonly input: CreateNotionEventAutomationInput;
-      readonly eventConfig: NotionAutomationEventConfig;
-      readonly eventConnectorId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const created = await set(insertEventAutomation$, {
-      input: { ...args.input, eventConfig: args.eventConfig },
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
-      currentTime: nowDate(),
-      expectedEventConnectorId: args.eventConnectorId,
-    });
-    signal.throwIfAborted();
-    const summary = created?.summary ?? null;
-    return summary === null
-      ? {
-          kind: "bad-request",
-          message:
-            "Notion account selection changed; retry adding the automation",
-        }
-      : { kind: "ok", summary };
-  },
-);
 const createChatRunFinishedEventAutomationForWorkflow$ = command(
   async (
     { get, set },
     args: {
-      readonly context: {
-        readonly threadPreparation: WorkflowThreadPreparation;
-        readonly workflowId: string;
-        readonly workflowTitle: string;
-        readonly automationId?: string;
-      };
+      readonly context: CreateEventAutomationWorkflowContext;
       readonly input: CreateChatRunFinishedEventAutomationInput;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const db = get(db$);
     // The watched thread must belong to the automation owner: the run's final
     // output is surfaced to the workflow run, so cross-user watching would leak
     // another user's conversation.
-    const [thread] = await db
-      .select({ userId: chatThreads.userId })
+    const [thread] = await get(db$)
+      .select({
+        userId: chatThreads.userId,
+        automationThreadId: workflowUserAutomationThreads.chatThreadId,
+      })
       .from(chatThreads)
+      .leftJoin(
+        workflowUserAutomationThreads,
+        workflowUserAutomationThreadOwnerCondition({
+          orgId: args.input.orgId,
+          userId: args.input.member.userId,
+          workflowId: args.context.workflowId,
+        }),
+      )
       .where(eq(chatThreads.id, args.input.eventConfig.chatThreadId))
       .limit(1);
     signal.throwIfAborted();
@@ -3078,20 +2645,7 @@ const createChatRunFinishedEventAutomationForWorkflow$ = command(
         message: `Chat thread not found: ${args.input.eventConfig.chatThreadId}`,
       };
     }
-    const [binding] = await db
-      .select({ chatThreadId: workflowUserAutomationThreads.chatThreadId })
-      .from(workflowUserAutomationThreads)
-      .where(
-        workflowUserAutomationThreadOwnerCondition({
-          orgId: args.input.orgId,
-          userId: args.input.member.userId,
-          workflowId: args.context.workflowId,
-        }),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    const automationThreadId = binding?.chatThreadId ?? null;
-    if (automationThreadId === args.input.eventConfig.chatThreadId) {
+    if (thread.automationThreadId === args.input.eventConfig.chatThreadId) {
       return {
         kind: "bad-request",
         message:
@@ -3099,16 +2653,12 @@ const createChatRunFinishedEventAutomationForWorkflow$ = command(
       };
     }
     const created = await set(insertEventAutomation$, {
+      ...args.context,
       input: args.input,
-      workflowId: args.context.workflowId,
-      workflowTitle: args.context.workflowTitle,
-      threadPreparation: args.context.threadPreparation,
-      automationId: args.context.automationId,
       currentTime: nowDate(),
     });
     signal.throwIfAborted();
-    const { summary } = requireCreatedEventAutomation(created);
-    return { kind: "ok", summary };
+    return { kind: "ok", summary: requireCreatedEventAutomation(created) };
   },
 );
 
@@ -3138,21 +2688,17 @@ const createByEventType: Readonly<{
     createGithubWebhookEventAutomationForWorkflow$,
   "github-workflow-job-completed":
     createGithubWebhookEventAutomationForWorkflow$,
-  "google-calendar-event-created":
-    createGoogleCalendarEventAutomationForWorkflow$,
-  "google-calendar-event-updated":
-    createGoogleCalendarEventAutomationForWorkflow$,
-  "google-calendar-event-cancelled":
-    createGoogleCalendarEventAutomationForWorkflow$,
-  "google-forms-response-submitted":
-    createGoogleFormsEventAutomationForWorkflow$,
+  "google-calendar-event-created": createConnectorEventAutomationForWorkflow$,
+  "google-calendar-event-updated": createConnectorEventAutomationForWorkflow$,
+  "google-calendar-event-cancelled": createConnectorEventAutomationForWorkflow$,
+  "google-forms-response-submitted": createConnectorEventAutomationForWorkflow$,
   "google-meet-transcript-generated":
-    createGoogleMeetEventAutomationForWorkflow$,
-  "notion-child-page-created": createNotionEventAutomationForWorkflow$,
-  "notion-database-item-created": createNotionEventAutomationForWorkflow$,
-  "notion-page-content-updated": createNotionEventAutomationForWorkflow$,
-  "gmail-new-message": createGmailEventAutomationForWorkflow$,
-  "gmail-label-applied": createGmailEventAutomationForWorkflow$,
+    createConnectorEventAutomationForWorkflow$,
+  "notion-child-page-created": createConnectorEventAutomationForWorkflow$,
+  "notion-database-item-created": createConnectorEventAutomationForWorkflow$,
+  "notion-page-content-updated": createConnectorEventAutomationForWorkflow$,
+  "gmail-new-message": createConnectorEventAutomationForWorkflow$,
+  "gmail-label-applied": createConnectorEventAutomationForWorkflow$,
 };
 
 const createEventAutomationForWorkflow$ = command(
@@ -3162,7 +2708,6 @@ const createEventAutomationForWorkflow$ = command(
       readonly input: EventInputs[T] & { readonly eventType: T };
       readonly workflowId: string;
       readonly workflowTitle: string;
-      readonly automationId?: string;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
@@ -3209,8 +2754,9 @@ export const createWorkflowAutomation$ = command(
         message: OFFICIAL_WORKFLOW_AUTOMATION_READ_ONLY_MESSAGE,
       };
     }
+    let result: AutomationResult;
     if (!automationCreateInputIsSchedule(args)) {
-      const result = await set(
+      result = await set(
         createEventAutomationForWorkflow$,
         {
           input: args,
@@ -3219,47 +2765,43 @@ export const createWorkflowAutomation$ = command(
         },
         signal,
       );
-      signal.throwIfAborted();
-      if (result.kind === "ok") {
-        await publishThreadBoundWorkflowAutomationChanged(
-          result.summary.ownerUserId,
-          result.summary.chatThreadId,
-        );
-        signal.throwIfAborted();
+    } else {
+      const now = nowDate();
+      const scheduleError = validateSchedule(args.schedule, now);
+      if (scheduleError) {
+        return { kind: "bad-request", message: scheduleError };
       }
-      return result;
+      result = {
+        kind: "ok",
+        summary: await set(
+          insertScheduleAutomation$,
+          {
+            input: args,
+            workflowId: workflow.id,
+            columns: scheduleToColumns(args.schedule),
+            nextRunAt: resolveNextRunAt(args.schedule, args.enabled, now),
+            currentTime: now,
+          },
+          signal,
+        ),
+      };
     }
-    const now = nowDate();
-    const scheduleError = validateSchedule(args.schedule, now);
-    if (scheduleError) {
-      return { kind: "bad-request", message: scheduleError };
+    signal.throwIfAborted();
+    if (result.kind === "ok") {
+      await publishThreadBoundWorkflowAutomationChanged(
+        result.summary.ownerUserId,
+        result.summary.chatThreadId,
+      );
+      signal.throwIfAborted();
     }
-    const cols = scheduleToColumns(args.schedule);
-    const nextRunAt = resolveNextRunAt(args.schedule, args.enabled, now);
-    const summary = await set(
-      insertScheduleAutomation$,
-      {
-        input: args,
-        workflowId: workflow.id,
-        columns: cols,
-        nextRunAt,
-        currentTime: now,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
-      summary.ownerUserId,
-      summary.chatThreadId,
-    );
-    signal.throwIfAborted();
-    return { kind: "ok", summary };
+    return result;
   },
 );
 
 interface OwnedAutomation {
   readonly officialDefinitionName: string | null;
   readonly automation: AutomationRow;
+  readonly chatThreadId: string | null;
 }
 
 async function publishThreadBoundWorkflowAutomationChanged(
@@ -3269,7 +2811,10 @@ async function publishThreadBoundWorkflowAutomationChanged(
   if (chatThreadId === null) {
     return;
   }
-  await publishChatThreadAutomationsChangedSafely(userId, chatThreadId);
+  await publishUserSignal(
+    [userId],
+    `chatThreadAutomationsChanged:${chatThreadId}`,
+  );
 }
 
 export const loadOwnedAutomation$ = command(
@@ -3282,103 +2827,48 @@ export const loadOwnedAutomation$ = command(
     },
     signal: AbortSignal,
   ): Promise<OwnedAutomation | AutomationActionFailure> => {
-    const automation = await set(
-      loadAutomationRow$,
+    const visible = await set(
+      loadVisibleAutomation$,
       {
         orgId: args.orgId,
+        userId: args.member.userId,
         automationId: args.automationId,
       },
       signal,
     );
-    signal.throwIfAborted();
-    if (!automation) {
-      return { kind: "not-found" };
-    }
     if (
-      automation.kind === "event" &&
-      !supportedAutomationEventType(automation.eventType)
+      !visible ||
+      (visible.automation.kind === "event" &&
+        !supportedAutomationEventType(visible.automation.eventType))
     ) {
       return { kind: "not-found" };
     }
-    const visible = await set(
-      loadVisibleWorkflowById$,
-      {
-        orgId: args.orgId,
-        member: args.member,
-        workflowId: automation.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!visible) {
-      return { kind: "not-found" };
-    }
-    if (automation.ownerUserId !== args.member.userId) {
+    if (visible.automation.ownerUserId !== args.member.userId) {
       return {
         kind: "forbidden",
         message: "Only the automation owner can manage this automation",
       };
     }
-    return {
-      automation,
-      officialDefinitionName: visible.workflow.officialDefinitionName,
-    };
+    return visible;
   },
 );
+
+type UpdatableAutomationEventConfig =
+  | GmailAutomationEventConfig
+  | GithubAutomationEventConfig
+  | GoogleCalendarAutomationEventConfig;
 
 interface UpdateAutomationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly automationId: string;
   readonly schedule?: WorkflowSchedule;
-  readonly eventConfig?:
-    | GmailAutomationEventConfig
-    | GithubAutomationEventConfig
-    | GoogleCalendarAutomationEventConfig;
+  readonly eventConfig?: UpdatableAutomationEventConfig;
 }
-
-const updateGithubAutomationEventConfig$ = command(
-  async (
-    { set },
-    args: {
-      readonly automationId: string;
-      readonly eventConfig: GithubAutomationEventConfig;
-    },
-    signal: AbortSignal,
-  ): Promise<WorkflowAutomationSummary> => {
-    const db = set(writeDb$);
-    const [row] = await db
-      .update(workflowAutomations)
-      .set({ eventConfig: args.eventConfig, updatedAt: nowDate() })
-      .where(eq(workflowAutomations.id, args.automationId))
-      .returning(workflowAutomationColumns());
-    signal.throwIfAborted();
-    if (!row) {
-      throw new Error("Failed to update workflow automation");
-    }
-    const [binding] = await db
-      .select({ chatThreadId: workflowUserAutomationThreads.chatThreadId })
-      .from(workflowUserAutomationThreads)
-      .where(
-        workflowUserAutomationThreadOwnerCondition({
-          orgId: row.orgId,
-          userId: row.ownerUserId,
-          workflowId: row.workflowId,
-        }),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    const summary = eventRowToSummary(row, binding?.chatThreadId ?? null);
-    if (!summary) {
-      throw new Error("Unsupported GitHub workflow automation event");
-    }
-    return summary;
-  },
-);
 
 const prepareGithubAutomationEventConfig$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly orgId: string;
       readonly eventType: GithubAutomationEventType;
@@ -3396,83 +2886,56 @@ const prepareGithubAutomationEventConfig$ = command(
         message: "eventConfig must match the GitHub automation type",
       };
     }
-    const db = get(db$);
-    const [installation] = await db
-      .select({ id: githubInstallations.id })
-      .from(githubInstallations)
-      .where(
-        and(
-          eq(githubInstallations.orgId, args.orgId),
-          eq(githubInstallations.status, "active"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!installation) {
-      return {
-        kind: "bad-request" as const,
-        message: githubInstallationRequiredMessage(args.eventType),
-      };
-    }
-    return { kind: "ok" as const, eventConfig };
+    const missing = await set(
+      requireActiveGithubInstallation$,
+      { orgId: args.orgId, eventType: args.eventType },
+      signal,
+    );
+    return missing ?? { kind: "ok" as const, eventConfig };
   },
 );
 
-const persistGmailEventConfiguration$ = command(
+const persistConnectorEventConfigUpdate$ = command(
   async (
     { set },
     args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly automationId: string;
+      readonly automation: AutomationRow;
       readonly connectorId: string;
-      readonly eventConfig: GmailAutomationEventConfig;
+      readonly eventConfig: WorkflowAutomationEventConfig;
+      readonly where: ReturnType<typeof and>;
     },
     signal: AbortSignal,
-  ): Promise<WorkflowAutomationSummary | null> => {
-    const db = set(writeDb$);
+  ): Promise<
+    | { readonly kind: "ok"; readonly row: AutomationRowWithThread }
+    | { readonly kind: "account-changed" }
+    | { readonly kind: "not-updated" }
+  > => {
     const settled = await settle(
-      // Publish the account only while it is still the workflow's
-      // selection/default; zero rows means it changed.
-      db
+      set(writeDb$)
         .update(workflowAutomations)
         .set({
           eventConfig: args.eventConfig,
           eventConnectorId: args.connectorId,
           updatedAt: nowDate(),
         })
-        .where(
-          and(
-            eq(workflowAutomations.id, args.automationId),
-            eq(workflowAutomations.orgId, args.orgId),
-            eq(workflowAutomations.ownerUserId, args.userId),
-            gmailSelectedAccountCondition(args),
-          ),
-        )
-        .returning(workflowAutomationColumns()),
+        .where(args.where)
+        .returning(
+          automationWithChatThreadColumns({
+            orgId: args.automation.orgId,
+            userId: args.automation.ownerUserId,
+            workflowId: args.automation.workflowId,
+          }),
+        ),
     );
     signal.throwIfAborted();
-    if (!settled.ok && !isAutomationEventConnectorMissing(settled.error)) {
+    if (!settled.ok) {
+      if (isAutomationEventConnectorMissing(settled.error)) {
+        return { kind: "account-changed" };
+      }
       throw settled.error;
     }
-    const row = settled.ok ? settled.value[0] : null;
-    if (!row) {
-      return null;
-    }
-    const [binding] = await db
-      .select({ chatThreadId: workflowUserAutomationThreads.chatThreadId })
-      .from(workflowUserAutomationThreads)
-      .where(
-        and(
-          eq(workflowUserAutomationThreads.orgId, args.orgId),
-          eq(workflowUserAutomationThreads.userId, args.userId),
-          eq(workflowUserAutomationThreads.workflowId, args.workflowId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return eventRowToSummary(row, binding?.chatThreadId ?? null);
+    const [row] = settled.value;
+    return row ? { kind: "ok", row } : { kind: "not-updated" };
   },
 );
 
@@ -3485,10 +2948,7 @@ const updateGmailEventAutomationForWorkflow$ = command(
       readonly automation: AutomationRow & {
         readonly eventType: GmailAutomationEventType;
       };
-      readonly eventConfig:
-        | GmailAutomationEventConfig
-        | GithubAutomationEventConfig
-        | GoogleCalendarAutomationEventConfig;
+      readonly eventConfig: UpdatableAutomationEventConfig;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
@@ -3502,12 +2962,13 @@ const updateGmailEventAutomationForWorkflow$ = command(
         message: "eventConfig must be a Gmail event config",
       };
     }
+    const owner = { orgId: args.orgId, userId: args.member.userId };
     const eventConnectorId = await set(
-      readGmailAutomationConnectorId$,
+      readWorkflowAutomationConnectorAccount$,
       {
-        orgId: args.orgId,
-        userId: args.member.userId,
+        ...owner,
         workflowId: args.automation.workflowId,
+        connectorSlug: "gmail",
       },
       signal,
     );
@@ -3515,14 +2976,13 @@ const updateGmailEventAutomationForWorkflow$ = command(
     if (eventConnectorId === null) {
       return {
         kind: "bad-request",
-        message: "Connect Gmail before using Gmail event automations",
+        message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES.gmail,
       };
     }
     const preparedConfig = await set(
       prepareGmailEventConfigForPersist$,
       {
-        orgId: args.orgId,
-        userId: args.member.userId,
+        ...owner,
         connectorId: eventConnectorId,
         eventType: args.automation.eventType,
         eventConfig: parsedConfig.data,
@@ -3533,18 +2993,31 @@ const updateGmailEventAutomationForWorkflow$ = command(
     if (preparedConfig.kind !== "ok") {
       return preparedConfig;
     }
-    const summary = await set(
-      persistGmailEventConfiguration$,
+    // Publish the account only while it is still the workflow's
+    // selection/default; zero rows means it changed.
+    const persisted = await set(
+      persistConnectorEventConfigUpdate$,
       {
-        orgId: args.orgId,
-        userId: args.member.userId,
-        workflowId: args.automation.workflowId,
-        automationId: args.automation.id,
+        automation: args.automation,
         connectorId: eventConnectorId,
         eventConfig: preparedConfig.eventConfig,
+        where: and(
+          eq(workflowAutomations.id, args.automation.id),
+          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflowAutomations.ownerUserId, args.member.userId),
+          gmailSelectedAccountCondition({
+            ...owner,
+            workflowId: args.automation.workflowId,
+            connectorId: eventConnectorId,
+          }),
+        ),
       },
       signal,
     );
+    const summary =
+      persisted.kind === "ok"
+        ? eventRowToSummary(persisted.row, persisted.row.chatThreadId)
+        : null;
     if (summary === null) {
       return {
         kind: "bad-request",
@@ -3574,22 +3047,6 @@ const updateGmailEventAutomationForWorkflow$ = command(
     return { kind: "ok", summary };
   },
 );
-type GoogleCalendarReconfigurationPersistenceResult =
-  | {
-      readonly kind: "ok";
-      readonly summary: WorkflowAutomationSummary;
-    }
-  | {
-      readonly kind: "account-changed";
-    }
-  | {
-      readonly kind: "automation-changed";
-    };
-
-type GoogleCalendarAutomationUpdateEventConfig =
-  | GmailAutomationEventConfig
-  | GithubAutomationEventConfig
-  | GoogleCalendarAutomationEventConfig;
 
 interface GoogleCalendarAutomationUpdateArgs {
   readonly orgId: string;
@@ -3597,119 +3054,33 @@ interface GoogleCalendarAutomationUpdateArgs {
   readonly automation: AutomationRow & {
     readonly eventType: GoogleCalendarAutomationEventType;
   };
-  readonly eventConfig: GoogleCalendarAutomationUpdateEventConfig;
+  readonly eventConfig: UpdatableAutomationEventConfig;
 }
-type GoogleCalendarReconfigurationPreparationResult =
-  | {
-      readonly kind: "ok";
-      readonly eventConnectorId: string;
-      readonly eventConfig: GoogleCalendarAutomationEventConfig;
-      readonly previousTarget: StagedGoogleCalendarWatchTarget | null;
-      readonly targetChanged: boolean;
-    }
-  | {
-      readonly kind: "bad-request";
-      readonly message: string;
-    };
 
-const readCommittedGoogleCalendarSummary$ = command(
-  async (
-    { get, set },
-    args: { readonly row: AutomationRow },
-    signal: AbortSignal,
-  ): Promise<WorkflowAutomationSummary> => {
-    const db = get(db$);
-    const chatThreadId = await set(
-      loadWorkflowUserAutomationThreadId$,
-      {
-        orgId: args.row.orgId,
-        userId: args.row.ownerUserId,
-        workflowId: args.row.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const summary = eventRowToSummary(args.row, chatThreadId);
-    if (!isCalendarSummary(summary)) {
-      throw new Error("Expected a Google Calendar automation summary");
-    }
-    const [watch] = await db
-      .select({ reason: googleCalendarWatchStates.actionRequiredReason })
-      .from(googleCalendarWatchStates)
-      .where(
-        and(
-          eq(googleCalendarWatchStates.orgId, args.row.orgId),
-          eq(googleCalendarWatchStates.userId, args.row.ownerUserId),
-          eq(googleCalendarWatchStates.connectorId, args.row.eventConnectorId!),
-          eq(
-            googleCalendarWatchStates.calendarId,
-            summary.eventConfig.calendarId,
-          ),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    const warning = watch?.reason ?? undefined;
-    return warning === undefined ? summary : { ...summary, warning };
-  },
-);
-
-type GoogleCalendarReconfigurationPersistenceArgs = {
-  readonly orgId: string;
-  readonly source: AutomationRow;
-  readonly eventConnectorId: string;
-  readonly eventConfig: GoogleCalendarAutomationEventConfig;
-};
-
-const persistGoogleCalendarAutomationReconfiguration$ = command(
+const reconcileGoogleCalendarTargetBestEffort$ = command(
   async (
     { set },
-    args: GoogleCalendarReconfigurationPersistenceArgs,
-    signal: AbortSignal,
-  ): Promise<GoogleCalendarReconfigurationPersistenceResult> => {
-    const db = set(writeDb$);
-    const settled = await settle(
-      db
-        .update(workflowAutomations)
-        .set({
-          eventConfig: args.eventConfig,
-          eventConnectorId: args.eventConnectorId,
-          updatedAt: nowDate(),
-        })
-        .where(
-          and(
-            eq(workflowAutomations.orgId, args.orgId),
-            eq(workflowAutomations.id, args.source.id),
-          ),
-        )
-        .returning(workflowAutomationColumns()),
-    );
-    signal.throwIfAborted();
-    if (!settled.ok) {
-      if (isAutomationEventConnectorMissing(settled.error)) {
-        return { kind: "account-changed" };
-      }
-      throw settled.error;
+    target: StagedGoogleCalendarWatchTarget | null,
+  ): Promise<void> => {
+    if (target === null) {
+      return;
     }
-    const [row] = settled.value;
-    if (!row) {
-      return { kind: "automation-changed" };
-    }
-    const summary = await set(
-      readCommittedGoogleCalendarSummary$,
-      { row },
-      signal,
+    await bestEffort(
+      set(
+        reconcileGoogleCalendarWatchState$,
+        { ...target },
+        new AbortController().signal,
+      ),
     );
-    return { kind: "ok", summary };
   },
 );
 
-const prepareGoogleCalendarAutomationReconfiguration$ = command(
+const updateGoogleCalendarEventAutomationForWorkflow$ = command(
   async (
     { set },
     args: GoogleCalendarAutomationUpdateArgs,
     signal: AbortSignal,
-  ): Promise<GoogleCalendarReconfigurationPreparationResult> => {
+  ): Promise<AutomationResult> => {
     const parsedConfig = safeParseGoogleCalendarEventConfig(
       args.automation.eventType,
       args.eventConfig,
@@ -3720,27 +3091,27 @@ const prepareGoogleCalendarAutomationReconfiguration$ = command(
         message: "eventConfig must match the Google Calendar automation type",
       };
     }
+    const owner = { orgId: args.orgId, userId: args.member.userId };
     const eventConnectorId = await set(
-      readGoogleCalendarAutomationConnectorId$,
+      readWorkflowAutomationConnectorAccount$,
       {
-        orgId: args.orgId,
-        userId: args.member.userId,
+        ...owner,
         workflowId: args.automation.workflowId,
+        connectorSlug: "google-calendar",
       },
+      signal,
     );
     signal.throwIfAborted();
     if (eventConnectorId === null) {
       return {
         kind: "bad-request",
-        message:
-          "Connect Google Calendar before using Google Calendar event automations",
+        message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES["google-calendar"],
       };
     }
     const calendarId = await set(
       normalizeGoogleCalendarIdForConnector$,
       {
-        orgId: args.orgId,
-        userId: args.member.userId,
+        ...owner,
         connectorId: eventConnectorId,
         calendarId: parsedConfig.calendarId,
       },
@@ -3759,59 +3130,15 @@ const prepareGoogleCalendarAutomationReconfiguration$ = command(
             connectorId: args.automation.eventConnectorId,
             calendarId: previousConfig.calendarId,
           };
-    return {
-      kind: "ok",
-      eventConnectorId,
-      eventConfig,
-      previousTarget,
-      targetChanged:
-        previousTarget === null ||
-        previousTarget.connectorId !== eventConnectorId ||
-        previousTarget.calendarId !== eventConfig.calendarId,
-    };
-  },
-);
-const releaseOwnedGoogleCalendarStagedTarget$ = command(
-  async (
-    { set },
-    stagedTarget: StagedGoogleCalendarWatchTarget | null,
-  ): Promise<void> => {
-    if (stagedTarget === null) {
-      return;
-    }
-    await bestEffort(
-      set(
-        releaseStagedGoogleCalendarWatchTarget$,
-        { stagedTarget },
-        new AbortController().signal,
-      ),
-    );
-  },
-);
-const updateGoogleCalendarEventAutomationForWorkflow$ = command(
-  async (
-    { set },
-    args: GoogleCalendarAutomationUpdateArgs,
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const prepared = await set(
-      prepareGoogleCalendarAutomationReconfiguration$,
-      args,
-      signal,
-    );
-    if (prepared.kind !== "ok") {
-      return prepared;
-    }
+    const targetChanged =
+      previousTarget === null ||
+      previousTarget.connectorId !== eventConnectorId ||
+      previousTarget.calendarId !== eventConfig.calendarId;
     let stagedTarget: StagedGoogleCalendarWatchTarget | null = null;
-    if (args.automation.enabled && prepared.targetChanged) {
+    if (args.automation.enabled && targetChanged) {
       const staged = await set(
         stageGoogleCalendarWatchTargetForReconfiguration$,
-        {
-          orgId: args.orgId,
-          userId: args.member.userId,
-          connectorId: prepared.eventConnectorId,
-          calendarId: prepared.eventConfig.calendarId,
-        },
+        { ...owner, connectorId: eventConnectorId, calendarId },
         signal,
       );
       if (staged.kind !== "ok") {
@@ -3820,29 +3147,31 @@ const updateGoogleCalendarEventAutomationForWorkflow$ = command(
       }
       stagedTarget = staged.stagedTarget;
       if (signal.aborted) {
-        await set(releaseOwnedGoogleCalendarStagedTarget$, stagedTarget);
+        await set(reconcileGoogleCalendarTargetBestEffort$, stagedTarget);
         signal.throwIfAborted();
       }
     }
-    const releaseStagedTarget = async (): Promise<void> => {
-      await set(releaseOwnedGoogleCalendarStagedTarget$, stagedTarget);
-    };
     const persistence = set(
-      persistGoogleCalendarAutomationReconfiguration$,
+      persistConnectorEventConfigUpdate$,
       {
-        orgId: args.orgId,
-        source: args.automation,
-        eventConnectorId: prepared.eventConnectorId,
-        eventConfig: prepared.eventConfig,
+        automation: args.automation,
+        connectorId: eventConnectorId,
+        eventConfig,
+        where: and(
+          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflowAutomations.id, args.automation.id),
+        ),
       },
       signal,
     );
     const persisted =
       stagedTarget === null
         ? await persistence
-        : await onRejection(persistence, releaseStagedTarget);
+        : await onRejection(persistence, () => {
+            return set(reconcileGoogleCalendarTargetBestEffort$, stagedTarget);
+          });
     if (persisted.kind !== "ok") {
-      await releaseStagedTarget();
+      await set(reconcileGoogleCalendarTargetBestEffort$, stagedTarget);
       signal.throwIfAborted();
       return {
         kind: "bad-request",
@@ -3852,19 +3181,27 @@ const updateGoogleCalendarEventAutomationForWorkflow$ = command(
             : "Google Calendar automation changed; retry the update",
       };
     }
-    if (prepared.targetChanged && prepared.previousTarget !== null) {
-      const cleanupSignal = new AbortController().signal;
-      await bestEffort(
-        set(
-          reconcileGoogleCalendarWatchTarget$,
-          { ...prepared.previousTarget },
-          cleanupSignal,
-        ),
-      );
+    const summary = await set(
+      rowToSummary$,
+      persisted.row,
+      { chatThreadId: persisted.row.chatThreadId },
+      signal,
+    );
+    if (targetChanged) {
+      await set(reconcileGoogleCalendarTargetBestEffort$, previousTarget);
     }
-    return { kind: "ok", summary: persisted.summary };
+    return { kind: "ok", summary };
   },
 );
+
+const NON_UPDATABLE_EVENT_MESSAGES: Readonly<Record<string, string>> = {
+  "webhook-received": "Webhook event automations cannot be updated",
+  "google-forms-response-submitted":
+    "this trigger has no updatable fields; delete it and create a new one",
+  "google-meet-transcript-generated":
+    "Google Meet event automations cannot be updated",
+};
+
 const updateEventAutomationForWorkflow$ = command(
   async (
     { set },
@@ -3872,31 +3209,16 @@ const updateEventAutomationForWorkflow$ = command(
       readonly orgId: string;
       readonly member: WorkflowMember;
       readonly automation: AutomationRow;
-      readonly eventConfig?:
-        | GmailAutomationEventConfig
-        | GithubAutomationEventConfig
-        | GoogleCalendarAutomationEventConfig;
+      readonly eventConfig?: UpdatableAutomationEventConfig;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    if (args.automation.eventType === "webhook-received") {
-      return {
-        kind: "bad-request",
-        message: "Webhook event automations cannot be updated",
-      };
-    }
-    if (supportedGoogleFormsEventType(args.automation.eventType)) {
-      return {
-        kind: "bad-request",
-        message:
-          "this trigger has no updatable fields; delete it and create a new one",
-      };
-    }
-    if (supportedGoogleMeetEventType(args.automation.eventType)) {
-      return {
-        kind: "bad-request",
-        message: "Google Meet event automations cannot be updated",
-      };
+    const nonUpdatableMessage =
+      args.automation.eventType !== null
+        ? NON_UPDATABLE_EVENT_MESSAGES[args.automation.eventType]
+        : undefined;
+    if (nonUpdatableMessage !== undefined) {
+      return { kind: "bad-request", message: nonUpdatableMessage };
     }
     if (args.eventConfig === undefined) {
       return {
@@ -3919,7 +3241,7 @@ const updateEventAutomationForWorkflow$ = command(
       );
     }
     if (supportedGithubEventType(args.automation.eventType)) {
-      const eventConfig = await set(
+      const prepared = await set(
         prepareGithubAutomationEventConfig$,
         {
           orgId: args.orgId,
@@ -3929,20 +3251,29 @@ const updateEventAutomationForWorkflow$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (eventConfig.kind !== "ok") {
-        return eventConfig;
+      if (prepared.kind !== "ok") {
+        return prepared;
       }
-      return {
-        kind: "ok",
-        summary: await set(
-          updateGithubAutomationEventConfig$,
-          {
-            automationId: args.automation.id,
-            eventConfig: eventConfig.eventConfig,
-          },
-          signal,
-        ),
-      };
+      const [row] = await set(writeDb$)
+        .update(workflowAutomations)
+        .set({ eventConfig: prepared.eventConfig, updatedAt: nowDate() })
+        .where(eq(workflowAutomations.id, args.automation.id))
+        .returning(
+          automationWithChatThreadColumns({
+            orgId: args.automation.orgId,
+            userId: args.automation.ownerUserId,
+            workflowId: args.automation.workflowId,
+          }),
+        );
+      signal.throwIfAborted();
+      if (!row) {
+        throw new Error("Failed to update workflow automation");
+      }
+      const summary = eventRowToSummary(row, row.chatThreadId);
+      if (!summary) {
+        throw new Error("Unsupported GitHub workflow automation event");
+      }
+      return { kind: "ok", summary };
     }
     if (!supportedGmailEventType(args.automation.eventType)) {
       return { kind: "not-found" };
@@ -4034,12 +3365,26 @@ export const updateWorkflowAutomation$ = command(
         updatedAt: now,
       })
       .where(eq(workflowAutomations.id, automation.id))
-      .returning(workflowAutomationColumns());
+      .returning(
+        automationWithChatThreadColumns({
+          orgId: automation.orgId,
+          userId: automation.ownerUserId,
+          workflowId: automation.workflowId,
+        }),
+      );
     signal.throwIfAborted();
     if (!row) {
       throw new Error("Failed to update workflow automation");
     }
-    return { kind: "ok", summary: await set(rowToSummary$, row, {}, signal) };
+    return {
+      kind: "ok",
+      summary: await set(
+        rowToSummary$,
+        row,
+        { chatThreadId: row.chatThreadId },
+        signal,
+      ),
+    };
   },
 );
 
@@ -4068,16 +3413,6 @@ export const deleteWorkflowAutomation$ = command(
         message: OFFICIAL_WORKFLOW_AUTOMATION_READ_ONLY_MESSAGE,
       };
     }
-    const chatThreadId = await set(
-      loadWorkflowUserAutomationThreadId$,
-      {
-        orgId: owned.automation.orgId,
-        userId: owned.automation.ownerUserId,
-        workflowId: owned.automation.workflowId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
     // Keep the bound thread and claimed turns; retire only pending inputs.
     await writeDb
       .delete(workflowAutomations)
@@ -4094,169 +3429,20 @@ export const deleteWorkflowAutomation$ = command(
     signal.throwIfAborted();
     await set(
       reconcileAutomationEventWatches$,
-      {
-        automations: [owned.automation],
-      },
+      { automations: [owned.automation] },
       signal,
     );
     signal.throwIfAborted();
     await publishThreadBoundWorkflowAutomationChanged(
       args.member.userId,
-      chatThreadId,
+      owned.chatThreadId,
     );
     signal.throwIfAborted();
     return { kind: "deleted" };
   },
 );
 
-const enabledWatchHadConsumer$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    if (supportedGmailEventType(args.automation.eventType)) {
-      if (args.automation.eventConnectorId === null) {
-        return false;
-      }
-      return await set(
-        hasEnabledGmailConsumer$,
-        {
-          orgId: args.automation.orgId,
-          userId: args.automation.ownerUserId,
-          connectorId: args.automation.eventConnectorId,
-        },
-        signal,
-      );
-    }
-    if (!supportedGoogleCalendarEventType(args.automation.eventType)) {
-      return false;
-    }
-    if (args.automation.eventConnectorId === null) {
-      return false;
-    }
-    const config = parseGoogleCalendarEventConfig(
-      args.automation.eventType,
-      args.automation.eventConfig,
-    );
-    return await set(
-      hasEnabledGoogleCalendarConsumer$,
-      {
-        orgId: args.automation.orgId,
-        userId: args.automation.ownerUserId,
-        connectorId: args.automation.eventConnectorId,
-        calendarId: config.calendarId,
-      },
-      signal,
-    );
-  },
-);
-
-const ensureEnabledAutomationEventWatch$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly hadConsumer: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationActionFailure | null> => {
-    if (supportedGmailEventType(args.automation.eventType)) {
-      if (args.automation.eventConnectorId === null) {
-        return {
-          kind: "bad-request",
-          message: "Connect Gmail before using Gmail event automations",
-        };
-      }
-      const result = await set(
-        ensureGmailWatchForUser$,
-        {
-          orgId: args.automation.orgId,
-          userId: args.automation.ownerUserId,
-          connectorId: args.automation.eventConnectorId,
-          forceRefresh: !args.hadConsumer,
-        },
-        signal,
-      );
-      return result.kind === "ok"
-        ? null
-        : { kind: "bad-request", message: result.message };
-    }
-    if (supportedGoogleMeetEventType(args.automation.eventType)) {
-      if (args.automation.eventConnectorId === null) {
-        return {
-          kind: "bad-request",
-          message:
-            "Connect Google Meet before using Google Meet event automations",
-        };
-      }
-      const result = await set(
-        ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$,
-        {
-          orgId: args.automation.orgId,
-          userId: args.automation.ownerUserId,
-          connectorId: args.automation.eventConnectorId,
-        },
-        signal,
-      );
-      return result.kind === "ok"
-        ? null
-        : { kind: "bad-request", message: result.message };
-    }
-    if (!supportedGoogleCalendarEventType(args.automation.eventType)) {
-      return null;
-    }
-    if (args.automation.eventConnectorId === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Connect Google Calendar before using Google Calendar event automations",
-      };
-    }
-    const config = parseGoogleCalendarEventConfig(
-      args.automation.eventType,
-      args.automation.eventConfig,
-    );
-    const result = await set(
-      ensureGoogleCalendarWatchForUser$,
-      {
-        orgId: args.automation.orgId,
-        userId: args.automation.ownerUserId,
-        connectorId: args.automation.eventConnectorId,
-        calendarId: config.calendarId,
-        forceRefresh: !args.hadConsumer,
-      },
-      signal,
-    );
-    return result.kind === "ok"
-      ? null
-      : { kind: "bad-request", message: result.message };
-  },
-);
-
-const restoreDisabledWorkflowAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly previousAutomation: AutomationRow;
-    },
-  ): Promise<void> => {
-    const { previousAutomation } = args;
-    const db = set(writeDb$);
-    await db
-      .update(workflowAutomations)
-      .set({
-        enabled: previousAutomation.enabled,
-        nextRunAt: previousAutomation.nextRunAt,
-        updatedAt: nowDate(),
-      })
-      .where(eq(workflowAutomations.id, previousAutomation.id));
-  },
-);
-
-const ensureEnabledAutomationEventWatchWithRollback$ = command(
+const ensureEnabledAutomationWatch$ = command(
   async (
     { set },
     args: {
@@ -4266,124 +3452,198 @@ const ensureEnabledAutomationEventWatchWithRollback$ = command(
     },
     signal: AbortSignal,
   ): Promise<AutomationActionFailure | null> => {
+    const { enabledAutomation } = args;
+    const provider = workflowAutomationAccountConnectorSlug(
+      enabledAutomation.eventType,
+    );
+    if (
+      provider !== "gmail" &&
+      provider !== "google-meet" &&
+      provider !== "google-calendar"
+    ) {
+      return null;
+    }
     const rollback = async (): Promise<void> => {
-      await set(restoreDisabledWorkflowAutomation$, {
-        previousAutomation: args.previousAutomation,
-      });
+      await set(writeDb$)
+        .update(workflowAutomations)
+        .set({
+          enabled: args.previousAutomation.enabled,
+          nextRunAt: args.previousAutomation.nextRunAt,
+          updatedAt: nowDate(),
+        })
+        .where(eq(workflowAutomations.id, args.previousAutomation.id));
       await set(
         reconcileAutomationEventWatches$,
-        { automations: [args.enabledAutomation] },
+        { automations: [enabledAutomation] },
         new AbortController().signal,
       );
     };
-    // Finish compensating an interrupted subscription with the cleanup signal.
-    const failure = await onRejection(
-      set(
-        ensureEnabledAutomationEventWatch$,
+    if (enabledAutomation.eventConnectorId === null) {
+      await rollback();
+      signal.throwIfAborted();
+      return {
+        kind: "bad-request",
+        message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES[provider],
+      };
+    }
+    const target = {
+      orgId: enabledAutomation.orgId,
+      userId: enabledAutomation.ownerUserId,
+      connectorId: enabledAutomation.eventConnectorId,
+    };
+    let watch: Promise<
+      | { readonly kind: "ok" }
+      | {
+          readonly kind: "bad_request" | "bad-request";
+          readonly message: string;
+        }
+    >;
+    if (provider === "gmail") {
+      watch = set(
+        ensureGmailWatchForUser$,
+        { ...target, forceRefresh: !args.hadConsumer },
+        signal,
+      );
+    } else if (provider === "google-meet") {
+      watch = set(
+        ensureGoogleMeetTranscriptGeneratedSubscriptionForUser$,
+        target,
+        signal,
+      );
+    } else {
+      if (!supportedGoogleCalendarEventType(enabledAutomation.eventType)) {
+        throw new Error("Expected a Google Calendar event automation");
+      }
+      watch = set(
+        ensureGoogleCalendarWatchForUser$,
         {
-          automation: args.enabledAutomation,
-          hadConsumer: args.hadConsumer,
+          ...target,
+          calendarId: parseGoogleCalendarEventConfig(
+            enabledAutomation.eventType,
+            enabledAutomation.eventConfig,
+          ).calendarId,
+          forceRefresh: !args.hadConsumer,
         },
         signal,
-      ),
-      rollback,
-    );
+      );
+    }
+    // Finish compensating an interrupted subscription with the cleanup signal.
+    const result = await onRejection(watch, rollback);
     if (signal.aborted) {
       await rollback();
       signal.throwIfAborted();
     }
-    if (failure && failure.kind !== "conflict") {
+    if (result.kind !== "ok") {
       await rollback();
+      signal.throwIfAborted();
+      return { kind: "bad-request", message: result.message };
     }
     signal.throwIfAborted();
-    return failure;
+    return null;
   },
 );
-type AccountFailure =
-  | {
-      readonly status: "unavailable";
-      readonly provider: WorkflowAutomationAccountConnectorSlug;
-    }
-  | { readonly status: "notion-account-changed" };
 
-type EnabledAutomationAccountProjection =
-  | AccountFailure
+type PreparedEnabledAccount =
+  | { readonly kind: "ok"; readonly required: false }
   | {
-      readonly status: "ok";
-      readonly required: false;
-    }
-  | {
-      readonly status: "ok";
+      readonly kind: "ok";
       readonly required: true;
       readonly eventConnectorId: string;
       readonly eventConfig: WorkflowAutomationEventConfig;
     };
 
-function enabledAutomationUnavailableMessage(
-  provider: WorkflowAutomationAccountConnectorSlug,
-): string {
-  switch (provider) {
-    case "gmail": {
-      return "Connect Gmail before using Gmail event automations";
-    }
-    case "google-calendar": {
-      return "Connect Google Calendar before using Google Calendar event automations";
-    }
-    case "google-forms": {
-      return "Connect Google Forms before using Google Forms response automations";
-    }
-    case "google-meet": {
-      return "Connect Google Meet before using Google Meet event automations";
-    }
-    case "notion": {
-      return "Connect Notion before using Notion event automations";
-    }
-  }
-}
+const ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES: Readonly<
+  Record<WorkflowAutomationAccountConnectorSlug, string>
+> = {
+  gmail: "Connect Gmail before using Gmail event automations",
+  "google-calendar":
+    "Connect Google Calendar before using Google Calendar event automations",
+  "google-forms":
+    "Connect Google Forms before using Google Forms response automations",
+  "google-meet":
+    "Connect Google Meet before using Google Meet event automations",
+  notion: "Connect Notion before using Notion event automations",
+};
 
-/** Read the selected account immediately before the local enable commit. */
-const readEnabledAutomationAccountProjection$ = command(
+const prepareEnabledAutomationAccount$ = command(
   async (
-    { get, set },
+    { set },
     automation: AutomationRow,
     signal: AbortSignal,
-  ): Promise<EnabledAutomationAccountProjection> => {
-    const db = get(db$);
+  ): Promise<PreparedEnabledAccount | AutomationActionFailure> => {
     const provider = workflowAutomationAccountConnectorSlug(
       automation.eventType,
     );
     if (provider === null) {
-      return { status: "ok", required: false };
+      return { kind: "ok", required: false };
     }
-    const connectorArgs = {
+    const accountScope = {
       orgId: automation.orgId,
       userId: automation.ownerUserId,
       workflowId: automation.workflowId,
+      connectorSlug: provider,
     };
     const eventConnectorId = await set(
-      readEventAutomationConnectorId$,
-      { ...connectorArgs, connectorSlug: provider },
+      readWorkflowAutomationConnectorAccount$,
+      accountScope,
       signal,
     );
     signal.throwIfAborted();
     if (eventConnectorId === null) {
-      return { status: "unavailable", provider };
+      return {
+        kind: "bad-request",
+        message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES[provider],
+      };
     }
-    if (
-      provider === "notion" &&
-      automation.eventConnectorId !== eventConnectorId
-    ) {
-      return { status: "notion-account-changed" };
-    }
-    let eventConfig: WorkflowAutomationEventConfig | null =
-      automation.eventConfig;
     if (provider === "notion") {
-      eventConfig = notionConfigWithConnectorId(
+      if (!supportedNotionEventType(automation.eventType)) {
+        throw new Error("Notion automation account projection is incomplete");
+      }
+      const eventConfig = notionConfigWithConnectorId(
         automation.eventType,
         automation.eventConfig,
         eventConnectorId,
       );
-    } else if (provider === "google-calendar") {
+      const validation = await set(
+        validateNotionEventConfigForConnector$,
+        {
+          orgId: automation.orgId,
+          userId: automation.ownerUserId,
+          connectorId: eventConnectorId,
+          eventType: automation.eventType,
+          eventConfig,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (validation.kind !== "ok") {
+        return { kind: "bad-request", message: validation.message };
+      }
+      const currentConnectorId = await set(
+        readWorkflowAutomationConnectorAccount$,
+        accountScope,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (currentConnectorId === null) {
+        return {
+          kind: "bad-request",
+          message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES.notion,
+        };
+      }
+      if (currentConnectorId !== eventConnectorId) {
+        return {
+          kind: "bad-request",
+          message:
+            "Notion account selection changed; retry enabling the automation",
+        };
+      }
+      if (eventConfig === null) {
+        throw new Error("Enabled connector automation config is incomplete");
+      }
+      return { kind: "ok", required: true, eventConnectorId, eventConfig };
+    }
+    if (provider === "google-calendar") {
       if (!supportedGoogleCalendarEventType(automation.eventType)) {
         throw new Error("Expected a Google Calendar event automation");
       }
@@ -4391,92 +3651,43 @@ const readEnabledAutomationAccountProjection$ = command(
         automation.eventType,
         automation.eventConfig,
       );
-      const [calendarAccount] = await db
-        .select({ externalEmail: connectors.externalEmail })
-        .from(connectors)
-        .where(
-          and(
-            eq(connectors.id, eventConnectorId),
-            eq(connectors.orgId, automation.orgId),
-            eq(connectors.userId, automation.ownerUserId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      const calendarId = normalizeGoogleCalendarId(
-        parsedConfig.calendarId,
-        calendarAccount?.externalEmail ?? null,
+      const calendarId = await set(
+        normalizeGoogleCalendarIdForConnector$,
+        {
+          orgId: automation.orgId,
+          userId: automation.ownerUserId,
+          connectorId: eventConnectorId,
+          calendarId: parsedConfig.calendarId,
+        },
+        signal,
       );
       signal.throwIfAborted();
-      eventConfig = { ...parsedConfig, calendarId };
+      return {
+        kind: "ok",
+        required: true,
+        eventConnectorId,
+        eventConfig: { ...parsedConfig, calendarId },
+      };
     }
-    if (eventConfig === null) {
+    if (automation.eventConfig === null) {
       throw new Error("Enabled connector automation config is incomplete");
     }
     return {
-      status: "ok",
+      kind: "ok",
       required: true,
       eventConnectorId,
-      eventConfig,
+      eventConfig: automation.eventConfig,
     };
   },
 );
-type PersistEnabledWorkflowAutomationResult =
-  | {
-      readonly status: "team-required";
-    }
-  | {
-      readonly status: "conflict";
-    }
-  | AccountFailure
-  | {
-      readonly status: "account-changed";
-    }
-  | {
-      readonly status: "ok";
-      readonly row: AutomationRow | undefined;
-    };
 
-function enabledWorkflowAutomationValues(
-  args: {
-    readonly automation: AutomationRow;
-    readonly nextRunAt: Date | null;
-    readonly now: Date;
-    readonly inheritedAutonomyBudget?: number;
-  },
-  accountProjection: Extract<
-    EnabledAutomationAccountProjection,
-    { readonly status: "ok" }
-  >,
-) {
-  return {
-    enabled: true,
-    ...(accountProjection.required
-      ? {
-          eventConnectorId: accountProjection.eventConnectorId,
-          eventConfig: accountProjection.eventConfig,
-        }
-      : {}),
-    nextRunAt: args.nextRunAt,
-    ...(args.automation.officialBlueprintKey === null
-      ? { consecutiveFailures: 0 }
-      : {}),
-    updatedAt: args.now,
-    ...(args.automation.officialBlueprintKey !== null
-      ? { officialIntendedEnabled: true }
-      : args.inheritedAutonomyBudget === undefined
-        ? {}
-        : { autonomyBudget: args.inheritedAutonomyBudget }),
-  };
-}
-function enabledAutomationCommitResult(
-  automation: AutomationRow,
-  row: AutomationRow | undefined,
-): PersistEnabledWorkflowAutomationResult {
-  return !row && automation.officialBlueprintKey !== null
-    ? { status: "conflict" }
-    : { status: "ok", row };
-}
+type AutomationRowWithThread = AutomationRow & {
+  readonly chatThreadId: string | null;
+};
+
+type PersistEnabledResult =
+  | AutomationActionFailure
+  | { readonly kind: "ok"; readonly row: AutomationRowWithThread };
 
 function enabledWebhookEntitlementPlan(orgId: string) {
   const query = new QueryBuilder();
@@ -4527,95 +3738,6 @@ function enabledWebhookEntitlementPlan(orgId: string) {
   return { entitlement, missingEntitlementOrg, eligible, outcome };
 }
 
-function enabledAutomationPublicationResult(
-  automation: AutomationRow,
-  orgId: string,
-  outcome:
-    | {
-        readonly eligible: boolean;
-        readonly missingEntitlement: boolean;
-        readonly invalidRestriction: boolean;
-      }
-    | undefined,
-  row: AutomationRow | null | undefined,
-): PersistEnabledWorkflowAutomationResult {
-  if (!outcome) {
-    throw new Error("Missing automation enable result");
-  }
-  // These invariant outcomes gate every mutation in the statement.
-  if (outcome.missingEntitlement) {
-    throw new Error("Missing org plan entitlement for " + orgId);
-  }
-  if (outcome.invalidRestriction) {
-    throw new Error(
-      `Unexpected NULL restricted_built_in_models for org plan entitlement ${orgId}`,
-    );
-  }
-  return outcome.eligible
-    ? enabledAutomationCommitResult(automation, row ?? undefined)
-    : { status: "team-required" };
-}
-
-const commitEnabledWebhookAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly orgId: string;
-      readonly now: Date;
-    },
-    values: ReturnType<typeof enabledWorkflowAutomationValues>,
-    signal: AbortSignal,
-  ): Promise<PersistEnabledWorkflowAutomationResult> => {
-    const db = set(writeDb$);
-    const { entitlement, missingEntitlementOrg, eligible, outcome } =
-      enabledWebhookEntitlementPlan(args.orgId);
-    const columns = workflowAutomationColumns();
-    const enabled = db.$with("enabled_automation").as(
-      db
-        .update(workflowAutomations)
-        .set(values)
-        .where(
-          and(workflowAutomationToggleCondition(args.automation), eligible),
-        )
-        .returning({
-          ...columns,
-          observedUpdatedAt: columns.observedUpdatedAt.as(
-            "observed_updated_at",
-          ),
-          observedXmin: columns.observedXmin.as("observed_xmin"),
-        }),
-    );
-    const clearedWebhook = db.$with("enable_cleared_webhook").as(
-      db
-        .update(workflowWebhookAutomations)
-        .set({ disabledReason: null, updatedAt: args.now })
-        .where(
-          inArray(
-            workflowWebhookAutomations.automationId,
-            db.select({ id: enabled.id }).from(enabled),
-          ),
-        )
-        .returning({
-          automationId: workflowWebhookAutomations.automationId,
-        }),
-    );
-    const [result] = await db
-      .with(entitlement, missingEntitlementOrg, enabled, clearedWebhook)
-      .select()
-      .from(outcome)
-      .leftJoin(enabled, sql`true`)
-      .where(gte(db.select({ count: count() }).from(clearedWebhook), 0));
-    signal.throwIfAborted();
-    return enabledAutomationPublicationResult(
-      args.automation,
-      args.orgId,
-      result?.enable_outcome,
-      result?.enabled_automation,
-    );
-  },
-);
-
 const persistEnabledWorkflowAutomation$ = command(
   async (
     { set },
@@ -4625,130 +3747,147 @@ const persistEnabledWorkflowAutomation$ = command(
       readonly nextRunAt: Date | null;
       readonly now: Date;
       readonly inheritedAutonomyBudget?: number;
+      readonly account: PreparedEnabledAccount;
     },
     signal: AbortSignal,
-  ): Promise<PersistEnabledWorkflowAutomationResult> => {
-    const accountProjection = await set(
-      readEnabledAutomationAccountProjection$,
-      args.automation,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (accountProjection.status !== "ok") {
-      return accountProjection;
-    }
-    const values = enabledWorkflowAutomationValues(args, accountProjection);
-    const isWebhook =
-      args.automation.kind === "event" &&
-      args.automation.eventType === "webhook-received";
-    const settled = await settle<
-      PersistEnabledWorkflowAutomationResult | AutomationRow[]
-    >(
-      isWebhook
-        ? set(commitEnabledWebhookAutomation$, args, values, signal)
-        : set(writeDb$)
-            .update(workflowAutomations)
-            .set(values)
-            .where(workflowAutomationToggleCondition(args.automation))
-            .returning(workflowAutomationColumns()),
-    );
-    signal.throwIfAborted();
-    if (settled.ok) {
-      return "status" in settled.value
-        ? settled.value
-        : enabledAutomationCommitResult(args.automation, settled.value[0]);
-    }
-    if (isAutomationEventConnectorMissing(settled.error)) {
-      return { status: "account-changed" };
-    }
-    throw settled.error;
-  },
-);
-const prepareEnabledAutomationAccountProjection$ = command(
-  async (
-    { set },
-    automation: AutomationRow,
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "ok";
-        readonly eventConnectorId: string | null;
-      }
-    | AutomationActionFailure
-  > => {
-    const provider = workflowAutomationAccountConnectorSlug(
-      automation.eventType,
-    );
-    if (provider === null) {
-      return { kind: "ok", eventConnectorId: automation.eventConnectorId };
-    }
-    const connectorArgs = {
-      orgId: automation.orgId,
-      userId: automation.ownerUserId,
-      workflowId: automation.workflowId,
+  ): Promise<PersistEnabledResult> => {
+    const db = set(writeDb$);
+    const values = {
+      enabled: true,
+      ...(args.account.required
+        ? {
+            eventConnectorId: args.account.eventConnectorId,
+            eventConfig: args.account.eventConfig,
+          }
+        : {}),
+      nextRunAt: args.nextRunAt,
+      ...(args.automation.officialBlueprintKey === null
+        ? { consecutiveFailures: 0 }
+        : {}),
+      updatedAt: args.now,
+      ...(args.automation.officialBlueprintKey !== null
+        ? { officialIntendedEnabled: true }
+        : args.inheritedAutonomyBudget === undefined
+          ? {}
+          : { autonomyBudget: args.inheritedAutonomyBudget }),
     };
-    const eventConnectorId = await set(
-      readEventAutomationConnectorId$,
-      { ...connectorArgs, connectorSlug: provider },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (eventConnectorId === null) {
-      return {
-        kind: "bad-request",
-        message: enabledAutomationUnavailableMessage(provider),
-      };
+    const owner = {
+      orgId: args.automation.orgId,
+      userId: args.automation.ownerUserId,
+      workflowId: args.automation.workflowId,
+    };
+    let row: AutomationRowWithThread | undefined;
+    if (
+      args.automation.kind === "event" &&
+      args.automation.eventType === "webhook-received"
+    ) {
+      const { entitlement, missingEntitlementOrg, eligible, outcome } =
+        enabledWebhookEntitlementPlan(args.orgId);
+      const enabled = db.$with("enabled_automation").as(
+        db
+          .update(workflowAutomations)
+          .set(values)
+          .where(
+            and(workflowAutomationToggleCondition(args.automation), eligible),
+          )
+          .returning({
+            ...observedAutomationColumns(),
+            chatThreadId: automationChatThreadSubquery(owner),
+          }),
+      );
+      const clearedWebhook = db.$with("enable_cleared_webhook").as(
+        db
+          .update(workflowWebhookAutomations)
+          .set({ disabledReason: null, updatedAt: args.now })
+          .where(
+            inArray(
+              workflowWebhookAutomations.automationId,
+              db.select({ id: enabled.id }).from(enabled),
+            ),
+          )
+          .returning({
+            automationId: workflowWebhookAutomations.automationId,
+          }),
+      );
+      const [result] = await db
+        .with(entitlement, missingEntitlementOrg, enabled, clearedWebhook)
+        .select()
+        .from(outcome)
+        .leftJoin(enabled, sql`true`)
+        .where(gte(db.select({ count: count() }).from(clearedWebhook), 0));
+      signal.throwIfAborted();
+      if (
+        !checkWebhookEntitlementOutcome(
+          args.orgId,
+          result?.enable_outcome,
+          "Missing automation enable result",
+        )
+      ) {
+        return workflowWebhookTeamRequiredResult();
+      }
+      row = result?.enabled_automation ?? undefined;
+    } else {
+      const settled = await settle(
+        db
+          .update(workflowAutomations)
+          .set(values)
+          .where(workflowAutomationToggleCondition(args.automation))
+          .returning(automationWithChatThreadColumns(owner)),
+      );
+      signal.throwIfAborted();
+      if (!settled.ok) {
+        if (isAutomationEventConnectorMissing(settled.error)) {
+          return {
+            kind: "bad-request",
+            message:
+              "Connector account selection changed; retry enabling the automation",
+          };
+        }
+        throw settled.error;
+      }
+      [row] = settled.value;
     }
-    if (provider !== "notion") {
-      return { kind: "ok", eventConnectorId };
+    if (!row) {
+      if (args.automation.officialBlueprintKey !== null) {
+        return {
+          kind: "conflict",
+          message: OFFICIAL_AUTOMATION_CHANGED_MESSAGE,
+        };
+      }
+      throw new Error("Failed to enable workflow automation");
     }
-    if (!supportedNotionEventType(automation.eventType)) {
-      throw new Error("Notion automation account projection is incomplete");
-    }
-    const eventType = automation.eventType;
-    const validation = await set(
-      validateNotionEventConfigForConnector$,
-      {
-        orgId: automation.orgId,
-        userId: automation.ownerUserId,
-        connectorId: eventConnectorId,
-        eventType,
-        eventConfig: notionConfigWithConnectorId(
-          eventType,
-          automation.eventConfig,
-          eventConnectorId,
-        ),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return validation.kind === "ok"
-      ? { kind: "ok", eventConnectorId }
-      : { kind: "bad-request", message: validation.message };
+    return { kind: "ok", row };
   },
 );
 
 const publishAutomationToggle$ = command(
   async (
     { set },
-    row: AutomationRow,
-    memberUserId: string,
-    officialDefinitionName: string | null,
+    args: {
+      readonly row: AutomationRow;
+      readonly memberUserId: string;
+      readonly officialDefinitionName: string | null;
+      readonly chatThreadId?: string | null;
+    },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
-    const chatThreadId = await set(
-      loadWorkflowUserAutomationThreadId$,
-      {
-        orgId: row.orgId,
-        userId: row.ownerUserId,
-        workflowId: row.workflowId,
-      },
-      signal,
-    );
+    const { row, memberUserId, officialDefinitionName, chatThreadId } = args;
+    const resolvedChatThreadId =
+      chatThreadId !== undefined
+        ? chatThreadId
+        : await set(
+            loadWorkflowUserAutomationThreadId$,
+            {
+              orgId: row.orgId,
+              userId: row.ownerUserId,
+              workflowId: row.workflowId,
+            },
+            signal,
+          );
     signal.throwIfAborted();
     await publishThreadBoundWorkflowAutomationChanged(
       memberUserId,
-      chatThreadId,
+      resolvedChatThreadId,
     );
     signal.throwIfAborted();
     return {
@@ -4756,128 +3895,21 @@ const publishAutomationToggle$ = command(
       summary: await set(
         rowToSummary$,
         row,
-        { chatThreadId, officialDefinitionName },
+        { chatThreadId: resolvedChatThreadId, officialDefinitionName },
         signal,
       ),
     };
   },
 );
-const publishEnabledGoogleFormsSummary$ = command(
-  async (
-    { set },
-    args: {
-      readonly row: AutomationRow;
-      readonly memberUserId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const { row } = args;
-    const chatThreadId = await set(
-      loadWorkflowUserAutomationThreadId$,
-      { orgId: row.orgId, userId: row.ownerUserId, workflowId: row.workflowId },
-      signal,
-    );
-    signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
-      args.memberUserId,
-      chatThreadId,
-    );
-    signal.throwIfAborted();
-    const summary = eventRowToSummary(row, chatThreadId);
-    if (!summary) {
-      throw new Error(
-        "Google Forms activation returned an invalid event source",
-      );
-    }
-    return { kind: "ok", summary };
-  },
-);
 
-const activateInactiveGoogleFormsAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly previousAutomation: AutomationRow;
-      readonly memberUserId: string;
-      readonly nextRunAt: Date | null;
-      readonly inheritedAutonomyBudget?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const automationSnapshot = workflowAutomationSnapshot(
-      args.previousAutomation,
-    );
-    if (automationSnapshot === undefined) {
-      throw new Error(
-        "Google Forms activation requires its observed automation",
-      );
-    }
-    const connectorId = await set(
-      readGoogleFormsActivationAccount$,
-      {
-        orgId: args.previousAutomation.orgId,
-        userId: args.previousAutomation.ownerUserId,
-        workflowId: args.previousAutomation.workflowId,
-      },
-      signal,
-    );
-    if (connectorId === null) {
-      return {
-        kind: "bad-request",
-        message:
-          "Connect Google Forms before using Google Forms response automations",
-      };
-    }
-    const eventConfig = {
-      ...googleFormsResponseSubmittedEventConfigSchema.parse(
-        args.previousAutomation.eventConfig,
-      ),
-      connectorId,
-    };
-    const prepared = await set(
-      ensureGoogleFormsWatchForUser$,
-      {
-        orgId: args.previousAutomation.orgId,
-        userId: args.previousAutomation.ownerUserId,
-        formId: eventConfig.form.id,
-        connectorId: eventConfig.connectorId,
-        resetAutomationId: args.previousAutomation.id,
-        activation: {
-          automationSnapshot,
-          automationId: args.previousAutomation.id,
-          workflowId: args.previousAutomation.workflowId,
-          eventConfig,
-          nextRunAt: args.nextRunAt,
-          inheritedAutonomyBudget: args.inheritedAutonomyBudget,
-        },
-      },
-      signal,
-    );
-    if (prepared.kind !== "ok") {
-      return {
-        kind: prepared.kind === "superseded" ? "conflict" : "bad-request",
-        message: prepared.message,
-      };
-    }
-    if (!prepared.enabledAutomation) {
-      throw new Error(
-        "Google Forms activation did not commit an enabled automation",
-      );
-    }
-    return await set(
-      publishEnabledGoogleFormsSummary$,
-      { row: prepared.enabledAutomation, memberUserId: args.memberUserId },
-      signal,
-    );
-  },
-);
-
-const refreshEnabledGoogleFormsAutomation$ = command(
+const enableGoogleFormsAutomation$ = command(
   async (
     { get, set },
     args: {
       readonly automation: AutomationRow;
       readonly memberUserId: string;
+      readonly nextRunAt: Date | null;
+      readonly inheritedAutonomyBudget?: number;
     },
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
@@ -4885,47 +3917,61 @@ const refreshEnabledGoogleFormsAutomation$ = command(
       orgId: args.automation.orgId,
       userId: args.automation.ownerUserId,
     };
-    await set(reprojectGoogleFormsAutomationOwnership$, owner, signal);
-    const db = get(db$);
-    const [current] = await db
-      .select(workflowAutomationColumns())
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.id, args.automation.id),
-          eq(workflowAutomations.orgId, owner.orgId),
-          eq(workflowAutomations.ownerUserId, owner.userId),
-          eq(workflowAutomations.enabled, true),
-          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
-          isNull(workflowAutomations.officialBlueprintKey),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!current) {
-      return {
-        kind: "conflict",
-        message: "Google Forms automation changed; retry the request",
-      };
+    let target = args.automation;
+    if (args.automation.enabled) {
+      await set(reprojectGoogleFormsAutomationOwnership$, owner, signal);
+      const [current] = await get(db$)
+        .select(workflowAutomationColumns())
+        .from(workflowAutomations)
+        .where(
+          and(
+            eq(workflowAutomations.id, args.automation.id),
+            eq(workflowAutomations.orgId, owner.orgId),
+            eq(workflowAutomations.ownerUserId, owner.userId),
+            eq(workflowAutomations.enabled, true),
+            eq(
+              workflowAutomations.eventType,
+              "google-forms-response-submitted",
+            ),
+            isNull(workflowAutomations.officialBlueprintKey),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (!current) {
+        return {
+          kind: "conflict",
+          message: "Google Forms automation changed; retry the request",
+        };
+      }
+      target = current;
+    }
+    const automationSnapshot = args.automation.enabled
+      ? undefined
+      : workflowAutomationSnapshot(target);
+    if (!args.automation.enabled && automationSnapshot === undefined) {
+      throw new Error(
+        "Google Forms activation requires its observed automation",
+      );
     }
     const connectorId = await set(
-      readGoogleFormsActivationAccount$,
+      readWorkflowAutomationConnectorAccount$,
       {
         ...owner,
-        workflowId: current.workflowId,
+        workflowId: target.workflowId,
+        connectorSlug: "google-forms",
       },
       signal,
     );
     if (connectorId === null) {
       return {
         kind: "bad-request",
-        message:
-          "Connect Google Forms before using Google Forms response automations",
+        message: ENABLED_AUTOMATION_UNAVAILABLE_MESSAGES["google-forms"],
       };
     }
     const eventConfig = {
       ...googleFormsResponseSubmittedEventConfigSchema.parse(
-        current.eventConfig,
+        target.eventConfig,
       ),
       connectorId,
     };
@@ -4935,7 +3981,19 @@ const refreshEnabledGoogleFormsAutomation$ = command(
         ...owner,
         connectorId,
         formId: eventConfig.form.id,
-        resetAutomationId: current.id,
+        resetAutomationId: target.id,
+        ...(automationSnapshot === undefined
+          ? {}
+          : {
+              activation: {
+                automationSnapshot,
+                automationId: target.id,
+                workflowId: target.workflowId,
+                eventConfig,
+                nextRunAt: args.nextRunAt,
+                inheritedAutonomyBudget: args.inheritedAutonomyBudget,
+              },
+            }),
       },
       signal,
     );
@@ -4945,205 +4003,33 @@ const refreshEnabledGoogleFormsAutomation$ = command(
         message: prepared.message,
       };
     }
+    const committedRow = args.automation.enabled
+      ? (prepared.enabledAutomation ?? target)
+      : prepared.enabledAutomation;
+    if (!committedRow) {
+      throw new Error(
+        "Google Forms activation did not commit an enabled automation",
+      );
+    }
     return await set(
-      publishEnabledGoogleFormsSummary$,
+      publishAutomationToggle$,
       {
-        row: prepared.enabledAutomation ?? current,
+        row: committedRow,
         memberUserId: args.memberUserId,
+        officialDefinitionName: null,
       },
       signal,
     );
   },
 );
 
-function enabledWorkflowAutomationFailure(
-  enabled: PersistEnabledWorkflowAutomationResult,
-): AutomationActionFailure | null {
-  if (enabled.status === "team-required") {
-    return workflowWebhookTeamRequiredResult();
-  }
-  if (enabled.status === "conflict") {
-    return {
-      kind: "conflict",
-      message: OFFICIAL_AUTOMATION_CHANGED_MESSAGE,
-    };
-  }
-  if (enabled.status === "unavailable") {
-    return {
-      kind: "bad-request",
-      message: enabledAutomationUnavailableMessage(enabled.provider),
-    };
-  }
-  if (enabled.status === "notion-account-changed") {
-    return {
-      kind: "bad-request",
-      message:
-        "Notion account selection changed; retry enabling the automation",
-    };
-  }
-  if (enabled.status === "account-changed") {
-    return {
-      kind: "bad-request",
-      message:
-        "Connector account selection changed; retry enabling the automation",
-    };
-  }
-  return null;
-}
-
-const persistAndReconcileEnabledWorkflowAutomation$ = command(
+const loadToggleableAutomation$ = command(
   async (
     { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly orgId: string;
-      readonly memberUserId: string;
-      readonly officialDefinitionName: string | null;
-      readonly nextRunAt: Date | null;
-      readonly now: Date;
-      readonly inheritedAutonomyBudget?: number;
-    },
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    // Forms publishes its watch and cursor with activation. It must not
-    // pass through the generic enable-then-reconcile path.
-    if (args.automation.eventType === "google-forms-response-submitted") {
-      if (args.automation.enabled) {
-        return await set(
-          refreshEnabledGoogleFormsAutomation$,
-          {
-            automation: args.automation,
-            memberUserId: args.memberUserId,
-          },
-          signal,
-        );
-      }
-      return await set(
-        activateInactiveGoogleFormsAutomation$,
-        {
-          previousAutomation: args.automation,
-          memberUserId: args.memberUserId,
-          nextRunAt: args.nextRunAt,
-          inheritedAutonomyBudget: args.inheritedAutonomyBudget,
-        },
-        signal,
-      );
-    }
-    const accountProjection = await set(
-      prepareEnabledAutomationAccountProjection$,
-      args.automation,
-      signal,
-    );
-    if (accountProjection.kind !== "ok") {
-      return accountProjection;
-    }
-    const automation = {
-      ...args.automation,
-      eventConnectorId: accountProjection.eventConnectorId,
-    };
-    const watchHadConsumer = await set(
-      enabledWatchHadConsumer$,
-      { automation },
-      signal,
-    );
-    signal.throwIfAborted();
-    const enabled = await set(
-      persistEnabledWorkflowAutomation$,
-      {
-        automation,
-        orgId: args.orgId,
-        nextRunAt: args.nextRunAt,
-        now: args.now,
-        inheritedAutonomyBudget: args.inheritedAutonomyBudget,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const failure = enabledWorkflowAutomationFailure(enabled);
-    if (failure) {
-      return failure;
-    }
-    if (enabled.status !== "ok") {
-      throw new Error("Unclassified automation enable result");
-    }
-    if (!enabled.row) {
-      throw new Error("Failed to enable workflow automation");
-    }
-    if (enabled.row.kind === "event") {
-      const watchFailure = await set(
-        ensureEnabledAutomationEventWatchWithRollback$,
-        {
-          previousAutomation: args.automation,
-          enabledAutomation: enabled.row,
-          hadConsumer: watchHadConsumer,
-        },
-        signal,
-      );
-      if (watchFailure) {
-        return watchFailure;
-      }
-    }
-    const result = await set(
-      publishAutomationToggle$,
-      enabled.row,
-      args.memberUserId,
-      args.officialDefinitionName,
-      signal,
-    );
-    signal.throwIfAborted();
-    return result;
-  },
-);
-
-const readWorkflowAutomationEnableTarget$ = command(
-  async (
-    { get },
     args: AutomationActionInput,
     signal: AbortSignal,
   ): Promise<OwnedAutomation | AutomationActionFailure> => {
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        automation: workflowAutomationColumns(),
-        officialDefinitionName: workflows.officialDefinitionName,
-      })
-      .from(workflowAutomations)
-      .innerJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
-
-      .where(
-        and(
-          eq(workflowAutomations.id, args.automationId),
-          eq(workflowAutomations.orgId, args.orgId),
-          eq(workflows.orgId, args.orgId),
-          visibleWorkflowCondition(args.member.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (
-      !row ||
-      (row.automation.kind === "event" &&
-        !supportedAutomationEventType(row.automation.eventType))
-    ) {
-      return { kind: "not-found" };
-    }
-    if (row.automation.ownerUserId !== args.member.userId) {
-      return {
-        kind: "forbidden",
-        message: "Only the automation owner can manage this automation",
-      };
-    }
-    return row;
-  },
-);
-
-export const enableWorkflowAutomation$ = command(
-  async (
-    { set },
-    args: AutomationActionInput,
-    signal: AbortSignal,
-  ): Promise<AutomationResult> => {
-    const owned = await set(readWorkflowAutomationEnableTarget$, args, signal);
+    const owned = await set(loadOwnedAutomation$, args, signal);
     signal.throwIfAborted();
     if ("kind" in owned) {
       return owned;
@@ -5153,6 +4039,20 @@ export const enableWorkflowAutomation$ = command(
         kind: "conflict",
         message: "Manage this built-in task in the Proactive settings.",
       };
+    }
+    return owned;
+  },
+);
+
+export const enableWorkflowAutomation$ = command(
+  async (
+    { set },
+    args: AutomationActionInput,
+    signal: AbortSignal,
+  ): Promise<AutomationResult> => {
+    const owned = await set(loadToggleableAutomation$, args, signal);
+    if ("kind" in owned) {
+      return owned;
     }
     const { automation } = owned;
     const now = nowDate();
@@ -5165,6 +4065,20 @@ export const enableWorkflowAutomation$ = command(
             automation.lastRunAt,
           )
         : automation.nextRunAt;
+    // Forms publishes its watch and cursor with activation. It must not
+    // pass through the generic enable-then-reconcile path.
+    if (automation.eventType === "google-forms-response-submitted") {
+      return await set(
+        enableGoogleFormsAutomation$,
+        {
+          automation,
+          memberUserId: args.member.userId,
+          nextRunAt,
+          inheritedAutonomyBudget: args.inheritedAutonomyBudget,
+        },
+        signal,
+      );
+    }
     if (supportedGithubEventType(automation.eventType)) {
       const prepared = await set(
         prepareGithubAutomationEventConfig$,
@@ -5180,19 +4094,83 @@ export const enableWorkflowAutomation$ = command(
         return prepared;
       }
     }
-    return await set(
-      persistAndReconcileEnabledWorkflowAutomation$,
+    const account = await set(
+      prepareEnabledAutomationAccount$,
+      automation,
+      signal,
+    );
+    if (account.kind !== "ok") {
+      return account;
+    }
+    const watchHadConsumer =
+      account.required && supportedGmailEventType(automation.eventType)
+        ? await set(
+            hasEnabledGmailConsumer$,
+            {
+              orgId: automation.orgId,
+              userId: automation.ownerUserId,
+              connectorId: account.eventConnectorId,
+            },
+            signal,
+          )
+        : account.required &&
+            supportedGoogleCalendarEventType(automation.eventType)
+          ? await set(
+              hasEnabledGoogleCalendarConsumer$,
+              {
+                orgId: automation.orgId,
+                userId: automation.ownerUserId,
+                connectorId: account.eventConnectorId,
+                calendarId: parseGoogleCalendarEventConfig(
+                  automation.eventType,
+                  account.eventConfig,
+                ).calendarId,
+              },
+              signal,
+            )
+          : false;
+    signal.throwIfAborted();
+    const enabled = await set(
+      persistEnabledWorkflowAutomation$,
       {
         automation,
         orgId: args.orgId,
-        memberUserId: args.member.userId,
-        officialDefinitionName: owned.officialDefinitionName,
         nextRunAt,
         now,
         inheritedAutonomyBudget: args.inheritedAutonomyBudget,
+        account,
       },
       signal,
     );
+    if (enabled.kind !== "ok") {
+      return enabled;
+    }
+    if (enabled.row.kind === "event") {
+      const watchFailure = await set(
+        ensureEnabledAutomationWatch$,
+        {
+          previousAutomation: automation,
+          enabledAutomation: enabled.row,
+          hadConsumer: watchHadConsumer,
+        },
+        signal,
+      );
+      if (watchFailure) {
+        return watchFailure;
+      }
+    }
+    const result = await set(
+      publishAutomationToggle$,
+      {
+        row: enabled.row,
+        memberUserId: args.member.userId,
+        officialDefinitionName: owned.officialDefinitionName,
+        chatThreadId: enabled.row.chatThreadId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return result;
   },
 );
 const persistDisabledWorkflowAutomation$ = command(
@@ -5204,9 +4182,8 @@ const persistDisabledWorkflowAutomation$ = command(
       readonly now: Date;
     },
     signal: AbortSignal,
-  ): Promise<AutomationRow | undefined> => {
+  ): Promise<AutomationRowWithThread | undefined> => {
     const db = set(writeDb$);
-    const columns = workflowAutomationColumns();
     const disabled = db.$with("disabled_workflow_automation").as(
       db
         .update(workflowAutomations)
@@ -5220,9 +4197,12 @@ const persistDisabledWorkflowAutomation$ = command(
         })
         .where(workflowAutomationToggleCondition(args.automation))
         .returning({
-          ...columns,
-          observedUpdatedAt: columns.observedUpdatedAt.as("observedUpdatedAt"),
-          observedXmin: columns.observedXmin.as("observedXmin"),
+          ...observedAutomationColumns(),
+          chatThreadId: automationChatThreadSubquery({
+            orgId: args.automation.orgId,
+            userId: args.automation.ownerUserId,
+            workflowId: args.automation.workflowId,
+          }),
         }),
     );
     // A user stop ends this delivery interval. Only its actual Forms row
@@ -5257,16 +4237,9 @@ export const disableWorkflowAutomation$ = command(
     signal: AbortSignal,
   ): Promise<AutomationResult> => {
     const writeDb = set(writeDb$);
-    const owned = await set(loadOwnedAutomation$, args, signal);
-    signal.throwIfAborted();
+    const owned = await set(loadToggleableAutomation$, args, signal);
     if ("kind" in owned) {
       return owned;
-    }
-    if (isLegacyProactiveWorkflow(owned.officialDefinitionName)) {
-      return {
-        kind: "conflict",
-        message: "Manage this built-in task in the Proactive settings.",
-      };
     }
     const now = nowDate();
     const nextRunAt =
@@ -5307,17 +4280,18 @@ export const disableWorkflowAutomation$ = command(
     }
     await set(
       reconcileAutomationEventWatches$,
-      {
-        automations: [owned.automation],
-      },
+      { automations: [owned.automation] },
       signal,
     );
     signal.throwIfAborted();
     return await set(
       publishAutomationToggle$,
-      row,
-      args.member.userId,
-      owned.officialDefinitionName,
+      {
+        row,
+        memberUserId: args.member.userId,
+        officialDefinitionName: owned.officialDefinitionName,
+        chatThreadId: row.chatThreadId,
+      },
       signal,
     );
   },

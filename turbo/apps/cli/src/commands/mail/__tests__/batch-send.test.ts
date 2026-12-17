@@ -200,33 +200,6 @@ describe("okou mail batch-send", () => {
     expect(requests).toEqual([`GET ${FEATURES_URL}`, `POST ${BATCHES_URL}`]);
   });
 
-  it("stores 90 provider drafts behind one short review URL instead of putting the membership in the URL", async () => {
-    const ids = Array.from({ length: 90 }, (_, i) => {
-      return `550e8400-e29b-41d4-a716-${String(i + 1).padStart(12, "0")}`;
-    });
-    const providerIds = ids.map((_, i) => {
-      return `r-${String(i + 1)}`;
-    });
-    const linked = stubLinkedDrafts(ids);
-    const batches = stubBatch();
-    await run([
-      ...providerIds,
-      providerIds[0]!,
-      "--provider",
-      "gmail",
-      "--json",
-    ]);
-    expect(linked).toHaveLength(90);
-    expectJsonBatch(batches, ids);
-    expect(requests).toEqual([
-      `GET ${FEATURES_URL}`,
-      ...ids.map(() => {
-        return `POST ${LINK_URL}`;
-      }),
-      `POST ${BATCHES_URL}`,
-    ]);
-  });
-
   it("links explicit Gmail IDs in order, treats UUID-shaped input as raw, and deduplicates resolved UUID aliases", async () => {
     const bodies = stubLinkedDrafts([
       OUTLOOK_DRAFT_ID.toUpperCase(),

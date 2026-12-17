@@ -1,28 +1,27 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalRemoteDeviceActions = staticCompositionLocalOf<RemoteDeviceActionModel?> { null }
-
 @Composable
 internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Modifier = Modifier) {
-    val model = LocalRemoteDeviceActions.current
+    val model = LocalConversationActionCards.current?.remoteDeviceActions
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
@@ -43,26 +42,28 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         ConversationUnavailableActionCard(modifier)
         return
     }
-    val noteRes =
-        when (status) {
-            Status.CheckFailed -> R.string.chat_remote_check_failed
-            Status.ApprovalFailed -> R.string.chat_remote_approval_failed
-            Status.Approving -> R.string.chat_remote_approving
-            Status.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
-            Status.Allowed ->
-                if (cardState.directoryFailed) R.string.chat_remote_check_failed
-                else R.string.chat_remote_allowed
-            Status.Continuing -> R.string.chat_remote_sending_followup
-            Status.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
-            Status.Continued -> R.string.chat_remote_followup_sent
-            Status.FollowupRefused,
-            Status.FollowupRejected -> R.string.chat_followup_rejected
-            Status.FollowupRevoked -> R.string.chat_followup_revoked
-            Status.Cancelled -> R.string.chat_remote_cancelled
-            else -> if (cardState.directoryFailed) R.string.chat_remote_check_failed else null
-        }
+    val note =
+        followupStatusCopy(
+            cardState.followup,
+            failedRes = R.string.conversation_action_access_followup_failed,
+        )
+            ?: when (status) {
+                Status.ApprovalFailed ->
+                    ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
+                Status.Allowed -> ActionStatusNote(R.string.chat_remote_allowed)
+                Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
+                else -> null
+            }
+    val directoryFailureNote =
+        if (cardState.directoryFailed) ActionStatusNote(R.string.conversation_action_check_failed)
+        else null
 
-    FailureFeedbackCard(
+    val initialLoad =
+        cardState.deviceName == null &&
+            (cardState.directoryStatus == DirectoryStatus.Initial ||
+                cardState.directoryStatus == DirectoryStatus.Loading)
+
+    ConversationActionCard(
         R.string.chat_remote_access,
         modifier,
         testTag = "remote_device_approval_card",
@@ -74,9 +75,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-        } else if (
-            status == Status.Checking || status.canRequestGrant && !cardState.directoryFailed
-        ) {
+        } else if (status.canRequestGrant && initialLoad) {
             ConversationActionSkeleton(request.key, "remote_device_name_skeleton")
         }
         if (cardState.unifiedAccess) {
@@ -87,41 +86,49 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             }
         }
         ConversationActionText(request.reason)
-        noteRes?.let { id ->
-            RecoveryNote(
-                stringResource(id),
-                error =
-                    status == Status.ApprovalFailed ||
-                        id == R.string.chat_followup_rejected ||
-                        id == R.string.chat_followup_revoked,
-                announced = true,
-            )
-        }
+        note?.let { ConversationActionNote(it) }
+        directoryFailureNote?.let { ConversationActionNote(it) }
 
-        if (
-            status == Status.Checking ||
-                status == Status.CheckFailed ||
-                status.canRequestGrant ||
-                status == Status.Approving
-        ) {
-            ConversationActionButtons {
-                Button(onClick = { model.allow(request) }, enabled = cardState.canAllow) {
-                    Text(stringResource(R.string.chat_remote_allow))
+        val showAllowActions =
+            (status.canRequestGrant && cardState.hasLoadedDirectory) || status == Status.Approving
+        val showContinueAction =
+            status == Status.Allowed &&
+                !cardState.followup.isReceipt &&
+                request.callbackPrompt != null
+        if (showAllowActions || showContinueAction) {
+            val allowLabel = stringResource(R.string.conversation_action_allow_hour)
+            val approvingLabel = stringResource(R.string.chat_remote_approving)
+            val continueLabel = stringResource(R.string.conversation_action_continue)
+            val sendingLabel = stringResource(R.string.composer_sending)
+            val approving = status == Status.Approving
+            val sending = cardState.followup == FollowupState.Sending
+            val primaryLabel =
+                when {
+                    showContinueAction -> if (sending) sendingLabel else continueLabel
+                    approving -> approvingLabel
+                    else -> allowLabel
                 }
-                OutlinedButton(
-                    onClick = { model.cancel(request) },
-                    enabled = cardState.canCancel,
-                ) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
-            }
-        } else if (status == Status.Allowed && request.callbackPrompt != null) {
+            val layoutLabels =
+                if (showContinueAction) listOf(continueLabel, sendingLabel)
+                else listOf(allowLabel, approvingLabel)
             ConversationActionButtons {
-                Button(
-                    onClick = { model.continueAccess(request) },
-                    enabled = cardState.canContinue,
-                ) {
-                    Text(stringResource(R.string.recovery_continue))
+                OkouActionButton(
+                    label = primaryLabel,
+                    onClick = {
+                        if (showContinueAction) model.continueAccess(request)
+                        else model.allow(request)
+                    },
+                    enabled = if (showContinueAction) cardState.canContinue else cardState.canAllow,
+                    layoutLabels = layoutLabels,
+                    retainDisabledFocus = approving || sending,
+                )
+                if (showAllowActions) {
+                    OutlinedButton(
+                        onClick = { model.cancel(request) },
+                        enabled = cardState.canCancel,
+                    ) {
+                        Text(stringResource(UiR.string.settings_cancel))
+                    }
                 }
             }
         }
@@ -131,6 +138,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 @StringRes
 private fun RemoteDeviceService.labelRes(): Int =
     when (this) {
+        RemoteDeviceService.CONTROL -> R.string.chat_remote_service_control
+        RemoteDeviceService.NETWORK -> R.string.chat_remote_service_forward
         RemoteDeviceService.EXEC -> R.string.chat_remote_service_exec
         RemoteDeviceService.FS -> R.string.chat_remote_service_fs
         RemoteDeviceService.FORWARD -> R.string.chat_remote_service_forward

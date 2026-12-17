@@ -24,8 +24,20 @@ function resolveSessionManager(args: {
   readonly cwd: string;
   readonly sessionDir: string;
   readonly sessionId: string;
-  readonly sessionFile: string;
+  readonly sessionFile?: string;
+  readonly continueSession?: boolean;
 }): SessionManager {
+  if (args.sessionFile === undefined) {
+    if (!args.continueSession) {
+      return SessionManager.create(args.cwd, args.sessionDir);
+    }
+    const sessionManager = SessionManager.continueRecent(
+      args.cwd,
+      args.sessionDir,
+    );
+    validatePiSessionEntries(sessionManager.getEntries());
+    return sessionManager;
+  }
   // Keep the read, validation and SDK open synchronous: opening can migrate
   // and rewrite a legacy file. Reject invalid bytes and identity before that.
   const { header } = parseValidatedPiSessionJsonl(
@@ -50,6 +62,7 @@ function resolveSessionManager(args: {
 }
 
 function createRuntimeFactory(args: {
+  readonly continueRecent: boolean;
   readonly sessionRole?: "parent" | "child";
   readonly model: PiAgentModelConfig;
   readonly appendSystemPrompt: string | null;
@@ -64,6 +77,12 @@ function createRuntimeFactory(args: {
       sessionManager,
       model: args.model,
       sessionRole: args.sessionRole,
+      // continueRecent also creates sessions. Only the initial RPC launch
+      // should recover, never an explicit session replacement or fork.
+      recoverHistory:
+        args.continueRecent &&
+        sessionStartEvent === undefined &&
+        sessionManager.buildSessionContext().messages.length === 0,
       appendSystemPrompt: args.appendSystemPrompt,
       resourceSnapshot: args.resourceSnapshot,
       onPreparationTiming: args.onPreparationTiming,
@@ -86,7 +105,6 @@ export async function runPiOfficialRpcMode(args: {
   readonly resourceSnapshot?: PiPreheatedResourceSnapshot;
   /** Sandbox-side session preparation phases. */
   readonly onPreparationTiming?: PiPreparationObserver;
-  readonly onFirstTool?: () => void;
   /** The parent CLI samples the current SDK projection only while a viewer is connected. */
   readonly onContextReady?: (
     read: () =>
@@ -97,12 +115,16 @@ export async function runPiOfficialRpcMode(args: {
           messages: readonly unknown[];
         }
       | undefined,
+    steer: (message: string) => Promise<void>,
   ) => () => void;
-  readonly sessionFile: string;
+  readonly sessionFile?: string;
+  readonly continueSession?: boolean;
 }): Promise<never> {
   let retainImageHistory: () => void;
   const createRuntime = createRuntimeFactory({
     ...args,
+    continueRecent:
+      args.continueSession === true && args.sessionFile === undefined,
     onSessionCreated(retain) {
       retainImageHistory = retain;
     },
@@ -139,28 +161,27 @@ export async function runPiOfficialRpcMode(args: {
       );
     }
   });
-  const stopContext = args.onContextReady?.(() => {
-    const session = runtime.session;
-    const usage = session.getContextUsage();
-    if (!usage) return undefined;
-    return {
-      tokens: usage.tokens,
-      contextWindow: usage.contextWindow,
-      systemPrompt: session.systemPrompt,
-      messages: session.messages,
-    };
-  });
-  let firstTool = true;
-  const unsubscribe = runtime.session.subscribe((event) => {
-    if (firstTool && event.type === "tool_execution_start") {
-      firstTool = false;
-      args.onFirstTool?.();
-    }
-  });
+  const stopContext = args.onContextReady?.(
+    () => {
+      const session = runtime.session;
+      const usage = session.getContextUsage();
+      if (!usage) return undefined;
+      return {
+        tokens: usage.tokens,
+        contextWindow: usage.contextWindow,
+        systemPrompt: session.systemPrompt,
+        messages: session.messages,
+      };
+    },
+    async (message) => {
+      const session = runtime.session;
+      if (!session.isStreaming) throw new Error("No active Pi turn.");
+      await session.steer(message);
+    },
+  );
   try {
     return await runRpcMode(runtime);
   } finally {
     stopContext?.();
-    unsubscribe();
   }
 }

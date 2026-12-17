@@ -350,10 +350,8 @@ export function MarkNoteLabel({
  */
 export function AnnotationMarkLayer({
   annotation,
-  aspect = 1,
 }: {
   annotation: ImageAnnotation;
-  aspect?: number;
 }) {
   return (
     <span
@@ -366,7 +364,7 @@ export function AnnotationMarkLayer({
             key={mark.id}
             mark={mark}
             ordinal={markOrdinal(mark, index)}
-            aspect={aspect}
+            aspect={1}
           />
         );
       })}

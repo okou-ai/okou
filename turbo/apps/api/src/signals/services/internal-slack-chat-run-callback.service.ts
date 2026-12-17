@@ -1,15 +1,9 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
-import { db$, type ReadonlyDb } from "../external/db";
+import { db$ } from "../external/db";
 import {
   MODEL_RECOVERY_ACTION,
   integrationModelRecoveryForDelivery$,
 } from "./integration-model-recovery.service";
-import {
-  featureSwitchContextFromRows,
-  userFeatureSwitchRowCondition,
-} from "./feature-switch-scope";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { slackChatThreadRoutes } from "@okouai/db/schema/slack-chat-thread-route";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
@@ -18,12 +12,12 @@ import { and, countDistinct, eq, exists, or, sql } from "drizzle-orm";
 import { buildAgentResponseMessage } from "../../lib/slack-blocks";
 import { logger } from "../../lib/log";
 import { command } from "ccstate";
-import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import { createSlackClient } from "../external/slack-message-client";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import {
-  admissionFailureEventCondition,
+  loadAdmissionFailureEvent$,
   loadChannelChatDeliveryRunAndEvent$,
+  prepareChannelChatDeliveryContent$,
   replyToFooter,
   runChannelChatDeliveryDispatch,
 } from "./channel-chat-delivery.service";
@@ -46,43 +40,49 @@ interface SlackBindingLookupArgs {
   readonly workspaceId?: string;
 }
 
-function slackBindingQuery(db: ReadonlyDb, args: SlackBindingLookupArgs) {
-  return db
-    .select({
-      slackUserId: slackOrgConnections.slackUserId,
-      workspaceId: slackOrgInstallations.slackWorkspaceId,
-      installationOrgId: slackOrgInstallations.orgId,
-      encryptedBotToken: slackOrgInstallations.encryptedBotToken,
-    })
-    .from(slackChatThreadRoutes)
-    .innerJoin(
-      slackOrgConnections,
-      eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
-    )
-    .innerJoin(
-      slackOrgInstallations,
-      eq(
-        slackOrgInstallations.slackWorkspaceId,
-        args.workspaceId ?? slackOrgConnections.slackWorkspaceId,
-      ),
-    )
-    .where(
-      and(
-        eq(slackChatThreadRoutes.chatThreadId, args.chatThreadId),
-        eq(slackChatThreadRoutes.channelId, args.channelId),
-        eq(slackChatThreadRoutes.threadTs, args.routeThreadTs ?? args.threadTs),
-        eq(slackChatThreadRoutes.userId, args.userId),
-        eq(slackOrgConnections.userId, args.userId),
-      ),
-    )
-    .limit(1);
-}
+const loadSlackBinding$ = command(
+  async ({ get }, args: SlackBindingLookupArgs, signal: AbortSignal) => {
+    const [binding] = await get(db$)
+      .select({
+        slackUserId: slackOrgConnections.slackUserId,
+        workspaceId: slackOrgInstallations.slackWorkspaceId,
+        installationOrgId: slackOrgInstallations.orgId,
+        encryptedBotToken: slackOrgInstallations.encryptedBotToken,
+      })
+      .from(slackChatThreadRoutes)
+      .innerJoin(
+        slackOrgConnections,
+        eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
+      )
+      .innerJoin(
+        slackOrgInstallations,
+        eq(
+          slackOrgInstallations.slackWorkspaceId,
+          args.workspaceId ?? slackOrgConnections.slackWorkspaceId,
+        ),
+      )
+      .where(
+        and(
+          eq(slackChatThreadRoutes.chatThreadId, args.chatThreadId),
+          eq(slackChatThreadRoutes.channelId, args.channelId),
+          eq(
+            slackChatThreadRoutes.threadTs,
+            args.routeThreadTs ?? args.threadTs,
+          ),
+          eq(slackChatThreadRoutes.userId, args.userId),
+          eq(slackOrgConnections.userId, args.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return binding;
+  },
+);
 
 const prepareSlackPostTarget$ = command(
   async (
-    { get },
+    { get, set },
     args: {
-      readonly orgId: string;
       readonly userId: string;
       readonly channelId: string;
       readonly routeThreadTs: string;
@@ -96,62 +96,48 @@ const prepareSlackPostTarget$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const [mentionerRows, featureSwitchRows] = await Promise.all([
-      db
-        .select({ count: countDistinct(slackChatThreadRoutes.connectionId) })
-        .from(slackChatThreadRoutes)
-        .innerJoin(
-          slackOrgConnections,
-          eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
-        )
-        .where(
-          and(
-            eq(slackChatThreadRoutes.channelId, args.channelId),
-            eq(slackChatThreadRoutes.threadTs, args.routeThreadTs),
-            or(
-              eq(
-                slackOrgConnections.slackWorkspaceId,
-                args.binding.workspaceId,
-              ),
-              exists(
-                db
-                  .select({ id: slackChatIngress.id })
-                  .from(slackChatIngress)
-                  .where(
-                    and(
-                      eq(slackChatIngress.routeId, slackChatThreadRoutes.id),
-                      sql`${slackChatIngress.payload}::jsonb ->> 'team_id' = ${args.binding.workspaceId}`,
-                    ),
+    const [mentionerRow] = await db
+      .select({ count: countDistinct(slackChatThreadRoutes.connectionId) })
+      .from(slackChatThreadRoutes)
+      .innerJoin(
+        slackOrgConnections,
+        eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
+      )
+      .where(
+        and(
+          eq(slackChatThreadRoutes.channelId, args.channelId),
+          eq(slackChatThreadRoutes.threadTs, args.routeThreadTs),
+          or(
+            eq(slackOrgConnections.slackWorkspaceId, args.binding.workspaceId),
+            exists(
+              db
+                .select({ id: slackChatIngress.id })
+                .from(slackChatIngress)
+                .where(
+                  and(
+                    eq(slackChatIngress.routeId, slackChatThreadRoutes.id),
+                    sql`${slackChatIngress.payload}::jsonb ->> 'team_id' = ${args.binding.workspaceId}`,
                   ),
-              ),
+                ),
             ),
           ),
         ),
-      db
-        .select({
-          userId: userFeatureSwitches.userId,
-          switches: userFeatureSwitches.switches,
-        })
-        .from(userFeatureSwitches)
-        .where(
-          userFeatureSwitchRowCondition(
-            args.binding.installationOrgId ?? args.orgId,
-            args.userId,
-          ),
-        ),
-    ]);
+      );
     signal.throwIfAborted();
-    const featureContext = featureSwitchContextFromRows(
-      args.binding.installationOrgId ?? args.orgId,
-      args.userId,
-      featureSwitchRows,
-    );
+    const featureContext = args.binding.installationOrgId
+      ? await set(
+          loadUserFeatureSwitchContext$,
+          args.binding.installationOrgId,
+          args.userId,
+          signal,
+        )
+      : {};
     const botToken = await decryptPersistentSecretValue(
       args.binding.encryptedBotToken,
-      args.binding.installationOrgId ? featureContext : {},
+      featureContext,
     );
     signal.throwIfAborted();
-    const mentionerCount = mentionerRows[0]?.count ?? 0;
+    const mentionerCount = mentionerRow?.count ?? 0;
     return {
       botToken,
       footerText: replyToFooter(
@@ -210,7 +196,7 @@ const postSlackChatMessage$ = command(
 
 const deliverSlackChatReply$ = command(
   async (
-    { get, set },
+    { set },
     args: SlackChatDeliveryInput,
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
@@ -224,12 +210,15 @@ const deliverSlackChatReply$ = command(
       },
       signal,
     );
-    const [binding] = await slackBindingQuery(get(db$), {
-      ...args.target,
-      chatThreadId: run.chatThreadId,
-      userId: run.userId,
-    });
-    signal.throwIfAborted();
+    const binding = await set(
+      loadSlackBinding$,
+      {
+        ...args.target,
+        chatThreadId: run.chatThreadId,
+        userId: run.userId,
+      },
+      signal,
+    );
     if (!binding) {
       return "skipped_revoked";
     }
@@ -237,7 +226,6 @@ const deliverSlackChatReply$ = command(
     const { botToken, footerText } = await set(
       prepareSlackPostTarget$,
       {
-        orgId: run.orgId,
         userId: run.userId,
         channelId: args.target.channelId,
         routeThreadTs: args.target.routeThreadTs ?? args.target.threadTs,
@@ -245,24 +233,14 @@ const deliverSlackChatReply$ = command(
       },
       signal,
     );
-    const content = await set(
-      formatIntegrationChatMessage$,
+    const { content, modelRecoveryEventId } = await set(
+      prepareChannelChatDeliveryContent$,
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        ...run,
+        chatEventId: args.chatEventId,
         content: messageContent,
         error: messageError,
         runFailureId,
-      },
-      signal,
-    );
-    const recovery = await set(
-      integrationModelRecoveryForDelivery$,
-      {
-        ...run,
-        eventId: args.chatEventId,
-        runFailureId,
-        error: messageError,
       },
       signal,
     );
@@ -272,7 +250,7 @@ const deliverSlackChatReply$ = command(
       content,
       threadTs: args.target.threadTs,
       footerText,
-      modelRecoveryEventId: recovery?.eventId,
+      modelRecoveryEventId,
     });
   },
 );
@@ -300,7 +278,7 @@ export const dispatchSlackChatDeliveryOnce$ = command(
 
 export const deliverSlackChatAdmissionFailure$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly chatThreadId: string;
       readonly userId: string;
@@ -313,26 +291,18 @@ export const deliverSlackChatAdmissionFailure$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
-    const [eventRows, bindingRows] = await Promise.all([
-      db
-        .select({ content: canonicalChatEventContent() })
-        .from(chatEvents)
-        .where(admissionFailureEventCondition(args))
-        .limit(1),
-      slackBindingQuery(db, args),
-    ]);
-    signal.throwIfAborted();
-    const event = eventRows[0];
-    const binding = bindingRows[0];
-    if (!event?.content || !binding) {
+    const event = await set(loadAdmissionFailureEvent$, args, signal);
+    if (!event) {
+      return;
+    }
+    const binding = await set(loadSlackBinding$, args, signal);
+    if (!binding) {
       return;
     }
 
     const { botToken, footerText } = await set(
       prepareSlackPostTarget$,
       {
-        orgId: args.orgId,
         userId: args.userId,
         channelId: args.channelId,
         routeThreadTs: args.routeThreadTs ?? args.threadTs,

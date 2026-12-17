@@ -1,4 +1,4 @@
-//! Exclusive replacement of a blank VM's fixed Home filesystem.
+//! Exclusive replacement of a quiescent VM's fixed Home filesystem.
 
 use super::FirecrackerSandbox;
 use crate::api::ApiClient;
@@ -25,7 +25,7 @@ impl Drop for ReplacementGuard {
 }
 
 impl FirecrackerSandbox {
-    pub(super) async fn replace_blank_home(
+    pub(super) async fn rebind_home(
         &mut self,
         config: &sandbox::HomeDriveConfig,
     ) -> sandbox::Result<()> {
@@ -40,9 +40,9 @@ impl FirecrackerSandbox {
             .home_drive
             .as_ref()
             .ok_or_else(|| failure("sandbox has no Home drive".into()))?;
-        if active_config.size_mb != config.size_mb || config.seed_image.is_none() {
+        if active_config.size_mb != config.size_mb {
             return Err(failure(
-                "Home replacement requires a seed of the existing drive size".into(),
+                "Home replacement requires the existing drive size".into(),
             ));
         }
         let guest = self.begin_guest_operation(operation).await?;
@@ -56,7 +56,7 @@ impl FirecrackerSandbox {
             coordinator: self.park_coordinator.clone(),
             complete: false,
         };
-        // Stage the selected seed without writing through the VMM's still-open
+        // Stage the replacement without writing through the VMM's still-open
         // old backend. The ordinary cache handoff owns its source pins.
         let active = self.sandbox_paths.home_image();
         let staged = active.with_file_name("home-replacement.ext4");
@@ -68,10 +68,10 @@ impl FirecrackerSandbox {
                 HOME_DRIVE_MOUNT_REQUEST_DEADLINE,
             )
             .await
-            .map_err(|error| failure(format!("detach blank Home: {error}")))?;
+            .map_err(|error| failure(format!("detach current Home: {error}")))?;
         if detached.termination != (guest_control_proto::ExecTermination::Exited { exit_code: 0 }) {
             return Err(failure(format!(
-                "detach blank Home failed: {:?}: {}",
+                "detach current Home failed: {:?}: {}",
                 detached.termination,
                 String::from_utf8_lossy(&detached.stderr)
             )));
@@ -95,10 +95,10 @@ impl FirecrackerSandbox {
                 HOME_DRIVE_MOUNT_REQUEST_DEADLINE,
             )
             .await
-            .map_err(|error| failure(format!("mount cached Home: {error}")))?;
+            .map_err(|error| failure(format!("mount replacement Home: {error}")))?;
         if mounted.termination != (guest_control_proto::ExecTermination::Exited { exit_code: 0 }) {
             return Err(failure(format!(
-                "mount cached Home failed: {:?}: {}",
+                "mount replacement Home failed: {:?}: {}",
                 mounted.termination,
                 String::from_utf8_lossy(&mounted.stderr)
             )));

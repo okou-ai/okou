@@ -1,9 +1,9 @@
-import { waitUntil } from "../context/wait-until";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { codexQuestionFormUrl } from "./codex-question-form";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
@@ -21,7 +21,6 @@ import {
   type InsertAssistantEventsInput,
 } from "./chat-event-shared.service";
 import { recordFirstAssistantEventAcknowledgementMetric } from "./chat-first-assistant-event-metric.service";
-import { captureRunNativeSession$ } from "./run-native-session.service";
 import {
   assertRunOutputOwner,
   prepareRunOutputOwnership$,
@@ -87,6 +86,16 @@ function codexAgentMessageText(event: AgentEvent): string | null {
   return item.text;
 }
 
+function asyncQuestions(event: AgentEvent): unknown[] | undefined {
+  const item = event.type === "item.completed" ? recordOf(event.item) : null;
+  return item?.type === "agent_message" &&
+    item.delivery === "async" &&
+    Array.isArray(item.questions) &&
+    item.questions.length > 0
+    ? item.questions
+    : undefined;
+}
+
 function assistantMessageText(event: AgentEvent): string | null {
   return anthropicMessageText(event) ?? codexAgentMessageText(event);
 }
@@ -111,6 +120,8 @@ function eventOutputId(event: AgentEvent): string {
 
 function assistantEventItems(args: {
   readonly events: readonly AgentEvent[];
+  readonly runId: string;
+  readonly formThreadId?: string;
   readonly modelProvider: string | null;
 }): InsertAssistantEventsInput["items"] {
   const items: InsertAssistantEventsInput["items"][number][] = [];
@@ -124,11 +135,22 @@ function assistantEventItems(args: {
         event,
         args.modelProvider,
       );
+      const runEventId = eventOutputId(event);
+      const questions = asyncQuestions(event);
+      const formUrl =
+        args.formThreadId && questions && balanceError === undefined
+          ? codexQuestionFormUrl(
+              args.formThreadId,
+              args.runId,
+              runEventId,
+              questions,
+            )
+          : undefined;
       items.push({
         runEventSequenceNumber: event.sequenceNumber,
-        runEventId: eventOutputId(event),
+        runEventId,
         ...(balanceError === undefined
-          ? { eventType: "output.message", content: messageText }
+          ? { eventType: "output.message", content: formUrl ?? messageText }
           : { eventType: "output.error", error: balanceError }),
       });
     }
@@ -233,23 +255,44 @@ const materializePreparedRunOutputEvents$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    // Initialize the database before ownership, session and event side effects.
+    // Initialize the database before ownership and event side effects.
     set(writeDb$);
     const { payload, preparedOwnership, diagnostics } = args;
     const { ownership } = preparedOwnership;
-    const items = assistantEventItems({
-      events: payload.events,
-      modelProvider: preparedOwnership.modelProvider,
-    });
     // No transaction or run lock: a timeout committed after preparation may admit
     // this batch. The single reserve+insert statement is the only write here.
     assertRunOutputOwner(ownership, payload.owner);
-    await set(captureRunNativeSession$, payload);
     signal.throwIfAborted();
     const thread =
       ownership.triggerSource !== null && ownership.thread
         ? { ...ownership.thread, orgId: ownership.orgId }
         : null;
+    let formThreadId: string | undefined;
+    if (
+      thread &&
+      (ownership.triggerSource === "web" ||
+        ownership.triggerSource === "agent") &&
+      payload.events.some((event) => {
+        return asyncQuestions(event) !== undefined;
+      })
+    ) {
+      const features = await set(
+        loadUserFeatureSwitchContext$,
+        ownership.orgId,
+        ownership.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (isFeatureEnabled(FeatureSwitchKey.ChatForms, features)) {
+        formThreadId = thread.chatThreadId;
+      }
+    }
+    const items = assistantEventItems({
+      events: payload.events,
+      modelProvider: preparedOwnership.modelProvider,
+      runId: payload.runId,
+      formThreadId,
+    });
     diagnostics.enter("chat_event_append");
     const insertion = thread
       ? await set(
@@ -268,23 +311,13 @@ const materializePreparedRunOutputEvents$ = command(
     // Auxiliary failures must not hide a committed event from live clients.
     // Retried receipts dedupe the row and therefore cannot own this wakeup.
     if (thread && insertion?.insertedRowCount) {
-      waitUntil(
-        set(
-          projectCommittedChatThreadSearch$,
-          {
-            userId: thread.userId,
-            orgId: thread.orgId,
-            threadId: thread.chatThreadId,
-          },
-          signal,
-        ),
-      );
       await set(
-        publishChatThreadMessageCreated$,
+        publishCommittedChatThreadEvents$,
         {
           userId: thread.userId,
           orgId: thread.orgId,
           threadId: thread.chatThreadId,
+          threadHidden: thread.hidden,
           ...(insertion?.syncThroughSeqId !== undefined
             ? { syncThroughSeqId: insertion.syncThroughSeqId }
             : {}),

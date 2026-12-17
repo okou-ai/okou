@@ -34,11 +34,7 @@ const L = logger("ChatThreadQueue");
  * startup and after its Ably subscription reconnects.
  */
 export const notifyRunningChatRunOfPendingInput$ = command(
-  async (
-    { get },
-    chatThreadId: string,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
+  async ({ get }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
     const database = get(db$);
     const [run] = await database
       .select({
@@ -56,7 +52,7 @@ export const notifyRunningChatRunOfPendingInput$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!run) {
-      return false;
+      return;
     }
     // Only an unrevoked runless input is pending; one statement excludes the
     // revoked ones instead of reading every candidate's revokers.
@@ -89,7 +85,7 @@ export const notifyRunningChatRunOfPendingInput$ = command(
       );
     signal.throwIfAborted();
     if (pending.length === 0) {
-      return false;
+      return;
     }
     if (run.runnerGroup) {
       await tapError(
@@ -104,7 +100,6 @@ export const notifyRunningChatRunOfPendingInput$ = command(
       );
     }
     signal.throwIfAborted();
-    return true;
   },
 );
 
@@ -174,7 +169,6 @@ export const pickEnqueuedChatThread$ = command(
       readonly publishedLease?: PublishedChatThreadLease;
       readonly context?: AgentRunContextSignals;
       readonly requestInput?: EnqueuedChatInputFacts;
-      readonly computerUseHostChangedForUserId?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -197,8 +191,7 @@ const PICK_PAGE_SIZE = 100;
  * bound, until the table is exhausted or the request ends.
  */
 export const pickAllQueuedOrgs$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
-    let launched = 0;
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     let after: string | undefined;
     while (true) {
       const orgIds = await set(
@@ -220,13 +213,11 @@ export const pickAllQueuedOrgs$ = command(
             orgId,
             error: picked.error,
           });
-          continue;
         }
-        launched += picked.value;
       }
       const last = orgIds.at(-1);
       if (orgIds.length < PICK_PAGE_SIZE || last === undefined) {
-        return launched;
+        return;
       }
       after = last;
     }

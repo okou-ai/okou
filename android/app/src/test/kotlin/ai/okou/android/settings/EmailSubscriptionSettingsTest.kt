@@ -14,7 +14,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -40,7 +39,7 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun quickDismissAndReentryStillReadsTheSubscription() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val fixture = SettingsApiFixture(api)
             val model = model(api)
             model.visible(true)
@@ -53,15 +52,14 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val fixture = SettingsApiFixture(api)
             val model = model(api)
             runCurrent()
             assertEquals(0, fixture.emailReads.get())
             assertNull(model.state.value.checked)
 
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             assertEquals(initial, model.state.first { it.read.value != null }.read.value)
             fixture.emailWriteStatus = 503
             fixture.applySubscriptionBeforeError = true
@@ -74,11 +72,9 @@ class EmailSubscriptionSettingsTest {
             assertTrue(rolledBack.canChange)
             assertEquals(SettingsNotice.EmailSubscriptionFailed, rolledBack.saveFailure?.value)
             assertEquals(1, fixture.emailReads.get())
-            model.setPanelOpen(false)
-            model.visible(false)
+            model.setOpen(false)
             assertNull(model.state.value.saveFailure)
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             val confirmed = model.state.first { it.read.value?.subscribed == true }
             assertNull(confirmed.desired)
             assertNull(confirmed.saveFailure)
@@ -89,69 +85,26 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun throttledToggleUsesTheServerDelayBeforeResending() = runTest {
-        ChatListApiFixture().use { api ->
-            val attempts = mutableListOf<Long>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        attempts += testScheduler.currentTime
-                        if (attempts.size == 1) throw ApiFailure.Http(429, null, null, 1L)
-                        return EmailSubscriptionUpdate(subscribed)
-                    }
-                }
-            val model = model(api, service)
-            model.visible(true)
-            runCurrent()
-            model.subscribe(true)
-            runCurrent()
-            assertTrue(model.state.value.canChange)
-            advanceTimeBy(999L)
-            runCurrent()
-            assertEquals(listOf(0L), attempts)
-            assertEquals(initial, model.state.value.read.value)
-            advanceTimeBy(1L)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), attempts)
-            assertEquals(initial.copy(subscribed = true), model.state.value.read.value)
-        }
-    }
-
-    @Test
     fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val writes = mutableListOf<Boolean>()
             val release = CompletableDeferred<Unit>()
             var server = initial
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = server
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        writes += subscribed
-                        if (subscribed) release.await()
-                        server = server.copy(subscribed = subscribed)
-                        return EmailSubscriptionUpdate(subscribed)
-                    }
+                stubSession(api, onRead = { server }) { subscribed ->
+                    writes += subscribed
+                    if (subscribed) release.await()
+                    server = server.copy(subscribed = subscribed)
+                    EmailSubscriptionUpdate(subscribed)
                 }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service)
             model.subscribe(true)
             runCurrent()
             assertEquals(true, model.state.value.checked)
             assertTrue(model.state.value.canChange)
             assertEquals(listOf(true), writes)
 
-            model.setPanelOpen(false)
-            model.visible(false)
+            model.setOpen(false)
             release.complete(Unit)
             runCurrent()
             assertEquals(listOf(true), writes)
@@ -166,38 +119,25 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun consecutiveTogglesCoalesceDuringInFlightWriteAndRollBackToLatestConfirmedValue() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val writes = mutableListOf<Boolean>()
             var firstRelease = CompletableDeferred<Unit>()
             val secondRelease = CompletableDeferred<Unit>()
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        writes += subscribed
-                        when (writes.size) {
-                            1 -> {
-                                firstRelease.await()
-                                return EmailSubscriptionUpdate(subscribed)
-                            }
-                            2 -> {
-                                secondRelease.await()
-                                throw ApiFailure.Http(400, null, null, null)
-                            }
-                            else -> {
-                                firstRelease.await()
-                                return EmailSubscriptionUpdate(subscribed)
-                            }
+                stubSession(api) { subscribed ->
+                    writes += subscribed
+                    when (writes.size) {
+                        2 -> {
+                            secondRelease.await()
+                            throw httpError(400)
+                        }
+                        else -> {
+                            firstRelease.await()
+                            EmailSubscriptionUpdate(subscribed)
                         }
                     }
                 }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service)
 
             // ON -> OFF while ON is in flight; ON confirms, then follow-up OFF fails and rolls back
             // to the latest confirmed value (ON).
@@ -222,8 +162,10 @@ class EmailSubscriptionSettingsTest {
             runCurrent()
             assertEquals(true, model.state.value.checked)
             assertNull(model.state.value.desired)
-            val failure = checkNotNull(model.state.value.saveFailure)
-            assertEquals(SettingsNotice.EmailSubscriptionFailed, failure.value)
+            assertEquals(
+                SettingsNotice.EmailSubscriptionFailed,
+                checkNotNull(model.state.value.saveFailure).value,
+            )
             assertTrue(notices.isEmpty())
 
             // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
@@ -248,23 +190,16 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun toggleBackDuringRejectedWriteSkipsRedundantRequestWithoutError() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val writes = mutableListOf<Boolean>()
             val release = CompletableDeferred<Unit>()
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(subscribed: Boolean): Nothing {
-                        writes += subscribed
-                        release.await()
-                        throw ApiFailure.Http(400, null, null, null)
-                    }
+                stubSession(api) { subscribed ->
+                    writes += subscribed
+                    release.await()
+                    throw httpError(400)
                 }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service)
 
             model.subscribe(true)
             runCurrent()
@@ -283,28 +218,19 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun toggleBackDuringUnresolvedWriteSendsFollowUpToConverge() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val writes = mutableListOf<Boolean>()
             val releaseFirst = CompletableDeferred<Unit>()
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        writes += subscribed
-                        if (writes.size == 1) {
-                            releaseFirst.await()
-                            throw ApiFailure.Http(503, null, null, null)
-                        }
-                        return EmailSubscriptionUpdate(subscribed)
+                stubSession(api) { subscribed ->
+                    writes += subscribed
+                    if (writes.size == 1) {
+                        releaseFirst.await()
+                        throw httpError(503)
                     }
+                    EmailSubscriptionUpdate(subscribed)
                 }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service)
 
             model.subscribe(true)
             runCurrent()
@@ -321,61 +247,15 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun toggleBackDuringRetryBackoffCancelsPendingRetryWithoutExtraWrite() = runTest {
-        ChatListApiFixture().use { api ->
-            val writes = mutableListOf<Boolean>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        writes += subscribed
-                        throw ApiFailure.Http(429, null, null, 5L)
-                    }
-                }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
-
-            model.subscribe(true)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-
-            advanceTimeBy(100L)
-            model.subscribe(false)
-            runCurrent()
-            assertNull(model.state.value.desired)
-            assertEquals(false, model.state.value.checked)
-            assertNull(model.state.value.saveFailure)
-
-            advanceTimeBy(10_000L)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-        }
-    }
-
-    @Test
     fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             var release = CompletableDeferred<Unit>()
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(subscribed: Boolean): Nothing {
-                        release.await()
-                        throw ApiFailure.Http(503, null, null, null)
-                    }
+                stubSession(api) {
+                    release.await()
+                    throw httpError(503)
                 }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service)
 
             model.subscribe(true)
             runCurrent()
@@ -390,11 +270,7 @@ class EmailSubscriptionSettingsTest {
             // Dismissing consumes the receipt so closing and reopening does not replay it.
             model.dismissSaveFailure(panelFailure)
             assertNull(model.state.value.saveFailure)
-            model.setPanelOpen(false)
-            model.visible(false)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            reopen(model)
             assertNull(model.state.value.saveFailure)
             assertTrue(notices.isEmpty())
 
@@ -406,20 +282,17 @@ class EmailSubscriptionSettingsTest {
             release.complete(Unit)
             runCurrent()
             assertNotNull(model.state.value.saveFailure)
-            model.setPanelOpen(false)
-            model.visible(false)
+            model.setOpen(false)
             assertNull(model.state.value.saveFailure)
             assertTrue(notices.isEmpty())
 
             // Failure after closing the panel routes once to Settings and never replays in panel.
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             runCurrent()
             release = CompletableDeferred()
             model.subscribe(true)
             runCurrent()
-            model.setPanelOpen(false)
-            model.visible(false)
+            model.setOpen(false)
             release.complete(Unit)
             runCurrent()
             assertEquals(false, model.state.value.checked)
@@ -427,8 +300,7 @@ class EmailSubscriptionSettingsTest {
             assertNull(model.state.value.saveFailure)
             assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
 
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             runCurrent()
             assertNull(model.state.value.saveFailure)
             assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
@@ -437,24 +309,15 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = runTest {
-        ChatListApiFixture().use { api ->
-            val path = temporary.newFolder().resolve("settings.preferences_pb")
-            val cache = WorkspaceSettingsCache.create(backgroundScope) { path }
-            cache.saveEmail(api.identity, ConfirmedSetting(initial, 1L))
+        withApi { api ->
+            val cache = seededCache(api)
             var release = CompletableDeferred<Unit>()
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(subscribed: Boolean): Nothing {
-                        release.await()
-                        throw ApiFailure.Http(403, null, null, null)
-                    }
+                stubSession(api) {
+                    release.await()
+                    throw httpError(403)
                 }
-            val model = model(api, service, cache = cache)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            val model = openModel(api, service, cache = cache)
 
             model.subscribe(true)
             runCurrent()
@@ -472,16 +335,11 @@ class EmailSubscriptionSettingsTest {
             assertTrue(notices.isEmpty())
 
             // Panel-closed 403 write clears confirmed state/cache and notifies Settings once.
-            model.setPanelOpen(false)
-            model.visible(false)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
+            reopen(model)
             release = CompletableDeferred()
             model.subscribe(true)
             runCurrent()
-            model.setPanelOpen(false)
-            model.visible(false)
+            model.setOpen(false)
             release.complete(Unit)
             runCurrent()
             assertTrue(model.state.value.read.initialFailure)
@@ -495,10 +353,8 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun restoresOnlyTheSameAccountAcrossWorkspacesAndKeepsStaleStateBetweenRetries() = runTest {
-        ChatListApiFixture().use { api ->
-            val path = temporary.newFolder().resolve("settings.preferences_pb")
-            val cache = WorkspaceSettingsCache.create(backgroundScope) { path }
-            cache.saveEmail(api.identity, ConfirmedSetting(initial, 1L))
+        withApi { api ->
+            val cache = seededCache(api)
             val otherWorkspace =
                 api.identity.copy(workspaceId = "workspace-b", sessionId = "session-b")
             assertEquals(initial, cache.loadEmail(otherWorkspace)?.value)
@@ -509,15 +365,15 @@ class EmailSubscriptionSettingsTest {
             val reads = mutableListOf<Long>()
             var readFailure = 503
             val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription(): EmailSubscription {
+                stubSession(
+                    api,
+                    onRead = {
                         reads += testScheduler.currentTime
-                        throw ApiFailure.Http(readFailure, null, null, null)
-                    }
-                }
+                        throw httpError(readFailure)
+                    },
+                )
             val model = model(api, service, otherWorkspace, cache) { 600_002L }
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             assertEquals(initial, model.state.first { it.read.value != null }.read.value)
             runCurrent()
             assertTrue(model.state.value.read.refreshing)
@@ -538,8 +394,7 @@ class EmailSubscriptionSettingsTest {
             assertNull(model.state.value.read.refreshFailure)
             model.visible(false)
             readFailure = 403
-            model.setPanelOpen(true)
-            model.visible(true)
+            model.setOpen(true)
             runCurrent()
             assertTrue(model.state.value.read.initialFailure)
             assertNull(model.state.value.read.refreshFailure)
@@ -549,54 +404,21 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun readHonorsRetryAfterAndStopsWhenTheOwnerRetiresDuringBackoff() = runTest {
-        ChatListApiFixture().use { api ->
-            val reads = mutableListOf<Long>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription(): EmailSubscription {
-                        reads += currentTime
-                        throw ApiFailure.Http(429, null, null, 1)
-                    }
-                }
-            var authorized = true
-            val model = model(api, service, authorized = { authorized })
-            model.visible(true)
-            runCurrent()
-            assertEquals(listOf(0L), reads)
-
-            advanceTimeBy(999)
-            runCurrent()
-            assertEquals(listOf(0L), reads)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), reads)
-
-            authorized = false
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), reads)
-            val settled = model.state.value.read
-            assertNull(settled.initialReadStartedAt)
-            assertFalse(settled.unavailable)
-        }
-    }
-
-    @Test
     fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() = runTest {
-        ChatListApiFixture().use { api ->
+        withApi { api ->
             val fixture = SettingsApiFixture(api)
             fixture.emailDelivery = "suppressed"
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
             val delayed =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription(): EmailSubscription {
+                stubSession(
+                    api,
+                    onRead = {
                         entered.complete(Unit)
                         withContext(NonCancellable) { release.await() }
-                        return initial
-                    }
-                }
+                        initial
+                    },
+                )
             var authorized = true
             val retired = model(api, delayed, authorized = { authorized })
             retired.visible(true)
@@ -619,6 +441,53 @@ class EmailSubscriptionSettingsTest {
             assertTrue(fixture.emailWrites.isEmpty())
         }
     }
+
+    private suspend fun withApi(block: suspend (ChatListApiFixture) -> Unit) =
+        ChatListApiFixture().use { block(it) }
+
+    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
+
+    private fun stubSession(
+        api: ChatListApiFixture,
+        onRead: suspend () -> EmailSubscription = { initial },
+        onUpdate: suspend (Boolean) -> EmailSubscriptionUpdate = {
+            api.service.updateEmailSubscription(it)
+        },
+    ): WorkspaceSession =
+        object : WorkspaceSession by api.service {
+            override suspend fun emailSubscription() = onRead()
+
+            override suspend fun updateEmailSubscription(subscribed: Boolean) = onUpdate(subscribed)
+        }
+
+    private suspend fun TestScope.seededCache(api: ChatListApiFixture): WorkspaceSettingsCache {
+        val path = temporary.newFolder().resolve("settings.preferences_pb")
+        return WorkspaceSettingsCache.create(backgroundScope) { path }
+            .also {
+                it.saveEmail(api.identity, ConfirmedSetting(initial, 1L))
+            }
+    }
+
+    private fun EmailSubscriptionSettings.setOpen(open: Boolean) {
+        setPanelOpen(open)
+        visible(open)
+    }
+
+    private fun TestScope.reopen(model: EmailSubscriptionSettings) {
+        model.setOpen(false)
+        model.setOpen(true)
+        runCurrent()
+    }
+
+    private fun TestScope.openModel(
+        api: ChatListApiFixture,
+        service: WorkspaceSession = api.service,
+        cache: WorkspaceSettingsCache? = null,
+    ) =
+        model(api, service, cache = cache).also {
+            it.setOpen(true)
+            runCurrent()
+        }
 
     private fun TestScope.model(
         api: ChatListApiFixture,

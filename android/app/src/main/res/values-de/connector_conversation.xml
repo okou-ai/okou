@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_connector_service">den Connector</string>
     <string name="chat_connector_member_approval">Connector-Konto genehmigen</string>
     <string name="chat_connector_member_scope">Die Genehmigung gilt für dieses Konto in allen Chats dieses Arbeitsbereichs.</string>
     <string name="chat_connector_review_permissions">Connector-Berechtigungen prüfen</string>
     <string name="chat_connector_permission_count">Angeforderte Berechtigungen: %1$d</string>
     <string name="chat_connector_review">Prüfen</string>
-    <string name="chat_connector_continue">Weiter</string>
     <string name="chat_connector_allow">Erlauben</string>
     <string name="chat_connector_deny">Ablehnen</string>
     <string name="chat_connector_currently_allowed">Derzeit erlaubt</string>
@@ -19,11 +17,9 @@
     <string name="chat_connector_apply_failed">Die Anfrage konnte nicht gespeichert werden.</string>
     <string name="chat_connector_saved">Anfrage gespeichert</string>
     <string name="chat_connector_saving">Anfrage wird gespeichert…</string>
-    <string name="chat_connector_sending">Folgenachricht wird gesendet…</string>
-    <string name="chat_connector_followup_failed">Die Folgenachricht konnte nicht bestätigt werden.</string>
+    <string name="chat_connector_followup_failed">Die Folgenachricht konnte nicht gesendet werden.</string>
     <string name="chat_connector_access_duration">Zugriffsdauer</string>
     <string name="chat_connector_already_allowed">Bereits erlaubt</string>
     <string name="chat_connector_already_denied">Bereits verweigert</string>
     <string name="chat_connector_grant_expires">Zugriff läuft am %1$s ab</string>
-    <string name="chat_connector_default_account_changed">Das autorisierte Konto ist nicht das Standardkonto. Prüfe das aktuelle Standardkonto, bevor du fortfährst.</string>
 </resources>

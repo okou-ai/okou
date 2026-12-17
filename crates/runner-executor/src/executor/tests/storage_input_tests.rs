@@ -34,6 +34,8 @@ use super::support::{
 use runner_provider::RunCancellationHandle;
 use runner_types::storage_fingerprints::{StorageFingerprint, StorageFingerprints};
 
+mod home_retirement;
+
 fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
     let mut tar = tar::Builder::new(encoder);
@@ -188,10 +190,13 @@ fn apply_guest_storage(
 fn apply_guest_instructions(overrides: &MockSandboxOverrides, root: &Path, first_exec: usize) {
     for call in overrides.agent_instructions_calls().iter().skip(first_exec) {
         if call.operation == InstructionOperation::Apply {
-            assert!(guest_storage_apply::apply_agent_instructions(
-                &guest_path(root, "/home/user"),
-                &call.metadata,
-            ));
+            assert_eq!(
+                guest_storage_apply::apply_agent_instructions(
+                    &guest_path(root, "/home/user"),
+                    &call.metadata,
+                ),
+                Ok(())
+            );
         }
     }
 }
@@ -1035,7 +1040,7 @@ async fn reused_memory_keeps_a_present_root_and_repairs_a_missing_root() {
         Exact,
     }
 
-    let memory_mount = "/home/user/.codex/memories";
+    let memory_mount = guest_contracts::storage_manifest::MEMBER_MEMORY_DIR;
     let workflow_mount = "/home/user/.codex/skills/copy--wf-source";
     let workflow_skill = b"---\nname: copy--wf-source\n---\n\nWorkflow instructions.\n";
     for (present, empty, start) in [
@@ -1100,7 +1105,7 @@ async fn reused_memory_keeps_a_present_root_and_repairs_a_missing_root() {
         fs::write(workflow.join("SKILL.md"), workflow_skill).unwrap();
         let memory = guest_path(root, memory_mount);
         if present {
-            fs::create_dir(&memory).unwrap();
+            fs::create_dir_all(&memory).unwrap();
             fs::write(memory.join("MEMORY.md"), b"local memory").unwrap();
         } else if !empty {
             let source = guest_path(root, "/tmp/memory.tar.gz");
@@ -1291,11 +1296,7 @@ async fn home_restored_instruction_reuse_checks_target_and_repairs_missing_or_ta
         current.run_id = runner_types::ids::RunId::new_v4();
         let session = "22222222-2222-4222-8222-222222222222";
         current.reuse_key = Some(format!("thread:home-cache-{session}"));
-        current.native_continuation = Some(guest_contracts::env::NativeContinuation {
-            session_id: Some(session.into()),
-            generation_run_id: Some(current.run_id.to_string()),
-            recovery_prompt: None,
-        });
+        current.continue_session = true;
         let mut fingerprints = current.storage_fingerprints();
         if state == "other-framework" {
             fingerprints =
@@ -1796,11 +1797,7 @@ async fn home_restored_workflow_storage_preserves_matching_local_content() {
     let mut current = context(&hash, 10, mount, "same-content-new-signature");
     let session = "workflow-home";
     current.reuse_key = Some(format!("thread:home-cache-{session}"));
-    current.native_continuation = Some(guest_contracts::env::NativeContinuation {
-        session_id: Some(session.into()),
-        generation_run_id: Some(current.run_id.to_string()),
-        recovery_prompt: None,
-    });
+    current.continue_session = true;
     let mut fingerprints = StorageFingerprints::default();
     fingerprints.storages.insert(
         mount.into(),

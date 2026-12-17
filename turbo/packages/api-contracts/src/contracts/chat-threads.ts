@@ -25,7 +25,6 @@ import {
   enum as zEnum,
   never as zNever,
   null as zNull,
-  unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
 
@@ -222,23 +221,6 @@ const chatEventUsagePayloadSchema = object({
   settledAt: string(),
   breakdown: array(chatEventUsageKindBreakdownSchema),
 });
-
-const toolSummaryEntrySchema = object({
-  kind: literal("tool"),
-  name: string(),
-  input: record(string(), zUnknown()).optional(),
-});
-
-const textSummaryEntrySchema = object({
-  kind: literal("text"),
-  text: string(),
-});
-
-const summaryEntrySchema = union([
-  string(),
-  toolSummaryEntrySchema,
-  textSummaryEntrySchema,
-]);
 
 const chatEventBaseSchema = object({
   id: string(),
@@ -639,6 +621,37 @@ export const chatThreadUsageContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Read settled usage for runs owned by a private chat thread",
+  },
+});
+
+export const chatThreadRunEstimateSchema = object({
+  runId: uuid(),
+  kind: zEnum(["presentation", "document", "report", "website", "image"]),
+  pages: number().int().positive().nullable(),
+  images: number().int().nonnegative(),
+  estimatedSeconds: number().int().positive(),
+  estimatedCredits: number().int().nonnegative(),
+});
+export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
+
+export const chatThreadEstimatesContract = c.router({
+  read: {
+    method: "POST",
+    path: "/api/chat-threads/:id/estimates",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT),
+    }),
+    responses: {
+      200: object({ runs: array(chatThreadRunEstimateSchema) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary:
+      "Read duration and credit estimates for runs in a private chat thread",
   },
 });
 
@@ -1384,7 +1397,6 @@ export {
   websiteGenerationTemplateRequestSchema,
   chatEventSchema,
   chatEventUsagePayloadSchema,
-  summaryEntrySchema,
   persistedAttachmentSchema,
   attachFileSchema,
   resolvedAttachFileSchema,
@@ -1445,7 +1457,6 @@ export type WebsiteGenerationTemplateRequest = zInfer<
   typeof websiteGenerationTemplateRequestSchema
 >;
 
-export type SummaryEntry = zInfer<typeof summaryEntrySchema>;
 export type ChatThreadSnapshotProjection = zInfer<
   typeof chatThreadSnapshotProjectionSchema
 >;
@@ -1453,6 +1464,9 @@ export type ChatThreadEvent = zInfer<typeof chatThreadEventSchema>;
 export type ChatThreadDetail = zInfer<typeof chatThreadDetailSchema>;
 export type ChatThreadMetadata = zInfer<typeof chatThreadMetadataSchema>;
 export type ChatThreadDraft = zInfer<typeof chatThreadDraftSchema>;
+export type ChatThreadDraftRequest = zInfer<
+  typeof chatThreadByIdContract.patch.body
+>;
 export type ChatEvent = zInfer<typeof chatEventSchema>;
 /** The event variants the client consumes. */
 export type ClientChatEvent = zInfer<

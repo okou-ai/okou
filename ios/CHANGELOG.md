@@ -1,5 +1,136 @@
 # Changelog
 
+## [0.107.1](https://github.com/okou-ai/okou/compare/ios-v0.107.0...ios-v0.107.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
+## [0.107.0](https://github.com/okou-ai/okou/compare/ios-v0.106.1...ios-v0.107.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+* **presentation:** add 7 cmf material presentation templates ([#57344](https://github.com/okou-ai/okou/issues/57344)) ([a8d5665](https://github.com/okou-ai/okou/commit/a8d56650ed4c2cad41fec5e606757b0f875f8170))
+
+## [0.106.1](https://github.com/okou-ai/okou/compare/ios-v0.106.0...ios-v0.106.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ios,desktop:** accept web passkeys in session reverification ([#57277](https://github.com/okou-ai/okou/issues/57277)) ([9ac11da](https://github.com/okou-ai/okou/commit/9ac11da7aa2eb7d77688f4cfdcee38958600444d))
+
+## [0.106.0](https://github.com/okou-ai/okou/compare/ios-v0.105.0...ios-v0.106.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+## [0.105.0](https://github.com/okou-ai/okou/compare/ios-v0.104.0...ios-v0.105.0) (2026-12-16)
+
+
+### Features
+
+* **ios:** ask before any action shares content with ai services ([#56796](https://github.com/okou-ai/okou/issues/56796)) ([7797d8f](https://github.com/okou-ai/okou/commit/7797d8fad8213472bebca1bf541776c3678faf05))
+
+## [0.104.0](https://github.com/okou-ai/okou/compare/ios-v0.103.0...ios-v0.104.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+## [0.103.0](https://github.com/okou-ai/okou/compare/ios-v0.102.0...ios-v0.103.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** refresh precision-minimal, bold-signal, and editorial-luxury preview assets ([#56999](https://github.com/okou-ai/okou/issues/56999)) ([fba4652](https://github.com/okou-ai/okou/commit/fba465251be24d2ae65a63cdbb0b279b245e2e55))
+
+## [0.102.0](https://github.com/okou-ai/okou/compare/ios-v0.101.0...ios-v0.102.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add eight Ambient scenes and three paired styles ([#56968](https://github.com/okou-ai/okou/issues/56968)) ([7750314](https://github.com/okou-ai/okou/commit/7750314de2bd6401fc32e74acab18e62c5a09953))
+
+## [0.101.0](https://github.com/okou-ai/okou/compare/ios-v0.100.0...ios-v0.101.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### CI
+
+* move ios swiftpm and xcode build caches to r2 ([#56888](https://github.com/okou-ai/okou/issues/56888)) ([92067c5](https://github.com/okou-ai/okou/commit/92067c56c4970cf02594fa1cd546b4f55247d30a))
+
+## [0.100.0](https://github.com/okou-ai/okou/compare/ios-v0.99.1...ios-v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
+
+
+### Documentation
+
+* consolidate coding practices and retire repository agent skills ([#56676](https://github.com/okou-ai/okou/issues/56676)) ([1d311e8](https://github.com/okou-ai/okou/commit/1d311e8572ba2c70d3b0541fb181a3f3c3d7d615))
+
+## [0.99.0](https://github.com/okou-ai/okou/compare/ios-v0.98.0...ios-v0.99.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+* start chats from computers and mention them in messages ([#56526](https://github.com/okou-ai/okou/issues/56526)) ([f0a432e](https://github.com/okou-ai/okou/commit/f0a432ee5e7f9de50d6a949fedaef920c9c941f6))
+
+## [0.98.0](https://github.com/okou-ai/okou/compare/ios-v0.97.0...ios-v0.98.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+## [0.97.0](https://github.com/okou-ai/okou/compare/ios-v0.96.0...ios-v0.97.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** support mcp form elicitation cards in conversations ([#56321](https://github.com/okou-ai/okou/issues/56321)) ([613b59f](https://github.com/okou-ai/okou/commit/613b59fc30b91d2af9f3abe8d1cae308bedbb84d))
+
+## [0.96.0](https://github.com/okou-ai/okou/compare/ios-v0.95.1...ios-v0.96.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** display model-scoped weekly subscription usage windows ([#56345](https://github.com/okou-ai/okou/issues/56345)) ([a9bfe3d](https://github.com/okou-ai/okou/commit/a9bfe3d161aa3d63e528820e4e87649e33efeed4))
+
+## [0.95.1](https://github.com/okou-ai/okou/compare/ios-v0.95.0...ios-v0.95.1) (2026-12-14)
+
+
+### CI
+
+* **ios:** publish release caches independently and limit archive refills ([#56175](https://github.com/okou-ai/okou/issues/56175)) ([3639578](https://github.com/okou-ai/okou/commit/363957875bc56056deb5e260f5f995351392c2e3))
+
+## [0.95.0](https://github.com/okou-ai/okou/compare/ios-v0.94.4...ios-v0.95.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
 ## [0.94.4](https://github.com/okou-ai/okou/compare/ios-v0.94.3...ios-v0.94.4) (2026-12-13)
 
 

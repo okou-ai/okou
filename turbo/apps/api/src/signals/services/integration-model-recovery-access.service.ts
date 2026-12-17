@@ -1,4 +1,3 @@
-import { feishuAccountOwnerCondition } from "./feishu-account-owner";
 import { command } from "ccstate";
 import { and, eq, or } from "drizzle-orm";
 import { uuid } from "zod";
@@ -14,9 +13,9 @@ import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route
 import { teamsOrgConnections } from "@okouai/db/schema/teams-org-connection";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { telegramOfficialUserLinks } from "@okouai/db/schema/telegram-official-user-link";
-import { db$ } from "../external/db";
+import { type ReadonlyDb, db$ } from "../external/db";
 
-type RecoveryActor = {
+export type RecoveryActor = {
   readonly eventId: string;
   readonly platformUserId: string;
   readonly conversationId: string;
@@ -27,59 +26,160 @@ type RecoveryActor = {
       readonly workspaceId: string;
       readonly aadObjectId?: string;
     }
-  | { readonly channel: "discord" | "telegram" }
+  | { readonly channel: "discord" }
+  | { readonly channel: "telegram" }
   | { readonly channel: "feishu"; readonly installationId: string }
 );
 
-interface RecoveryThreadOwner {
-  readonly threadId: string;
-  readonly userId: string;
-  readonly orgId: string;
+const RECOVERY_IDENTITY_COLUMNS = {
+  eventId: chatEvents.id,
+  orgId: chatThreads.orgId,
+  userId: chatThreads.userId,
+} as const;
+
+function baseRecoveryQuery(db: ReadonlyDb) {
+  return db
+    .select(RECOVERY_IDENTITY_COLUMNS)
+    .from(chatEvents)
+    .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId));
 }
 
-function slackRecoveryCondition(
-  event: RecoveryThreadOwner,
-  actor: Extract<RecoveryActor, { channel: "slack" }>,
+function queryMessagingRecoveryIdentity(
+  db: ReadonlyDb,
+  actor: Extract<
+    RecoveryActor,
+    { readonly channel: "slack" | "discord" | "feishu" }
+  >,
 ) {
-  return and(
-    eq(slackChatThreadRoutes.chatThreadId, event.threadId),
-    eq(slackChatThreadRoutes.channelId, actor.conversationId),
-    eq(slackChatThreadRoutes.userId, event.userId),
-    eq(slackOrgConnections.userId, event.userId),
-    eq(slackOrgConnections.slackUserId, actor.platformUserId),
-    eq(slackOrgConnections.slackWorkspaceId, actor.workspaceId),
-  );
+  const base = baseRecoveryQuery(db);
+  if (actor.channel === "slack") {
+    return base
+      .innerJoin(
+        slackChatThreadRoutes,
+        and(
+          eq(slackChatThreadRoutes.chatThreadId, chatThreads.id),
+          eq(slackChatThreadRoutes.userId, chatThreads.userId),
+          eq(slackChatThreadRoutes.channelId, actor.conversationId),
+        ),
+      )
+      .innerJoin(
+        slackOrgConnections,
+        and(
+          eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
+          eq(slackOrgConnections.userId, chatThreads.userId),
+          eq(slackOrgConnections.slackUserId, actor.platformUserId),
+          eq(slackOrgConnections.slackWorkspaceId, actor.workspaceId),
+        ),
+      )
+      .where(eq(chatEvents.id, actor.eventId))
+      .limit(1);
+  }
+  if (actor.channel === "discord") {
+    return base
+      .innerJoin(
+        discordChatThreadRoutes,
+        and(
+          eq(discordChatThreadRoutes.chatThreadId, chatThreads.id),
+          eq(discordChatThreadRoutes.userId, chatThreads.userId),
+          or(
+            eq(
+              discordChatThreadRoutes.destinationChannelId,
+              actor.conversationId,
+            ),
+            eq(discordChatThreadRoutes.channelId, actor.conversationId),
+          ),
+        ),
+      )
+      .innerJoin(
+        discordOrgConnections,
+        and(
+          eq(discordOrgConnections.id, discordChatThreadRoutes.connectionId),
+          eq(discordOrgConnections.userId, chatThreads.userId),
+          eq(discordOrgConnections.orgId, chatThreads.orgId),
+          eq(discordOrgConnections.discordUserId, actor.platformUserId),
+        ),
+      )
+      .where(eq(chatEvents.id, actor.eventId))
+      .limit(1);
+  }
+  return base
+    .innerJoin(
+      feishuChatThreadRoutes,
+      and(
+        eq(feishuChatThreadRoutes.chatThreadId, chatThreads.id),
+        eq(feishuChatThreadRoutes.userId, chatThreads.userId),
+        eq(feishuChatThreadRoutes.chatId, actor.conversationId),
+      ),
+    )
+    .innerJoin(
+      feishuOrgConnections,
+      and(
+        eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
+        eq(feishuOrgConnections.userId, chatThreads.userId),
+        eq(feishuOrgConnections.orgId, chatThreads.orgId),
+        eq(feishuOrgConnections.installationId, actor.installationId),
+        eq(feishuOrgConnections.feishuOpenId, actor.platformUserId),
+      ),
+    )
+    .where(eq(chatEvents.id, actor.eventId))
+    .limit(1);
 }
 
-function discordRecoveryCondition(
-  event: RecoveryThreadOwner,
-  actor: RecoveryActor,
+function queryTeamsOrTelegramRecoveryIdentity(
+  db: ReadonlyDb,
+  actor: Extract<RecoveryActor, { readonly channel: "teams" | "telegram" }>,
 ) {
-  return and(
-    eq(discordChatThreadRoutes.chatThreadId, event.threadId),
-    eq(discordChatThreadRoutes.userId, event.userId),
-    eq(discordOrgConnections.userId, event.userId),
-    eq(discordOrgConnections.orgId, event.orgId),
-    eq(discordOrgConnections.discordUserId, actor.platformUserId),
-    or(
-      eq(discordChatThreadRoutes.destinationChannelId, actor.conversationId),
-      eq(discordChatThreadRoutes.channelId, actor.conversationId),
-    ),
-  );
-}
-
-function feishuRecoveryCondition(
-  event: RecoveryThreadOwner,
-  actor: Extract<RecoveryActor, { channel: "feishu" }>,
-) {
-  return and(
-    eq(feishuChatThreadRoutes.chatThreadId, event.threadId),
-    eq(feishuChatThreadRoutes.chatId, actor.conversationId),
-    eq(feishuChatThreadRoutes.userId, event.userId),
-    feishuAccountOwnerCondition(event),
-    eq(feishuOrgConnections.installationId, actor.installationId),
-    eq(feishuOrgConnections.feishuOpenId, actor.platformUserId),
-  );
+  const base = baseRecoveryQuery(db);
+  if (actor.channel === "teams") {
+    return base
+      .innerJoin(
+        teamsChatThreadRoutes,
+        and(
+          eq(teamsChatThreadRoutes.chatThreadId, chatThreads.id),
+          eq(teamsChatThreadRoutes.userId, chatThreads.userId),
+          eq(teamsChatThreadRoutes.conversationId, actor.conversationId),
+        ),
+      )
+      .innerJoin(
+        teamsOrgConnections,
+        and(
+          eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
+          eq(teamsOrgConnections.userId, chatThreads.userId),
+          eq(teamsOrgConnections.orgId, chatThreads.orgId),
+          eq(teamsOrgConnections.teamsTenantId, actor.workspaceId),
+          or(
+            eq(teamsOrgConnections.teamsUserId, actor.platformUserId),
+            actor.aadObjectId
+              ? eq(teamsOrgConnections.teamsAadObjectId, actor.aadObjectId)
+              : undefined,
+          ),
+        ),
+      )
+      .where(eq(chatEvents.id, actor.eventId))
+      .limit(1);
+  }
+  return base
+    .innerJoin(
+      telegramChatThreadRoutes,
+      and(
+        eq(telegramChatThreadRoutes.chatThreadId, chatThreads.id),
+        eq(telegramChatThreadRoutes.chatId, actor.conversationId),
+      ),
+    )
+    .innerJoin(
+      telegramOfficialUserLinks,
+      and(
+        eq(
+          telegramOfficialUserLinks.id,
+          telegramChatThreadRoutes.telegramOfficialUserLinkId,
+        ),
+        eq(telegramOfficialUserLinks.userId, chatThreads.userId),
+        eq(telegramOfficialUserLinks.orgId, chatThreads.orgId),
+        eq(telegramOfficialUserLinks.telegramUserId, actor.platformUserId),
+      ),
+    )
+    .where(eq(chatEvents.id, actor.eventId))
+    .limit(1);
 }
 
 /** Called only after the integration's signature/authorization is verified. */
@@ -89,125 +189,11 @@ export const integrationModelRecoveryIdentity$ = command(
       return null;
     }
     const db = get(db$);
-    const [event] = await db
-      .select({
-        eventId: chatEvents.id,
-        threadId: chatThreads.id,
-        userId: chatThreads.userId,
-        orgId: chatThreads.orgId,
-      })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .where(eq(chatEvents.id, actor.eventId))
-      .limit(1);
+    const rows =
+      actor.channel === "teams" || actor.channel === "telegram"
+        ? await queryTeamsOrTelegramRecoveryIdentity(db, actor)
+        : await queryMessagingRecoveryIdentity(db, actor);
     signal.throwIfAborted();
-    if (!event) {
-      return null;
-    }
-    let allowed: boolean;
-    switch (actor.channel) {
-      case "slack": {
-        const [route] = await db
-          .select({ id: slackChatThreadRoutes.id })
-          .from(slackChatThreadRoutes)
-          .innerJoin(
-            slackOrgConnections,
-            eq(slackOrgConnections.id, slackChatThreadRoutes.connectionId),
-          )
-          .where(slackRecoveryCondition(event, actor))
-          .limit(1);
-        signal.throwIfAborted();
-        allowed = route !== undefined;
-        break;
-      }
-      case "discord": {
-        const [route] = await db
-          .select({ id: discordChatThreadRoutes.id })
-          .from(discordChatThreadRoutes)
-          .innerJoin(
-            discordOrgConnections,
-            eq(discordOrgConnections.id, discordChatThreadRoutes.connectionId),
-          )
-          .where(discordRecoveryCondition(event, actor))
-          .limit(1);
-        signal.throwIfAborted();
-        allowed = route !== undefined;
-        break;
-      }
-      case "feishu": {
-        const [route] = await db
-          .select({ id: feishuChatThreadRoutes.id })
-          .from(feishuChatThreadRoutes)
-          .innerJoin(
-            feishuOrgConnections,
-            eq(feishuOrgConnections.id, feishuChatThreadRoutes.connectionId),
-          )
-          .where(feishuRecoveryCondition(event, actor))
-          .limit(1);
-        signal.throwIfAborted();
-        allowed = route !== undefined;
-        break;
-      }
-      case "teams": {
-        const [route] = await db
-          .select({ id: teamsChatThreadRoutes.id })
-          .from(teamsChatThreadRoutes)
-          .innerJoin(
-            teamsOrgConnections,
-            eq(teamsOrgConnections.id, teamsChatThreadRoutes.connectionId),
-          )
-          .where(
-            and(
-              eq(teamsChatThreadRoutes.chatThreadId, event.threadId),
-              eq(teamsChatThreadRoutes.conversationId, actor.conversationId),
-              eq(teamsChatThreadRoutes.userId, event.userId),
-              eq(teamsOrgConnections.userId, event.userId),
-              eq(teamsOrgConnections.orgId, event.orgId),
-              eq(teamsOrgConnections.teamsTenantId, actor.workspaceId),
-              or(
-                eq(teamsOrgConnections.teamsUserId, actor.platformUserId),
-                actor.aadObjectId
-                  ? eq(teamsOrgConnections.teamsAadObjectId, actor.aadObjectId)
-                  : undefined,
-              ),
-            ),
-          )
-          .limit(1);
-        signal.throwIfAborted();
-        allowed = route !== undefined;
-        break;
-      }
-      case "telegram": {
-        const [route] = await db
-          .select({ id: telegramChatThreadRoutes.id })
-          .from(telegramChatThreadRoutes)
-          .innerJoin(
-            telegramOfficialUserLinks,
-            eq(
-              telegramOfficialUserLinks.id,
-              telegramChatThreadRoutes.telegramOfficialUserLinkId,
-            ),
-          )
-          .where(
-            and(
-              eq(telegramChatThreadRoutes.chatThreadId, event.threadId),
-              eq(telegramChatThreadRoutes.chatId, actor.conversationId),
-              eq(telegramOfficialUserLinks.userId, event.userId),
-              eq(telegramOfficialUserLinks.orgId, event.orgId),
-              eq(
-                telegramOfficialUserLinks.telegramUserId,
-                actor.platformUserId,
-              ),
-            ),
-          )
-          .limit(1);
-        signal.throwIfAborted();
-        allowed = route !== undefined;
-      }
-    }
-    signal.throwIfAborted();
-    return allowed
-      ? { eventId: event.eventId, orgId: event.orgId, userId: event.userId }
-      : null;
+    return rows[0] ?? null;
   },
 );

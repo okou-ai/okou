@@ -1,3 +1,4 @@
+import { command } from "ccstate";
 import {
   chatEventRunlessInputPredicate,
   chatEvents,
@@ -16,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 
+import { db$ } from "../external/db";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
 type ChatQueueEventContextType = NonNullable<
@@ -27,14 +29,6 @@ const queueEventRevoker = alias(chatEvents, "queue_event_revoker");
 export const CHAT_QUEUE_STALE_AFTER_MS = 5 * 60 * 1000;
 export const CHAT_QUEUE_STALE_RECHECK_WINDOW_MS = 10 * 60 * 1000;
 export const CHAT_QUEUE_SCAN_PAGE_SIZE = 1000;
-
-interface PendingChatQueueEvent {
-  readonly id: string;
-  readonly chatThreadId: string;
-  readonly eventType: "input.prompt" | "input.automation";
-  readonly seqId: number;
-  readonly createdAt: Date;
-}
 
 export interface ChatQueueEventScanCursor {
   readonly createdAt: Date;
@@ -75,14 +69,12 @@ export function chatQueueEventScanReadPlan(
     readonly cursor?: ChatQueueEventScanCursor;
     readonly limit: number;
     readonly eventIds?: readonly string[];
-    readonly chatThreadIds?: readonly string[];
     readonly contextTypes?: readonly ChatQueueEventContextType[];
   },
 ) {
   if (
     args.limit <= 0 ||
     args.eventIds?.length === 0 ||
-    args.chatThreadIds?.length === 0 ||
     args.contextTypes?.length === 0
   ) {
     return null;
@@ -114,9 +106,6 @@ export function chatQueueEventScanReadPlan(
       args.eventIds === undefined
         ? undefined
         : inArray(chatEvents.id, [...args.eventIds]),
-      args.chatThreadIds === undefined
-        ? undefined
-        : inArray(chatEvents.chatThreadId, [...args.chatThreadIds]),
       args.contextTypes === undefined
         ? undefined
         : inArray(chatEvents.contextType, [...args.contextTypes]),
@@ -146,6 +135,23 @@ export function revokedChatEventIdsFromRows(
     }),
   );
 }
+
+export const loadRevokedChatEventIds$ = command(
+  async (
+    { get },
+    eventIds: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const read = revokedChatEventReadPlan(eventIds);
+    if (read === null) {
+      return new Set();
+    }
+    const rows = await get(db$)
+      .select(read.columns)
+      .from(read.from)
+      .where(read.where);
+    return revokedChatEventIdsFromRows(rows);
+  },
+);
 
 interface QueueEventIdentityColumns {
   readonly id: AnyPgColumn;
@@ -253,42 +259,4 @@ export function pendingChatInputsFromRows(
     .sort((left, right) => {
       return left.seqId - right.seqId;
     });
-}
-
-export function pendingChatQueueEventReadPlan(args: {
-  readonly chatThreadId: string;
-  readonly eventId: string;
-}) {
-  return {
-    columns: {
-      id: chatEvents.id,
-      chatThreadId: chatEvents.chatThreadId,
-      eventType: chatEvents.eventType,
-      seqId: chatEvents.seqId,
-      createdAt: chatEvents.createdAt,
-    },
-    condition: and(
-      eq(chatEvents.id, args.eventId),
-      eq(chatEvents.chatThreadId, args.chatThreadId),
-      pendingChatQueueEventCondition(),
-    ),
-  };
-}
-
-type PendingChatQueueEventRow = Pick<
-  typeof chatEvents.$inferSelect,
-  keyof PendingChatQueueEvent
->;
-
-export function pendingChatQueueEventFromRow(
-  event: PendingChatQueueEventRow | undefined,
-): PendingChatQueueEvent | null {
-  if (
-    !event ||
-    (event.eventType !== "input.prompt" &&
-      event.eventType !== "input.automation")
-  ) {
-    return null;
-  }
-  return { ...event, eventType: event.eventType };
 }

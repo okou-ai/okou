@@ -399,6 +399,13 @@ async def check_executor_failures(server, endpoint):
             "message": "The input token count (1234) exceeds the maximum number of tokens allowed (1024).",
         }
     }
+    not_found_error = {
+        "error": {
+            "code": 404,
+            "status": "NOT_FOUND",
+            "message": "Requested entity was not found.",
+        }
+    }
     overloaded_error = {
         "error": {
             "code": 529,
@@ -423,6 +430,11 @@ async def check_executor_failures(server, endpoint):
             "A response attempt was discarded due to an unspecified provider stop reason",
         ),
         (400, context_error, "Error 400, Message: The input token count"),
+        (
+            404,
+            not_found_error,
+            "Error 404, Message: Requested entity was not found., Status: NOT_FOUND",
+        ),
         (529, overloaded_error, "Error 529, Message: The service is overloaded."),
     ):
         server.prompt_failure = (status, failure)
@@ -493,8 +505,12 @@ async def check_tool_policy(server, endpoint):
         "send_message",
     )
 
-    def okou_md(enable_web_search):
-        tools = list(base_tools) + (["search_web"] if enable_web_search else [])
+    def okou_md(enable_web_search, enable_image_generation=False):
+        tools = list(base_tools)
+        if enable_web_search:
+            tools.append("search_web")
+        if enable_image_generation:
+            tools.append("generate_image")
         tool_lines = "\n".join(f"  - {tool}" for tool in tools)
         return (
             "---\nname: okou\ndescription: Okou policy check\nmainAgent: true\n"
@@ -502,15 +518,20 @@ async def check_tool_policy(server, endpoint):
             "# Identity\nYou are Okou.\n"
         )
 
-    for enable_web_search in (False, True):
-        with tempfile.TemporaryDirectory(prefix="agy-web-search-") as root:
+    for enable_web_search, enable_image_generation in (
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, True),
+    ):
+        with tempfile.TemporaryDirectory(prefix="agy-tool-policy-") as root:
             home = Path(root, "home")
             workspace = Path(root, "workspace")
             runtime = Path(root, "runtime")
             workspace.mkdir()
             agent = runtime / ".agents/agents/okou.md"
             agent.parent.mkdir(parents=True)
-            agent.write_text(okou_md(enable_web_search))
+            agent.write_text(okou_md(enable_web_search, enable_image_generation))
             server.agent_requests.clear()
             server.reply = "Policy checked."
             _, result, updates = await run_turn(
@@ -534,15 +555,26 @@ async def check_tool_policy(server, endpoint):
                 },
             )
             assert_answer(server, result, updates, "Policy checked.")
-            declared = {
-                decl["name"]
-                for group in server.agent_requests[0].get("tools", [])
-                for decl in group.get("functionDeclarations", [])
-            }
-            assert ("search_web" in declared) == enable_web_search, (
-                enable_web_search,
-                sorted(declared),
-            )
+            assert server.agent_requests, "missing Okou model request"
+            expected = set(base_tools)
+            if enable_web_search:
+                expected.add("search_web")
+            if enable_image_generation:
+                expected.add("generate_image")
+            for request in server.agent_requests:
+                instruction = "\n".join(
+                    part.get("text", "") for part in request["systemInstruction"]["parts"]
+                )
+                assert "You are Okou." in instruction, "missing custom agent identity"
+                declared = {
+                    decl["name"]
+                    for group in request["tools"]
+                    for decl in group.get("functionDeclarations", [])
+                }
+                assert declared == expected, {
+                    "missing": sorted(expected - declared),
+                    "unexpected": sorted(declared - expected),
+                }
 
     # PreToolUse hooks must also deny disallowed tools invoked by runtime subagents.
     with tempfile.TemporaryDirectory(prefix="agy-subagent-policy-") as root:

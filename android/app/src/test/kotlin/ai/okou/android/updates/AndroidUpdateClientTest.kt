@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AndroidUpdates
+import ai.okou.android.requireRequest
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
@@ -195,6 +196,7 @@ class AndroidUpdateClientTest {
                         WorkspaceTokenProvider { "workspace-secret" },
                         version = "0.12.0",
                         onUpdateRequired = { requirements += it.minimumSupportedVersion },
+                        allowLoopbackCleartext = true,
                     )
                     .use { business ->
                         try {
@@ -214,9 +216,9 @@ class AndroidUpdateClientTest {
                         assertEquals(listOf("0.13.0"), requirements)
                         assertEquals(
                             "Bearer workspace-secret",
-                            server.takeRequest().getHeader("Authorization"),
+                            server.requireRequest().getHeader("Authorization"),
                         )
-                        val request = server.takeRequest()
+                        val request = server.requireRequest()
                         assertEquals("/api/android/updates", request.path)
                         assertNull(request.getHeader("Authorization"))
                         assertNull(request.getHeader("Cookie"))
@@ -261,7 +263,7 @@ class AndroidUpdateClientTest {
                             assertEquals(UpdateProblem.Integrity, error.problem)
                         }
                         assertTrue(directory.listFiles()!!.isEmpty())
-                        val request = server.takeRequest()
+                        val request = server.requireRequest()
                         assertNull(request.getHeader("Authorization"))
                         assertNull(request.getHeader("X-Client-Type"))
                     }

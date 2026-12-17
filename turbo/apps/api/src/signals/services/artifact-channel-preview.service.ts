@@ -15,7 +15,7 @@ import {
 } from "../external/s3";
 import type { ChannelSharingResource } from "./artifact-channel-resource.service";
 import { privateArtifactRecord$ } from "./private-artifact-storage.service";
-import { hostedPreviewArtifactIds } from "./hosted-preview.service";
+import { resolveHostedPreviewCover$ } from "./hosted-preview.service";
 
 export interface ArtifactChannelPreview extends ArtifactLinkPreview {
   readonly description: string;
@@ -49,39 +49,34 @@ const channelPreviewImage$ = command(
   },
 );
 
-const fileChannelPreview$ = command(
-  async (
-    { set },
-    resource: ChannelSharingResource,
-    signal: AbortSignal,
-  ): Promise<ArtifactChannelPreview | null> => {
-    const file = await set(privateArtifactRecord$, resource.id, signal);
-    if (
-      !file ||
-      file.userId !== resource.userId ||
-      file.orgId !== resource.orgId ||
-      !file.isReady
-    ) {
-      return null;
-    }
-    const image = file.contentType.startsWith("image/")
-      ? { bucket: file.bucket, key: file.key, contentType: file.contentType }
-      : null;
-    return {
-      title: file.filename,
-      image,
-      description: GENERIC_ARTIFACT_DESCRIPTION,
-      imageUrl: await set(channelPreviewImage$, image, signal),
-    };
-  },
-);
-
-const siteChannelPreview$ = command(
+/** Prepares a preview for an explicitly authorized conversation, not a public OG response. */
+export const artifactChannelPreview$ = command(
   async (
     { get, set },
     resource: ChannelSharingResource,
     signal: AbortSignal,
   ): Promise<ArtifactChannelPreview | null> => {
+    if (resource.kind === "file") {
+      const file = await set(privateArtifactRecord$, resource.id, signal);
+      if (
+        !file ||
+        file.userId !== resource.userId ||
+        file.orgId !== resource.orgId ||
+        !file.isReady
+      ) {
+        return null;
+      }
+      const image = file.contentType.startsWith("image/")
+        ? { bucket: file.bucket, key: file.key, contentType: file.contentType }
+        : null;
+      return {
+        title: file.filename,
+        image,
+        description: GENERIC_ARTIFACT_DESCRIPTION,
+        imageUrl: await set(channelPreviewImage$, image, signal),
+      };
+    }
+
     const [row] = await get(db$)
       .select({ site: hostedSites, deployment: hostedDeployments })
       .from(hostedSites)
@@ -126,41 +121,29 @@ const siteChannelPreview$ = command(
           )
         : null;
     const metadata = html ? artifactHtmlMetadata(html.toString("utf8")) : null;
-    let image: ArtifactChannelPreview["image"] = null;
-    if (deployment.manifest.preview) {
-      for (const id of hostedPreviewArtifactIds(
-        deployment.id,
-        deployment.manifest.preview,
-      )) {
-        const file = await set(privateArtifactRecord$, id, signal);
-        if (!file || !file.isReady) {
-          continue;
+    const cover = await set(
+      resolveHostedPreviewCover$,
+      {
+        deploymentId: deployment.id,
+        preview: deployment.manifest.preview,
+        userId: resource.userId,
+        orgId: resource.orgId,
+        mismatchMessage: "Channel artifact preview owner mismatch",
+      },
+      signal,
+    );
+    const image: ArtifactChannelPreview["image"] = cover
+      ? {
+          bucket: cover.bucket,
+          key: cover.key,
+          contentType: cover.contentType,
         }
-        if (file.userId !== resource.userId || file.orgId !== resource.orgId) {
-          throw new Error("Channel artifact preview owner mismatch");
-        }
-        image = {
-          bucket: file.bucket,
-          key: file.key,
-          contentType: file.contentType,
-        };
-        break;
-      }
-    }
+      : null;
     return {
       title: metadata?.title || row.site.publicSlug,
       image,
       description: metadata?.description || GENERIC_ARTIFACT_DESCRIPTION,
       imageUrl: await set(channelPreviewImage$, image, signal),
     };
-  },
-);
-
-/** Prepares a preview for an explicitly authorized conversation, not a public OG response. */
-export const artifactChannelPreview$ = command(
-  ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
-    return resource.kind === "file"
-      ? set(fileChannelPreview$, resource, signal)
-      : set(siteChannelPreview$, resource, signal);
   },
 );

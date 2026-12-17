@@ -123,7 +123,7 @@ export const deliverEmailChatAdmissionFailure$ = command(
     const messageId = `<${id}@okou.io>`;
     // Persist the outbound reference before delivery, so a very fast reply routes
     // to its original chat, not a new conversation or another sender's thread.
-    const [inserted] = await db
+    const inserted = await db
       .insert(emailChannelMessages)
       .values({
         id,
@@ -137,10 +137,9 @@ export const deliverEmailChatAdmissionFailure$ = command(
         inReplyTo: source.messageId,
         references: [...source.references, source.messageId],
       })
-      .onConflictDoNothing({ target: emailChannelMessages.id })
-      .returning({ id: emailChannelMessages.id });
+      .onConflictDoNothing({ target: emailChannelMessages.id });
     signal.throwIfAborted();
-    if (!inserted) {
+    if (!inserted.rowCount) {
       return;
     }
     set(

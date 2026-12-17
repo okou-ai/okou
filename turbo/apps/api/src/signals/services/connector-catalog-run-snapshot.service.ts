@@ -1,13 +1,5 @@
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
-import {
-  CONNECTOR_CATALOG_ACTIVE_KEY,
-  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-  connectorCatalogArtifactConnectorSchema,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
-  parseConnectorCatalogActivePointer,
-} from "@okouai/connectors/connector-catalog/artifacts/loader";
+import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
@@ -27,6 +19,7 @@ import {
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
+import { readPublishedCatalogIdentity$ } from "./connector-catalog-release.service";
 import {
   checkS3ObjectExists$,
   downloadS3BufferWithMaxBytes$,
@@ -37,6 +30,7 @@ import {
 import { settle, settleIncludingAbort } from "../utils";
 import {
   connectorCatalogExecutionColumns,
+  runCatalogEntrySchema,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
@@ -52,17 +46,9 @@ const log = logger("connector-catalog:run-snapshot");
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 
-const { slug, authMethods, label, firewall, mcp } =
-  connectorCatalogArtifactConnectorSchema.shape;
+const { slug } = runCatalogEntrySchema.shape;
 const runCatalogRowSchema = object({
-  entry: object({
-    slug,
-    authMethods,
-    mcp: mcp.unwrap().nullable(),
-    label,
-    firewall,
-    skillSourceVersionId: string().nullable(),
-  }),
+  entry: runCatalogEntrySchema,
   skillPublication: object({
     bundle: contentBundleSchema.nullable(),
     sourceVersionId: string().nullable(),
@@ -72,6 +58,7 @@ const envelopeSchema = object({
   schemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
   hash: string().regex(/^sha256:[a-f0-9]{64}$/u),
   entries: array(zUnknown()).max(MAX_ENTRIES),
+  absentSlugs: array(slug).max(MAX_ENTRIES).optional(),
 });
 
 type RunCatalogRow = Infer<typeof runCatalogRowSchema>;
@@ -83,20 +70,20 @@ interface CatalogCapture {
 
 export interface RunCatalogSnapshot extends CatalogCapture {
   readonly rows: ReadonlyMap<string, RunCatalogRow>;
-  readonly slugs: readonly string[];
+  readonly absentSlugs: ReadonlySet<string>;
+  readonly coveredSlugs: readonly string[];
 }
 
 interface WarmupState {
   ready?: RunCatalogSnapshot;
   pending: boolean;
   sourceId?: string;
-  discoverAfter: number;
   attemptedHash?: string;
   fetchAfter: number;
 }
 
 const state = singleton<WarmupState>(() => {
-  return { pending: false, discoverAfter: 0, fetchAfter: 0 };
+  return { pending: false, fetchAfter: 0 };
 });
 
 function snapshotKey({ schemaVersion, hash }: CatalogCapture): string {
@@ -134,20 +121,47 @@ export const publishRunCatalogSnapshot$ = command(
     const rows = await db
       .with(hotSlugs)
       .select({
+        hotSlug: hotSlugs.slug,
         entry: connectorCatalogExecutionColumns,
-        skillPublication: connectorCatalogSkillPublicationColumns,
+        bundle: connectorCatalogSkillPublicationColumns.bundle,
+        sourceVersionId:
+          connectorCatalogSkillPublicationColumns.sourceVersionId,
       })
-      .from(connectorCatalogEntries)
-      .innerJoin(
-        hotSlugs,
+      .from(hotSlugs)
+      .leftJoin(
+        connectorCatalogEntries,
         and(
           eq(connectorCatalogEntries.slug, hotSlugs.slug),
           eq(connectorCatalogEntries.hash, capture.hash),
         ),
       );
     signal.throwIfAborted();
-    const entries = rows.filter(hasPreparedSkill);
-    const raw = Buffer.from(JSON.stringify({ ...capture, entries }));
+    const entries: RunCatalogRow[] = [];
+    const absentSlugs: string[] = [];
+    for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
+      if (entry === null) {
+        const parsed = slug.safeParse(hotSlug);
+        if (parsed.success) {
+          absentSlugs.push(parsed.data);
+        }
+        continue;
+      }
+      // An incomplete bundled Skill can be backfilled at this same hash.
+      const row = {
+        entry,
+        skillPublication: { bundle, sourceVersionId },
+      };
+      if (hasPreparedSkill(row)) {
+        entries.push(row);
+      }
+    }
+    const raw = Buffer.from(
+      JSON.stringify({
+        ...capture,
+        entries,
+        absentSlugs: absentSlugs.length > 0 ? absentSlugs : undefined,
+      }),
+    );
     if (raw.byteLength > MAX_RAW_BYTES) {
       log.warn("Run catalog snapshot exceeds raw size limit", {
         hash: capture.hash,
@@ -215,6 +229,13 @@ async function decodeSnapshot(
   ) {
     throw new Error("Run catalog snapshot identity mismatch");
   }
+  const absentSlugs = new Set(decoded.absentSlugs);
+  if (
+    absentSlugs.size !== (decoded.absentSlugs?.length ?? 0) ||
+    decoded.entries.length + absentSlugs.size > MAX_ENTRIES
+  ) {
+    throw new Error("Invalid Run catalog snapshot coverage");
+  }
   const rows = new Map<string, RunCatalogRow>();
   for (const [index, payload] of decoded.entries.entries()) {
     if (index > 0 && index % DECODE_BATCH_SIZE === 0) {
@@ -222,12 +243,21 @@ async function decodeSnapshot(
       await setImmediate(undefined, { signal });
     }
     const row = runCatalogRowSchema.parse(payload);
-    if (rows.has(row.entry.slug) || !hasPreparedSkill(row)) {
+    if (
+      rows.has(row.entry.slug) ||
+      absentSlugs.has(row.entry.slug) ||
+      !hasPreparedSkill(row)
+    ) {
       throw new Error("Invalid Run catalog snapshot entry");
     }
     rows.set(row.entry.slug, row);
   }
-  return { ...capture, rows, slugs: [...rows.keys()] };
+  return {
+    ...capture,
+    rows,
+    absentSlugs,
+    coveredSlugs: [...rows.keys(), ...absentSlugs],
+  };
 }
 
 /** Return only newly started work. The caller owns its detached lifetime. */
@@ -241,7 +271,6 @@ export const warmRunCatalogSnapshot$ = command(
     if (cache.sourceId !== sourceId) {
       cache.sourceId = sourceId;
       cache.ready = undefined;
-      cache.discoverAfter = 0;
       cache.attemptedHash = undefined;
       cache.fetchAfter = 0;
     }
@@ -255,31 +284,19 @@ export const warmRunCatalogSnapshot$ = command(
       return undefined;
     }
     const startedAt = performance.now();
-    if (capture === undefined && cache.discoverAfter > startedAt) {
-      return undefined;
-    }
     cache.pending = true;
     const signal = AbortSignal.timeout(WARMUP_TIMEOUT_MS);
     return (async () => {
       const result = await settleIncludingAbort(async () => {
         let identity = capture;
         if (identity === undefined) {
-          cache.discoverAfter = startedAt + WARMUP_RETRY_MS;
-          const pointer = parseConnectorCatalogActivePointer(
-            await set(
-              downloadS3BufferWithMaxBytes$,
-              {
-                bucket,
-                key: CONNECTOR_CATALOG_ACTIVE_KEY,
-                maxBytes: CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
-              },
-              signal,
-            ),
-          );
-          identity = {
-            schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-            hash: pointer.catalogDigest,
-          };
+          // Only the once-per-instance post-response warmup lacks a Run capture.
+          // Published objects may be staged or rolled back independently.
+          const active = await set(readPublishedCatalogIdentity$, signal);
+          if (!active) {
+            return;
+          }
+          identity = active;
         }
         if (
           cache.attemptedHash === identity.hash &&

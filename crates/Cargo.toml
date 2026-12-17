@@ -45,6 +45,7 @@ members = [
     "guest-control-proto",
     "guest-control-tests",
     "okou-node",
+    "okou-tunnel-wasm",
     "xtask",
 ]
 
@@ -52,7 +53,7 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
-sysinfo = { version = "0.37", default-features = false, features = ["system", "network", "disk"] }
+sysinfo = { version = "0.39", default-features = false, features = ["system", "network", "disk"] }
 # Internal crates
 ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }
@@ -113,15 +114,18 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.4", default-features = false }
 hex = { version = "0.4", default-features = false }
 hmac = { version = "0.13.0", default-features = false }
-httparse = { version = "1", default-features = false }
 http-body = { version = "1", default-features = false }
 httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
+iroh = { version = "1.7", default-features = false }
+iroh-relay = { version = "1.7", default-features = false }
+js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
+noq-proto = { version = "1.7", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }
 proc-macro2 = { version = "1", default-features = false }
 proptest = { version = "1", default-features = false }
@@ -130,14 +134,18 @@ reqwest = { version = "0.13", default-features = false }
 rmp-serde = { version = "1", default-features = false }
 rmpv = { version = "1", default-features = false }
 roxmltree = { version = "0.21", default-features = false }
+rusqlite = { version = "0.44", default-features = false }
 rustix = { version = "1", default-features = false }
 rustls = { version = "0.23", default-features = false }
+semver = { version = "1", default-features = false, features = ["std"] }
 sentry = { version = "0.49", default-features = false }
 serde = { version = "1", default-features = false }
 serde_json = { version = "1", default-features = false }
 serde_path_to_error = { version = "0.1", default-features = false }
 serde_yaml_ng = { version = "0.10", default-features = false }
 sha2 = { version = "0.11", default-features = false }
+sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs"] }
+struson = { version = "0.8", default-features = false }
 subtle = { version = "2.6", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }
@@ -152,14 +160,13 @@ tracing-subscriber = { version = "0.3", default-features = false }
 tower-layer = { version = "0.3", default-features = false }
 tower-service = { version = "0.3", default-features = false }
 trybuild = { version = "1", default-features = false }
-# The Runner hostname policy uses Unicode 16 category and Bidi data.
-unicode-bidi = { version = "=0.3.18", default-features = false }
-unicode-general-category = { version = "=1.1.0", default-features = false }
 unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.16", default-features = false }
+vt100 = { version = "0.17", default-features = false, features = ["std"] }
+wasm-bindgen = { version = "0.2.130", default-features = false, features = ["std"] }
+wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }

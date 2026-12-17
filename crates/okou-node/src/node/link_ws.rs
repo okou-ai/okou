@@ -1,51 +1,15 @@
-use std::io;
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
-use tokio_tungstenite::tungstenite::protocol::Role;
 
+use crate::node::carrier;
 use crate::node::context::NodeContext;
-use crate::node::http::{self, Request};
 
 use crate::node::session::{self, LinkKind};
 use crate::pipe_host::{HEARTBEAT_INTERVAL, RELAY_SILENCE_TIMEOUT};
-
-const BUFFER_SIZE: usize = 64 * 1024;
-
-pub async fn accept<S>(mut io: S, request: Request, ctx: Arc<NodeContext>) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    if let Some(origin) = request.header("origin")
-        && !is_allowed_origin(origin)
-    {
-        return http::write_error(&mut io, 403, "policy_denied", "Origin is not allowed").await;
-    }
-    let Some(key) = request
-        .header("sec-websocket-key")
-        .filter(|_| request.method == "GET" && request.has_upgrade("websocket"))
-    else {
-        return http::write_error(&mut io, 400, "bad_request", "WebSocket upgrade required").await;
-    };
-    http::write_head(
-        &mut io,
-        101,
-        &[
-            ("Upgrade", "websocket".to_string()),
-            ("Connection", "Upgrade".to_string()),
-            ("Sec-WebSocket-Accept", derive_accept_key(key.as_bytes())),
-        ],
-    )
-    .await?;
-    let ws = WebSocketStream::from_raw_socket(io, Role::Server, None).await;
-    let reason = run_ws_link(ws, ctx.clone(), ctx.session_token(), LinkKind::Loopback).await;
-    tracing::info!(%reason, "Loopback tunnel session closed");
-    Ok(())
-}
 
 #[derive(serde::Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -71,7 +35,7 @@ pub(super) async fn run_ws_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    pump(ws, kind != LinkKind::Loopback, |transport| async move {
+    pump(ws, |transport| async move {
         tokio::select! {
             ()=cancel.cancelled()=>ctx.cancel_reason().to_string(),
             reason=session::run(transport,ctx.clone(),kind)=>reason,
@@ -82,7 +46,6 @@ where
 
 pub(super) async fn pump<S, F>(
     ws: WebSocketStream<S>,
-    relay: bool,
     run: impl FnOnce(tokio::io::DuplexStream) -> F,
 ) -> String
 where
@@ -90,80 +53,67 @@ where
     F: Future<Output = String>,
 {
     let (mut sink, mut messages) = ws.split();
-    let (transport, socket) = tokio::io::duplex(BUFFER_SIZE);
-    let (mut output, mut input) = tokio::io::split(socket);
-    let receive = async {
-        loop {
-            let next = if relay {
-                match tokio::time::timeout(RELAY_SILENCE_TIMEOUT, messages.next()).await {
-                    Ok(next) => next,
-                    Err(_) => return Some("relay timed out".to_string()),
-                }
-            } else {
-                messages.next().await
-            };
-            match next {
-                Some(Ok(Message::Binary(bytes))) => {
-                    if input.write_all(&bytes).await.is_err() {
-                        return None;
+    let outcome = {
+        let sink = &mut sink;
+        let messages = &mut messages;
+        carrier::run_bridge(
+            carrier::DRAIN_TIMEOUT,
+            |mut input| async move {
+                loop {
+                    let next = {
+                        match tokio::time::timeout(RELAY_SILENCE_TIMEOUT, messages.next()).await {
+                            Ok(next) => next,
+                            Err(_) => return Some("relay timed out".to_string()),
+                        }
+                    };
+                    match next {
+                        Some(Ok(Message::Binary(bytes))) => {
+                            if input.write_all(&bytes).await.is_err() {
+                                return None;
+                            }
+                        }
+                        Some(Ok(Message::Text(text))) if text == "pong" => {}
+                        Some(Ok(Message::Text(text))) => {
+                            return Some(
+                                relay_control(&text)
+                                    .err()
+                                    .unwrap_or_else(|| "Unexpected relay pairing".into()),
+                            );
+                        }
+                        Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                        _ => return Some("link closed".into()),
                     }
                 }
-                Some(Ok(Message::Text(text))) if text == "pong" => {}
-                Some(Ok(Message::Text(text))) => {
-                    return Some(
-                        relay_control(&text)
-                            .err()
-                            .unwrap_or_else(|| "Unexpected relay pairing".into()),
-                    );
-                }
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                _ => return Some("link closed".into()),
-            }
-        }
-    };
-    let (reason, drain_timed_out) = {
-        let transmit = async {
-            let mut buffer = vec![0; BUFFER_SIZE];
-            let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
-            loop {
-                let message = tokio::select! {
-                    result = output.read(&mut buffer) => match result {
-                        Ok(0) => return Ok(()),
-                        Ok(count) => Message::Binary(buffer.get(..count).unwrap_or_default().to_vec().into()),
-                        Err(_) => return Err("link closed"),
-                    },
-                    _ = heartbeat.tick(), if relay => Message::Text("ping".into()),
-                };
-                sink.send(message).await.map_err(|_| "link closed")?;
-            }
-        };
-        let serve = run(transport);
-        tokio::pin!(transmit);
-        tokio::pin!(serve);
-        tokio::select! {
-            Some(reason) = receive => (reason, false),
-            result = &mut transmit => match result {
-                Ok(()) => (serve.await, false),
-                Err(reason) => (reason.into(), false),
             },
-            reason = &mut serve => {
-                // Give transmit a short window to flush any final control frame (e.g. Goaway/Error)
-                // without hanging indefinitely if the peer stopped reading.
-                let timed_out =
-                    tokio::time::timeout(std::time::Duration::from_secs(1), &mut transmit)
+            |mut output| async move {
+                let mut buffer = vec![0; carrier::BRIDGE_BUFFER_BYTES];
+                let mut heartbeat = tokio::time::interval(HEARTBEAT_INTERVAL);
+                loop {
+                    let message = tokio::select! {
+                        result = output.read(&mut buffer) => match result {
+                            Ok(0) => return Ok(()),
+                            Ok(count) => Message::Binary(buffer.get(..count).unwrap_or_default().to_vec().into()),
+                            Err(_) => return Err("link closed".to_string()),
+                        },
+                        _ = heartbeat.tick() => Message::Text("ping".into()),
+                    };
+                    sink.send(message)
                         .await
-                        .is_err();
-                (reason, timed_out)
-            }
-        }
+                        .map_err(|_| "link closed".to_string())?;
+                }
+            },
+            run,
+        )
+        .await
     };
-    if !drain_timed_out {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            if relay {
-                let close = serde_json::json!({"type":"close","reason":reason});
-                let _ = sink.send(Message::Text(close.to_string().into())).await;
-            }
-            if sink.close().await.is_ok() && !relay {
+    if outcome.termination.should_graceful_close() {
+        let _ = tokio::time::timeout(carrier::DRAIN_TIMEOUT, async {
+            let close = serde_json::json!({"type":"close","reason":outcome.value});
+            let _ = sink.send(Message::Text(close.to_string().into())).await;
+            // Dropping TCP with unread inbound bytes can reset the connection
+            // and discard the final GoAway or ticket error. Finish the close
+            // handshake within the existing drain deadline.
+            if sink.close().await.is_ok() {
                 while let Some(Ok(message)) = messages.next().await {
                     if message.is_close() {
                         break;
@@ -173,60 +123,14 @@ where
         })
         .await;
     }
-    reason
-}
-
-pub fn is_allowed_origin(origin: &str) -> bool {
-    let Ok(url) = url::Url::parse(origin) else {
-        return false;
-    };
-    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
-        return false;
-    };
-    match url.scheme() {
-        "https" => {
-            host == "app.okou.ai"
-                || host == "okou.ai"
-                || host.ends_with(".okou.ai")
-                || host.ends_with(".vm0.ai")
-                || host.ends_with(".vm0.dev")
-        }
-        "http" => host == "localhost" || host == "127.0.0.1",
-        _ => false,
-    }
+    outcome.value
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::net::{TcpListener, TcpStream};
-
-    #[tokio::test]
-    async fn pump_flushes_final_frame_and_returns_serve_reason() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let client_task = tokio::spawn(async move {
-            let tcp = TcpStream::connect(addr).await.unwrap();
-            let mut ws = WebSocketStream::from_raw_socket(tcp, Role::Client, None).await;
-            let msg = ws.next().await.unwrap().unwrap();
-            assert_eq!(msg, Message::Binary(b"goodbye".to_vec().into()));
-        });
-        let (server_tcp, _) = listener.accept().await.unwrap();
-        let ws = WebSocketStream::from_raw_socket(server_tcp, Role::Server, None).await;
-        let reason = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            pump(ws, false, |mut io| async move {
-                io.write_all(b"goodbye").await.unwrap();
-                io.flush().await.unwrap();
-                "access_revoked".to_string()
-            }),
-        )
-        .await
-        .expect("pump must finish promptly");
-        assert_eq!(reason, "access_revoked");
-        client_task.await.unwrap();
-    }
-
+    use tokio_tungstenite::tungstenite::protocol::Role;
     #[tokio::test]
     async fn pump_returns_promptly_when_peer_stops_reading() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -237,7 +141,7 @@ mod tests {
         let ws = WebSocketStream::from_raw_socket(server_tcp, Role::Server, None).await;
         let reason = tokio::time::timeout(
             std::time::Duration::from_secs(4),
-            pump(ws, false, |mut io| async move {
+            pump(ws, |mut io| async move {
                 let chunk = vec![b'x'; 64 * 1024];
                 // Fill the loopback send/recv buffers until `sink.send` stalls on backpressure.
                 for _ in 0..512 {
@@ -257,5 +161,47 @@ mod tests {
         .await
         .expect("pump must not hang when transmit is stalled on a non-reading peer");
         assert_eq!(reason, "access_revoked");
+    }
+
+    #[tokio::test]
+    async fn pump_relay_sends_close_message_after_draining_final_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client_task = tokio::spawn(async move {
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            let mut ws = WebSocketStream::from_raw_socket(tcp, Role::Client, None).await;
+            let mut saw_binary = false;
+            let mut saw_close_json = false;
+            while let Some(Ok(msg)) = ws.next().await {
+                match msg {
+                    Message::Binary(bytes) if bytes.as_ref() == b"goodbye" => saw_binary = true,
+                    Message::Text(text) if text == "ping" => {}
+                    Message::Text(text) => {
+                        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        assert_eq!(parsed["type"], "close");
+                        assert_eq!(parsed["reason"], "access_revoked");
+                        saw_close_json = true;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(saw_binary, "expected drained binary frame before close");
+            assert!(saw_close_json, "expected relay close control message");
+        });
+        let (server_tcp, _) = listener.accept().await.unwrap();
+        let ws = WebSocketStream::from_raw_socket(server_tcp, Role::Server, None).await;
+        let reason = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            pump(ws, |mut io| async move {
+                io.write_all(b"goodbye").await.unwrap();
+                io.flush().await.unwrap();
+                "access_revoked".to_string()
+            }),
+        )
+        .await
+        .expect("relay pump must finish promptly");
+        assert_eq!(reason, "access_revoked");
+        client_task.await.unwrap();
     }
 }

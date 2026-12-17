@@ -14,22 +14,19 @@ export interface PermissionDrawerChanges {
   readonly intent: PermissionDraftIntent;
 }
 
-/**
- * The owner of one open permission drawer. The drawer shows the grants read
- * from here; applying saves the intent against their current value and
- * closes the owner's surface, so the view passes neither a base nor a
- * continuation.
- */
+/** The catalog and grants from one read of the open drawer. */
+export interface PermissionDrawerSnapshot {
+  readonly owner: symbol;
+  readonly metadata: PlatformConnectorPermissionMetadata;
+  /** A read-only drawer has no editable grants. */
+  readonly grants: readonly PlatformUserPermissionGrant[] | null;
+}
+
 export interface PermissionDrawerSession {
-  /** `null` while the owner has nothing the member can edit. */
-  readonly grants$: Computed<
-    Promise<readonly PlatformUserPermissionGrant[] | null>
-  >;
-  readonly metadata$: Computed<
-    Promise<PlatformConnectorPermissionMetadata | null>
-  >;
+  readonly snapshot$: Computed<Promise<PermissionDrawerSnapshot | null>>;
+  /** `false` keeps the drawer open, as when verification is dismissed. */
   readonly save$: Command<
-    Promise<void>,
+    Promise<boolean>,
     [PermissionDrawerChanges, AbortSignal]
   >;
   readonly close$: Command<void, []>;

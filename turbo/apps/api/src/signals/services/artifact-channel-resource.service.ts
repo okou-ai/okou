@@ -11,8 +11,6 @@ import {
 import { env } from "../../lib/env";
 import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
 import { db$ } from "../external/db";
-import { clerk$, isClerkResourceNotFound } from "../external/clerk";
-import { settle } from "../utils";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import {
   privateArtifactRecord$,
@@ -22,8 +20,8 @@ import {
 import { findActiveArtifactForFile$ } from "./artifact-file-share-access.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import {
-  getHostedSiteVisibility$,
-  readHostedSitePolicy$,
+  isClerkOrgMember$,
+  readManageableSitePolicy$,
 } from "./hosted-site-access.service";
 
 export type ChannelSharingResource = {
@@ -55,39 +53,33 @@ export const channelSharingUrl$ = command(
   },
 );
 
-const ownerInOrg$ = command(
+const loadArtifactShares$ = command(
   async (
     { get },
-    args: { readonly orgId: string; readonly userId: string },
+    args: { readonly artifactId: string; readonly orgId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    const membership = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList({
-        organizationId: args.orgId,
-        userId: [args.userId],
-        limit: 1,
-      }),
-      signal,
-    );
-    if (!membership.ok) {
-      if (isClerkResourceNotFound(membership.error)) {
-        return false;
-      }
-      throw membership.error;
-    }
-    return membership.value.data.some((member) => {
-      return (
-        member.organization.id === args.orgId &&
-        member.publicUserData?.userId === args.userId
+  ) => {
+    const shares = await get(db$)
+      .select({
+        email: artifactShares.email,
+        userId: artifactShares.userId,
+      })
+      .from(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.artifactId, args.artifactId),
+          eq(artifactShares.orgId, args.orgId),
+        ),
       );
-    });
+    signal.throwIfAborted();
+    return shares;
   },
 );
 
 /** Read the current audience and grants, optionally requiring a matching owner. Callers authorize viewers before exposing this metadata. */
 const fileChannelSharingResource$ = command(
   async (
-    { get, set },
+    { set },
     file: PrivateArtifactRecord | null,
     userId: string | undefined,
     signal: AbortSignal,
@@ -100,31 +92,21 @@ const fileChannelSharingResource$ = command(
       return null;
     }
     const artifact = await set(findActiveArtifactForFile$, file, signal);
-    if (!artifact) {
-      return null;
-    }
     if (
+      !artifact ||
       !(await set(
-        ownerInOrg$,
-        { orgId: file.orgId, userId: file.userId },
+        isClerkOrgMember$,
+        { orgId: file.orgId, userId: file.userId, verifyOrgId: true },
         signal,
       ))
     ) {
       return null;
     }
-    const shares = await get(db$)
-      .select({
-        email: artifactShares.email,
-        userId: artifactShares.userId,
-      })
-      .from(artifactShares)
-      .where(
-        and(
-          eq(artifactShares.artifactId, artifact.id),
-          eq(artifactShares.orgId, file.orgId),
-        ),
-      );
-    signal.throwIfAborted();
+    const shares = await set(
+      loadArtifactShares$,
+      { artifactId: artifact.id, orgId: file.orgId },
+      signal,
+    );
     return {
       kind: "file",
       title: file.filename,
@@ -169,48 +151,35 @@ export const channelSharingResource$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!site) {
-      return null;
-    }
     if (
+      !site ||
       !(await set(
-        ownerInOrg$,
-        { orgId: site.orgId, userId: site.userId },
+        isClerkOrgMember$,
+        { orgId: site.orgId, userId: site.userId, verifyOrgId: true },
         signal,
       ))
     ) {
       return null;
     }
-    const [policy, livePolicy] = await Promise.all([
-      set(
-        getHostedSiteVisibility$,
-        { siteId: site.id, userId: site.userId, orgId: site.orgId },
-        signal,
-      ),
-      set(readHostedSitePolicy$, site.id, signal),
-    ]);
+    const policy = await set(
+      readManageableSitePolicy$,
+      { siteId: site.id, userId: site.userId, orgId: site.orgId },
+      signal,
+    );
     signal.throwIfAborted();
-    if (!policy || !livePolicy?.artifactId) {
+    if (!policy?.artifactId) {
       return null;
     }
-    const shares = await get(db$)
-      .select({
-        email: artifactShares.email,
-        userId: artifactShares.userId,
-      })
-      .from(artifactShares)
-      .where(
-        and(
-          eq(artifactShares.artifactId, livePolicy.artifactId),
-          eq(artifactShares.orgId, site.orgId),
-        ),
-      );
-    signal.throwIfAborted();
+    const shares = await set(
+      loadArtifactShares$,
+      { artifactId: policy.artifactId, orgId: site.orgId },
+      signal,
+    );
     return {
       kind: "site",
       title: site.publicSlug,
       id: site.id,
-      artifactId: livePolicy.artifactId,
+      artifactId: policy.artifactId,
       userId: site.userId,
       orgId: site.orgId,
       url: `${hostedLinkOrigin("current", site.publicSlug)}/`,

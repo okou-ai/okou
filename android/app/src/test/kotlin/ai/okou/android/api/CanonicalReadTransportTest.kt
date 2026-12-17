@@ -32,21 +32,20 @@ class CanonicalReadTransportTest {
                 type = "run.failed",
                 payload = """{"content":"${"x".repeat(1_600)}","error":"retained diagnostic"}""",
             )
+        // The content alone spans at least 24 intervals (1.2 s), exceeding the one-second budget.
+        fun progressingBody(body: String) =
+            MockResponse().setBody(body).throttleBody(64, 50, TimeUnit.MILLISECONDS)
+
         MockWebServer().use { server ->
             server.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse =
                         when (request.requestUrl!!.encodedPath) {
                             "/api/chat/events/catch-up" ->
-                                MockResponse()
-                                    .setBody(
-                                        """{"events":{"$CHAT_PERSONAL":[$wire]},"notFoundThreads":[]}""",
-                                    )
-                                    .throttleBody(32, 50, TimeUnit.MILLISECONDS)
-                            "/archive" ->
-                                MockResponse()
-                                    .setBody("$wire\n")
-                                    .throttleBody(32, 50, TimeUnit.MILLISECONDS)
+                                progressingBody(
+                                    """{"events":{"$CHAT_PERSONAL":[$wire]},"notFoundThreads":[]}""",
+                                )
+                            "/archive" -> progressingBody("$wire\n")
                             else -> MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                         }
                 }
@@ -56,41 +55,44 @@ class CanonicalReadTransportTest {
                     WorkspaceTokenProvider { "fixture-token" },
                     version = "0.1.0",
                     callTimeout = 1.seconds,
+                    allowLoopbackCleartext = true,
                 )
                 .use { api ->
-                    SignedTransferClient(callTimeout = 1.seconds).use { transfers ->
-                        val history = async {
-                            api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
+                    SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true)
+                        .use { transfers ->
+                            val history = async {
+                                api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
+                            }
+                            val archive = async {
+                                transfers.download(server.url("/archive"), ::readHistoryNdjson)
+                            }
+                            val control = failure<ApiFailure.Network> { api.markAllRead() }
+                            assertTrue(control.cause is InterruptedIOException)
+                            val returned = history.await().events.getValue(CHAT_PERSONAL).single()
+                            val event =
+                                HistoryEvent.decode(
+                                    historyJson.encodeToJsonElement(returned).jsonObject,
+                                )
+                            assertEquals("run.failed", event.type)
+                            assertEquals(HistoryEvent.decode(wire), event)
+                            assertEquals(HistoryEvent.decode(wire), archive.await().single())
+                            assertEquals(3, server.requestCount)
                         }
-                        val archive = async {
-                            transfers.download(server.url("/archive"), ::readHistoryNdjson)
-                        }
-                        // The wire deliberately progresses beyond the ordinary call budget;
-                        // synchronization awaits real outcomes, never an elapsed-time assertion.
-                        val control = failure<ApiFailure.Network> { api.markAllRead() }
-                        assertTrue(control.cause is InterruptedIOException)
-                        val returned = history.await().events.getValue(CHAT_PERSONAL).single()
-                        val event =
-                            HistoryEvent.decode(
-                                historyJson.encodeToJsonElement(returned).jsonObject,
-                            )
-                        assertEquals("run.failed", event.type)
-                        assertEquals(HistoryEvent.decode(wire), event)
-                        assertEquals(HistoryEvent.decode(wire), archive.await().single())
-                        assertEquals(3, server.requestCount)
-                    }
                 }
         }
     }
 
     @Test
     fun progressingErrorBodiesStillHaveABudgetAndRetainTheRequiredUpdate() = runTest {
+        // At four bytes per 50 ms the valid version arrives after the one-second deadline.
+        val body =
+            """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}"""
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
                     .setResponseCode(426)
-                    .setChunkedBody("x".repeat(1_024 * 1_024), 32)
-                    .throttleBody(32, 50, TimeUnit.MILLISECONDS),
+                    .setChunkedBody(body, 32)
+                    .throttleBody(4, 50, TimeUnit.MILLISECONDS),
             )
             server.start()
             ApiClient(
@@ -98,6 +100,7 @@ class CanonicalReadTransportTest {
                     WorkspaceTokenProvider { "fixture-token" },
                     version = "0.1.0",
                     callTimeout = 1.seconds,
+                    allowLoopbackCleartext = true,
                 )
                 .use { api ->
                     val error = failure<ApiFailure.UpdateRequired> { api.organization() }
@@ -123,22 +126,24 @@ class CanonicalReadTransportTest {
                     WorkspaceTokenProvider { "fixture-token" },
                     version = "0.1.0",
                     callTimeout = 1.seconds,
+                    allowLoopbackCleartext = true,
                 )
                 .use { api ->
-                    SignedTransferClient(callTimeout = 1.seconds).use { transfers ->
-                        val history = async {
-                            failure<ApiFailure.Network> {
-                                api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
+                    SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true)
+                        .use { transfers ->
+                            val history = async {
+                                failure<ApiFailure.Network> {
+                                    api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
+                                }
                             }
-                        }
-                        val archive = async {
-                            failure<SocketTimeoutException> {
-                                transfers.download(server.url("/archive"), ::readHistoryNdjson)
+                            val archive = async {
+                                failure<SocketTimeoutException> {
+                                    transfers.download(server.url("/archive"), ::readHistoryNdjson)
+                                }
                             }
+                            assertTrue(history.await().cause is SocketTimeoutException)
+                            archive.await()
                         }
-                        assertTrue(history.await().cause is SocketTimeoutException)
-                        archive.await()
-                    }
                 }
         }
     }
@@ -150,7 +155,7 @@ class CanonicalReadTransportTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("x").setHeader("Content-Length", "1024"))
             server.start()
-            SignedTransferClient().use { transfers ->
+            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val request = async {
                     transfers.download(server.url("/archive")) { stream ->
                         assertEquals('x'.code, stream.read())

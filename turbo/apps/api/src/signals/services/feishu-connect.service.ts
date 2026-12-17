@@ -4,9 +4,6 @@ import type { FeishuDisconnectArgs } from "./feishu-disconnect-plan";
 import { feishuDisconnectPublicationSql } from "./feishu-disconnect-publication";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { connectors } from "@okouai/db/runtime/connector";
-import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
 import { and, exists, or, asc, eq, inArray, isNull } from "drizzle-orm";
@@ -29,14 +26,9 @@ import {
 import { tapError } from "../utils";
 import {
   ensureManagedFeishuConnector$,
-  feishuOAuthMemberReadPlan,
-  feishuOAuthMemberFromRows,
-  feishuOAuthInstallationReadPlan,
-  feishuOAuthAccountReadPlan,
-  feishuOAuthAccountFromRows,
-  feishuOAuthCredentialReadPlan,
+  feishuOAuthAccountId,
 } from "./feishu-custom-connector.service";
-import { feishuCallbackUrl, feishuOAuthAppCallbackUrl } from "./feishu-config";
+import { feishuCallbackUrl, feishuAppCallbackUrl } from "./feishu-config";
 import { buildFeishuOAuthConnectUrl } from "./feishu-oauth-state";
 
 const L = logger("FeishuConnect");
@@ -188,7 +180,7 @@ function feishuInstallationStatusFromRow(
     botName: installation.botName,
     botAvatarUrl: installation.botAvatarUrl,
     callbackUrl: feishuCallbackUrl(installation.id),
-    oauthRedirectUrl: feishuOAuthAppCallbackUrl(installation.platform),
+    oauthRedirectUrl: feishuAppCallbackUrl(installation.platform),
     oauthScopes: [...FEISHU_OAUTH_SCOPES],
     connectUrl: installation.setupCompletedAt
       ? buildFeishuOAuthConnectUrl({
@@ -258,76 +250,16 @@ export const feishuConnectStatus = (args: {
         .where(memberPlan.condition);
       const connectedRows = await Promise.all(
         rows.map(async (connection) => {
-          const connected = await (async () => {
-            const scope = {
-              orgId,
-              userId,
-              installationId: connection.installationId,
-              memberConnectorId: connection.connectorId,
-              feishuOpenId: connection.feishuOpenId,
-            };
-            return (
-              (await (async () => {
-                const memberPlan = feishuOAuthMemberReadPlan(scope);
-                const memberRows = memberPlan.needsRead
-                  ? await db
-                      .select(memberPlan.columns)
-                      .from(feishuOrgConnections)
-                      .where(memberPlan.condition)
-                      .limit(2)
-                  : [];
-                const member = feishuOAuthMemberFromRows(scope, memberRows);
-                if (!member) {
-                  return null;
-                }
-                const installationPlan = feishuOAuthInstallationReadPlan(scope);
-                const [installation] = await db
-                  .select(installationPlan.columns)
-                  .from(feishuOrgInstallations)
-                  .where(installationPlan.condition)
-                  .limit(1);
-                const customConnectorId = installation?.customConnectorId;
-                if (!customConnectorId) {
-                  return null;
-                }
-                const accountScope = { ...scope, ...member, customConnectorId };
-                const accountPlan = feishuOAuthAccountReadPlan(accountScope);
-                const [exactRows, defaultRows] = await Promise.all([
-                  accountPlan.exactWhere
-                    ? db
-                        .select(accountPlan.columns)
-                        .from(connectors)
-                        .where(accountPlan.exactWhere)
-                    : [],
-                  accountPlan.defaultWhere
-                    ? db
-                        .select(accountPlan.columns)
-                        .from(connectors)
-                        .where(accountPlan.defaultWhere)
-                    : [],
-                ]);
-                const accountId = feishuOAuthAccountFromRows(accountPlan, {
-                  exactRows,
-                  defaultRows,
-                });
-                if (accountId === null) {
-                  return null;
-                }
-                const credentialPlan = feishuOAuthCredentialReadPlan({
-                  ...accountScope,
-                  memberConnectorId: accountId,
-                });
-                const [matchedConnection] = await db
-                  .select(credentialPlan.columns)
-                  .from(connectors)
-                  .innerJoin(orgCustomConnectors, credentialPlan.connectorJoin)
-                  .innerJoin(secrets, credentialPlan.secretJoin)
-                  .where(credentialPlan.condition)
-                  .limit(1);
-                return matchedConnection?.id ?? null;
-              })()) !== null
-            );
-          })();
+          const connected =
+            (await get(
+              feishuOAuthAccountId({
+                orgId,
+                userId,
+                installationId: connection.installationId,
+                memberConnectorId: connection.connectorId,
+                feishuOpenId: connection.feishuOpenId,
+              }),
+            )) !== null;
           return connected ? connection : null;
         }),
       );
@@ -390,10 +322,9 @@ export const removeFeishuInstallation$ = command(
           eq(feishuOrgInstallations.installationType, "custom"),
           isNull(feishuOrgInstallations.removedAt),
         ),
-      )
-      .returning({ id: feishuOrgInstallations.id });
+      );
     signal.throwIfAborted();
-    return removed.length > 0;
+    return (removed.rowCount ?? 0) > 0;
   },
 );
 
@@ -482,10 +413,6 @@ export const updateFeishuInstallationAgent$ = command(
     const [installation] = await db
       .select({
         botOpenId: feishuOrgInstallations.botOpenId,
-        platform: feishuOrgInstallations.platform,
-        installationType: feishuOrgInstallations.installationType,
-        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-        removedAt: feishuOrgInstallations.removedAt,
       })
       .from(feishuOrgInstallations)
       .where(
@@ -523,10 +450,9 @@ export const updateFeishuInstallationAgent$ = command(
     const rows = await db
       .update(feishuOrgInstallations)
       .set(feishuInstallationAgentUpdateValues(args, botInfo))
-      .where(feishuInstallationAgentUpdateCondition(args))
-      .returning({ id: feishuOrgInstallations.id });
+      .where(feishuInstallationAgentUpdateCondition(args));
     signal.throwIfAborted();
-    if (rows.length === 0) {
+    if ((rows.rowCount ?? 0) === 0) {
       return { kind: "installation_not_found" };
     }
     if (args.setupCompleted) {

@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Box
@@ -16,14 +16,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,8 +40,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -77,11 +86,11 @@ class ConversationShareMessageTest {
             """
                 .trimIndent()
         val message =
-            HistoryMessage(
-                id = "reply-markdown",
+            shareMessage(
+                "reply-markdown",
+                HistoryRole.Assistant,
+                textBlock(markdown),
                 runId = "run-1",
-                role = HistoryRole.Assistant,
-                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, markdown)),
                 sourceSeqId = 2L,
             )
         var dark by mutableStateOf(false)
@@ -90,7 +99,7 @@ class ConversationShareMessageTest {
         compose.setContent {
             OkouTheme(dark = dark) {
                 ConversationShareChoice(
-                    message = message,
+                    message,
                     selected = selected,
                     onClick = { selected = !selected },
                 )
@@ -108,8 +117,14 @@ class ConversationShareMessageTest {
 
         for (expected in
             listOf(linksLine, artifactsLine, contactLine, imagesLine, unsupportedLine)) {
-            val node = compose.onNodeWithText(expected, useUnmergedTree = true).assertIsDisplayed()
-            val text = textLayout(node).layoutInput.text
+            val text =
+                textLayout(
+                        compose
+                            .onNodeWithText(expected, useUnmergedTree = true)
+                            .assertIsDisplayed(),
+                    )
+                    .layoutInput
+                    .text
             assertTrue(
                 "Expected no link annotations on read-only share text: $expected",
                 text.getLinkAnnotations(0, text.length).isEmpty(),
@@ -123,37 +138,27 @@ class ConversationShareMessageTest {
                 text.getStringAnnotations("artifact", 0, text.length).isEmpty(),
             )
         }
-        compose.onNodeWithText("Spec", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Flow", useUnmergedTree = true).assertIsDisplayed()
+        for (label in listOf("Spec", "Flow", "Note", "Nested")) {
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        }
         compose
             .onNodeWithContentDescription("Copy table", useUnmergedTree = true)
             .assertDoesNotExist()
         compose
             .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
             .assertIsDisplayed()
-        compose.onNodeWithText("Note", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Nested", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("(https://example.org/", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithText("[https://example.org/", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithText("(/artifacts/", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithText("(/chats/", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithText("(/mail/", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
+        assertSubstringsAbsent(
+            "(https://example.org/",
+            "[https://example.org/",
+            "(/artifacts/",
+            "(/chats/",
+            "(/mail/",
+        )
 
         fun assertAssistantForeground(isDark: Boolean, isSelected: Boolean) {
-            val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
-            val expected = if (isSelected) palette.onSecondaryContainer else palette.onSurface
+            val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
-                expected,
+                if (isSelected) palette.onSecondaryContainer else palette.onSurface,
                 textLayout(compose.onNodeWithText(linksLine, useUnmergedTree = true))
                     .layoutInput
                     .style
@@ -179,47 +184,29 @@ class ConversationShareMessageTest {
     @Test
     fun assistantMultiBlockMessageRendersDistinctBlocksAttachmentsAndReferenceFallback() {
         val message =
-            HistoryMessage(
-                id = "reply-multi",
+            shareMessage(
+                "reply-multi",
+                HistoryRole.Assistant,
+                textBlock("First [update](https://example.org/one)."),
+                textBlock("Second [update](https://example.org/two)."),
+                attachmentBlock("summary.pdf"),
+                attachmentBlock("   "),
+                referenceBlock("Design doc"),
+                referenceBlock(),
+                HistoryBlock(HistoryBlockKind.Error, "Hidden error"),
+                HistoryBlock(HistoryBlockKind.Unsupported, "Hidden unsupported"),
                 runId = "run-2",
-                role = HistoryRole.Assistant,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            "First [update](https://example.org/one).",
-                        ),
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            "Second [update](https://example.org/two).",
-                        ),
-                        HistoryBlock(HistoryBlockKind.Attachment, "", title = "summary.pdf"),
-                        HistoryBlock(HistoryBlockKind.Attachment, "", title = "   "),
-                        HistoryBlock(HistoryBlockKind.Reference, "", title = "Design doc"),
-                        HistoryBlock(HistoryBlockKind.Reference, "", title = null),
-                        HistoryBlock(HistoryBlockKind.Error, "Hidden error"),
-                        HistoryBlock(HistoryBlockKind.Unsupported, "Hidden unsupported"),
-                    ),
                 sourceSeqId = 4L,
             )
 
         compose.setContent { OkouTheme(dark = false) { ConversationShareMessage(message) } }
 
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("First update.").assertIsDisplayed()
         compose.onNodeWithText("Second update.").assertIsDisplayed()
-        val attachment = textLayout(compose.onNodeWithText("summary.pdf").assertIsDisplayed())
-        assertEquals(palette.onSurfaceVariant, attachment.layoutInput.style.color)
-        assertEquals(14.sp, attachment.layoutInput.style.fontSize)
-
-        val titledRef = textLayout(compose.onNodeWithText("Design doc").assertIsDisplayed())
-        assertEquals(palette.onSurfaceVariant, titledRef.layoutInput.style.color)
-        assertEquals(12.sp, titledRef.layoutInput.style.fontSize)
-
-        val fallbackRef = textLayout(compose.onNodeWithText("Reference").assertIsDisplayed())
-        assertEquals(palette.onSurfaceVariant, fallbackRef.layoutInput.style.color)
-        assertEquals(12.sp, fallbackRef.layoutInput.style.fontSize)
-
+        assertStyledText("summary.pdf", 14.sp, palette.onSurfaceVariant)
+        assertStyledText("Design doc", 12.sp, palette.onSurfaceVariant)
+        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
         compose.onNodeWithText("Hidden error").assertDoesNotExist()
         compose.onNodeWithText("Hidden unsupported").assertDoesNotExist()
     }
@@ -227,37 +214,23 @@ class ConversationShareMessageTest {
     @Test
     fun userMessageReusesInlineReferencesStandaloneFallbackTriggersAndAttachments() {
         val inlineMessage =
-            HistoryMessage(
-                id = "user-inline",
+            shareMessage(
+                "user-inline",
+                HistoryRole.User,
+                textBlock("Review "),
+                referenceBlock("spec.md", HistoryInlineReference.Title),
+                textBlock(" before release"),
+                referenceBlock(),
+                attachmentBlock("brief.pdf"),
                 runId = "run-3",
-                role = HistoryRole.User,
-                blocks =
-                    listOf(
-                        HistoryBlock(HistoryBlockKind.Text, "Review "),
-                        HistoryBlock(
-                            HistoryBlockKind.Reference,
-                            "",
-                            title = "spec.md",
-                            inlineReference = HistoryInlineReference.Title,
-                        ),
-                        HistoryBlock(HistoryBlockKind.Text, " before release"),
-                        HistoryBlock(HistoryBlockKind.Reference, "", title = null),
-                        HistoryBlock(HistoryBlockKind.Attachment, "", title = "brief.pdf"),
-                    ),
                 sourceSeqId = 5L,
             )
         val triggerMessage =
-            HistoryMessage(
-                id = "user-trigger",
+            shareMessage(
+                "user-trigger",
+                HistoryRole.User,
+                textBlock(HistoryTriggerTemplate.Scheduled.wireText),
                 runId = "run-4",
-                role = HistoryRole.User,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            HistoryTriggerTemplate.Scheduled.wireText,
-                        ),
-                    ),
                 sourceSeqId = 6L,
                 trigger =
                     HistoryTrigger(
@@ -272,11 +245,11 @@ class ConversationShareMessageTest {
                     ),
             )
         val attachmentOnlyMessage =
-            HistoryMessage(
-                id = "user-attachment-only",
+            shareMessage(
+                "user-attachment-only",
+                HistoryRole.User,
+                attachmentBlock("deck.pptx"),
                 runId = "run-5",
-                role = HistoryRole.User,
-                blocks = listOf(HistoryBlock(HistoryBlockKind.Attachment, "", title = "deck.pptx")),
                 sourceSeqId = 7L,
             )
 
@@ -290,72 +263,40 @@ class ConversationShareMessageTest {
             }
         }
 
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("Review spec.md before release").assertIsDisplayed()
         compose.onNodeWithText("spec.md").assertDoesNotExist()
-
-        val fallbackRef = textLayout(compose.onNodeWithText("Reference").assertIsDisplayed())
-        assertEquals(palette.onSurfaceVariant, fallbackRef.layoutInput.style.color)
-        assertEquals(12.sp, fallbackRef.layoutInput.style.fontSize)
-
-        val attachment = textLayout(compose.onNodeWithText("brief.pdf").assertIsDisplayed())
-        assertEquals(palette.onSurfaceVariant, attachment.layoutInput.style.color)
-        assertEquals(14.sp, attachment.layoutInput.style.fontSize)
-
-        val triggerLayout =
+        assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
+        assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
+        assertEquals(
+            1,
             textLayout(compose.onNodeWithText("Scheduled run started.").assertIsDisplayed())
-        assertEquals(1, triggerLayout.lineCount)
+                .lineCount,
+        )
         compose.onNodeWithText(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
-
         compose.onNodeWithText("deck.pptx").assertIsDisplayed()
     }
 
     @Test
     fun sharedFeedbackOmitsPrivateSourceAndAdaptsSelectionColors() {
+        val artifact = HistoryFeedbackSource.Artifact("f1", "launch-plan.md")
         val message =
-            HistoryMessage(
-                id = "user-feedback",
+            shareMessage(
+                "user-feedback",
+                HistoryRole.User,
+                feedbackBlock(
+                    "Ship on Tuesday.",
+                    artifact,
+                    textBlock("Check "),
+                    referenceBlock("checklist.md", HistoryInlineReference.Title),
+                    textBlock(" first."),
+                ),
+                feedbackBlock(
+                    "Confirm rollback owner.",
+                    artifact,
+                    textBlock("Assign to release lead."),
+                ),
                 runId = "run-6",
-                role = HistoryRole.User,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Feedback,
-                            "",
-                            feedback =
-                                HistoryFeedback(
-                                    quote = "Ship on Tuesday.",
-                                    source = HistoryFeedbackSource.Artifact("f1", "launch-plan.md"),
-                                    note =
-                                        listOf(
-                                            HistoryBlock(HistoryBlockKind.Text, "Check "),
-                                            HistoryBlock(
-                                                HistoryBlockKind.Reference,
-                                                "",
-                                                title = "checklist.md",
-                                                inlineReference = HistoryInlineReference.Title,
-                                            ),
-                                            HistoryBlock(HistoryBlockKind.Text, " first."),
-                                        ),
-                                ),
-                        ),
-                        HistoryBlock(
-                            HistoryBlockKind.Feedback,
-                            "",
-                            feedback =
-                                HistoryFeedback(
-                                    quote = "Confirm rollback owner.",
-                                    source = HistoryFeedbackSource.Artifact("f1", "launch-plan.md"),
-                                    note =
-                                        listOf(
-                                            HistoryBlock(
-                                                HistoryBlockKind.Text,
-                                                "Assign to release lead.",
-                                            ),
-                                        ),
-                                ),
-                        ),
-                    ),
                 sourceSeqId = 8L,
             )
 
@@ -365,7 +306,7 @@ class ConversationShareMessageTest {
         compose.setContent {
             OkouTheme(dark = dark) {
                 ConversationShareChoice(
-                    message = message,
+                    message,
                     selected = selected,
                     onClick = { selected = !selected },
                 )
@@ -373,33 +314,20 @@ class ConversationShareMessageTest {
         }
 
         fun assertHierarchyAndColors(isDark: Boolean, isSelected: Boolean) {
-            val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+            val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             val expectedForeground =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurface
             val expectedMuted =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurfaceVariant
 
-            compose
-                .onNodeWithText("launch-plan.md", substring = true, useUnmergedTree = true)
-                .assertDoesNotExist()
-
-            val quote =
-                textLayout(
-                    compose
-                        .onNodeWithText("Ship on Tuesday.", useUnmergedTree = true)
-                        .assertIsDisplayed(),
-                )
-            assertEquals(14.sp, quote.layoutInput.style.fontSize)
-            assertEquals(expectedMuted, quote.layoutInput.style.color)
-
-            val note =
-                textLayout(
-                    compose
-                        .onNodeWithText("Check checklist.md first.", useUnmergedTree = true)
-                        .assertIsDisplayed(),
-                )
-            assertEquals(16.sp, note.layoutInput.style.fontSize)
-            assertEquals(expectedForeground, note.layoutInput.style.color)
+            assertSubstringsAbsent("launch-plan.md")
+            assertStyledText("Ship on Tuesday.", 14.sp, expectedMuted, useUnmergedTree = true)
+            assertStyledText(
+                "Check checklist.md first.",
+                16.sp,
+                expectedForeground,
+                useUnmergedTree = true,
+            )
             compose
                 .onNodeWithText("Assign to release lead.", useUnmergedTree = true)
                 .assertIsDisplayed()
@@ -455,12 +383,13 @@ class ConversationShareMessageTest {
                     .assertIsDisplayed()
                     .assertHasNoClickAction()
             }
-            for (privateValue in
-                listOf("Original quote", "plan.v2.jpg", "marked", "redact", "private/SKILL.md")) {
-                compose
-                    .onNodeWithText(privateValue, substring = true, useUnmergedTree = true)
-                    .assertDoesNotExist()
-            }
+            assertSubstringsAbsent(
+                "Original quote",
+                "plan.v2.jpg",
+                "marked",
+                "redact",
+                "private/SKILL.md",
+            )
         }
         checkContent()
         compose.onNodeWithTag("conversation_share_choice_input").performClick()
@@ -478,11 +407,11 @@ class ConversationShareMessageTest {
                 HistoryEvent.decode(
                     historyEventWire(HISTORY_RUN, 1, type = "input.automation", payload = payload),
                 )
-            val history =
-                projectHistory(
+            return projectHistory(
                     HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, 1)),
                 )
-            return history.messages.single()
+                .messages
+                .single()
         }
         val subject =
             """A new email arrived from team@example.test with subject "December planning and review for the launch of the new project - private budget"."""
@@ -504,9 +433,7 @@ class ConversationShareMessageTest {
         val layout = textLayout(text.assertHasNoClickAction())
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
-        compose
-            .onNodeWithText("Private source", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
+        assertSubstringsAbsent("Private source")
         compose.onNodeWithText("Weekly report").assertIsDisplayed()
         compose.onNodeWithText("brief.pdf").assertIsDisplayed()
     }
@@ -547,59 +474,38 @@ class ConversationShareMessageTest {
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun compactWidthAndLargeFontScaleKeepSharePreviewAndFeedbackReadable() {
         val feedbackMessage =
-            HistoryMessage(
-                id = "compact-feedback",
+            shareMessage(
+                "compact-feedback",
+                HistoryRole.User,
+                feedbackBlock(
+                    "First quoted sentence for narrow screen review.",
+                    HistoryFeedbackSource.Reply,
+                    textBlock("Update with final release summary."),
+                ),
+                attachmentBlock("release-notes.pdf"),
                 runId = "run-7",
-                role = HistoryRole.User,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Feedback,
-                            "",
-                            feedback =
-                                HistoryFeedback(
-                                    quote = "First quoted sentence for narrow screen review.",
-                                    source = HistoryFeedbackSource.Reply,
-                                    note =
-                                        listOf(
-                                            HistoryBlock(
-                                                HistoryBlockKind.Text,
-                                                "Update with final release summary.",
-                                            ),
-                                        ),
-                                ),
-                        ),
-                        HistoryBlock(HistoryBlockKind.Attachment, "", title = "release-notes.pdf"),
-                    ),
                 sourceSeqId = 9L,
             )
         val assistantMessage =
-            HistoryMessage(
-                id = "compact-reply",
+            shareMessage(
+                "compact-reply",
+                HistoryRole.Assistant,
+                textBlock(
+                    "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
+                ),
                 runId = "run-8",
-                role = HistoryRole.Assistant,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
-                        ),
-                    ),
                 sourceSeqId = 10L,
             )
         var dark by mutableStateOf(false)
 
         compose.setContent {
-            val scaledDensity = Density(LocalDensity.current.density, fontScale = 2f)
-            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
                 OkouTheme(dark = dark) {
                     Box(Modifier.width(320.dp).testTag("compact_share_container")) {
                         Column {
-                            ConversationShareChoice(
-                                message = feedbackMessage,
-                                selected = true,
-                                onClick = {},
-                            )
+                            ConversationShareChoice(feedbackMessage, selected = true, onClick = {})
                             ConversationShareMessage(assistantMessage)
                         }
                     }
@@ -622,8 +528,7 @@ class ConversationShareMessageTest {
                     expectedAssistant,
                 )) {
                 val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                val layout = textLayout(node)
-                assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+                assertFalse("$label overflowed vertically", textLayout(node).didOverflowHeight)
                 val bounds = node.getUnclippedBoundsInRoot()
                 assertTrue(
                     "$label exceeded container width: $bounds vs $container",
@@ -654,6 +559,124 @@ class ConversationShareMessageTest {
         }
 
         compose.onNodeWithText(expected).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectedShareChoiceUsesPairedKeyboardFocusOutlineColor() {
+        val message =
+            HistoryMessage(
+                id = "focus-choice",
+                runId = "run-9",
+                role = HistoryRole.User,
+                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Share this turn")),
+                sourceSeqId = 11L,
+            )
+        var selected by mutableStateOf(false)
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Box(Modifier.width(320.dp)) {
+                        ConversationShareChoice(
+                            message = message,
+                            selected = selected,
+                            onClick = { selected = !selected },
+                        )
+                    }
+                }
+            }
+        }
+
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val row = compose.onNodeWithTag("conversation_share_choice_focus-choice")
+        val outlineY = with(compose.density) { 2.dp.roundToPx() }
+        fun assertOutlineColor(expected: Color) {
+            val pixels = row.captureToImage().toPixelMap()
+            val actual = pixels[pixels.width / 2, outlineY]
+            val tolerance = 1.01f / 255f
+            assertTrue(
+                "Expected focus outline $expected, saw $actual",
+                abs(actual.red - expected.red) <= tolerance &&
+                    abs(actual.green - expected.green) <= tolerance &&
+                    abs(actual.blue - expected.blue) <= tolerance,
+            )
+        }
+
+        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        assertOutlineColor(palette.onSurface)
+
+        compose.runOnIdle { selected = true }
+        row.assertIsFocused()
+        assertOutlineColor(palette.onSecondaryContainer)
+    }
+
+    private fun shareMessage(
+        id: String,
+        role: HistoryRole,
+        vararg blocks: HistoryBlock,
+        runId: String = "run",
+        sourceSeqId: Long? = null,
+        trigger: HistoryTrigger? = null,
+    ) =
+        HistoryMessage(
+            id,
+            runId,
+            role,
+            blocks.toList(),
+            sourceSeqId = sourceSeqId,
+            trigger = trigger,
+        )
+
+    private fun textBlock(text: String) = HistoryBlock(HistoryBlockKind.Text, text)
+
+    private fun attachmentBlock(title: String) =
+        HistoryBlock(HistoryBlockKind.Attachment, "", title = title)
+
+    private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
+        HistoryBlock(HistoryBlockKind.Reference, "", title = title, inlineReference = inline)
+
+    private fun feedbackBlock(
+        quote: String,
+        source: HistoryFeedbackSource,
+        vararg note: HistoryBlock,
+    ) =
+        HistoryBlock(
+            HistoryBlockKind.Feedback,
+            "",
+            feedback = HistoryFeedback(quote = quote, source = source, note = note.toList()),
+        )
+
+    private fun assertSubstringsAbsent(vararg values: String) {
+        for (value in values) {
+            compose
+                .onNodeWithText(value, substring = true, useUnmergedTree = true)
+                .assertDoesNotExist()
+        }
+    }
+
+    private fun assertStyledText(
+        text: String,
+        fontSize: TextUnit,
+        color: Color,
+        useUnmergedTree: Boolean = false,
+    ) {
+        val style =
+            textLayout(
+                    compose
+                        .onNodeWithText(text, useUnmergedTree = useUnmergedTree)
+                        .assertIsDisplayed(),
+                )
+                .layoutInput
+                .style
+        assertEquals(fontSize, style.fontSize)
+        assertEquals(color, style.color)
     }
 
     private fun textLayout(node: SemanticsNodeInteraction): TextLayoutResult {

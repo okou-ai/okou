@@ -301,7 +301,6 @@ const prepareDirectionComposer$ = command(
           ...session.impression,
           direction_type: "custom",
         },
-        generationTemplate: undefined,
         attachments: files.map(createRestoredAttachment),
       },
       signal,
@@ -402,7 +401,6 @@ const sendAgentSuggestionOption$ = command(
         content: prompt,
         suggestionDirection: direction,
         userMessage,
-        generationTemplate: undefined,
         attachments: (option.draft.draftAttachments ?? []).map(
           createRestoredAttachment,
         ),
@@ -417,7 +415,6 @@ const sendAgentSuggestionOption$ = command(
         draft,
         preserveWorkspaceDraft: true,
         prompt,
-        generationTemplate: undefined,
         editorDocument: createMessageDocumentSnapshot(userMessage),
         onOptimisticSend: (threadId) => {
           showSuggestionSent();
@@ -520,7 +517,7 @@ export const startAgentSuggestion$ = command(
       await sending;
       return;
     }
-    set(entry.hidden$, true);
+    set(entry.hide$);
     // The loaded card owns this visit's choice and draft. Recording the choice
     // cannot replace it with a later server version or hold the card in place.
     await Promise.all([

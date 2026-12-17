@@ -5,7 +5,7 @@ use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootP
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::CliAgentTypeSelection,
-    storage_manifest::{MEMORY_STORAGE_NAME, SHARED_SKILLS_DIR, member_memory_mount},
+    storage_manifest::{MEMBER_MEMORY_DIR, MEMORY_STORAGE_NAME, SHARED_SKILLS_DIR},
 };
 use runner_types::{
     storage_manifest::{
@@ -209,7 +209,7 @@ fn normalize(
     let packages = inputs.content_bundles;
     let memory = inputs
         .memory
-        .map(|memory| memory.bind(member_memory_mount(framework.framework())))
+        .map(|memory| memory.bind(MEMBER_MEMORY_DIR))
         .transpose()?;
     let mut paths: HashSet<_> = memory
         .iter()

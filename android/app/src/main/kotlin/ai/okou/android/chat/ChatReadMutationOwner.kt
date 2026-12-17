@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -137,6 +138,9 @@ internal class ChatReadMutationOwner(
             if (undoRequest == null) pending
             else
                 pending.withUndo(fromConversation, undoRequest.copy(phase = ChatUndoPhase.Applying))
+        // A new visit can start while the unread write waits for the old acknowledgement.
+        if (action == ChatRowAction.MarkUnread && undoRequest == null)
+            history.stopAutomaticRead(threadId)
         scope.launch {
             try {
                 val confirmation =
@@ -157,9 +161,9 @@ internal class ChatReadMutationOwner(
                                 else failRowUndo(undoRequest)
                                 return@launch
                             }
+                            // Undo is conditional on its target still being valid.
+                            history.stopAutomaticRead(threadId)
                         }
-                        // Let earlier acknowledgments finish before the unread intent is sent.
-                        if (action == ChatRowAction.MarkUnread) history.stopAutomaticRead(threadId)
                         writeReadIntent(threadId, intent, conversationId, priorProjection)
                     } finally {
                         finishReadBarrier(threadId, write)
@@ -198,7 +202,7 @@ internal class ChatReadMutationOwner(
                 }
                 if (undoRequest != null) {
                     if (confirmation.confirmed) dismissRowUndo(undoRequest)
-                    else failRowUndo(undoRequest)
+                    else if (unconfirmed) failRowUndo(undoRequest)
                 } else if (unconfirmed) {
                     mutable.value =
                         mutable.value.withRowFailure(
@@ -254,10 +258,7 @@ internal class ChatReadMutationOwner(
                 if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
                 requireCurrent()
                 val connectionFailed = error is ApiFailure.Network && error.connectionFailed
-                if (
-                    connectionFailed ||
-                        error is ApiFailure.Http && error.status in 400..499 && error.status != 408
-                ) {
+                if (error.writeDidNotExecute()) {
                     val state = mutable.value
                     val earlier =
                         readConfirmations[threadId]?.projectedIntent?.takeIf {

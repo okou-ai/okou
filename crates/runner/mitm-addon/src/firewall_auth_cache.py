@@ -393,8 +393,6 @@ def _build_token_meta(
         token_meta["query"] = dict(payload.query)
     if payload.aws_sigv4 is not None:
         token_meta["aws_sigv4"] = payload.aws_sigv4
-    if payload.network_admission is not None:
-        token_meta["network_admission"] = payload.network_admission
     return token_meta
 
 
@@ -488,6 +486,17 @@ async def get_firewall_headers(
     failed refetch leaves the expired entry stored for a later retry.
     """
     state = _get_auth_state(cache_key)
+    if request.mcp_request is not None and "confirmation" in request.mcp_request:
+        # A one-time answer must be consumed independently, even on a cache hit.
+        # Ordinary MCP operations have already passed local permission checks.
+        _reserve_firewall_auth_fetch()
+        force_refresh = state.force_refresh_pending
+        if force_refresh:
+            state.force_refresh_pending = False
+            state.last_force_refresh_monotonic_at = time.monotonic()
+        return await _fetch_and_cache_firewall_headers(
+            _FirewallAuthState(), request, force_refresh=force_refresh
+        )
 
     while True:
         # Cache inspection and task selection contain no await, so they are

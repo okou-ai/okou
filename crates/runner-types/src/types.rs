@@ -9,9 +9,7 @@ use sandbox::SandboxId;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::firewall_hostname_policy::{
-    DNS_LABEL_MAX_LENGTH, raw_host_from_authority, raw_url_authority,
-};
+use crate::firewall_hostname_policy::{raw_host_from_authority, raw_url_authority};
 use crate::ids::RunId;
 use crate::percent_decode::{
     decode_bytes as percent_decode_segment_bytes, decode_utf8 as percent_decode_segment,
@@ -107,9 +105,7 @@ pub struct ExecutionContext {
     pub environment: Option<HashMap<String, String>>,
     /// Trusted API-authored agent environment.
     pub platform_environment: HashMap<String, String>,
-    /// Native-only continuation from the intended Thread's retained home.
-    #[serde(default)]
-    pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
+    pub continue_session: bool,
     /// Native session requested by an independent local submission.
     #[serde(default, skip)]
     pub local_resume_session_id: Option<String>,
@@ -177,7 +173,7 @@ pub struct ExecutionContext {
     /// Raw non-secret Pi model config retained for the same rollout boundary.
     #[serde(default)]
     pub pi_model_config: Option<serde_json::Value>,
-    /// Chat Thread id used as Pi's official JSONL session id.
+    /// Pi RPC correlation ID (thread or proactive Run).
     #[serde(default)]
     pub pi_session_id: Option<String>,
 }
@@ -303,6 +299,13 @@ pub enum CustomConnectorNetworkIntent {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FirewallApi {
+    /// The host must authorize the JSON-RPC operation before applying credentials.
+    #[serde(
+        default,
+        rename = "mcpEndpoint",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mcp_endpoint: Option<String>,
     #[serde(
         default,
         rename = "networkIntent",
@@ -349,6 +352,16 @@ impl FirewallApi {
             return Err("base must be non-empty".to_string());
         }
         validate_firewall_base_for_cache(&self.base)?;
+        if let Some(endpoint) = &self.mcp_endpoint
+            && (endpoint.split('?').next() != Some(self.base.as_str())
+                || endpoint.contains('#')
+                || !self.auth.headers.contains_key("Authorization")
+                || self.network_intent.is_some())
+        {
+            return Err(
+                "MCP endpoint requires its own firewall base and Authorization header".to_string(),
+            );
+        }
         self.auth.validate_for_cache()?;
         let allow_aws_predicates = self.auth.aws_sigv4.is_some();
         if let Some(host_policy) = &self.host_policy {
@@ -419,6 +432,7 @@ struct FirewallRuleSegmentParam<'a> {
     suffix: &'a str,
 }
 
+const DNS_LABEL_MAX_LENGTH: usize = 63;
 const IPV4_MAX_HOST_SEGMENTS: usize = 4;
 
 fn validate_firewall_permission_rule(rule: &str, allow_aws_predicates: bool) -> Result<(), String> {
@@ -1433,39 +1447,6 @@ fn path_has_unsafe_segments_for_cache(path: &str) -> bool {
     path.contains('\\') || path.split('/').any(segment_has_unsafe_path_for_cache)
 }
 
-/// Whether a literal ephemeral proxy prefix preserves HTTP path boundaries.
-/// The addon repeats the policy at the credential injection boundary.
-pub fn valid_ephemeral_egress_path(path: &str) -> bool {
-    const SEPARATORS: &[char] = &['/', ':', ';', '?', '#', '\\'];
-    if path.len() > 1024
-        || !path.starts_with('/')
-        || path.contains("//")
-        || !path
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/._~!$&'()*+,=:@%-".contains(&byte))
-        || path_has_unsafe_segments_for_cache(path)
-    {
-        return false;
-    }
-    let mut current = path.to_owned();
-    while current.contains('%') {
-        let Some(decoded) = percent_decode_segment(&current) else {
-            return false;
-        };
-        let normalized: String = decoded.nfkc().collect();
-        if SEPARATORS.iter().any(|separator| {
-            normalized.matches(*separator).count() != path.matches(*separator).count()
-        }) {
-            return false;
-        }
-        if decoded == current {
-            break;
-        }
-        current = decoded;
-    }
-    true
-}
-
 fn segment_has_unsafe_path_for_cache(raw_segment: &str) -> bool {
     const MAX_PERCENT_DECODE_PASSES: usize = 5;
 
@@ -1567,6 +1548,9 @@ impl FirewallAwsSigv4Auth {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkPolicy {
+    /// Allowed tools per protected endpoint. A missing endpoint grants no tools.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp_tools: std::collections::BTreeMap<String, Vec<String>>,
     /// Permission names granted by the user.
     pub allow: Vec<String>,
     /// Permission names explicitly denied by the admin.
@@ -1716,7 +1700,7 @@ pub enum ConnectorRuntimeSyncState {
     Available {
         network_policy: NetworkPolicy,
         #[serde(default)]
-        firewall: Option<FirewallEntry>,
+        firewall: Option<Box<FirewallEntry>>,
     },
     Unresolved {
         reason: ConnectorRuntimeUnresolvedReason,
@@ -1759,24 +1743,6 @@ impl ExecutionContext {
 
     pub fn reuse_key(&self) -> Option<&str> {
         self.reuse_key.as_deref()
-    }
-
-    /// Extract the framework-native session id.
-    ///
-    /// Prefers native continuation identity, then `pi_session_id`, then the
-    /// standalone local resume id.
-    /// Pi session ids are preassigned, including on first runs without a
-    /// retained history, so `Some` does not imply a continued session.
-    ///
-    /// Returns `None` only when neither source supplies an id. In that case,
-    /// the executor reads the CLI-generated session id from the guest filesystem
-    /// post-execution (see `read_guest_cli_agent_session_id`).
-    pub fn cli_agent_session_id(&self) -> Option<&str> {
-        self.native_continuation
-            .as_ref()
-            .and_then(|native| native.session_id.as_deref())
-            .or(self.pi_session_id.as_deref())
-            .or(self.local_resume_session_id.as_deref())
     }
 }
 
@@ -1863,6 +1829,8 @@ pub struct HeartbeatState {
 // Complete
 // ---------------------------------------------------------------------------
 
+pub use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompleteRequest {
@@ -1878,6 +1846,8 @@ pub struct CompleteRequest {
     /// reuse status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_id: Option<SandboxId>,
+    #[serde(flatten)]
+    pub guest: Option<Box<GuestOutputs>>,
 }
 
 /// Outcome of the sandbox-reuse decision made at job dispatch time. `Reused`

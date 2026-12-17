@@ -47,10 +47,10 @@ import {
 } from "./computer-use-guidance";
 import {
   CALLBACK_PROMPT_PLACEHOLDER,
-  connectorActionUrl,
-  printCallbackActionUrlExample,
+  connectorActionCallbackAvailable,
+  connectorSetupAction,
+  printConnectorSetup,
 } from "./action-url";
-import { currentPermissionCallbackThread } from "./permission-action-url";
 import {
   isRunBoundConnectorContext,
   resolveRunConnectorAccountLookups,
@@ -87,30 +87,23 @@ function printMemberConnectionStatus(
     console.log(`Default connection ID: ${account.id}`);
   }
   if (account?.connectionStatus === "reconnect-required") {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/reconnect/${account.id}`,
-    });
     console.log(
       `The ${ctx.label} connector has a saved account that needs to be reconnected.`,
     );
-    console.log(`Reconnect it at: [Reconnect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
+    printConnectorSetup(
+      `Reconnect ${ctx.label}`,
+      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug, account.id),
+    );
   } else if (facts.memberStatus === "connected") {
     console.log(`The ${ctx.label} connector is connected and active.`);
   } else if (facts.memberStatus === "not-connected") {
     console.log(`The ${ctx.label} connector is not connected.`);
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/connect`,
-    });
-    console.log(`Connect it at: [Connect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
+    printConnectorSetup(
+      `Connect ${ctx.label}`,
+      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug),
+    );
   } else {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: "/connectors",
-    });
+    const url = new URL("/connectors", ctx.platformOrigin).toString();
     console.log(
       `Review the ${ctx.label} accounts: [Manage ${ctx.label} accounts](${url})`,
     );
@@ -149,14 +142,17 @@ function printRunConnectionStatus(
     );
   }
   if (runAccount.metadata.connectionStatus === "reconnect-required") {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/reconnect/${runAccount.connectionId}`,
-    });
     console.log(`The ${ctx.label} connector needs to be reconnected.`);
-    console.log(`Reconnect it at: [Reconnect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
-    console.log("After reconnecting, start a new run.");
+    printConnectorSetup(
+      `Reconnect ${ctx.label}`,
+      connectorSetupAction(
+        ctx.platformOrigin,
+        ctx.connectorSlug,
+        runAccount.connectionId,
+      ),
+    );
+    if (!connectorActionCallbackAvailable())
+      console.log("After reconnecting, start a new run.");
   } else {
     console.log(`The ${ctx.label} connector is connected and active.`);
   }
@@ -394,21 +390,17 @@ function printPermissionRequestCommands(
     );
     return;
   }
-  const command = connectorPermissionRequestCommand(
+  const { command, callbackCommand } = connectorPermissionRequestCommand(
     target.connectorSlug,
     permission,
     request,
   );
   console.log(`${introduction}: ${command}`);
-  if (!currentPermissionCallbackThread()) {
-    return;
+  if (callbackCommand) {
+    console.log(
+      `Replace ${CALLBACK_PROMPT_PLACEHOLDER} with the task and next step after approval. Do not include secrets.`,
+    );
   }
-
-  console.log("");
-  console.log(
-    "Or, if this is the only connector or permission action needed, run the callback command below. After the user completes this action, Okou will automatically start the next round with the callback prompt:",
-  );
-  console.log(`${command} --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`);
 }
 
 function printUnknownEndpointPolicy(
@@ -486,6 +478,9 @@ function printUrlPermissionDiagnostic(
   );
   console.log("");
 
+  const builtinTarget = result.connector.target.kind === "builtin";
+  let emittedBuiltinPermissionRequest = false;
+
   if (result.permission.kind === "matched") {
     console.log(
       `Matched permissions: [${result.permission.permissions
@@ -503,6 +498,13 @@ function printUrlPermissionDiagnostic(
         request,
         platformOrigin,
       );
+      if (
+        builtinTarget &&
+        (permission.policy.outcome === "deny" ||
+          permission.policy.outcome === "ask")
+      ) {
+        emittedBuiltinPermissionRequest = true;
+      }
     }
   } else {
     console.log(
@@ -519,6 +521,19 @@ function printUrlPermissionDiagnostic(
       request,
       platformOrigin,
       awsContextIncomplete,
+    );
+    if (
+      builtinTarget &&
+      !awsContextIncomplete &&
+      (result.permission.policy.outcome === "deny" ||
+        result.permission.policy.outcome === "ask")
+    ) {
+      emittedBuiltinPermissionRequest = true;
+    }
+  }
+  if (emittedBuiltinPermissionRequest) {
+    console.log(
+      "Generating an approval link does not grant access. If the user's task needs this operation and the user has not already declined it, run the permission-request command above directly and return the link instead of asking whether to request permission.",
     );
   }
   console.log("");
@@ -661,8 +676,11 @@ How connectors work:
 
 Permission recovery:
   First inspect okou whoami --permissions and skip access already granted. For
-  builtin deny/ask outcomes, use the exact permission-request command printed
-  for the failed URL and method, one concrete permission at a time. Do not turn
+  builtin deny/ask outcomes, run the permission-request template printed for the
+  failed URL and method directly when the user's task needs the operation and
+  the user has not already declined it — generating an approval link does not
+  grant access, so do not ask whether to request permission first. Request one
+  concrete permission at a time. Do not turn
   provider OAuth errors such as missing_scope or needed into Okou permissions.
   Review custom HTTP permissions in Connectors settings.
   MCP connectors have no HTTP permission bundle.
@@ -677,8 +695,8 @@ Permission recovery:
   Changing a custom OAuth definition's scopes requires reconnecting the affected
   account. Share the Run's exact reconnect link when available. If URL discovery
   finds no route, retry with --connector to inspect the selected account.
-  Use a callback for a single supported action in the current Web Chat. For
-  multiple access actions, use ordinary links and wait for all confirmations.
+  Web Chat approval links require --callback-prompt with the next step after
+  approval. Batch related permissions with --batch-file or request one action per turn.
   Return every action URL verbatim. Use Connectors settings for custom permissions.`,
   )
   .action(

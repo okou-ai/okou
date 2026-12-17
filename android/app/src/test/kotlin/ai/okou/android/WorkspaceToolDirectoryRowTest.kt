@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
@@ -189,7 +188,7 @@ class WorkspaceToolDirectoryRowTest {
         assertEquals(2.dp, third.top - second.bottom)
         assertEquals(68.dp, firstHeading.left - first.left)
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val restingPixels = firstNode.captureToImage().toPixelMap()
         assertEquals(
             colors.surfaceContainerLow.toArgb(),
@@ -277,7 +276,7 @@ class WorkspaceToolDirectoryRowTest {
             }
         }
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val loadedNode = compose.onNodeWithTag("segmented_loaded").assertIsDisplayed()
         val skeletonNode = compose.onNodeWithTag("artifact_row_skeleton").assertIsDisplayed()
         val loadedBounds = loadedNode.getUnclippedBoundsInRoot()
@@ -349,7 +348,7 @@ class WorkspaceToolDirectoryRowTest {
                 )
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {

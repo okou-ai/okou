@@ -42,6 +42,7 @@ extension ChatComposerAccess {
       let target: ChatConnectorTarget
       let policy: ChatConnectorAccountPolicyChoice
     }
+    if policy != .deny { try await client.reverify() }
     let result: ChatConnectorAccountPolicy = try await client.request(
       "/api/connector-account-access/\(connectionID)/policy", method: "PUT",
       body: JSONEncoder().encode(Body(target: target, policy: policy)))

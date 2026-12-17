@@ -7,27 +7,14 @@ import { pathParamsOf } from "../context/request";
 import { deleteCustomConnector$ } from "../services/custom-connector.service";
 import type { RouteEntry } from "../route-entry";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can delete custom connectors",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
-
 const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
-    return adminRequired;
-  }
   const params = get(pathParamsOf(customConnectorByIdContract.delete));
   signal.throwIfAborted();
 
   const result = await set(
     deleteCustomConnector$,
-    { orgId: auth.orgId, id: params.id },
+    { orgId: auth.orgId, id: params.id, userId: auth.userId },
     signal,
   );
   signal.throwIfAborted();

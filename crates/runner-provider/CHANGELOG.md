@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.29.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.0...runner-provider-v0.29.1) (2026-12-17)
+
+## [0.29.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.22...runner-provider-v0.29.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
+## [0.28.22](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.21...runner-provider-v0.28.22) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.28.21](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.20...runner-provider-v0.28.21) (2026-12-16)
+
+## [0.28.20](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.19...runner-provider-v0.28.20) (2026-12-16)
+
+## [0.28.19](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.18...runner-provider-v0.28.19) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** parse ably cancellation notifications once ([#57061](https://github.com/okou-ai/okou/issues/57061)) ([9586a4e](https://github.com/okou-ai/okou/commit/9586a4eae13bf78cb2e350f40f809e5781a0e7aa))
+
+## [0.28.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.17...runner-provider-v0.28.18) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+## [0.28.17](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.16...runner-provider-v0.28.17) (2026-12-16)
+
+## [0.28.16](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.15...runner-provider-v0.28.16) (2026-12-15)
+
+## [0.28.15](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.14...runner-provider-v0.28.15) (2026-12-15)
+
+## [0.28.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.13...runner-provider-v0.28.14) (2026-12-15)
+
+## [0.28.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.12...runner-provider-v0.28.13) (2026-12-15)
+
+## [0.28.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.11...runner-provider-v0.28.12) (2026-12-15)
+
+## [0.28.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.10...runner-provider-v0.28.11) (2026-12-14)
+
+## [0.28.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.9...runner-provider-v0.28.10) (2026-12-14)
+
+## [0.28.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.8...runner-provider-v0.28.9) (2026-12-14)
+
+## [0.28.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.7...runner-provider-v0.28.8) (2026-12-14)
+
 ## [0.28.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.6...runner-provider-v0.28.7) (2026-12-13)
 
 ## [0.28.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.5...runner-provider-v0.28.6) (2026-12-13)

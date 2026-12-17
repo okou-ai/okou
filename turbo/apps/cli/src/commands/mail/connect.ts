@@ -3,7 +3,10 @@ import { Command } from "commander";
 
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
-import { connectorActionUrl } from "../connector/action-url";
+import {
+  connectorSetupAction,
+  printConnectorSetup,
+} from "../connector/action-url";
 import {
   resolveRunConnectorAccountView,
   runConnectorAccountUnavailableMessage,
@@ -73,28 +76,24 @@ async function printRunConnect(
   }
   const account = connector.account;
   const reconnect = account.metadata.connectionStatus === "reconnect-required";
-  const url = reconnect
-    ? connectorActionUrl({
-        origin,
-        path: `/connectors/${connectorSlug}/reconnect/${account.connectionId}`,
-      })
+  const setup = reconnect
+    ? connectorSetupAction(origin, connectorSlug, account.connectionId)
     : null;
   if (options.json) {
     console.log(
       JSON.stringify({
         provider,
         action: reconnect ? "reconnect" : "ready",
-        url,
+        url: setup?.url ?? null,
+        command: setup?.command,
         context: "run",
         connectionId: account.connectionId,
       }),
     );
     return;
   }
-  if (url) {
-    console.log(
-      `Reconnect ${connector.connectorLabel}: [Reconnect ${connector.connectorLabel}](${url})`,
-    );
+  if (setup) {
+    printConnectorSetup(`Reconnect ${connector.connectorLabel}`, setup);
     return;
   }
   console.log(chalk.green(`✓ ${connector.connectorLabel} is ready`));

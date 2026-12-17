@@ -11,6 +11,1250 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.70.2](https://github.com/okou-ai/okou/compare/api-v3.70.1...api-v3.70.2) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.35.2
+
+## [3.70.1](https://github.com/okou-ai/okou/compare/api-v3.70.0...api-v3.70.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.1
+    * @okouai/core bumped to 8.991.1
+    * @okouai/db bumped to 3.35.1
+    * @okouai/pi-agent-runtime bumped to 1.58.3
+
+## [3.70.0](https://github.com/okou-ai/okou/compare/api-v3.69.0...api-v3.70.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+* **api:** extend the team reverification window to 60 minutes ([#57374](https://github.com/okou-ai/okou/issues/57374)) ([eebcc4b](https://github.com/okou-ai/okou/commit/eebcc4b7b5b9f09252176f234941d305987675ea))
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* clarify connector permission approval guidance in prompt and cli ([#57337](https://github.com/okou-ai/okou/issues/57337)) ([7075909](https://github.com/okou-ai/okou/commit/7075909598b36d56be9755ad5c005712f3f11f9c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.0
+    * @okouai/core bumped to 8.991.0
+    * @okouai/db bumped to 3.35.0
+    * @okouai/pi-agent-runtime bumped to 1.58.2
+
+## [3.69.0](https://github.com/okou-ai/okou/compare/api-v3.68.0...api-v3.69.0) (2026-12-17)
+
+
+### Features
+
+* **api:** resume gmail verification and send approvals independently ([#57336](https://github.com/okou-ai/okou/issues/57336)) ([9362cc9](https://github.com/okou-ai/okou/commit/9362cc9b721b5a2e2904185aff1a0471b5a74798))
+* **desktop:** add antigravity subscription sync in settings ([#57351](https://github.com/okou-ai/okou/issues/57351)) ([ae881b8](https://github.com/okou-ai/okou/commit/ae881b8468a292a949da9f8e36a8fcb24b418ec6))
+* **platform:** hand off unavailable gmail attachments to the chat file picker ([#57329](https://github.com/okou-ai/okou/issues/57329)) ([17d9111](https://github.com/okou-ai/okou/commit/17d9111038393d9d0043fcbb83e5e55369fe9de3))
+
+
+### Bug Fixes
+
+* **api:** prevent generic gmail draft edits from dropping attachments ([#57338](https://github.com/okou-ai/okou/issues/57338)) ([1eb0f44](https://github.com/okou-ai/okou/commit/1eb0f44d8ec133045c071169c6a4e662e2c55546))
+
+
+### Reverts
+
+* **campaign:** remove campaign api endpoints and okou campaign cli ([#57367](https://github.com/okou-ai/okou/issues/57367)) ([fa53d5a](https://github.com/okou-ai/okou/commit/fa53d5a6ad15c20865b15497161af5b2d3efd36e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/db bumped to 3.34.1
+    * @okouai/pi-agent-runtime bumped to 1.58.1
+
+## [3.68.0](https://github.com/okou-ai/okou/compare/api-v3.67.1...api-v3.68.0) (2026-12-17)
+
+
+### Features
+
+* **api:** restrict workspace agent credentials and background reads ([#57326](https://github.com/okou-ai/okou/issues/57326)) ([c84df7b](https://github.com/okou-ai/okou/commit/c84df7b2e888d48e1c677a717a22d321fbd07157))
+* **api:** verify gmail draft links through mcp under remediation ([#57327](https://github.com/okou-ai/okou/issues/57327)) ([6b881a1](https://github.com/okou-ai/okou/commit/6b881a1f0f265e60075367581a680293af5a47d2))
+* **campaign:** add campaign api endpoints and okou campaign cli ([#57310](https://github.com/okou-ai/okou/issues/57310)) ([2603e5e](https://github.com/okou-ai/okou/commit/2603e5e073534d1da823179e844ef916a3cdab08))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/db bumped to 3.34.0
+    * @okouai/pi-agent-runtime bumped to 1.58.0
+
+## [3.67.1](https://github.com/okou-ai/okou/compare/api-v3.67.0...api-v3.67.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+* **api:** skip Antigravity quota summary and back off when loadCodeAssist reports ineligible account ([#57312](https://github.com/okou-ai/okou/issues/57312)) ([e32fa3a](https://github.com/okou-ai/okou/commit/e32fa3aac278b773f8a4f69df49828dd0b1dbee8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.989.0
+    * @okouai/db bumped to 3.33.0
+    * @okouai/pi-agent-runtime bumped to 1.57.27
+
+## [3.67.0](https://github.com/okou-ai/okou/compare/api-v3.66.1...api-v3.67.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+
+### Bug Fixes
+
+* **api:** load custom oauth adapter when listing run mcp connectors ([#57297](https://github.com/okou-ai/okou/issues/57297)) ([c6dd6d1](https://github.com/okou-ai/okou/commit/c6dd6d17c49c49db8e35dc49659e3e764ed418de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.63.0
+    * @okouai/connectors bumped to 3.33.0
+    * @okouai/core bumped to 8.988.1
+    * @okouai/db bumped to 3.32.0
+    * @okouai/pi-agent-runtime bumped to 1.57.26
+
+## [3.66.1](https://github.com/okou-ai/okou/compare/api-v3.66.0...api-v3.66.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** allow codex native image generation through chatgpt firewall ([#57293](https://github.com/okou-ai/okou/issues/57293)) ([5fe4bce](https://github.com/okou-ai/okou/commit/5fe4bce3bf8f1675e150603ad6c15975975b2c42))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.988.0
+    * @okouai/db bumped to 3.31.6
+    * @okouai/pi-agent-runtime bumped to 1.57.25
+
+## [3.66.0](https://github.com/okou-ai/okou/compare/api-v3.65.5...api-v3.66.0) (2026-12-17)
+
+
+### Features
+
+* version pro cloud computer limits by stripe price ([#57246](https://github.com/okou-ai/okou/issues/57246)) ([79e6e07](https://github.com/okou-ai/okou/commit/79e6e07dca566fe0741ced8cb3cf82aae319b760))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.62.0
+    * @okouai/core bumped to 8.987.1
+    * @okouai/db bumped to 3.31.5
+    * @okouai/pi-agent-runtime bumped to 1.57.24
+
+## [3.65.5](https://github.com/okou-ai/okou/compare/api-v3.65.4...api-v3.65.5) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.987.0
+    * @okouai/db bumped to 3.31.4
+    * @okouai/pi-agent-runtime bumped to 1.57.23
+
+## [3.65.4](https://github.com/okou-ai/okou/compare/api-v3.65.3...api-v3.65.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** read computer presence per host instead of in the host list ([#57240](https://github.com/okou-ai/okou/issues/57240)) ([c99f7d9](https://github.com/okou-ai/okou/commit/c99f7d9819843ca5fb8a729f7a05958ededfcf68))
+
+
+### Refactoring
+
+* **dev:** always start the full development stack ([#57268](https://github.com/okou-ai/okou/issues/57268)) ([22966b8](https://github.com/okou-ai/okou/commit/22966b83ad1a4a3cbdd23aeaf25ceb50da76ecb8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.4
+    * @okouai/core bumped to 8.986.4
+    * @okouai/db bumped to 3.31.3
+    * @okouai/pi-agent-runtime bumped to 1.57.22
+
+## [3.65.3](https://github.com/okou-ai/okou/compare/api-v3.65.2...api-v3.65.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** drop per-run version discovery from connector catalog prune ([#57250](https://github.com/okou-ai/okou/issues/57250)) ([345b91d](https://github.com/okou-ai/okou/commit/345b91d449c3e184429499c4718e573bbaa79f53))
+
+## [3.65.2](https://github.com/okou-ai/okou/compare/api-v3.65.1...api-v3.65.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** align subscription usage requests with shipped clis and add bounded 429 backoff ([#57199](https://github.com/okou-ai/okou/issues/57199)) ([c920835](https://github.com/okou-ai/okou/commit/c92083529ee094456e6f7d93ca4db454bc6690a3))
+* apply org overdrafts directly to the grant that pays them off ([#57156](https://github.com/okou-ai/okou/issues/57156)) ([3f9ed3c](https://github.com/okou-ai/okou/commit/3f9ed3c5f07a32a0edf2490e14385b2561cce039))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.3
+    * @okouai/core bumped to 8.986.3
+    * @okouai/db bumped to 3.31.2
+    * @okouai/pi-agent-runtime bumped to 1.57.21
+
+## [3.65.1](https://github.com/okou-ai/okou/compare/api-v3.65.0...api-v3.65.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/db bumped to 3.31.1
+    * @okouai/pi-agent-runtime bumped to 1.57.20
+
+## [3.65.0](https://github.com/okou-ai/okou/compare/api-v3.64.0...api-v3.65.0) (2026-12-17)
+
+
+### Features
+
+* gate workspace security controls on team entitlements and highlight team on upgrade ([#57160](https://github.com/okou-ai/okou/issues/57160)) ([6a7506a](https://github.com/okou-ai/okou/commit/6a7506a2496792fcd2515de230cc80e2fec1b489))
+
+
+### Refactoring
+
+* **subscription-usage:** clean up retired ephemeral-task and feature-switch leftovers ([#57179](https://github.com/okou-ai/okou/issues/57179)) ([ccb11ee](https://github.com/okou-ai/okou/commit/ccb11eeaf235356525f8e2b851a26e48690098fc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.1
+    * @okouai/core bumped to 8.986.1
+    * @okouai/db bumped to 3.31.0
+    * @okouai/pi-agent-runtime bumped to 1.57.19
+
+## [3.64.0](https://github.com/okou-ai/okou/compare/api-v3.63.1...api-v3.64.0) (2026-12-16)
+
+
+### Features
+
+* release computer access limits and move pi delegation to alpha ([#57159](https://github.com/okou-ai/okou/issues/57159)) ([889e11a](https://github.com/okou-ai/okou/commit/889e11a4e39d7875c05cb65af5643e6290c4dd7f))
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+* show a private memory reflection after finishing for you ([#57163](https://github.com/okou-ai/okou/issues/57163)) ([6fd36da](https://github.com/okou-ai/okou/commit/6fd36dac204a37809f3ccb34f0e53b1912b2da2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.0
+    * @okouai/core bumped to 8.986.0
+    * @okouai/db bumped to 3.30.0
+    * @okouai/pi-agent-runtime bumped to 1.57.18
+
+## [3.63.1](https://github.com/okou-ai/okou/compare/api-v3.63.0...api-v3.63.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy local development entry points ([#57126](https://github.com/okou-ai/okou/issues/57126)) ([555e71d](https://github.com/okou-ai/okou/commit/555e71dee598801802e72f57b74953a84e41f9cd))
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.1
+    * @okouai/core bumped to 8.985.1
+    * @okouai/db bumped to 3.29.2
+    * @okouai/pi-agent-runtime bumped to 1.57.17
+
+## [3.63.0](https://github.com/okou-ai/okou/compare/api-v3.62.1...api-v3.63.0) (2026-12-16)
+
+
+### Features
+
+* graduate composer image controls and align chat activity and pi delegation betas ([#57123](https://github.com/okou-ai/okou/issues/57123)) ([c7cdcf4](https://github.com/okou-ai/okou/commit/c7cdcf46d85acfac3608c264f67c1154b873185d))
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.0
+    * @okouai/core bumped to 8.985.0
+    * @okouai/db bumped to 3.29.1
+    * @okouai/pi-agent-runtime bumped to 1.57.16
+
+## [3.62.1](https://github.com/okou-ai/okou/compare/api-v3.62.0...api-v3.62.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api:** keep admins onboarded with unlimited computer access ([#57130](https://github.com/okou-ai/okou/issues/57130)) ([463c461](https://github.com/okou-ai/okou/commit/463c4612b924796f052a6f903d94ef5d67756e2d))
+
+## [3.62.0](https://github.com/okou-ai/okou/compare/api-v3.61.0...api-v3.62.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.59.0
+    * @okouai/core bumped to 8.984.0
+    * @okouai/db bumped to 3.29.0
+    * @okouai/pi-agent-runtime bumped to 1.57.15
+
+## [3.61.0](https://github.com/okou-ai/okou/compare/api-v3.60.0...api-v3.61.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+* run core services in the development container ([#57089](https://github.com/okou-ai/okou/issues/57089)) ([e446e33](https://github.com/okou-ai/okou/commit/e446e33f489ad6b394acc96da0fc61219e118449))
+
+
+### Bug Fixes
+
+* **api:** accept storage-only Guest completions and emit shared Memory paths ([#57102](https://github.com/okou-ai/okou/issues/57102)) ([cf3fc97](https://github.com/okou-ai/okou/commit/cf3fc97f32c91dd11e4705324a43d8b933c6b88d))
+* commit thread events atomically and compact sidebar snapshots incrementally ([#57025](https://github.com/okou-ai/okou/issues/57025)) ([4e8ccd3](https://github.com/okou-ai/okou/commit/4e8ccd37fc06f88a6426b8e94fca391c9e411132))
+* **guest-agent:** recover thread history when native continuation starts fresh ([#57106](https://github.com/okou-ai/okou/issues/57106)) ([2731e6c](https://github.com/okou-ai/okou/commit/2731e6c3e6a6db81aa5697c0aec4430f08619f28))
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/db bumped to 3.28.0
+    * @okouai/pi-agent-runtime bumped to 1.57.14
+
+## [3.60.0](https://github.com/okou-ai/okou/compare/api-v3.59.1...api-v3.60.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Bug Fixes
+
+* **api:** commit cancelled chat history before releasing queued work ([#57046](https://github.com/okou-ai/okou/issues/57046)) ([2fc81c9](https://github.com/okou-ai/okou/commit/2fc81c973a228ce59b57423f5ae4fe7e9d79351b))
+
+
+### Performance Improvements
+
+* **api:** index invitation observer lookups by claim and invitation ([#57012](https://github.com/okou-ai/okou/issues/57012)) ([0f994d1](https://github.com/okou-ai/okou/commit/0f994d1783d2c950ad7931565aeab650cfaf8ef7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/db bumped to 3.27.2
+    * @okouai/pi-agent-runtime bumped to 1.57.13
+
+## [3.59.1](https://github.com/okou-ai/okou/compare/api-v3.59.0...api-v3.59.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* share connector account signals per thread and refresh cards from ably ([#57002](https://github.com/okou-ai/okou/issues/57002)) ([e42e180](https://github.com/okou-ai/okou/commit/e42e180879aa772252009d48ecaa603a823d8190))
+
+
+### Refactoring
+
+* remove chat response feedback feature switch ([#57028](https://github.com/okou-ai/okou/issues/57028)) ([7619b7b](https://github.com/okou-ai/okou/commit/7619b7b7e5e3b318cd1f36c6c57642c84f82a775))
+* remove presentationDeliveryActions feature switch ([#57027](https://github.com/okou-ai/okou/issues/57027)) ([92b5b91](https://github.com/okou-ai/okou/commit/92b5b91bf055d1c6044ec39d68134bb1aa92a1e3))
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.56.0
+    * @okouai/core bumped to 8.981.0
+    * @okouai/db bumped to 3.27.1
+    * @okouai/pi-agent-runtime bumped to 1.57.12
+
+## [3.59.0](https://github.com/okou-ai/okou/compare/api-v3.58.2...api-v3.59.0) (2026-12-16)
+
+
+### Features
+
+* add a themed sidebar guide and an owner-only workflow picker api ([#56989](https://github.com/okou-ai/okou/issues/56989)) ([7fd9f3d](https://github.com/okou-ai/okou/commit/7fd9f3d2806fadf0b7591dac42a11644f943d9a5))
+* **api:** prune retired connector catalog versions within a day ([#57005](https://github.com/okou-ai/okou/issues/57005)) ([4eac36e](https://github.com/okou-ai/okou/commit/4eac36e7bc2267cb8ef4f932d66be9a7684fc104))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Bug Fixes
+
+* **api:** batch artifact access and preview queries by request ([#56976](https://github.com/okou-ai/okou/issues/56976)) ([32b6774](https://github.com/okou-ai/okou/commit/32b6774e356ccb26edc83f834e06a0f9b29c3c8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.55.0
+    * @okouai/core bumped to 8.980.0
+    * @okouai/db bumped to 3.27.0
+    * @okouai/pi-agent-runtime bumped to 1.57.11
+
+## [3.58.2](https://github.com/okou-ai/okou/compare/api-v3.58.1...api-v3.58.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api:** scope inline html preview guidance to web and agent runs ([#56985](https://github.com/okou-ai/okou/issues/56985)) ([2bd8deb](https://github.com/okou-ai/okou/commit/2bd8deb491cb88531d195f8db68a50d3008c5ca1))
+
+
+### Refactoring
+
+* remove auditEvents feature switch ([#56987](https://github.com/okou-ai/okou/issues/56987)) ([d522ad0](https://github.com/okou-ai/okou/commit/d522ad0d9969084d99a23eddd1c66788b94cd789))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.54.0
+    * @okouai/core bumped to 8.979.0
+    * @okouai/db bumped to 3.26.3
+    * @okouai/pi-agent-runtime bumped to 1.57.10
+
+## [3.58.1](https://github.com/okou-ai/okou/compare/api-v3.58.0...api-v3.58.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* recover unbound stripe workspace customers before provisioning ([#56916](https://github.com/okou-ai/okou/issues/56916)) ([45c8f3b](https://github.com/okou-ai/okou/commit/45c8f3bece023e4d87939b28c1620a3e82e58aff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.978.1
+    * @okouai/db bumped to 3.26.2
+    * @okouai/pi-agent-runtime bumped to 1.57.9
+
+## [3.58.0](https://github.com/okou-ai/okou/compare/api-v3.57.0...api-v3.58.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### Refactoring
+
+* simplify running-sandbox subscription usage collection and shared guest probes ([#56900](https://github.com/okou-ai/okou/issues/56900)) ([e11e666](https://github.com/okou-ai/okou/commit/e11e6667c3abab3e3edb925e361557f9cbbd4d26))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.978.0
+    * @okouai/db bumped to 3.26.1
+    * @okouai/pi-agent-runtime bumped to 1.57.8
+
+## [3.57.0](https://github.com/okou-ai/okou/compare/api-v3.56.0...api-v3.57.0) (2026-12-16)
+
+
+### Features
+
+* **api:** steer runs on all plans to wrap up as credits run low ([#56905](https://github.com/okou-ai/okou/issues/56905)) ([86e93b7](https://github.com/okou-ai/okou/commit/86e93b75784d7a7b70fc19642e0895515baaea35))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.26.0
+
+## [3.56.0](https://github.com/okou-ai/okou/compare/api-v3.55.0...api-v3.56.0) (2026-12-16)
+
+
+### Features
+
+* **api:** use current message attachments for multimodal chat titles ([#56902](https://github.com/okou-ai/okou/issues/56902)) ([327b3fe](https://github.com/okou-ai/okou/commit/327b3fe4d6c60a648d341bb63ef5a9836f36664a))
+* let members create and share custom connectors ([#56883](https://github.com/okou-ai/okou/issues/56883)) ([6e3d7a4](https://github.com/okou-ai/okou/commit/6e3d7a4fc6629e50444620a95366f9a45bf07377))
+
+
+### Bug Fixes
+
+* **api:** disable managed paid tools for runs without spendable credits ([#56909](https://github.com/okou-ai/okou/issues/56909)) ([7f2bdeb](https://github.com/okou-ai/okou/commit/7f2bdebfe2bbd9b70782b032abb0533167755877))
+* **api:** migrate image orchestration to gpt-6 luna ([#56596](https://github.com/okou-ai/okou/issues/56596)) ([3157c69](https://github.com/okou-ai/okou/commit/3157c6945f6a2d024bee8d09eda3e2609ed7a350))
+
+
+### Refactoring
+
+* remove whatsapp integration feature switch ([#56903](https://github.com/okou-ai/okou/issues/56903)) ([c4abd57](https://github.com/okou-ai/okou/commit/c4abd5704e48d605308a57971388ade18314bab4))
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.53.0
+    * @okouai/core bumped to 8.977.0
+    * @okouai/db bumped to 3.25.0
+    * @okouai/pi-agent-runtime bumped to 1.57.7
+
+## [3.55.0](https://github.com/okou-ai/okou/compare/api-v3.54.2...api-v3.55.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+
+### Bug Fixes
+
+* **api:** report Slack read transport failures without retrying ([#56855](https://github.com/okou-ai/okou/issues/56855)) ([1911a34](https://github.com/okou-ai/okou/commit/1911a34383e2bcfda8ad297a885da9a4e04387f8))
+
+
+### Refactoring
+
+* eliminate redundant signal wrappers, forwarding layers, and fix G03 connector card refetch ([#56858](https://github.com/okou-ai/okou/issues/56858)) ([39f4c2f](https://github.com/okou-ai/okou/commit/39f4c2f5feac1eb2d15db1e94ca7c1839ea4f41f))
+
+
+### Performance Improvements
+
+* **api:** fold agent environment reads into chat input publication ([#56810](https://github.com/okou-ai/okou/issues/56810)) ([3bb533f](https://github.com/okou-ai/okou/commit/3bb533fd36c1384a1d074c195c11232a034fa30c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.52.0
+    * @okouai/core bumped to 8.976.0
+    * @okouai/db bumped to 3.24.8
+    * @okouai/pi-agent-runtime bumped to 1.57.6
+
+## [3.54.2](https://github.com/okou-ai/okou/compare/api-v3.54.1...api-v3.54.2) (2026-12-16)
+
+
+### Performance Improvements
+
+* **app:** reduce worker startup prefetches from eight to four ([#56842](https://github.com/okou-ai/okou/issues/56842)) ([2283abb](https://github.com/okou-ai/okou/commit/2283abb34ef610a9f0e30ee1809c3b86df9a4bd6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.2
+    * @okouai/core bumped to 8.975.2
+    * @okouai/db bumped to 3.24.7
+    * @okouai/pi-agent-runtime bumped to 1.57.5
+
+## [3.54.1](https://github.com/okou-ai/okou/compare/api-v3.54.0...api-v3.54.1) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate forwarding adapters and single-caller wrappers across api, platform, cli, and connectors ([#56829](https://github.com/okou-ai/okou/issues/56829)) ([437fa43](https://github.com/okou-ai/okou/commit/437fa43dc14d9d4fc7be9f3bb643615c27a21999))
+* retire five released computer and workspace feature switches ([#56825](https://github.com/okou-ai/okou/issues/56825)) ([3277263](https://github.com/okou-ai/okou/commit/3277263857da0384e04aa86f14194eab1a378b2b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.1
+    * @okouai/connectors bumped to 3.32.9
+    * @okouai/core bumped to 8.975.1
+    * @okouai/db bumped to 3.24.6
+    * @okouai/pi-agent-runtime bumped to 1.57.4
+
+## [3.54.0](https://github.com/okou-ai/okou/compare/api-v3.53.2...api-v3.54.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.0
+    * @okouai/core bumped to 8.975.0
+    * @okouai/db bumped to 3.24.5
+    * @okouai/pi-agent-runtime bumped to 1.57.3
+
+## [3.53.2](https://github.com/okou-ai/okou/compare/api-v3.53.1...api-v3.53.2) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate dead fields, passthrough wrappers, and unused branches ([#56816](https://github.com/okou-ai/okou/issues/56816)) ([85c2562](https://github.com/okou-ai/okou/commit/85c256264e7a3599d74772edf9a6018147a57ffe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.2
+    * @okouai/connectors bumped to 3.32.8
+    * @okouai/core bumped to 8.974.2
+    * @okouai/db bumped to 3.24.4
+    * @okouai/pi-agent-runtime bumped to 1.57.2
+
+## [3.53.1](https://github.com/okou-ai/okou/compare/api-v3.53.0...api-v3.53.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep agent access open and group device permissions by control and network ([#56799](https://github.com/okou-ai/okou/issues/56799)) ([6328047](https://github.com/okou-ai/okou/commit/6328047b6934606e4e21de715fefa8a7b9efd974))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.1
+    * @okouai/core bumped to 8.974.1
+    * @okouai/db bumped to 3.24.3
+    * @okouai/pi-agent-runtime bumped to 1.57.1
+
+## [3.53.0](https://github.com/okou-ai/okou/compare/api-v3.52.0...api-v3.53.0) (2026-12-15)
+
+
+### Features
+
+* authorize peer sandbox agent pipes with chat-event:write ([#56798](https://github.com/okou-ai/okou/issues/56798)) ([81f42cd](https://github.com/okou-ai/okou/commit/81f42cdb262495f9d6a9a4407d65d900a5ff897a))
+* **cli:** support pi delegation and subagent results over svc:agent ([#56795](https://github.com/okou-ai/okou/issues/56795)) ([75984c5](https://github.com/okou-ai/okou/commit/75984c5fcd83257cc0f3d4f7f29d73dd6ca01620))
+* release sandbox peer pipes to all users ([#56793](https://github.com/okou-ai/okou/issues/56793)) ([ff1202b](https://github.com/okou-ai/okou/commit/ff1202b74194018fc9efe9b87d26446052fc6b67))
+* report live claude code subagents and plans in the thinking popover ([#56773](https://github.com/okou-ai/okou/issues/56773)) ([5d7bb6e](https://github.com/okou-ai/okou/commit/5d7bb6e079cf4734fbad15c15b6bfaa69595a78f))
+
+
+### Refactoring
+
+* eliminate dead parameters, branches, and unused metadata fields across app and api ([#56812](https://github.com/okou-ai/okou/issues/56812)) ([ea16d2c](https://github.com/okou-ai/okou/commit/ea16d2c95ca88b710cc5b297a72cd83fa02b10c9))
+* eliminate redundant queries, action-block fan-out and dead exports ([#56805](https://github.com/okou-ai/okou/issues/56805)) ([0f8983a](https://github.com/okou-ai/okou/commit/0f8983a3c4dbc81f7e8d33d6d87a82879045437c))
+* eliminate unused sql returning projections and dead logic across api, app, and packages ([#56814](https://github.com/okou-ai/okou/issues/56814)) ([62a7c3d](https://github.com/okou-ai/okou/commit/62a7c3d8eb34a6d11b061da3fa4b965596738aca))
+* remove expired deployment compatibility ([#56813](https://github.com/okou-ai/okou/issues/56813)) ([f850477](https://github.com/okou-ai/okou/commit/f8504777f252b31ad1888667322b02c807f42ddf))
+
+
+### Performance Improvements
+
+* **api:** lower dispatch gzip threshold to 16 kib and retire chunked preconnection ([#56785](https://github.com/okou-ai/okou/issues/56785)) ([e91a4d3](https://github.com/okou-ai/okou/commit/e91a4d38158f8ca8a5c4b4d32a7430da1bd5cc52))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.0
+    * @okouai/browser-extension-client bumped to 0.4.6
+    * @okouai/connectors bumped to 3.32.7
+    * @okouai/core bumped to 8.974.0
+    * @okouai/db bumped to 3.24.2
+    * @okouai/pi-agent-runtime bumped to 1.57.0
+
+## [3.52.0](https://github.com/okou-ai/okou/compare/api-v3.51.0...api-v3.52.0) (2026-12-15)
+
+
+### Features
+
+* collect antigravity subscription quota and plan in both sandbox paths ([#56744](https://github.com/okou-ai/okou/issues/56744)) ([ef88132](https://github.com/okou-ai/okou/commit/ef88132b65929bae7287a692543bc8d271123eea))
+
+
+### Bug Fixes
+
+* **api:** keep final replies below late-confirmed follow-ups in shared threads ([#56758](https://github.com/okou-ai/okou/issues/56758)) ([95eda76](https://github.com/okou-ai/okou/commit/95eda765feb705a1926230c223482d821d138341))
+
+
+### Refactoring
+
+* **api,platform:** eliminate dead connector timing, account selection, composer, callback, and hosted site logic ([#56749](https://github.com/okou-ai/okou/issues/56749)) ([862c1f3](https://github.com/okou-ai/okou/commit/862c1f3e6095cf0562199fd9d043173a21a76c5c))
+* eliminate redundant sql queries, banking polling fanout, and dead code ([#56788](https://github.com/okou-ai/okou/issues/56788)) ([44b8745](https://github.com/okou-ai/okou/commit/44b8745be0e7f417067a623c733daa4a1ccb5e19))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.49.0
+    * @okouai/connectors bumped to 3.32.6
+    * @okouai/core bumped to 8.973.0
+    * @okouai/db bumped to 3.24.1
+    * @okouai/pi-agent-runtime bumped to 1.56.0
+
+## [3.51.0](https://github.com/okou-ai/okou/compare/api-v3.50.0...api-v3.51.0) (2026-12-15)
+
+
+### Features
+
+* **api:** verify staff identity for debug mcp grants ([#56674](https://github.com/okou-ai/okou/issues/56674)) ([e57c7d2](https://github.com/okou-ai/okou/commit/e57c7d236a1f26901fc1da6d24d602f980fdc692))
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* **api:** hide proactive threads and exclude their runs from workspace concurrency ([#56441](https://github.com/okou-ai/okou/issues/56441)) ([23173f2](https://github.com/okou-ai/okou/commit/23173f21b42607c63b8b5c2a64a7adb36e500cca))
+* **api:** prepare model-aware image orchestration billing ([#56595](https://github.com/okou-ai/okou/issues/56595)) ([c27abd2](https://github.com/okou-ai/okou/commit/c27abd2ebdbd92e0e4f1047a6fe069cd06c4d859))
+* **api:** skip ably chat broadcasts for hidden runs ([#56759](https://github.com/okou-ai/okou/issues/56759)) ([26f92c8](https://github.com/okou-ai/okou/commit/26f92c8e2debabf0ca4ad07f48f826c68f8ffd6d))
+* prioritize home reuse during runner drain and dispatch handoff ([#56680](https://github.com/okou-ai/okou/issues/56680)) ([e92f707](https://github.com/okou-ai/okou/commit/e92f707b0f74fbdfc17982293b9d1f42ebf810f3))
+
+
+### Refactoring
+
+* remove subscription promotion codes feature switch ([#56753](https://github.com/okou-ai/okou/issues/56753)) ([f1d7c01](https://github.com/okou-ai/okou/commit/f1d7c0139613dd55d50e438535a7af2b85ae0a93))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.48.0
+    * @okouai/core bumped to 8.972.0
+    * @okouai/db bumped to 3.24.0
+    * @okouai/pi-agent-runtime bumped to 1.55.34
+
+## [3.50.0](https://github.com/okou-ai/okou/compare/api-v3.49.0...api-v3.50.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
+
+### Bug Fixes
+
+* **api:** handle built-in account deletion during chat connector selection ([#56620](https://github.com/okou-ai/okou/issues/56620)) ([08f2ab1](https://github.com/okou-ai/okou/commit/08f2ab1ac1669eeb063e079f5d6f94a585baa910))
+* **cli:** require next steps for web chat device and connector approvals ([#56677](https://github.com/okou-ai/okou/issues/56677)) ([416b8c3](https://github.com/okou-ai/okou/commit/416b8c3dd673898e8f66168508b20fb73cdb924f))
+* remove ably history polling from webrtc tunnel setup ([#56647](https://github.com/okou-ai/okou/issues/56647)) ([232006e](https://github.com/okou-ai/okou/commit/232006e1392e60dc92f778fc45d01fa87711b18f))
+
+
+### Refactoring
+
+* **api:** simplify wallet, model, clerk, service and route logic ([#56622](https://github.com/okou-ai/okou/issues/56622)) ([0757ee1](https://github.com/okou-ai/okou/commit/0757ee1a796cca4affa78150f71ac46275023b6e))
+* **platform:** reuse active chat indicators on the computers page ([#56644](https://github.com/okou-ai/okou/issues/56644)) ([4cedf24](https://github.com/okou-ai/okou/commit/4cedf24291082934abb1aa550fb7d15c8136c1bd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.47.0
+    * @okouai/core bumped to 8.971.0
+    * @okouai/db bumped to 3.23.1
+    * @okouai/pi-agent-runtime bumped to 1.55.33
+
+## [3.49.0](https://github.com/okou-ai/okou/compare/api-v3.48.0...api-v3.49.0) (2026-12-15)
+
+
+### Features
+
+* reverify sensitive grants and audit web terminal and desktop access ([#56554](https://github.com/okou-ai/okou/issues/56554)) ([1d86393](https://github.com/okou-ai/okou/commit/1d863930f12a16bac46893eb9fde3fc80c307529))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.46.0
+    * @okouai/core bumped to 8.970.0
+    * @okouai/db bumped to 3.23.0
+    * @okouai/pi-agent-runtime bumped to 1.55.32
+
+## [3.48.0](https://github.com/okou-ai/okou/compare/api-v3.47.0...api-v3.48.0) (2026-12-15)
+
+
+### Features
+
+* limit audit history to three recent events outside team plans ([#56569](https://github.com/okou-ai/okou/issues/56569)) ([cd24ee1](https://github.com/okou-ai/okou/commit/cd24ee123087bb67d26b098b1077eff1007a269b))
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Refactoring
+
+* **api:** consolidate chat event and run lifecycle pipelines ([#56564](https://github.com/okou-ai/okou/issues/56564)) ([8378eba](https://github.com/okou-ai/okou/commit/8378eba09d3cde9ab2210b12654a40c5bbdcadfe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/db bumped to 3.22.7
+    * @okouai/pi-agent-runtime bumped to 1.55.31
+
+## [3.47.0](https://github.com/okou-ai/okou/compare/api-v3.46.0...api-v3.47.0) (2026-12-15)
+
+
+### Features
+
+* **app:** show direct and relay connections in computer network details ([#56552](https://github.com/okou-ai/okou/issues/56552)) ([1d67337](https://github.com/okou-ai/okou/commit/1d67337ff0a4accc9399ead1941251cc687380ab))
+* bound appended prompts and expose run context on demand ([#56440](https://github.com/okou-ai/okou/issues/56440)) ([a237411](https://github.com/okou-ai/okou/commit/a237411e5e0071ab2ed3fd6aed53cf63d153b10a))
+
+
+### Bug Fixes
+
+* **mail:** stream draft reviews by batch id ([#56442](https://github.com/okou-ai/okou/issues/56442)) ([4b2b29e](https://github.com/okou-ai/okou/commit/4b2b29ec44d4d5d6a10f97b8142f506b4ed5f230))
+
+
+### Refactoring
+
+* **api:** deduplicate browser cdp, action, and contract runtime ([#56443](https://github.com/okou-ai/okou/issues/56443)) ([be8a979](https://github.com/okou-ai/okou/commit/be8a979314cb81f70476506d86ed0c37dc9d560f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/db bumped to 3.22.6
+    * @okouai/pi-agent-runtime bumped to 1.55.30
+
+## [3.46.0](https://github.com/okou-ai/okou/compare/api-v3.45.3...api-v3.46.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* **api:** show inherited coupon names in plan change previews ([#56435](https://github.com/okou-ai/okou/issues/56435)) ([ffaaf12](https://github.com/okou-ai/okou/commit/ffaaf128f04246692bbb36729987ed8e55f29f5f))
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.1
+    * @okouai/core bumped to 8.967.0
+    * @okouai/db bumped to 3.22.5
+    * @okouai/pi-agent-runtime bumped to 1.55.29
+
+## [3.45.3](https://github.com/okou-ai/okou/compare/api-v3.45.2...api-v3.45.3) (2026-12-15)
+
+
+### Refactoring
+
+* **api:** deduplicate multi-channel integration runtime logic ([#56413](https://github.com/okou-ai/okou/issues/56413)) ([d40d4b5](https://github.com/okou-ai/okou/commit/d40d4b55c46b1432c6ab7d253f05b24eb4dc97d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.966.0
+    * @okouai/db bumped to 3.22.4
+    * @okouai/pi-agent-runtime bumped to 1.55.28
+
+## [3.45.2](https://github.com/okou-ai/okou/compare/api-v3.45.1...api-v3.45.2) (2026-12-15)
+
+
+### Refactoring
+
+* **api:** consolidate workflow automation and external trigger pipelines ([#56407](https://github.com/okou-ai/okou/issues/56407)) ([e61f13f](https://github.com/okou-ai/okou/commit/e61f13f9552dc60a352b4086e9fd9aad3657cde5))
+* **api:** deduplicate artifact delivery, sharing, hosting, and drive sync ([#56408](https://github.com/okou-ai/okou/issues/56408)) ([47f2d98](https://github.com/okou-ai/okou/commit/47f2d9827e59fe0f236de4a08637f36d7ad55727))
+* **api:** deduplicate billing, Stripe entitlement, and usage-pack lifecycle logic ([#56402](https://github.com/okou-ai/okou/issues/56402)) ([2067e65](https://github.com/okou-ai/okou/commit/2067e65dda92d707cd55185292733f0b46ff0916))
+* **api:** deduplicate channel ingress, oauth, and client orchestration ([#56403](https://github.com/okou-ai/okou/issues/56403)) ([3611537](https://github.com/okou-ai/okou/commit/3611537f0bfb6868ee434c34f8f4ad4bca009d24))
+* **api:** unify connector firewall auth and account publication ([#56406](https://github.com/okou-ai/okou/issues/56406)) ([e218606](https://github.com/okou-ai/okou/commit/e2186061fe2bf495e098492885cd513b5ea63e14))
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/db bumped to 3.22.3
+    * @okouai/pi-agent-runtime bumped to 1.55.27
+
+## [3.45.1](https://github.com/okou-ai/okou/compare/api-v3.45.0...api-v3.45.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* serve mac desktop downloads from the okou cdn ([#56373](https://github.com/okou-ai/okou/issues/56373)) ([24eb192](https://github.com/okou-ai/okou/commit/24eb192fbfe2b22a83810c736f18605d300d53c3))
+
+
+### Refactoring
+
+* **api:** unify integration ingress, billing, and template workflows ([#56347](https://github.com/okou-ai/okou/issues/56347)) ([e5182f4](https://github.com/okou-ai/okou/commit/e5182f411b49eef88be28e1930e69a93f8ad7add))
+
+
+### Performance Improvements
+
+* speed up resource cold starts with realtime signaling and trickle ice ([#56360](https://github.com/okou-ai/okou/issues/56360)) ([24b9d13](https://github.com/okou-ai/okou/commit/24b9d132d5475258c36676377a9215ee0108bc9b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.1
+    * @okouai/core bumped to 8.965.1
+    * @okouai/db bumped to 3.22.2
+    * @okouai/pi-agent-runtime bumped to 1.55.26
+
+## [3.45.0](https://github.com/okou-ai/okou/compare/api-v3.44.0...api-v3.45.0) (2026-12-14)
+
+
+### Features
+
+* bring active tasks and shared devices together behind the computers beta ([#56349](https://github.com/okou-ai/okou/issues/56349)) ([9fda1d3](https://github.com/okou-ai/okou/commit/9fda1d33c5f3765d739eb0f35998324187cd3c2f))
+* use native remote desktop for owners and shared users without vnc fallback ([#56352](https://github.com/okou-ai/okou/issues/56352)) ([448cf03](https://github.com/okou-ai/okou/commit/448cf034a644116b449869c4ea0074b4369cc76a))
+
+
+### Refactoring
+
+* move run instructions into decision-specific cli help ([#56356](https://github.com/okou-ai/okou/issues/56356)) ([6eba6ef](https://github.com/okou-ai/okou/commit/6eba6ef9361ade8b8082a936d7da6cc8bb5b5487))
+
+
+### Performance Improvements
+
+* **api:** skip catalog probes for verified snapshot misses ([#56354](https://github.com/okou-ai/okou/issues/56354)) ([7bb5d8f](https://github.com/okou-ai/okou/commit/7bb5d8f1c19bfdc0340cbe51382781686280d4ec))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.42.0
+    * @okouai/core bumped to 8.965.0
+    * @okouai/db bumped to 3.22.1
+    * @okouai/pi-agent-runtime bumped to 1.55.25
+
+## [3.44.0](https://github.com/okou-ai/okou/compare/api-v3.43.0...api-v3.44.0) (2026-12-14)
+
+
+### Features
+
+* add the culture stickerbomb website template to the picker ([#56237](https://github.com/okou-ai/okou/issues/56237)) ([6281c32](https://github.com/okou-ai/okou/commit/6281c3267425b886debcdcde1fc8c8aedc32ed18))
+* show stripe discounts and accept promotion codes for plans and cloud computers ([#56320](https://github.com/okou-ai/okou/issues/56320)) ([c6f7070](https://github.com/okou-ai/okou/commit/c6f7070610f7e701e1017056369c6d61723f6335))
+
+
+### Bug Fixes
+
+* **api:** acknowledge failed gmail pushes without requesting redelivery ([#56336](https://github.com/okou-ai/okou/issues/56336)) ([92e6902](https://github.com/okou-ai/okou/commit/92e6902fa1371491180393a7dfb4e33a621c067e))
+* **api:** estimate image credits by model and calibrate the per-run base ([#56341](https://github.com/okou-ai/okou/issues/56341)) ([9e11165](https://github.com/okou-ai/okou/commit/9e11165d5d4153552ad5af2f22bfe5e2c96aaca8))
+* **api:** restore run estimates for resumed artifact requests ([#56333](https://github.com/okou-ai/okou/issues/56333)) ([f906ebb](https://github.com/okou-ai/okou/commit/f906ebb89bd8d124b43582100b30d8b778f75616))
+
+
+### Refactoring
+
+* **api:** unify connector OAuth callbacks, auth sessions, and SQL credential publication ([#56328](https://github.com/okou-ai/okou/issues/56328)) ([c1e01f6](https://github.com/okou-ai/okou/commit/c1e01f611a359c4b8fe09e6831256107baed5116))
+
+
+### Performance Improvements
+
+* **api:** sign content bundle urls without an sdk seed request ([#56285](https://github.com/okou-ai/okou/issues/56285)) ([f44e4ff](https://github.com/okou-ai/okou/commit/f44e4ff45e4a0fadd5bb1919bbeea6f6d8ce48dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.41.0
+    * @okouai/core bumped to 8.964.0
+    * @okouai/db bumped to 3.22.0
+    * @okouai/pi-agent-runtime bumped to 1.55.24
+
+## [3.43.0](https://github.com/okou-ai/okou/compare/api-v3.42.1...api-v3.43.0) (2026-12-14)
+
+
+### Features
+
+* **billing:** price team from stripe and preserve existing subscription fees ([#56314](https://github.com/okou-ai/okou/issues/56314)) ([1e59f6d](https://github.com/okou-ai/okou/commit/1e59f6d989d50d45f4950d847efcb4f6d138700e))
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+
+### Bug Fixes
+
+* **billing:** settle same-tier grant checkouts before the stripe webhook arrives ([#56312](https://github.com/okou-ai/okou/issues/56312)) ([10876ce](https://github.com/okou-ai/okou/commit/10876ce2363682c71d6fd37ea6306a16160d4b6c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/db bumped to 3.21.2
+    * @okouai/pi-agent-runtime bumped to 1.55.23
+
+## [3.42.1](https://github.com/okou-ai/okou/compare/api-v3.42.0...api-v3.42.1) (2026-12-14)
+
+
+### Refactoring
+
+* **api:** use task and attribution names for scheduled work and billing ([#56276](https://github.com/okou-ai/okou/issues/56276)) ([09342f2](https://github.com/okou-ai/okou/commit/09342f2d43f4732686697ee11bab331b2dacb459))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/db bumped to 3.21.1
+    * @okouai/pi-agent-runtime bumped to 1.55.22
+
+## [3.42.0](https://github.com/okou-ai/okou/compare/api-v3.41.0...api-v3.42.0) (2026-12-14)
+
+
+### Features
+
+* show workflow recap cards in chat and workflow details ([#56200](https://github.com/okou-ai/okou/issues/56200)) ([8ff091b](https://github.com/okou-ai/okou/commit/8ff091bc2a193344b141b06f4c6f679ea6aec8b5))
+
+
+### Refactoring
+
+* **api:** name daily check-ins and get started events by product behavior ([#56242](https://github.com/okou-ai/okou/issues/56242)) ([875ae60](https://github.com/okou-ai/okou/commit/875ae60112d02acc550a15e9b859d837076ce4ec))
+* **api:** scope scheduled maintenance to get started tasks ([#56243](https://github.com/okou-ai/okou/issues/56243)) ([bdb2222](https://github.com/okou-ai/okou/commit/bdb22221e894932e8a6c99984099f310dfe19e83))
+* retire the node tunnel loopback transport ([#56235](https://github.com/okou-ai/okou/issues/56235)) ([a5b4b3f](https://github.com/okou-ai/okou/commit/a5b4b3f1e7af106a7b1d621c974162d1187d1e99))
+
+
+### Performance Improvements
+
+* **api:** warm the predecessor runner origin during chat publication ([#56265](https://github.com/okou-ai/okou/issues/56265)) ([59ed44b](https://github.com/okou-ai/okou/commit/59ed44be305a01b0e9772b01d96fb249490fc436))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.38.0
+    * @okouai/core bumped to 8.962.0
+    * @okouai/db bumped to 3.21.0
+    * @okouai/pi-agent-runtime bumped to 1.55.21
+
+## [3.41.0](https://github.com/okou-ai/okou/compare/api-v3.40.1...api-v3.41.0) (2026-12-14)
+
+
+### Features
+
+* **api:** calibrate future run estimates from settled usage ([#56202](https://github.com/okou-ai/okou/issues/56202)) ([9bae237](https://github.com/okou-ai/okou/commit/9bae237279ff5f36361a6229e8a52fdeef653734))
+
+
+### Refactoring
+
+* **api:** simplify usage pack subscription and change services ([#56238](https://github.com/okou-ai/okou/issues/56238)) ([aee586b](https://github.com/okou-ai/okou/commit/aee586b00157b0ef16c8c8868ea53c8b1765131d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.37.0
+    * @okouai/core bumped to 8.961.0
+    * @okouai/db bumped to 3.20.0
+    * @okouai/pi-agent-runtime bumped to 1.55.20
+
+## [3.40.1](https://github.com/okou-ai/okou/compare/api-v3.40.0...api-v3.40.1) (2026-12-14)
+
+
+### Refactoring
+
+* **api:** read task limits from the reward catalog ([#56186](https://github.com/okou-ai/okou/issues/56186)) ([f500e6d](https://github.com/okou-ai/okou/commit/f500e6d3d2591a4f28646ba1e009453f20c3a094))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.960.0
+    * @okouai/db bumped to 3.19.1
+    * @okouai/pi-agent-runtime bumped to 1.55.19
+
+## [3.40.0](https://github.com/okou-ai/okou/compare/api-v3.39.0...api-v3.40.0) (2026-12-14)
+
+
+### Features
+
+* simplify activity history and group permission grants by request ([#56201](https://github.com/okou-ai/okou/issues/56201)) ([8acc391](https://github.com/okou-ai/okou/commit/8acc391b685816c90edb8e066f0f175351ac7cc1))
+
+
+### Bug Fixes
+
+* **api:** extend antigravity 403 usage backoff to 60 minutes ([#56195](https://github.com/okou-ai/okou/issues/56195)) ([9ac9603](https://github.com/okou-ai/okou/commit/9ac96037a105eb4fa9f2f56a3b13cfa35902b934))
+* **browser:** retain live session on revalidation and simplify frame diagnostics ([#56174](https://github.com/okou-ai/okou/issues/56174)) ([46b85c4](https://github.com/okou-ai/okou/commit/46b85c48a5f39de4ae53bc79aedd3574e5328395))
+
+
+### Refactoring
+
+* **api:** simplify mail and workflow automation services ([#56210](https://github.com/okou-ai/okou/issues/56210)) ([839ce0d](https://github.com/okou-ai/okou/commit/839ce0d30ee1fe8782f1bee702f9dca3049ac53c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.36.0
+    * @okouai/core bumped to 8.959.1
+    * @okouai/db bumped to 3.19.0
+    * @okouai/pi-agent-runtime bumped to 1.55.18
+
+## [3.39.0](https://github.com/okou-ai/okou/compare/api-v3.38.1...api-v3.39.0) (2026-12-14)
+
+
+### Features
+
+* **app:** show an estimated duration while an okou auto artifact run works ([#55714](https://github.com/okou-ai/okou/issues/55714)) ([372239c](https://github.com/okou-ai/okou/commit/372239cdaaa877b52b08f787cae5f532bc501483))
+* batch mac access changes while enforcing individual service grants ([#56187](https://github.com/okou-ai/okou/issues/56187)) ([20081dc](https://github.com/okou-ai/okou/commit/20081dcd4b965dadbd0cfeb4237125c000637617))
+
+
+### Bug Fixes
+
+* **api:** recover early-invalidated codex tokens and back off 401 reads ([#56173](https://github.com/okou-ai/okou/issues/56173)) ([b4ab208](https://github.com/okou-ai/okou/commit/b4ab208d5d6fd26745428d6d16801bd8a4f46886))
+* separate shared device web access from agent permissions ([#56184](https://github.com/okou-ai/okou/issues/56184)) ([593e68e](https://github.com/okou-ai/okou/commit/593e68e3dbe47f6705cbb4c5cdbfc18346cb275e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.35.0
+    * @okouai/core bumped to 8.959.0
+    * @okouai/db bumped to 3.18.0
+    * @okouai/pi-agent-runtime bumped to 1.55.17
+
+## [3.38.1](https://github.com/okou-ai/okou/compare/api-v3.38.0...api-v3.38.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* restore external artifact email invitations ([#56176](https://github.com/okou-ai/okou/issues/56176)) ([415a00e](https://github.com/okou-ai/okou/commit/415a00e3e237f3305e39f127cfca5b070e79b2a1))
+* show custom connector icons on oauth completion ([#55711](https://github.com/okou-ai/okou/issues/55711)) ([d195d98](https://github.com/okou-ai/okou/commit/d195d9816d30f736da0256e6c439906cc966e2a2))
+
+
+### Refactoring
+
+* **api:** retire legacy file selection capability ([#56172](https://github.com/okou-ai/okou/issues/56172)) ([50dcf76](https://github.com/okou-ai/okou/commit/50dcf761114d82eaf29d77810571686577a810c3)) [#55680](https://github.com/okou-ai/okou/issues/55680)
+* **api:** stop writing legacy workflow reward jobs ([#55721](https://github.com/okou-ai/okou/issues/55721)) ([b38b1a2](https://github.com/okou-ai/okou/commit/b38b1a229539e43e930e4beae18276887cd79cb9))
+* remove composer image model picker feature switch ([#56178](https://github.com/okou-ai/okou/issues/56178)) ([172ac45](https://github.com/okou-ai/okou/commit/172ac459bc259e5c4546952983c233860b9054cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.1
+    * @okouai/connectors bumped to 3.32.5
+    * @okouai/core bumped to 8.958.1
+    * @okouai/db bumped to 3.17.5
+    * @okouai/pi-agent-runtime bumped to 1.55.16
+
+## [3.38.0](https://github.com/okou-ai/okou/compare/api-v3.37.2...api-v3.38.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Refactoring
+
+* **api:** retire task migration tools and prepare native workflow readers ([#55720](https://github.com/okou-ai/okou/issues/55720)) ([11590d9](https://github.com/okou-ai/okou/commit/11590d9419b7ed3dcbe51eed542d6d86b48f5a57))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.0
+    * @okouai/core bumped to 8.958.0
+    * @okouai/db bumped to 3.17.4
+    * @okouai/pi-agent-runtime bumped to 1.55.15
+
+## [3.37.2](https://github.com/okou-ai/okou/compare/api-v3.37.1...api-v3.37.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **api:** restore one-hour computer approvals for installed ios clients ([#56148](https://github.com/okou-ai/okou/issues/56148)) ([e3a0eff](https://github.com/okou-ai/okou/commit/e3a0eff90fdda571a756eb80f4ecc669a42736b2))
+
+
+### Refactoring
+
+* **api:** unify message selection for live and archived shares ([#56129](https://github.com/okou-ai/okou/issues/56129)) ([7e687dd](https://github.com/okou-ai/okou/commit/7e687dd5f499f17f760a20195c4cda6a277467c7))
+* remove the node webrtc feature switch ([#56147](https://github.com/okou-ai/okou/issues/56147)) ([fde1216](https://github.com/okou-ai/okou/commit/fde1216a2b93f4b3d1233e82f760ed07a4ab1679))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.957.2
+    * @okouai/db bumped to 3.17.3
+    * @okouai/pi-agent-runtime bumped to 1.55.14
+
 ## [3.37.1](https://github.com/okou-ai/okou/compare/api-v3.37.0...api-v3.37.1) (2026-12-13)
 
 

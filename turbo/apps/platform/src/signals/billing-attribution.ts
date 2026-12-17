@@ -5,9 +5,12 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 
 const entryPointSchema = enum_([
   "sidebar_upgrade",
+  "audit_upgrade",
   "pwa_me_upgrade",
   "queue_upgrade",
+  "computer_limit",
   "billing_settings",
+  "workspace_security",
   "credit_balance",
   "chat_insufficient_credits",
   "chat_upgrade_card",
@@ -25,6 +28,8 @@ const entryPointSchema = enum_([
   "member_packages",
   "billing_credits",
   "chat_credits",
+  "sidebar_credits",
+  "pwa_me_credits",
   "billing_concurrency",
   "queue_concurrency",
   "billing_deep_link",

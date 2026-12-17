@@ -1,6 +1,7 @@
 import { toCanvas } from "html-to-image";
 import type { PdfRasterImage } from "../message-pdf/types.ts";
 import {
+  type HtmlPreviewBlock,
   createHtmlPreviewTemplate,
   htmlPreviewImageData,
   loadHtmlPreviewFrame,
@@ -74,12 +75,12 @@ function pageBoundaries(root: HTMLElement, height: number) {
 
 /** Rasterization happens before the Worker: DOM and browser layout cannot cross it. */
 export async function renderHtmlPreviewImages(
-  source: string,
+  block: HtmlPreviewBlock,
   imageUrls: ReadonlyMap<string, string>,
   baseUrl: string,
   signal: AbortSignal,
 ): Promise<PdfRasterImage[]> {
-  const template = createHtmlPreviewTemplate(source, baseUrl);
+  const template = createHtmlPreviewTemplate(block, baseUrl);
   const replacements = new Map<string, string>();
   for (const reference of template.images) {
     replacements.set(
@@ -104,7 +105,7 @@ export async function renderHtmlPreviewImages(
   signal.addEventListener("abort", remove, { once: true });
   document.body.append(frame);
   const render = async (): Promise<PdfRasterImage[]> => {
-    const prepared = createHtmlPreviewTemplate(source, baseUrl, replacements);
+    const prepared = createHtmlPreviewTemplate(block, baseUrl, replacements);
     const root = await loadHtmlPreviewFrame(frame, prepared.html, signal);
     signal.throwIfAborted();
     for (const details of root.querySelectorAll("details")) {

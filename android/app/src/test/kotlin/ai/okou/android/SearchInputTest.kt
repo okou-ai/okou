@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
@@ -51,6 +53,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -249,7 +252,7 @@ class SearchInputTest {
             fixture.install()
             val store = ViewModelStore()
             try {
-                val model = compose.runOnIdle {
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             store,
                             viewModelFactory {
@@ -286,14 +289,20 @@ class SearchInputTest {
                 }
                 query.assertTextContains("Product").assertIsFocused()
                 compose.onNodeWithText(fixture.checklist.title).assertIsDisplayed()
-                assertTrue(model.state.value.query.keyword.isEmpty())
+                assertNull(
+                    model
+                        .observeCatalog(ArtifactQuery(ArtifactFilter.Files, "Product"))
+                        .value
+                        .reading,
+                )
 
                 compose.runOnIdle {
                     assertTrue(checkNotNull(ime.connection).setComposingText(committed, 1))
                 }
                 query.assertTextContains(committed).assertIsFocused()
                 compose.runOnIdle { assertTrue(checkNotNull(ime.connection).finishComposingText()) }
-                compose.waitUntil(5_000) { model.state.value.query.keyword == committed }
+                val search = model.observeCatalog(ArtifactQuery(ArtifactFilter.Files, committed))
+                compose.waitUntil(5_000) { search.value.reading != null }
                 compose.waitForIdle()
                 shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                 compose.waitUntil(5_000) { searchStarted.count == 0L }

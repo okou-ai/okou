@@ -1,11 +1,10 @@
 import { DirectoryAddButton } from "./connector-directory-controls.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
-import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, LoadErrorRow } from "@okouai/ui";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
-import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   connectorDirectoryCustomScope$,
   openConnectorDirectoryScope$,
@@ -42,13 +41,11 @@ function DirectoryLoadError({ message }: { readonly message: string }) {
 function DirectoryCustomSection({
   connectors,
   sourceState,
-  isAdmin,
   customOnly,
   searching,
 }: {
   readonly connectors: readonly CustomConnectorResponse[];
   readonly sourceState: SourceState;
-  readonly isAdmin: boolean;
   readonly customOnly: boolean;
   readonly searching: boolean;
 }) {
@@ -57,7 +54,7 @@ function DirectoryCustomSection({
     sourceState === "hasData" &&
     connectors.length === 0 &&
     !customOnly &&
-    (searching || !isAdmin)
+    searching
   ) {
     return null;
   }
@@ -87,33 +84,23 @@ function DirectoryCustomSection({
           variant="cards"
         />
       ) : connectors.length > 0 ? (
-        <CustomConnectorGrid connectors={connectors} isAdmin={isAdmin} />
+        <CustomConnectorGrid connectors={connectors} />
       ) : (
         <p className="text-sm text-muted-foreground">
           {searching
             ? t(($) => {
                 return $.connectors.catalog.directory.noCustomMatches;
               })
-            : isAdmin
-              ? t(($) => {
-                  return $.connectors.catalog.directory.emptyCustom;
-                })
-              : t(($) => {
-                  return $.connectors.custom.emptyMember;
-                })}
+            : t(($) => {
+                return $.connectors.catalog.directory.emptyCustom;
+              })}
         </p>
       )}
     </section>
   );
 }
 
-function DirectoryEmpty({
-  scoped,
-  isAdmin,
-}: {
-  readonly scoped: boolean;
-  readonly isAdmin: boolean;
-}) {
+function DirectoryEmpty({ scoped }: { readonly scoped: boolean }) {
   const { t } = useTranslation();
   const search = useGet(connectorsSearch$);
   const openScope = useSet(openConnectorDirectoryScope$);
@@ -143,9 +130,9 @@ function DirectoryEmpty({
             return $.connectors.catalog.directory.searchAll;
           })}
         </Button>
-      ) : isAdmin ? (
+      ) : (
         <NewCustomConnectorButton />
-      ) : null}
+      )}
     </div>
   );
 }
@@ -166,12 +153,10 @@ export function ConnectorsDirectoryContent({
 function CustomOnlyDirectoryContent() {
   const search = useGet(connectorsSearch$).trim();
   const custom = useLoadable(filteredDirectoryCustomConnectors$);
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   return (
     <DirectoryCustomSection
       connectors={custom.state === "hasData" ? custom.data : []}
       sourceState={custom.state}
-      isAdmin={isAdmin}
       customOnly
       searching={Boolean(search)}
     />
@@ -187,7 +172,6 @@ function DiscoverDirectoryContent({
   const search = useGet(connectorsSearch$).trim().toLowerCase();
   const category = useGet(connectorsCategoryFilter$);
   const custom = useLoadable(filteredDirectoryCustomConnectors$);
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const catalog = useLoadable(filteredConnectorCatalogItems$);
   const builtinState = catalog.state;
   const builtinCount = catalog.state === "hasData" ? catalog.data.length : 0;
@@ -234,13 +218,12 @@ function DiscoverDirectoryContent({
         <DirectoryCustomSection
           connectors={connectors}
           sourceState={custom.state}
-          isAdmin={isAdmin}
           customOnly={false}
           searching={Boolean(search)}
         />
       )}
       {empty && (Boolean(search) || category !== null) && (
-        <DirectoryEmpty scoped={category !== null} isAdmin={isAdmin} />
+        <DirectoryEmpty scoped={category !== null} />
       )}
     </>
   );

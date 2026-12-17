@@ -349,14 +349,7 @@ export const clearCanonicalSlackThreadStatusIfIdle$ = command(
     { set },
     target: CanonicalSlackThreadStatusTarget,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    return (
-      (await set(
-        syncCanonicalSlackThreadStatus$,
-        target,
-        "if_idle",
-        signal,
-      )) === "active"
-    );
+  ): Promise<void> => {
+    await set(syncCanonicalSlackThreadStatus$, target, "if_idle", signal);
   },
 );

@@ -202,7 +202,7 @@ export const runAuthorizationChatCallback$ = command(
     if (!callback.callbackPrompt) {
       return;
     }
-    await accept(
+    const thread = await accept(
       get(apiClient$)(chatThreadMetadataContract).get({
         params: { id: args.chatThreadId },
         fetchOptions: { signal },
@@ -210,6 +210,9 @@ export const runAuthorizationChatCallback$ = command(
       [200],
       signal,
     );
+    if (thread.body.hidden) {
+      throw new Error("Chat thread not found");
+    }
     await set(
       runChatActionCallback$,
       {

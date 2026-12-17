@@ -51,7 +51,6 @@ async fn fresh_preparation_preserves_hidden_home_and_can_publish_its_own_generat
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: None,
             terminal_status: HomeCacheTerminalStatus::Success,
             completed_at: "2026-10-28T00:01:00Z".into(),
             storage_fingerprints: StorageFingerprints::default(),
@@ -81,7 +80,7 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
         )]),
         artifacts: Default::default(),
     };
-    let mut original = f
+    let original = f
         .context(
             "thread",
             b"retained-home",
@@ -90,10 +89,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
             fingerprints.clone(),
         )
         .await;
-    let proof = binding(&original.publication_generation());
-    original
-        .set_home_history_proof(Some(proof.clone()))
-        .unwrap();
     assert_eq!(
         original.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted
@@ -120,7 +115,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
         .await;
     assert!(lease.is_cache_hit());
     assert_eq!(lease.previous_storage(), Some(&fingerprints));
-    assert_eq!(lease.history_proof_binding(), Some(&proof));
     let Some(sandbox::HomeDriveSeedImage::Move(source)) =
         lease.home_drive_config().await.unwrap().unwrap().seed_image
     else {
@@ -144,7 +138,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: None,
             terminal_status: HomeCacheTerminalStatus::Success,
             completed_at: "2026-10-09T09:01:00Z".into(),
             storage_fingerprints: fingerprints,
@@ -172,7 +165,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
     );
     drop(promotion);
     let republished = f.metadata("thread").await;
-    assert_eq!(republished.rootfs_hash, "updated-rootfs");
     assert_eq!(
         f.image("thread", &republished).parent(),
         physical_image.parent()
@@ -195,8 +187,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
 #[tokio::test]
 async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generation() {
     let f = Fixture::new().await;
-    let first = f.commit("thread", b"first", "2026-10-20T00:00:00Z").await;
-    let current = f.commit("thread", b"second", "2026-10-20T00:01:00Z").await;
     let request = || HomeImagePrepareRequest {
         identity: HomeImageLeaseIdentity {
             run_id: RunId::new_v4(),
@@ -209,6 +199,21 @@ async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generat
         },
         home_drive_required: true,
     };
+    let missing = f
+        .cache
+        .prepare_with_policy(
+            request(),
+            HomeImagePreparePolicy::TryCacheWithoutLockWait,
+            Some(RunId::new_v4()),
+        )
+        .await;
+    assert_eq!(
+        missing.checkout_observation().unwrap().reason.as_deref(),
+        Some("cache_miss")
+    );
+    drop(missing);
+    let first = f.commit("thread", b"first", "2026-10-20T00:00:00Z").await;
+    let current = f.commit("thread", b"second", "2026-10-20T00:01:00Z").await;
     let stale = f
         .cache
         .prepare_with_policy(
@@ -218,6 +223,10 @@ async fn source_checkout_rechecks_replaced_publication_and_pins_matching_generat
         )
         .await;
     assert_eq!(stale.result(), HomeCacheCheckoutResult::Miss);
+    assert_eq!(
+        stale.checkout_observation().unwrap().reason.as_deref(),
+        Some("source_mismatch")
+    );
     assert!(stale.source_identity().is_none());
     drop(stale);
     assert_eq!(
@@ -338,7 +347,6 @@ async fn replaced_seed_is_rejected_at_consumption_and_all_image_evidence_is_disc
     lease.discard_cached_image();
     assert!(!lease.is_cache_hit());
     assert!(lease.source_identity().is_none());
-    assert!(lease.history_proof_binding().is_none());
     assert!(lease.previous_storage().is_none());
     assert_eq!(&std::fs::read(pinned_old).unwrap()[4096..4104], b"original");
 }
@@ -362,7 +370,6 @@ async fn active_and_checkout_lock_owners_are_not_reusable_inventory() {
             .into_promotion_context(HomeImagePromotionRequest {
                 run_id: RunId::new_v4(),
                 sandbox_id: sandbox::SandboxId::new_v4(),
-                restored_session_identity: None,
                 terminal_status: HomeCacheTerminalStatus::Success,
                 completed_at: "2026-10-09T09:01:00Z".into(),
                 storage_fingerprints: StorageFingerprints::default()
@@ -753,7 +760,6 @@ async fn identity_partitions_cannot_checkout_another_home() {
             .await;
         assert_eq!(lease.result(), HomeCacheCheckoutResult::Miss);
         assert!(lease.previous_storage().is_none());
-        assert!(lease.history_proof_binding().is_none());
     }
     let other = HomeImageCache::shared(
         f.paths.clone(),
@@ -965,4 +971,23 @@ async fn pressured_entry_wait_cancellation_preserves_commit_and_unlocks_for_retr
             .unwrap(),
         runner_host::lock::TryLock::Acquired(_)
     ));
+}
+
+#[tokio::test]
+async fn incompatible_memory_layout_starts_with_a_fresh_home_on_upgrade_or_rollback() {
+    for version in [3, CACHE_FORMAT_VERSION + 1] {
+        let f = Fixture::new().await;
+        let mut metadata = f
+            .commit("thread", b"foreign layout", "2026-10-28T00:00:00Z")
+            .await;
+        let old_image = f.image("thread", &metadata);
+        metadata.format_version = version;
+        let path = f.cache.entry_paths(&f.key("thread")).metadata();
+        tokio::fs::write(path, serde_json::to_vec(&metadata).unwrap())
+            .await
+            .unwrap();
+        let lease = f.lease("thread").await;
+        assert_eq!(lease.result(), HomeCacheCheckoutResult::Miss);
+        assert!(!old_image.exists());
+    }
 }

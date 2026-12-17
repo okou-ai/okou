@@ -1,163 +1,146 @@
-//! HTTP routing for the node port and tunnel `svc:*` streams.
+//! HTTP routing for tunnel `svc:*` streams.
 
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use hyper::header::{self, HeaderValue};
+use hyper::{HeaderMap, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::{NodeContext, Workspace};
-use crate::node::http::{self, BodyReader, Request};
+use crate::node::exec;
+use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
+use crate::node::policy;
+use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
-use crate::node::{exec, link_ws};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
-const READ_CHUNK_BYTES: usize = 64 * 1024;
 
-pub async fn serve<S>(mut io: S, ctx: Arc<NodeContext>) -> io::Result<()>
+pub(super) async fn serve_tunnel<S>(
+    io: S,
+    ctx: Arc<NodeContext>,
+    scope: &'static str,
+    link: LinkKind,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let Some((request, rest)) = http::read_head(&mut io).await? else {
-        return Ok(());
-    };
-    let path = request.path.clone();
-
-    if path == "/v2/tunnel" {
-        return link_ws::accept(io, request, ctx).await;
-    }
-    route(io, ctx, None, request, rest).await
+    http::serve_once(io, move |req, upgrade| async move {
+        route(req, upgrade, ctx, scope, link).await
+    })
+    .await
 }
 
-pub(super) async fn serve_tunnel(
-    io: &mut (impl AsyncRead + AsyncWrite + Unpin + Send),
+async fn route(
+    req: Request,
+    upgrade: UpgradeSlot,
     ctx: Arc<NodeContext>,
-    scope: &'static str,
-    link: &LinkKind,
-) -> io::Result<()> {
-    let Some((request, rest)) = http::read_head(io).await? else {
-        return Ok(());
-    };
-    route(io, ctx, Some((scope, link)), request, rest).await
-}
-
-async fn route<S: AsyncRead + AsyncWrite + Unpin + Send>(
-    mut io: S,
-    ctx: Arc<NodeContext>,
-    target: Option<(&str, &LinkKind)>,
-    request: Request,
-    rest: Vec<u8>,
-) -> io::Result<()> {
-    let path = request.path.clone();
-    let method = request.method.clone();
+    target_scope: &str,
+    link: LinkKind,
+) -> Response {
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
-        "/v1/resources" if target.is_some() => SCOPE_RESOURCES,
+        "/v1/resources" => SCOPE_RESOURCES,
         "/v1/exec" => SCOPE_EXEC,
-        _ => return http::write_error(&mut io, 404, "not_found", "Not found").await,
+        _ => return http::error_response(StatusCode::NOT_FOUND, "not_found", "Not found"),
     };
-    if let Some((target, _)) = target
-        && target != scope
-    {
-        return http::write_error(
-            &mut io,
-            404,
+    if target_scope != scope {
+        return http::error_response(
+            StatusCode::NOT_FOUND,
             "not_found",
             "Route is not served by this target",
-        )
-        .await;
+        );
     }
-    let claims = match authorize(&ctx, &request, scope).await {
+    let claims = match authorize(&ctx, req.headers(), &link, scope).await {
         Ok(claims) => claims,
-        Err((status, code, message)) => {
-            return http::write_error(&mut io, status, code, message).await;
-        }
+        Err((status, code, message)) => return http::error_response(status, code, &message),
     };
-    let link_allowed = match target {
-        Some((_, link)) => link.accepts(&claims),
-        None => LinkKind::Loopback.accepts(&claims),
-    };
-    if !link_allowed {
-        return http::write_error(
-            &mut io,
-            403,
-            "policy_denied",
-            "Ticket belongs to another link",
-        )
-        .await;
-    }
+    let reason = http::header_lossy(req.headers(), "x-okou-reason");
+    let thread_id = http::header_lossy(req.headers(), "x-okou-thread-id");
+    let thread_title = http::header_lossy(req.headers(), "x-okou-thread-title");
     let labels = ActivityLabels::new(
-        request.header("x-okou-reason"),
-        request.header("x-okou-thread-id"),
-        request.header("x-okou-thread-title"),
+        reason.as_deref(),
+        thread_id.as_deref(),
+        thread_title.as_deref(),
     );
     if let Some(ref reason) = labels.reason {
-        tracing::info!(%path, %method, %reason, traceparent = request.header("traceparent").unwrap_or(""), "Node service request");
+        tracing::info!(
+            %path,
+            %method,
+            %reason,
+            traceparent = http::header(req.headers(), "traceparent").unwrap_or(""),
+            "Node service request"
+        );
     }
 
-    match (method.as_str(), path.as_str()) {
-        ("GET", "/v1/resources") if let Some((_, link)) = target => {
-            ctx.resources
-                .serve(
-                    &mut io,
-                    link,
-                    request.header("accept") == Some("text/event-stream"),
-                )
-                .await
+    match (&method, path.as_str()) {
+        (&Method::GET, "/v1/resources") => {
+            let stream = http::header(req.headers(), "accept") == Some("text/event-stream");
+            Resources::handle(ctx, link, stream).await
         }
-        ("GET", "/v1/meta") => meta(&mut io, &ctx).await,
-        ("PUT", "/v1/meta/workspaces") => put_workspaces(&mut io, &ctx, &request, rest).await,
-        ("GET", "/v1/fs/list") => fs_list(&mut io, &ctx, &request).await,
-        ("GET", "/v1/fs/search") => fs_search(&mut io, &ctx, &request).await,
-        ("GET", "/v1/fs/read") => fs_read(&mut io, &request).await,
-        ("PUT", "/v1/fs/write") => fs_write(&mut io, &request, rest, labels).await,
-        ("POST", "/v1/exec") => exec::serve(io, &ctx, request, rest, &claims, labels).await,
-        _ => http::write_error(&mut io, 405, "bad_request", "Method not allowed").await,
+        (&Method::GET, "/v1/meta") => meta(&ctx),
+        (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
+        (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
+        (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
+        (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
+        (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
+        (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, &claims, labels).await,
+        _ => http::error_response(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "bad_request",
+            "Method not allowed",
+        ),
     }
 }
 
 async fn authorize(
     ctx: &NodeContext,
-    request: &Request,
+    headers: &HeaderMap,
+    link: &LinkKind,
     scope: &str,
-) -> Result<TicketClaims, (u16, &'static str, &'static str)> {
-    let Some(ticket) = request.bearer() else {
-        return Err((401, "unauthorized", "Missing ticket"));
-    };
-    let claims = ctx
-        .verify_ticket(ticket)
-        .await
-        .map_err(|_| (401, "unauthorized", "Ticket is invalid or expired"))?;
-    if !claims.allows(scope) {
+) -> Result<TicketClaims, (StatusCode, &'static str, String)> {
+    let Some(ticket) = http::bearer(headers) else {
         return Err((
-            403,
-            "policy_denied",
-            "Ticket scope does not allow this service",
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Missing ticket".into(),
         ));
-    }
+    };
+    let claims = ctx.verify_ticket(ticket).await.map_err(|_| {
+        (
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Ticket is invalid or expired".into(),
+        )
+    })?;
+    policy::authorize_http_scope(link, &claims, scope)
+        .map_err(|err| (StatusCode::FORBIDDEN, err.code, err.message))?;
     Ok(claims)
 }
 
-async fn meta<S: AsyncWrite + Unpin>(io: &mut S, ctx: &NodeContext) -> io::Result<()> {
+fn meta(ctx: &NodeContext) -> Response {
     let state = ctx.state();
     let body = json!({
         "nodeId": state.node_id,
         "kind": ctx.kind.as_str(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
-        "versions": { "node": ctx.node_version, "desktop": ctx.desktop_version },
+        "versions": { "node": ctx.node_version(), "desktop": ctx.desktop_version },
         "services": ctx.services(),
         "permissions": state.permissions,
         "workspaces": state.workspaces,
     });
-    http::write_json(io, 200, &[], &body).await
+    http::json_response(StatusCode::OK, &body)
 }
 
 #[derive(Deserialize)]
@@ -165,24 +148,20 @@ struct WorkspacesBody {
     workspaces: Vec<Workspace>,
 }
 
-async fn put_workspaces<S: AsyncRead + AsyncWrite + Unpin>(
-    io: &mut S,
-    ctx: &NodeContext,
-    request: &Request,
-    rest: Vec<u8>,
-) -> io::Result<()> {
-    let body = match BodyReader::new(request, io, rest) {
-        Ok(mut reader) => match reader.read_to_end(MAX_JSON_BODY_BYTES).await {
-            Ok(body) => body,
-            Err(err) => return http::write_body_error(io, err).await,
-        },
-        Err(err) => return http::write_body_error(io, err).await,
+async fn put_workspaces(ctx: &NodeContext, req: Request) -> Response {
+    let body = match http::read_body_limited(req.into_body(), MAX_JSON_BODY_BYTES).await {
+        Ok(body) => body,
+        Err(err) => return http::body_error_response(err),
     };
     let Ok(parsed) = serde_json::from_slice::<WorkspacesBody>(&body) else {
-        return http::write_error(io, 400, "bad_request", "Invalid workspaces body").await;
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "Invalid workspaces body",
+        );
     };
     ctx.update_state(|state| state.workspaces = parsed.workspaces);
-    http::write_empty(io, 204).await
+    http::empty_response(StatusCode::NO_CONTENT)
 }
 
 pub(crate) fn directory_error_status(code: &str) -> u16 {
@@ -193,57 +172,65 @@ pub(crate) fn directory_error_status(code: &str) -> u16 {
     }
 }
 
-async fn fs_list<S: AsyncWrite + Unpin>(
-    io: &mut S,
-    ctx: &NodeContext,
-    request: &Request,
-) -> io::Result<()> {
+async fn fs_list(ctx: &NodeContext, req: &Request) -> Response {
     let directories = ctx.directories.clone();
-    let path = request.query("path").map(str::to_string);
+    let path = http::query_param(req.uri(), "path");
     let result = tokio::task::spawn_blocking(move || directories.list(path.as_deref())).await;
     match result {
-        Ok(Ok(listing)) => http::write_json(io, 200, &[], &listing).await,
+        Ok(Ok(listing)) => http::json_response(StatusCode::OK, &listing),
         Ok(Err(err)) => {
-            let status = directory_error_status(&err.code);
-            http::write_error(io, status, &err.code, &err.message).await
+            let status = StatusCode::from_u16(directory_error_status(&err.code))
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            http::error_response(status, &err.code, &err.message)
         }
-        Err(_) => http::write_error(io, 500, "internal", "Directory listing failed").await,
+        Err(_) => http::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Directory listing failed",
+        ),
     }
 }
 
-async fn fs_search<S: AsyncWrite + Unpin>(
-    io: &mut S,
-    ctx: &NodeContext,
-    request: &Request,
-) -> io::Result<()> {
-    let Some(root) = request.query("workspace").and_then(absolute_path) else {
-        return http::write_error(io, 400, "bad_request", "workspace must be an absolute path")
-            .await;
+async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
+    let Some(root) = http::query_param(req.uri(), "workspace").and_then(|raw| absolute_path(&raw))
+    else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "workspace must be an absolute path",
+        );
     };
-    if !root.is_dir() {
-        return http::write_error(io, 404, "not_found", "Workspace does not exist").await;
+    if !tokio::fs::metadata(&root)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
+        return http::error_response(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Workspace does not exist",
+        );
     }
-    let limit = request
-        .query("limit")
+    let limit = http::query_param(req.uri(), "limit")
         .and_then(|l| l.parse::<usize>().ok())
         .unwrap_or(30);
-    let result = ctx
-        .fs_index
-        .search(&root, request.query("q").unwrap_or(""), limit)
-        .await;
-    http::write_json(
-        io,
-        200,
-        &[],
+    let query = http::query_param(req.uri(), "q").unwrap_or_default();
+    let result = ctx.fs_index.search(&root, &query, limit).await;
+    http::json_response(
+        StatusCode::OK,
         &serde_json::to_value(result).unwrap_or(Value::Null),
     )
-    .await
 }
 
 /// Accepts an absolute request path. An authorized device grants access to its
 /// whole file system, so there is no root to enforce.
 fn absolute_path(raw: &str) -> Option<PathBuf> {
     (raw.starts_with('/') && !raw.contains('\0')).then(|| PathBuf::from(raw))
+}
+
+fn parse_range_u64(raw: &str) -> Option<u64> {
+    (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| raw.parse().ok())
+        .flatten()
 }
 
 fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
@@ -254,107 +241,125 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     let (start, end) = spec.split_once('-')?;
     let (start, end) = match (start.trim(), end.trim()) {
         ("", suffix) => {
-            let len: u64 = suffix.parse().ok()?;
+            let len = parse_range_u64(suffix)?;
             (size.saturating_sub(len), size.checked_sub(1)?)
         }
-        (start, "") => (start.parse().ok()?, size.checked_sub(1)?),
+        (start, "") => (parse_range_u64(start)?, size.checked_sub(1)?),
         (start, end) => (
-            start.parse().ok()?,
-            end.parse::<u64>().ok()?.min(size.checked_sub(1)?),
+            parse_range_u64(start)?,
+            parse_range_u64(end)?.min(size.checked_sub(1)?),
         ),
     };
     (start <= end && end < size).then_some((start, end))
 }
 
-async fn fs_read<S: AsyncWrite + Unpin>(io: &mut S, request: &Request) -> io::Result<()> {
-    let Some(path) = request.query("path").and_then(absolute_path) else {
-        return http::write_error(io, 400, "bad_request", "path must be an absolute path").await;
+async fn fs_read(req: &Request) -> Response {
+    let Some(path) = http::query_param(req.uri(), "path").and_then(|raw| absolute_path(&raw))
+    else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "path must be an absolute path",
+        );
     };
     let mut open = tokio::fs::OpenOptions::new();
     open.read(true).custom_flags(libc::O_NONBLOCK);
     let mut file = match open.open(&path).await {
         Ok(file) => file,
-        Err(err) => return write_io_error(io, &err).await,
+        Err(err) => return io_error_response(&err),
     };
-    let meta = file.metadata().await?;
+    let meta = match file.metadata().await {
+        Ok(meta) => meta,
+        Err(err) => return io_error_response(&err),
+    };
     if !meta.is_file() {
-        return http::write_error(io, 400, "bad_request", "Path is not a file").await;
+        return http::error_response(StatusCode::BAD_REQUEST, "bad_request", "Path is not a file");
     }
     let size = meta.len();
-    let (status, start, len, mut headers) = match request.header("range") {
-        Some(range) => match parse_range(range, size) {
+    let (status, start, len, content_range) = match req.headers().get(header::RANGE) {
+        Some(range) => match std::str::from_utf8(range.as_bytes())
+            .ok()
+            .and_then(|value| parse_range(value, size))
+        {
             Some((start, end)) => (
-                206,
+                StatusCode::PARTIAL_CONTENT,
                 start,
                 end - start + 1,
-                vec![("Content-Range", format!("bytes {start}-{end}/{size}"))],
+                Some(format!("bytes {start}-{end}/{size}")),
             ),
             None => {
-                http::write_head(
-                    io,
-                    416,
-                    &[
-                        ("Content-Range", format!("bytes */{size}")),
-                        ("Content-Length", "0".to_string()),
-                        ("Connection", "close".to_string()),
-                    ],
-                )
-                .await?;
-                return io.flush().await;
+                let mut response = http::empty_response(StatusCode::RANGE_NOT_SATISFIABLE);
+                if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                    response.headers_mut().insert(header::CONTENT_RANGE, value);
+                }
+                return response;
             }
         },
-        None => (200, 0, size, Vec::new()),
+        None => (StatusCode::OK, 0, size, None),
     };
-    headers.extend([
-        ("Content-Type", "application/octet-stream".to_string()),
-        ("Content-Length", len.to_string()),
-        ("Accept-Ranges", "bytes".to_string()),
-        ("Connection", "close".to_string()),
-    ]);
-    http::write_head(io, status, &headers).await?;
-    file.seek(io::SeekFrom::Start(start)).await?;
-    let mut remaining = len;
-    let mut buf = vec![0u8; READ_CHUNK_BYTES];
-    while remaining > 0 {
-        let want = usize::try_from(remaining)
-            .unwrap_or(READ_CHUNK_BYTES)
-            .min(READ_CHUNK_BYTES);
-        let read = file.read(buf.get_mut(..want).unwrap_or_default()).await?;
-        if read == 0 {
-            break;
-        }
-        io.write_all(buf.get(..read).unwrap_or_default()).await?;
-        remaining -= read as u64;
+    if start > 0
+        && let Err(err) = file.seek(io::SeekFrom::Start(start)).await
+    {
+        return io_error_response(&err);
     }
-    io.flush().await
+    let mut response = http::response_with_body(status, ResponseBody::file(file, len));
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Some(range) = content_range
+        && let Ok(value) = HeaderValue::from_str(&range)
+    {
+        headers.insert(header::CONTENT_RANGE, value);
+    }
+    response
 }
 
-async fn write_io_error<S: AsyncWrite + Unpin>(io: &mut S, err: &io::Error) -> io::Result<()> {
+fn io_error_response(err: &io::Error) -> Response {
     match err.kind() {
         io::ErrorKind::NotFound => {
-            http::write_error(io, 404, "not_found", "File does not exist").await
+            http::error_response(StatusCode::NOT_FOUND, "not_found", "File does not exist")
         }
-        io::ErrorKind::PermissionDenied => {
-            http::write_error(io, 403, "permission_denied", "Permission denied").await
-        }
-        _ => http::write_error(io, 500, "internal", &err.to_string()).await,
+        io::ErrorKind::PermissionDenied => http::error_response(
+            StatusCode::FORBIDDEN,
+            "permission_denied",
+            "Permission denied",
+        ),
+        _ => http::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            &err.to_string(),
+        ),
     }
 }
 
-async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
-    io: &mut S,
-    request: &Request,
-    rest: Vec<u8>,
-    labels: ActivityLabels,
-) -> io::Result<()> {
-    let Some(path) = request.query("path").and_then(absolute_path) else {
-        return http::write_error(io, 400, "bad_request", "path must be an absolute path").await;
+async fn fs_write(req: Request, labels: ActivityLabels) -> Response {
+    let Some(path) = http::query_param(req.uri(), "path").and_then(|raw| absolute_path(&raw))
+    else {
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "path must be an absolute path",
+        );
     };
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return http::write_error(io, 400, "bad_request", "path must name a file").await;
+        return http::error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "path must name a file",
+        );
     };
-    if !parent.is_dir() {
-        return http::write_error(io, 404, "not_found", "Parent directory does not exist").await;
+    if !tokio::fs::metadata(parent)
+        .await
+        .is_ok_and(|meta| meta.is_dir())
+    {
+        return http::error_response(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Parent directory does not exist",
+        );
     }
     let temp = parent.join(format!(
         ".{}.okou-tmp-{}",
@@ -362,13 +367,13 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
         uuid::Uuid::new_v4()
     ));
     enum WriteError {
-        Body(io::Error),
+        Body(BodyError),
         Fs(io::Error),
     }
 
     let started_at = now_iso8601();
+    let mut body = req.into_body();
     let outcome = async {
-        let mut body = BodyReader::new(request, io, rest).map_err(WriteError::Body)?;
         let (file, temp) = tokio::task::spawn_blocking(move || {
             let file = std::fs::File::create_new(&temp)?;
             Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
@@ -378,7 +383,10 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
         .map_err(WriteError::Fs)?;
         let mut file = tokio::fs::File::from_std(file);
         let mut written: u64 = 0;
-        while let Some(chunk) = body.next_chunk().await.map_err(WriteError::Body)? {
+        while let Some(chunk) = http::next_body_chunk(&mut body)
+            .await
+            .map_err(WriteError::Body)?
+        {
             file.write_all(&chunk).await.map_err(WriteError::Fs)?;
             written += chunk.len() as u64;
         }
@@ -387,6 +395,7 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
         tokio::fs::rename(&temp, &path)
             .await
             .map_err(WriteError::Fs)?;
+        let _ = temp.keep();
         Ok::<u64, WriteError>(written)
     }
     .await;
@@ -405,10 +414,10 @@ async fn fs_write<S: AsyncRead + AsyncWrite + Unpin>(
                 finished_at: Some(now_iso8601()),
                 ..Default::default()
             });
-            http::write_empty(io, 204).await
+            http::empty_response(StatusCode::NO_CONTENT)
         }
-        Err(WriteError::Body(err)) => http::write_body_error(io, err).await,
-        Err(WriteError::Fs(err)) => write_io_error(io, &err).await,
+        Err(WriteError::Body(err)) => http::body_error_response(err),
+        Err(WriteError::Fs(err)) => io_error_response(&err),
     }
 }
 
@@ -424,5 +433,9 @@ mod tests {
         assert_eq!(parse_range("bytes=95-200", 100), Some((95, 99)));
         assert_eq!(parse_range("bytes=100-", 100), None);
         assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
+        assert_eq!(parse_range("bytes=-0", 100), None);
+        assert_eq!(parse_range("bytes=+0-9", 100), None);
+        assert_eq!(parse_range("bytes=0-+9", 100), None);
+        assert_eq!(parse_range("bytes=-+10", 100), None);
     }
 }

@@ -23,7 +23,7 @@ import {
 } from "./onboarding-state.ts";
 import { capturePaidOnboardingStepViewed$ } from "../bootstrap/paid-funnel-telemetry.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
-import { sendEvent$ } from "../marketing/events.ts";
+import { sendAcquisitionEvent$ } from "../acquisition/events.ts";
 import { loadOnboardingPrefill$ } from "./onboarding-prefill.ts";
 
 /** Both content transports render the original prompt step. */
@@ -36,7 +36,7 @@ const showOnboardingPromptPage$ = command(
   ): Promise<void> => {
     set(subscribeBuiltinConnectorChanges$, signal);
     if (set(claimSourcesFirstStartEvent$)) {
-      set(sendEvent$, "onboarding-start");
+      set(sendAcquisitionEvent$, "onboarding-start");
     }
     set(hydrateOnboardingRoute$, params, manifest);
     signal.addEventListener(

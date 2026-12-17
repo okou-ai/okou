@@ -1,7 +1,12 @@
+import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import { personalPermissionCondition } from "./connector-tool-policy";
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import type {
   ApplyConnectorPermissions,
   ConnectorPermissions,
 } from "@okouai/api-contracts/contracts/connector-permissions";
+import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { deriveConnectorCatalogFirewallPermissions } from "@okouai/connectors/connector-catalog/artifacts/relationships";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -12,18 +17,20 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { command, computed, type Computed } from "ccstate";
-import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or } from "drizzle-orm";
 import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
+import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
 import {
   connectorAccessAccountOwner,
   type ConnectorAccessOwner,
 } from "./connector-access-owner";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -57,6 +64,28 @@ export function connectorPermissions(
     if (!account) {
       return null;
     }
+    const at = nowDate();
+    // An expired personal name stays editable until reset. A catalog preset
+    // simply returns to its default when its override expires.
+    const personal =
+      owner.target.kind === "builtin"
+        ? exists(
+            db
+              .select({ slug: connectorCatalogEntries.slug })
+              .from(connectorCatalog)
+              .innerJoin(
+                connectorCatalogEntries,
+                eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+              )
+              .where(
+                and(
+                  currentCatalogSchema,
+                  eq(connectorCatalogEntries.slug, owner.target.connectorSlug),
+                  personalPermissionCondition,
+                ),
+              ),
+          )
+        : undefined;
     const rows = await db
       .select({
         permission: connectorPermissionGrants.permission,
@@ -69,7 +98,8 @@ export function connectorPermissions(
           connectorPermissionGrantOwner(owner),
           or(
             isNull(connectorPermissionGrants.expiresAt),
-            gt(connectorPermissionGrants.expiresAt, nowDate()),
+            gt(connectorPermissionGrants.expiresAt, at),
+            personal,
           ),
         ),
       )
@@ -77,6 +107,13 @@ export function connectorPermissions(
     return {
       target: owner.target,
       grants: rows.map((row) => {
+        if (row.expiresAt && row.expiresAt <= at) {
+          return {
+            permission: row.permission,
+            action: "deny" as const,
+            expiresAt: null,
+          };
+        }
         return {
           ...row,
           expiresAt: row.expiresAt?.toISOString() ?? null,
@@ -85,6 +122,141 @@ export function connectorPermissions(
     };
   });
 }
+
+const customPermissionNames$ = command(
+  async ({ get }, owner: ConnectorAccessOwner, signal: AbortSignal) => {
+    if (owner.target.kind !== "custom") {
+      return undefined;
+    }
+    const db = get(db$);
+    const [definition] = await db
+      .select({
+        slug: orgCustomConnectors.slug,
+        authMode: orgCustomConnectors.authMode,
+        prefixTemplates: orgCustomConnectors.prefixTemplates,
+        permissionBundleRef: orgCustomConnectors.permissionBundleRef,
+        oauthProviderAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
+      })
+      .from(orgCustomConnectors)
+      .leftJoin(
+        orgCustomConnectorOauthConfigs,
+        and(
+          eq(
+            orgCustomConnectorOauthConfigs.connectorId,
+            orgCustomConnectors.id,
+          ),
+          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(orgCustomConnectors.orgId, owner.orgId),
+          customConnectorVisibleTo(owner.userId),
+          eq(orgCustomConnectors.id, owner.target.customConnectorId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    const permissionBundleRef = definition
+      ? effectiveCustomConnectorPermissionBundleRef(definition)
+      : null;
+    if (!permissionBundleRef) {
+      return new Set([UNKNOWN_PERMISSION_GRANT]);
+    }
+    const slug =
+      customConnectorPermissionBundleDependencySlug(permissionBundleRef);
+    const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
+      connectorSlugs: slug === null ? [] : [slug],
+    });
+    const snapshot = connectorRuntimeSlugSelectionFromRows(
+      catalogPlan.selection,
+      await db
+        .select(catalogPlan.columns)
+        .from(connectorCatalog)
+        .leftJoin(connectorCatalogEntries, catalogPlan.join)
+        .where(currentCatalogSchema),
+    );
+    signal.throwIfAborted();
+    const bundle = await loadCustomConnectorPermissionBundle({
+      catalog: snapshot.serverFirewalls,
+      ref: permissionBundleRef,
+    });
+    signal.throwIfAborted();
+    return new Set([
+      UNKNOWN_PERMISSION_GRANT,
+      ...(bundle?.permissionNames ?? []),
+    ]);
+  },
+);
+
+interface PermissionRules {
+  presets: ReadonlySet<string> | undefined;
+  canEditPersonal?: (name: string) => boolean;
+}
+
+const builtinPermissionRules$ = command(
+  async (
+    { get },
+    owner: ConnectorAccessOwner,
+    signal: AbortSignal,
+  ): Promise<PermissionRules | undefined> => {
+    if (owner.target.kind !== "builtin") {
+      return undefined;
+    }
+    const slug = owner.target.connectorSlug;
+    const db = get(db$);
+    const [entry] = await db
+      .select({
+        firewall: connectorCatalogEntries.firewall,
+        mcp: connectorCatalogEntries.mcp,
+      })
+      .from(connectorCatalog)
+      .innerJoin(
+        connectorCatalogEntries,
+        and(
+          eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+          eq(connectorCatalogEntries.slug, slug),
+        ),
+      )
+      .where(currentCatalogSchema);
+    signal.throwIfAborted();
+    if (!entry) {
+      return undefined;
+    }
+    const { firewall, mcp } = entry;
+    if (firewall.kind === "none") {
+      return { presets: new Set([UNKNOWN_PERMISSION_GRANT]) };
+    }
+    if (firewall.kind !== "mcp") {
+      return {
+        presets: new Set(
+          deriveConnectorCatalogFirewallPermissions(firewall.config.apis)
+            .map(({ name }) => {
+              return name;
+            })
+            .concat(UNKNOWN_PERMISSION_GRANT),
+        ),
+      };
+    }
+    const names = new Set(
+      eligiblePresets(slug, firewall).map(([name]) => {
+        return name;
+      }),
+    );
+    if (!onlyServiceRoutes(mcp)) {
+      names.add(UNKNOWN_PERMISSION_GRANT);
+    }
+    return {
+      presets: names,
+      canEditPersonal(name) {
+        return (
+          name !== UNKNOWN_PERMISSION_GRANT &&
+          !Object.hasOwn(firewall.permissions, name)
+        );
+      },
+    };
+  },
+);
 
 export const applyConnectorPermissions$ = command(
   async (
@@ -103,92 +275,50 @@ export const applyConnectorPermissions$ = command(
     if (!account) {
       return "not_found" as const;
     }
-    const [definition] =
-      owner.target.kind === "custom"
-        ? await db
-            .select({
-              slug: orgCustomConnectors.slug,
-              authMode: orgCustomConnectors.authMode,
-              prefixTemplates: orgCustomConnectors.prefixTemplates,
-              permissionBundleRef: orgCustomConnectors.permissionBundleRef,
-              oauthProviderAdapter:
-                orgCustomConnectorOauthConfigs.providerAdapter,
-            })
-            .from(orgCustomConnectors)
-            .leftJoin(
-              orgCustomConnectorOauthConfigs,
-              and(
-                eq(
-                  orgCustomConnectorOauthConfigs.connectorId,
-                  orgCustomConnectors.id,
-                ),
-                eq(
-                  orgCustomConnectorOauthConfigs.orgId,
-                  orgCustomConnectors.orgId,
-                ),
-              ),
-            )
-            .where(
-              and(
-                eq(orgCustomConnectors.orgId, owner.orgId),
-                eq(orgCustomConnectors.id, owner.target.customConnectorId),
-              ),
-            )
-            .limit(1)
-        : [];
-    signal.throwIfAborted();
-    const permissionBundleRef = definition
-      ? effectiveCustomConnectorPermissionBundleRef(definition)
-      : null;
-    const slug =
-      owner.target.kind === "builtin"
-        ? owner.target.connectorSlug
-        : permissionBundleRef
-          ? customConnectorPermissionBundleDependencySlug(permissionBundleRef)
-          : null;
-    const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
-      connectorSlugs: slug === null ? [] : [slug],
-    });
-    const snapshot = connectorRuntimeSlugSelectionFromRows(
-      catalogPlan.selection,
-      await db
-        .select(catalogPlan.columns)
-        .from(connectorCatalog)
-        .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
-    );
-    signal.throwIfAborted();
-    const names =
-      owner.target.kind === "builtin"
-        ? (
-            await snapshot.serverFirewalls.loadPermissionIndex(
-              owner.target.connectorSlug,
-            )
-          )?.permissionNames
-        : permissionBundleRef
-          ? (
-              await loadCustomConnectorPermissionBundle({
-                catalog: snapshot.serverFirewalls,
-                ref: permissionBundleRef,
-              })
-            )?.permissionNames
-          : undefined;
-    signal.throwIfAborted();
-    if (
-      apply.grants.some((grant) => {
-        return (
-          grant.permission !== UNKNOWN_PERMISSION_GRANT &&
-          !names?.has(grant.permission)
-        );
-      })
-    ) {
-      return "Unknown connector permission";
+    const personal = new Set<string>();
+    if (apply.grants.length) {
+      const rules: PermissionRules | undefined =
+        owner.target.kind === "builtin"
+          ? await set(builtinPermissionRules$, owner, signal)
+          : { presets: await set(customPermissionNames$, owner, signal) };
+      signal.throwIfAborted();
+      for (const { permission } of apply.grants) {
+        if (rules?.presets?.has(permission)) {
+          continue;
+        }
+        if (!rules?.canEditPersonal?.(permission)) {
+          return "Unknown connector permission";
+        }
+        personal.add(permission);
+      }
     }
     const rows = parseRawRows(
       object({ id: uuid() }),
-      await db.execute(connectorPermissionMutationSql(owner, apply, nowDate())),
+      await db.execute(
+        connectorPermissionMutationSql(
+          owner,
+          { ...apply, personal },
+          nowDate(),
+        ),
+      ),
     );
     signal.throwIfAborted();
+    if (rows.length === 0 && personal.size) {
+      return "Unknown connector permission";
+    }
     return rows.length > 0 ? ("updated" as const) : ("not_found" as const);
+  },
+);
+
+// Settings and tool approvals can change the same HTTP rule on a running agent.
+export const publishConnectorPermissionChanges$ = command(
+  async ({ set }, owner: ConnectorAccessOwner, signal: AbortSignal) => {
+    await set(
+      publishConnectorRuntimeSyncWakeups$,
+      { scope: owner, targets: [owner.target] },
+      signal,
+    );
+    await publishConnectorPermissionUpdatedSafely(owner.userId);
+    signal.throwIfAborted();
   },
 );

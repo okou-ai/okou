@@ -69,6 +69,20 @@ data class FailureClassification(
                 )
 }
 
+private fun HistoryEvent.isAssistantFailureBoundary(): Boolean =
+    when (type) {
+        "input.prompt",
+        "input.automation",
+        "input.rejected",
+        "output.error",
+        "run.failed",
+        "run.cancelled",
+        "control.interrupt" -> true
+        "output.message",
+        "run.completed" -> content?.isNotBlank() == true
+        else -> false
+    }
+
 /** Use the existing canonical turn order, excluding automation that has not entered a turn. */
 fun latestAssistantFailure(
     checkpoint: HistoryCheckpoint,
@@ -77,23 +91,7 @@ fun latestAssistantFailure(
     val byId = checkpoint.rows.associateBy { it.id }
     val messages = transcript.messages
     val lastIndex = messages.indexOfLast { message ->
-        if (message.queued) false
-        else {
-            val row = byId[message.id]
-            row != null &&
-                when (row.type) {
-                    "input.prompt",
-                    "input.automation",
-                    "input.rejected",
-                    "output.error",
-                    "run.failed",
-                    "run.cancelled",
-                    "control.interrupt" -> true
-                    "output.message",
-                    "run.completed" -> row.content?.isNotBlank() == true
-                    else -> false
-                }
-        }
+        if (message.queued) false else byId[message.id]?.isAssistantFailureBoundary() == true
     }
     val last = messages.getOrNull(lastIndex) ?: return null
     // A late compatibility error cannot take recovery actions away from its structured failure.
@@ -111,6 +109,24 @@ fun latestAssistantFailure(
         "output.error" ->
             row.outputError?.takeIf { it.isNotEmpty() }?.let { AssistantFailure.Output(row.id, it) }
         else -> null
+    }
+}
+
+private fun HistoryEvent.isNewerSentMessage(): Boolean =
+    type == "input.prompt" || type == "input.automation"
+
+internal fun hasNewerMessageAfterFailure(
+    checkpoint: HistoryCheckpoint,
+    transcript: HistoryTranscript = projectHistory(checkpoint),
+    failureId: String,
+): Boolean {
+    val messages = transcript.messages
+    if (messages.any { it.queued }) return true
+    val failureIndex = messages.indexOfFirst { it.id == failureId }
+    if (failureIndex < 0) return false
+    val byId = checkpoint.rows.associateBy { it.id }
+    return ((failureIndex + 1)..messages.lastIndex).any { index ->
+        byId[messages[index].id]?.isNewerSentMessage() == true
     }
 }
 
@@ -165,6 +181,7 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.FINALIZATION_FAILED,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED,
+        KnownRunFailureReason.GOOGLE_ACCOUNT_VERIFICATION_REQUIRED,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED -> FailureClassification(FailureKind.Unknown)
     }
 

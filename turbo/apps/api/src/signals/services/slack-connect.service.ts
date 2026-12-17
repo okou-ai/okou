@@ -2,7 +2,6 @@ import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { command, computed, type Computed } from "ccstate";
 import type { SlackConnectLinkStatus } from "@okouai/api-contracts/contracts/slack-connect";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
-import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
@@ -11,12 +10,11 @@ import {
   buildAppHomeView,
   buildSuccessMessage,
   buildWelcomeMessage,
-} from "../../lib/slack-connect-blocks";
+} from "../../lib/slack-webhook-blocks";
 import { env } from "../../lib/env";
 import { officialSlackBotMention } from "../../lib/slack-official-app";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
-import { publishUserSignal } from "../external/realtime";
 import {
   createSlackClient,
   type SlackClient,
@@ -24,9 +22,8 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import { createPendingConnectWelcomeDeliverer } from "./integration-oauth-callback";
 import { slackAccountConnection } from "./slack-workspace-identity.service";
-import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import { settle } from "../utils";
 import { logger } from "../../lib/log";
 
 type SlackInstallation = typeof slackOrgInstallations.$inferSelect;
@@ -235,39 +232,6 @@ export function slackConnectStatus(
   });
 }
 
-export const publishSlackAdminSignal$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly topic: string;
-      readonly payload?: unknown;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const db = get(db$);
-    const admins = await db
-      .select({ userId: orgMembersCache.userId })
-      .from(orgMembersCache)
-      .where(
-        and(
-          eq(orgMembersCache.orgId, args.orgId),
-          eq(orgMembersCache.role, "admin"),
-        ),
-      );
-    signal.throwIfAborted();
-
-    await publishUserSignal(
-      admins.map((admin) => {
-        return admin.userId;
-      }),
-      args.topic,
-      args.payload,
-    );
-    signal.throwIfAborted();
-  },
-);
-
 export interface SlackConnectNotificationArgs {
   readonly installation: SlackInstallation;
   readonly slackUserId: string;
@@ -389,39 +353,17 @@ export const notifySlackConnect$ = command(
   },
 );
 
-const deliverPendingSlackConnectWelcome$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly connection: typeof slackOrgConnections.$inferSelect;
-      readonly installation: SlackInstallation;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const membership = await set(
-      getMemberRoleAndUpdateCache$,
-      args.orgId,
-      args.connection.userId,
-      signal,
-    );
-    if (membership.kind !== "member") {
-      return;
-    }
-    await set(
-      notifySlackConnect$,
-      {
-        installation: args.installation,
-        slackUserId: args.connection.slackUserId,
-        orgId: args.orgId,
-        userId: args.connection.userId,
-      },
-      signal,
-    );
-  },
-);
-
 /** Pending welcomes cannot borrow the bot from a different Okou workspace. */
+const deliverPendingSlackWelcomes$ = createPendingConnectWelcomeDeliverer({
+  deliver$: notifySlackConnect$,
+  onError: (connectionId, error) => {
+    L.warn("Failed to deliver pending Slack connect welcome", {
+      connectionId,
+      error,
+    });
+  },
+});
+
 export const notifyPendingSlackConnectWelcomes$ = command(
   async (
     { set },
@@ -462,25 +404,24 @@ export const notifyPendingSlackConnectWelcomes$ = command(
         ),
       );
     signal.throwIfAborted();
-    for (const { connection, installation } of rows) {
-      const result = await settle(
-        set(
-          deliverPendingSlackConnectWelcome$,
-          {
-            orgId: args.orgId,
-            connection,
-            installation,
-          },
-          signal,
-        ),
-        signal,
-      );
-      if (!result.ok) {
-        L.warn("Failed to deliver pending Slack connect welcome", {
-          connectionId: connection.id,
-          error: result.error,
-        });
-      }
-    }
+    await set(
+      deliverPendingSlackWelcomes$,
+      {
+        orgId: args.orgId,
+        entries: rows.map(({ connection, installation }) => {
+          return {
+            connectionId: connection.id,
+            userId: connection.userId,
+            payload: {
+              installation,
+              slackUserId: connection.slackUserId,
+              orgId: args.orgId,
+              userId: connection.userId,
+            },
+          };
+        }),
+      },
+      signal,
+    );
   },
 );

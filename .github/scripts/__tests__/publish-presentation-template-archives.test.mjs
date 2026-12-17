@@ -33,7 +33,71 @@ function digest(value) {
 }
 
 async function createTemplateFixture(sourceDir, release, outputFormat) {
-  const templateDir = path.join(sourceDir, release.slug);
+  const templateDir = release.sourcePath
+    ? path.resolve(sourceDir, release.sourcePath)
+    : path.join(sourceDir, release.slug);
+  if (release.packageKind === "presentation-lite") {
+    await mkdir(templateDir, { recursive: true });
+    await Promise.all([
+      writeFile(
+        path.join(templateDir, "SKILL.md"),
+        `# ${release.slug}\n${"Use this presentation-lite guidance.\n".repeat(64)}`,
+      ),
+      writeFile(
+        path.join(templateDir, "template.html"),
+        "<!doctype html><html><body></body></html>\n",
+      ),
+      writeFile(path.join(templateDir, "build.py"), "# build\n"),
+      writeFile(path.join(templateDir, "chalk.py"), "# chalk\n"),
+      writeFile(path.join(templateDir, "qa.mjs"), "// qa\n"),
+    ]);
+    return;
+  }
+  if (release.packageKind === "presentation-cmf") {
+    await Promise.all([
+      mkdir(path.join(templateDir, "color-systems"), { recursive: true }),
+      mkdir(path.join(templateDir, "layouts"), { recursive: true }),
+      mkdir(path.join(templateDir, "tools"), { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(
+        path.join(templateDir, "SKILL.md"),
+        `# ${release.slug}\n${"Use this presentation-cmf guidance.\n".repeat(64)}`,
+      ),
+      writeFile(path.join(templateDir, "design-system.md"), "# Design system\n"),
+      writeFile(path.join(templateDir, "authoring-core.md"), "# Authoring\n"),
+      writeFile(
+        path.join(templateDir, "manifest.json"),
+        JSON.stringify({ slug: release.slug }),
+      ),
+      writeFile(path.join(templateDir, "layouts/theme.css"), ":root {}\n"),
+      writeFile(path.join(templateDir, "layouts/player.js"), "// player\n"),
+      writeFile(path.join(templateDir, "tools/build.py"), "# build\n"),
+      writeFile(
+        path.join(templateDir, `color-systems/${release.defaultColorSystem}.css`),
+        ":root { --paper: #ffffff; }\n",
+      ),
+    ]);
+    return;
+  }
+  if (outputFormat === "website") {
+    await mkdir(templateDir, { recursive: true });
+    await Promise.all([
+      writeFile(
+        path.join(templateDir, "SKILL.md"),
+        `# ${release.slug}\n${"Use this website guidance.\n".repeat(64)}`,
+      ),
+      writeFile(
+        path.join(templateDir, "template.json"),
+        JSON.stringify({ slug: release.slug }),
+      ),
+      writeFile(
+        path.join(templateDir, "design-system.md"),
+        "# Design system\n",
+      ),
+    ]);
+    return;
+  }
   if (outputFormat === "pptx") {
     const bloom = release.resourceId === "template:pptx-bloom-runbook";
     const palettePath = bloom
@@ -125,7 +189,14 @@ test("commands reject ambiguous format arguments", async () => {
   }
 });
 
-for (const outputFormat of ["html", "pptx"]) {
+const CONFIG_FILES = {
+  html: "../release/presentation-template-release.json",
+  pptx: "../release/presentation-template-release-pptx.json",
+  website: "../release/website-template-release.json",
+};
+const FILE_COUNTS = { html: 4, pptx: 6, website: 3 };
+
+for (const outputFormat of ["html", "pptx", "website"]) {
   test(
     `build and verify commands validate the configured ${outputFormat} archives`,
     { timeout: 30_000 },
@@ -133,16 +204,11 @@ for (const outputFormat of ["html", "pptx"]) {
       const root = await mkdtemp(
         path.join(tmpdir(), "presentation-release-test-"),
       );
-      const sourceDir = path.join(root, "source");
+      const sourceDir = path.join(root, "repo", "source");
       const outputDir = path.join(root, "output");
       const formatArgs =
         outputFormat === "html" ? [] : ["--format", outputFormat];
-      const configUrl = new URL(
-        outputFormat === "html"
-          ? "../release/presentation-template-release.json"
-          : "../release/presentation-template-release-pptx.json",
-        import.meta.url,
-      );
+      const configUrl = new URL(CONFIG_FILES[outputFormat], import.meta.url);
       try {
         const config = JSON.parse(await readFile(configUrl, "utf8"));
         await mkdir(sourceDir, { recursive: true });
@@ -182,8 +248,18 @@ for (const outputFormat of ["html", "pptx"]) {
           publication.packages.map((pkg) => pkg.slug),
           config.templates.map((release) => release.slug),
         );
+        const releasesBySlug = new Map(
+          config.templates.map((release) => [release.slug, release]),
+        );
         for (const pkg of publication.packages) {
-          assert.equal(pkg.fileCount, outputFormat === "html" ? 4 : 6);
+          const release = releasesBySlug.get(pkg.slug);
+          const expectedFiles =
+            release?.packageKind === "presentation-lite"
+              ? 5
+              : release?.packageKind === "presentation-cmf"
+                ? 8
+                : FILE_COUNTS[outputFormat];
+          assert.equal(pkg.fileCount, expectedFiles);
           assert.ok(
             (await stat(path.join(outputDir, pkg.archive.path))).size > 0,
           );
@@ -198,7 +274,7 @@ for (const outputFormat of ["html", "pptx"]) {
           });
         }
 
-        if (outputFormat === "pptx") {
+        if (outputFormat !== "html") {
           await assert.rejects(
             runTool("verify", "--output-dir", outputDir),
             (error) => {
@@ -240,6 +316,25 @@ for (const outputFormat of ["html", "pptx"]) {
             return true;
           },
         );
+
+        if (outputFormat === "website") {
+          const firstTemplate = path.join(sourceDir, config.templates[0].slug);
+          await writeFile(path.join(firstTemplate, "template.json"), "[]");
+          await assert.rejects(runTool(...buildArgs), (error) => {
+            assert.match(error.stderr, /template\.json must be a JSON object/u);
+            return true;
+          });
+          await rm(path.join(firstTemplate, "template.json"));
+          await assert.rejects(runTool(...buildArgs), (error) => {
+            assert.match(error.stderr, /ENOENT.*template\.json/u);
+            return true;
+          });
+          await mkdir(path.join(sourceDir, "unlisted-website"));
+          await assert.rejects(runTool(...buildArgs), (error) => {
+            assert.match(error.stderr, /Template source set mismatch/u);
+            return true;
+          });
+        }
 
         if (outputFormat === "pptx") {
           const firstTemplate = path.join(sourceDir, config.templates[0].slug);

@@ -22,7 +22,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -50,15 +50,17 @@ import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
@@ -419,11 +421,7 @@ async function setupProRunMember(options?: {
               body: {
                 runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType: run.cliAgentType,
-                  cliAgentSessionId: run.threadId,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],
@@ -579,12 +577,11 @@ async function sendPromptAndWaitForRun(
 }
 
 function titleModel(text: string) {
-  mockGoogleText();
-  const requests: ReturnType<typeof vertexTextRequest>[] = [];
+  const requests: ReturnType<typeof openRouterTextRequest>[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      requests.push(vertexTextRequest(await request.json(), request.url));
-      return vertexTextResponse(text);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      requests.push(openRouterTextRequest(await request.json()));
+      return openRouterTextResponse(text);
     }),
   );
   return requests;
@@ -612,6 +609,168 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
   );
   return listed.body.artifacts;
 }
+
+async function turnWithDelayedConfirmation() {
+  const owner = await publicChatActor(context);
+  const { actor } = owner;
+  const { runId, threadId } = await owner.sendChatRun(actor, {
+    prompt: "Compare the plans",
+  });
+  const { sandboxToken } = await owner.executionInput(runId);
+  const runner = { authorization: `Bearer ${sandboxToken}` };
+  const runs = createRunsApi(context);
+  const callbacks = createWebhookCallbackApi(context);
+
+  async function submit(prompt: string) {
+    const clientEventId = randomUUID();
+    await owner.sendWaitingChatInput(actor, {
+      threadId,
+      clientEventId,
+      prompt,
+    });
+    return clientEventId;
+  }
+
+  async function reply(text: string, sequenceNumber: number) {
+    await callbacks.requestAgentEvents(
+      {
+        runId,
+        events: [
+          {
+            type: "assistant",
+            sequenceNumber,
+            message: { content: [{ type: "text", text }] },
+          },
+        ],
+      },
+      runner,
+      [200],
+    );
+  }
+
+  const early = await submit("Include the cost");
+  await reply("The monthly plan costs less", 0);
+  await runs.declareSteeredInput(sandboxToken, runId, early);
+  const late = await submit("What about support?");
+  await runs.declareSteeredInput(sandboxToken, runId, late);
+
+  const listed = await accept(
+    threadEvents.rows({
+      headers: signIn(actor),
+      params: { threadId },
+      query: { sinceSeqId: 0 },
+    }),
+    [200],
+  );
+  // Include the revoked submission and send the selection out of order.
+  const ids = listed.body.rows
+    .flatMap((row) => {
+      return row.runId === runId || row.id === early ? [row.id] : [];
+    })
+    .reverse();
+
+  return {
+    ids,
+    async finish(laterAnswer?: string) {
+      if (laterAnswer) {
+        await reply(laterAnswer, 1);
+      }
+      await callbacks.requestAgentComplete(
+        {
+          runId,
+          exitCode: 0,
+          lastEventSequence: laterAnswer ? 1 : 0,
+          completion: {},
+        },
+        runner,
+        [200],
+      );
+      await flushWaitUntilForTest();
+    },
+    async share(eventIds = ids) {
+      const created = await accept(
+        shares.create({
+          headers: signIn(actor),
+          params: { threadId },
+          body: { eventIds },
+        }),
+        [201],
+      );
+      const read = await accept(
+        shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+        [200],
+      );
+      return read.body.messages;
+    },
+  };
+}
+
+test("only moves the completed reply past prompts submitted before it", async () => {
+  const turn = await turnWithDelayedConfirmation();
+  titleModel("Monthly plans");
+  const active = await turn.share();
+  expect(
+    active.map((message) => {
+      return message.content;
+    }),
+  ).toStrictEqual([
+    "Compare the plans",
+    "The monthly plan costs less",
+    "Include the cost",
+    "What about support?",
+  ]);
+  await turn.finish();
+  const completed = await turn.share();
+  expect(completed).toStrictEqual([
+    {
+      messageIndex: 0,
+      runIndex: 0,
+      role: "user",
+      content: "Compare the plans",
+    },
+    { messageIndex: 1, runIndex: 0, role: "user", content: "Include the cost" },
+    {
+      messageIndex: 2,
+      runIndex: 0,
+      role: "assistant",
+      content: "The monthly plan costs less",
+    },
+    {
+      messageIndex: 3,
+      runIndex: 0,
+      role: "user",
+      content: "What about support?",
+    },
+  ]);
+  // A missing ID forces the snapshot and tail reader. Each requested
+  // UUID must resolve once, including repeated and uppercase selections.
+  const upper = turn.ids.map((id) => {
+    return id.toUpperCase();
+  });
+  await expect(
+    turn.share([...upper, ...upper, randomUUID()]),
+  ).resolves.toStrictEqual(completed);
+});
+
+test("a later private answer keeps an earlier shared response in place", async () => {
+  const turn = await turnWithDelayedConfirmation();
+  await turn.finish("Private negotiated rates");
+  const requests = titleModel("Monthly plans");
+  const messages = await turn.share();
+  expect(
+    messages.map((message) => {
+      return message.content;
+    }),
+  ).toStrictEqual([
+    "Compare the plans",
+    "The monthly plan costs less",
+    "Include the cost",
+    "What about support?",
+  ]);
+  expect(requests.at(-1)?.messages.at(-1)?.content).toBe(
+    "user: Compare the plans\nassistant: The monthly plan costs less\nuser: Include the cost\nuser: What about support?",
+  );
+});
 
 describe("optional shared-thread titles", () => {
   it(
@@ -850,11 +1009,9 @@ describe("optional shared-thread titles", () => {
 
       expect(titleRequests).toHaveLength(1);
       const titleRequest = titleRequests[0];
-      expect(titleRequest?.model).toBe("gemini-3.1-flash-lite");
-      expect(titleRequest?.generationConfig.maxOutputTokens).toBe(2048);
-      expect(titleRequest?.generationConfig.thinkingConfig.thinkingLevel).toBe(
-        "MINIMAL",
-      );
+      expect(titleRequest?.model).toBe("google/gemini-3.1-flash-lite");
+      expect(titleRequest?.max_tokens).toBe(2048);
+      expect(titleRequest?.reasoning.effort).toBe("minimal");
       const serializedTitlePrompt = JSON.stringify(titleRequest?.messages);
       expect(serializedTitlePrompt).toContain(selectedContent);
       expect(serializedTitlePrompt).not.toContain(privateTitle);

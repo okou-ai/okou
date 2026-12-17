@@ -73,6 +73,7 @@ import {
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
@@ -285,47 +286,78 @@ const resolveAuthorAndThread$ = command(
     readonly chatThreadId: string | null;
   }> => {
     const db = get(db$);
-    let chatThreadId = args.chatThreadId ?? null;
-    if (!chatThreadId && args.runId) {
-      // Bounded rollout fallback for existing runner/sandbox tokens minted
-      // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
-      // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
-      // finalization). Remove after pre-cutover API instances and sandboxes
-      // finish draining.
-      const [run] = await db
-        .select({ chatThreadId: activeAgentRuns.chatThreadId })
-        .from(activeAgentRuns)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.orgId, args.orgId),
-            isNotNull(activeAgentRuns.triggerSource),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      chatThreadId = run?.chatThreadId ?? null;
-    }
-    if (!chatThreadId) {
-      return { authorUserId: args.userId, chatThreadId: null };
-    }
-    const [thread] = await db
-      .select({ userId: chatThreads.userId })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, chatThreadId),
-          eq(chatThreads.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
+    const [thread] = args.chatThreadId
+      ? await db
+          .select({ id: chatThreads.id, userId: chatThreads.userId })
+          .from(chatThreads)
+          .where(
+            and(
+              eq(chatThreads.id, args.chatThreadId),
+              eq(chatThreads.orgId, args.orgId),
+            ),
+          )
+          .limit(1)
+      : args.runId
+        ? // Bounded rollout fallback for existing runner/sandbox tokens minted
+          // before Okou JWTs carried `chatThreadId`. Surface: existing runner /
+          // sandbox (5m outgoing API drain + 2h guest runtime budget and bounded
+          // finalization). Remove after pre-cutover API instances and sandboxes
+          // finish draining.
+          await db
+            .select({ id: chatThreads.id, userId: chatThreads.userId })
+            .from(activeAgentRuns)
+            .innerJoin(
+              chatThreads,
+              and(
+                eq(chatThreads.id, activeAgentRuns.chatThreadId),
+                eq(chatThreads.orgId, args.orgId),
+              ),
+            )
+            .where(
+              and(
+                eq(activeAgentRuns.runId, args.runId),
+                eq(activeAgentRuns.orgId, args.orgId),
+                isNotNull(activeAgentRuns.triggerSource),
+              ),
+            )
+            .limit(1)
+        : [];
     signal.throwIfAborted();
     return {
       authorUserId: thread?.userId ?? args.userId,
-      chatThreadId: thread ? chatThreadId : null,
+      chatThreadId: thread?.id ?? null,
     };
   },
 );
+
+const ARTIFACT_UPSERT_RETURNING = {
+  id: artifacts.id,
+  authorUserId: artifacts.authorUserId,
+  chatThreadId: artifacts.chatThreadId,
+} as const;
+
+function isSharedCatalogRow(
+  row: { readonly orgId: string; readonly authorUserId: string },
+  viewer: { readonly orgId: string; readonly userId: string },
+): boolean {
+  return (
+    row.orgId !== viewer.orgId ||
+    (row.authorUserId !== viewer.userId &&
+      row.authorUserId !== sharedThreadArtifactAuthorUserId(viewer.userId))
+  );
+}
+
+export function ownedChatThreadJoin(viewer: {
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return and(
+    eq(chatThreads.id, artifacts.chatThreadId),
+    eq(chatThreads.orgId, viewer.orgId),
+    eq(chatThreads.userId, viewer.userId),
+    eq(chatThreads.hidden, false),
+  );
+}
 
 export const notifyArtifactCatalogChanged$ = command(
   async (
@@ -355,19 +387,12 @@ export const upsertFileArtifact$ = command(
       readonly filename: string;
       readonly contentType: string | null;
       readonly sourceUrl: string;
-      readonly aliasUrl?: string | null;
-      readonly thumbnail?: ArtifactThumbnail | null;
-      readonly displayKind?: ArtifactCatalogKind;
       readonly runId?: string | null;
       readonly chatThreadId?: string | null;
       readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly authorUserId: string;
-    readonly chatThreadId: string | null;
-  }> => {
+  ): Promise<void> => {
     const ownership = await set(
       resolveAuthorAndThread$,
       {
@@ -379,9 +404,11 @@ export const upsertFileArtifact$ = command(
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const displayKind: ArtifactCatalogKind =
-      args.displayKind ??
-      (args.filename.toLowerCase().endsWith(".pptx") ? "presentation" : "file");
+    const displayKind: ArtifactCatalogKind = args.filename
+      .toLowerCase()
+      .endsWith(".pptx")
+      ? "presentation"
+      : "file";
     const effectiveContentType =
       args.contentType ?? inferMimetype(args.filename);
     const category = inferFileArtifactCategory(
@@ -389,27 +416,19 @@ export const upsertFileArtifact$ = command(
       effectiveContentType,
       args.filename,
     );
-    const thumbnail =
-      args.thumbnail !== undefined
-        ? args.thumbnail
-        : effectiveContentType.startsWith("image/")
-          ? { url: args.sourceUrl }
-          : null;
+    const thumbnail = effectiveContentType.startsWith("image/")
+      ? { url: args.sourceUrl }
+      : null;
     const createdAt = args.createdAt ?? nowDate();
     const metadata = {
       displayKind,
       entityId: args.fileId,
       sourceUrl: args.sourceUrl,
-      aliasUrl: args.aliasUrl ?? null,
+      aliasUrl: null,
       title: args.filename,
       thumbnail,
       category,
       updatedAt: nowDate(),
-    };
-    const returning = {
-      id: artifacts.id,
-      authorUserId: artifacts.authorUserId,
-      chatThreadId: artifacts.chatThreadId,
     };
     const db = set(writeDb$);
     // Both unique keys can collide on first publication. The separate update
@@ -427,7 +446,7 @@ export const upsertFileArtifact$ = command(
         createdAt,
       })
       .onConflictDoNothing()
-      .returning(returning);
+      .returning(ARTIFACT_UPSERT_RETURNING);
     signal.throwIfAborted();
     if (!row) {
       [row] = await db
@@ -441,7 +460,7 @@ export const upsertFileArtifact$ = command(
             eq(artifacts.kind, "file"),
           ),
         )
-        .returning(returning);
+        .returning(ARTIFACT_UPSERT_RETURNING);
       signal.throwIfAborted();
       if (!row) {
         throw new Error("File artifact conflict did not match a catalog row");
@@ -449,7 +468,6 @@ export const upsertFileArtifact$ = command(
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return row;
   },
 );
 
@@ -466,11 +484,9 @@ export const upsertGeneratedImageArtifact$ = command(
       readonly model: string | null;
       readonly provider: string | null;
       readonly runId?: string | null;
-      readonly chatThreadId?: string | null;
-      readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
     const [image] = await db
@@ -499,12 +515,10 @@ export const upsertGeneratedImageArtifact$ = command(
         orgId: args.orgId,
         userId: args.userId,
         runId: args.runId,
-        chatThreadId: args.chatThreadId,
       },
       signal,
     );
     const logicalKey = fileArtifactLogicalKey(args.sourceUrl);
-    const createdAt = args.createdAt ?? updatedAt;
     const [row] = await db
       .insert(artifacts)
       .values({
@@ -520,7 +534,7 @@ export const upsertGeneratedImageArtifact$ = command(
         thumbnail: { url: args.sourceUrl },
         visibility: "private",
         category: "image",
-        createdAt,
+        createdAt: updatedAt,
         updatedAt,
       })
       .onConflictDoUpdate({
@@ -537,77 +551,55 @@ export const upsertGeneratedImageArtifact$ = command(
           updatedAt,
         },
       })
-      .returning({
-        id: artifacts.id,
-        authorUserId: artifacts.authorUserId,
-        chatThreadId: artifacts.chatThreadId,
-      });
+      .returning(ARTIFACT_UPSERT_RETURNING);
     signal.throwIfAborted();
     if (!row) {
       throw new Error("Generated image artifact upsert returned no row");
     }
     await set(notifyArtifactCatalogChanged$, row);
     signal.throwIfAborted();
-    return { id: row.id };
-  },
-);
-
-const ensurePresentationEntityId$ = command(
-  async (
-    { set },
-    args: {
-      readonly siteId: string;
-      readonly kind: "hosted-site" | "presentation";
-      readonly updatedAt: Date;
-    },
-    signal: AbortSignal,
-  ): Promise<string> => {
-    if (args.kind !== "presentation") {
-      return args.siteId;
-    }
-    const [presentation] = await set(writeDb$)
-      .insert(presentationArtifacts)
-      .values({ hostedSiteId: args.siteId })
-      .onConflictDoUpdate({
-        target: [presentationArtifacts.hostedSiteId],
-        set: { updatedAt: args.updatedAt },
-      })
-      .returning({ id: presentationArtifacts.id });
-    signal.throwIfAborted();
-    if (!presentation) {
-      throw new Error("Presentation artifact entity upsert returned no row");
-    }
-    return presentation.id;
   },
 );
 
 /** Synchronously register or update a hosted site / presentation in `artifacts`. */
+interface UpsertHostedSiteArtifactArgs {
+  readonly siteId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly kind: "hosted-site" | "presentation";
+  readonly title: string;
+  readonly sourceUrl: string;
+  readonly aliasUrl?: string | null;
+  readonly thumbnail?: ArtifactThumbnail | null;
+  readonly visibility?: ArtifactVisibility;
+  readonly runId?: string | null;
+  readonly createdAt?: Date;
+}
+
 export const upsertHostedSiteArtifact$ = command(
   async (
     { get, set },
-    args: {
-      readonly siteId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly kind: "hosted-site" | "presentation";
-      readonly title: string;
-      readonly sourceUrl: string;
-      readonly aliasUrl?: string | null;
-      readonly thumbnail?: ArtifactThumbnail | null;
-      readonly visibility?: ArtifactVisibility;
-      readonly runId?: string | null;
-      readonly chatThreadId?: string | null;
-      readonly createdAt?: Date;
-    },
+    args: UpsertHostedSiteArtifactArgs,
     signal: AbortSignal,
-  ): Promise<{ readonly id: string }> => {
+  ): Promise<void> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
-    const entityId = await set(
-      ensurePresentationEntityId$,
-      { siteId: args.siteId, kind: args.kind, updatedAt },
-      signal,
-    );
+    let entityId = args.siteId;
+    if (args.kind === "presentation") {
+      const [presentation] = await db
+        .insert(presentationArtifacts)
+        .values({ hostedSiteId: args.siteId })
+        .onConflictDoUpdate({
+          target: [presentationArtifacts.hostedSiteId],
+          set: { updatedAt },
+        })
+        .returning({ id: presentationArtifacts.id });
+      signal.throwIfAborted();
+      if (!presentation) {
+        throw new Error("Presentation artifact entity upsert returned no row");
+      }
+      entityId = presentation.id;
+    }
 
     const logicalKey = `site:${args.siteId}`;
     const [existing] = await get(db$)
@@ -640,7 +632,6 @@ export const upsertHostedSiteArtifact$ = command(
             orgId: args.orgId,
             userId: args.userId,
             runId: args.runId,
-            chatThreadId: args.chatThreadId,
           },
           signal,
         );
@@ -670,11 +661,7 @@ export const upsertHostedSiteArtifact$ = command(
             ...(args.visibility ? audienceRoleChanges(args.visibility) : {}),
           })
           .where(eq(artifacts.id, existing.id))
-          .returning({
-            id: artifacts.id,
-            authorUserId: artifacts.authorUserId,
-            chatThreadId: artifacts.chatThreadId,
-          })
+          .returning(ARTIFACT_UPSERT_RETURNING)
       : await db
           .insert(artifacts)
           .values({
@@ -700,18 +687,13 @@ export const upsertHostedSiteArtifact$ = command(
                 : {}),
             },
           })
-          .returning({
-            id: artifacts.id,
-            authorUserId: artifacts.authorUserId,
-            chatThreadId: artifacts.chatThreadId,
-          });
+          .returning(ARTIFACT_UPSERT_RETURNING);
     signal.throwIfAborted();
     if (!saved) {
       throw new Error("Hosted site artifact upsert returned no row");
     }
     await set(notifyArtifactCatalogChanged$, saved);
     signal.throwIfAborted();
-    return { id: saved.id };
   },
 );
 
@@ -733,7 +715,7 @@ interface ListArtifactCatalogResult {
   readonly nextCursor: string | null;
 }
 
-function toArtifactSummary(row: {
+export function toArtifactSummary(row: {
   readonly id: string;
   readonly entityId: string;
   readonly kind: ArtifactKind;
@@ -899,13 +881,9 @@ function librarySummary(
   args: { userId: string; orgId: string },
   includeLibraryMetadata: boolean,
 ) {
-  const shared =
-    row.orgId !== args.orgId ||
-    (row.authorUserId !== args.userId &&
-      row.authorUserId !== sharedThreadArtifactAuthorUserId(args.userId));
   const summary = {
     ...toArtifactSummary(row),
-    ...(shared ? { accessRole: "editor" as const } : {}),
+    ...(isSharedCatalogRow(row, args) ? { accessRole: "editor" as const } : {}),
   };
   if (!includeLibraryMetadata || row.category === undefined) {
     return summary;
@@ -1051,15 +1029,7 @@ export const listArtifactCatalog$ = command(
           },
         })
         .from(artifacts)
-        .leftJoin(
-          chatThreads,
-          and(
-            eq(chatThreads.id, artifacts.chatThreadId),
-            eq(chatThreads.orgId, args.orgId),
-            eq(chatThreads.userId, args.userId),
-            eq(chatThreads.hidden, false),
-          ),
-        )
+        .leftJoin(chatThreads, ownedChatThreadJoin(args))
         .where(and(filters, scope))
         .orderBy(...artifactLibraryOrderBy(direction))
         .limit(limit + 1);
@@ -1265,6 +1235,40 @@ export const getOwnedArtifactCatalogFromReference$ = command(
   },
 );
 
+function formatFileDetail(
+  row: {
+    readonly storageKey: string | null;
+    readonly filename: string | null;
+    readonly contentType: string | null;
+    readonly sizeBytes: number | null;
+  } | null,
+  args: {
+    readonly fileId: string;
+    readonly sourceUrl: string | null;
+    readonly thumbnail: ArtifactThumbnail | null;
+  },
+) {
+  if (!row?.storageKey || !row.filename) {
+    return null;
+  }
+  const url =
+    args.sourceUrl ??
+    (row.storageKey.startsWith("private-artifacts/")
+      ? new URL(
+          artifactReferencePath(args.fileId, row.filename),
+          env("APP_URL"),
+        ).href
+      : buildFileUrlFromKey(row.storageKey, "current"));
+  return {
+    id: args.fileId,
+    filename: row.filename,
+    contentType: row.contentType || inferMimetype(row.filename),
+    size: row.sizeBytes ?? 0,
+    url,
+    previewImageUrl: args.thumbnail?.url ?? null,
+  };
+}
+
 const fileDetail$ = command(
   async (
     { get },
@@ -1275,18 +1279,9 @@ const fileDetail$ = command(
       readonly thumbnail: ArtifactThumbnail | null;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly filename: string;
-    readonly contentType: string;
-    readonly size: number;
-    readonly url: string;
-    readonly previewImageUrl: string | null;
-  } | null> => {
-    const db = get(db$);
-    const [row] = await db
+  ) => {
+    const [row] = await get(db$)
       .select({
-        id: files.id,
         storageKey: files.storageKey,
         filename: files.filename,
         contentType: files.contentType,
@@ -1296,25 +1291,7 @@ const fileDetail$ = command(
       .where(eq(files.id, args.currentFileId ?? args.fileId))
       .limit(1);
     signal.throwIfAborted();
-    if (!row?.storageKey || !row.filename) {
-      return null;
-    }
-    const url =
-      args.sourceUrl ??
-      (row.storageKey.startsWith("private-artifacts/")
-        ? new URL(
-            artifactReferencePath(args.fileId, row.filename),
-            env("APP_URL"),
-          ).href
-        : buildFileUrlFromKey(row.storageKey, "current"));
-    return {
-      id: args.fileId,
-      filename: row.filename,
-      contentType: row.contentType || inferMimetype(row.filename),
-      size: row.sizeBytes ?? 0,
-      url,
-      previewImageUrl: args.thumbnail?.url ?? null,
-    };
+    return formatFileDetail(row ?? null, args);
   },
 );
 
@@ -1324,30 +1301,33 @@ const hostedSiteDetail$ = command(
     hostedSiteId: string,
     owner: { readonly userId: string; readonly orgId: string },
     signal: AbortSignal,
-  ): Promise<{
-    readonly id: string;
-    readonly slug: string;
-    readonly publicSlug: string;
-    readonly url: string;
-    readonly deploymentVersion: number | null;
-    readonly entrypoint: string;
-    readonly spaFallback: boolean;
-  } | null> => {
+  ) => {
     const db = get(db$);
-    const [row] = await db
-      .select({
+    const selectSite = (
+      table: typeof hostedDeployments | typeof privateHostedDeployments,
+      isPublic: boolean,
+    ) => {
+      return {
+        isPublic: (isPublic ? sql`true` : sql`false`)
+          .mapWith(pgBooleanDecoder)
+          .as("is_public"),
+        createdAt: table.createdAt,
         id: hostedSites.id,
         slug: hostedSites.slug,
         requestedSlug: hostedSites.requestedSlug,
         publicSlug: hostedSites.publicSlug,
-        deploymentVersion:
-          sql`(${hostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-            nullableDriverValueDecoder(pgIntegerDecoder),
-          ),
         linkLayoutSegment: hostedSites.linkLayoutSegment,
-        entrypoint: hostedDeployments.entrypoint,
-        spaFallback: hostedDeployments.spaFallback,
-      })
+        url: table.url,
+        deploymentVersion:
+          sql`(${table.manifest}->>'deploymentVersion')::integer`
+            .mapWith(nullableDriverValueDecoder(pgIntegerDecoder))
+            .as("deployment_version"),
+        entrypoint: table.entrypoint,
+        spaFallback: table.spaFallback,
+      };
+    };
+    const [row] = await db
+      .select(selectSite(hostedDeployments, true))
       .from(hostedSites)
       .innerJoin(
         hostedDeployments,
@@ -1356,85 +1336,44 @@ const hostedSiteDetail$ = command(
       .where(
         and(eq(hostedSites.id, hostedSiteId), isNull(hostedSites.deletedAt)),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    if (row) {
-      return {
-        id: row.id,
-        slug: row.requestedSlug ?? row.slug,
-        publicSlug: row.publicSlug,
-        url: hostedLinkOrigin(
-          linkLayoutFromSegment(row.linkLayoutSegment),
-          row.publicSlug,
-        ),
-        deploymentVersion: row.deploymentVersion,
-        entrypoint: row.entrypoint,
-        spaFallback: row.spaFallback,
-      };
-    }
-
-    const [privateRow] = await db
-      .select({
-        id: hostedSites.id,
-        slug: hostedSites.slug,
-        requestedSlug: hostedSites.requestedSlug,
-        publicSlug: hostedSites.publicSlug,
-        url: privateHostedDeployments.url,
-        deploymentVersion:
-          sql`(${privateHostedDeployments.manifest}->>'deploymentVersion')::integer`.mapWith(
-            nullableDriverValueDecoder(pgIntegerDecoder),
+      .unionAll(
+        db
+          .select(selectSite(privateHostedDeployments, false))
+          .from(hostedSites)
+          .innerJoin(
+            privateHostedDeployments,
+            eq(privateHostedDeployments.siteId, hostedSites.id),
+          )
+          .where(
+            and(
+              eq(hostedSites.id, hostedSiteId),
+              eq(privateHostedDeployments.userId, owner.userId),
+              eq(privateHostedDeployments.orgId, owner.orgId),
+              eq(privateHostedDeployments.status, "ready"),
+              isNull(hostedSites.deletedAt),
+            ),
           ),
-        entrypoint: privateHostedDeployments.entrypoint,
-        spaFallback: privateHostedDeployments.spaFallback,
-      })
-      .from(hostedSites)
-      .innerJoin(
-        privateHostedDeployments,
-        eq(privateHostedDeployments.siteId, hostedSites.id),
       )
-      .where(
-        and(
-          eq(hostedSites.id, hostedSiteId),
-          eq(privateHostedDeployments.userId, owner.userId),
-          eq(privateHostedDeployments.orgId, owner.orgId),
-          eq(privateHostedDeployments.status, "ready"),
-          isNull(hostedSites.deletedAt),
-        ),
-      )
-      .orderBy(desc(privateHostedDeployments.createdAt))
+      .orderBy(sql`"is_public" DESC, "created_at" DESC`)
       .limit(1);
     signal.throwIfAborted();
-    return privateRow
-      ? { ...privateRow, slug: privateRow.requestedSlug ?? privateRow.slug }
-      : null;
-  },
-);
-
-const presentationDetail$ = command(
-  async (
-    { get, set },
-    summary: ArtifactSummary,
-    entityId: string,
-    owner: { readonly userId: string; readonly orgId: string },
-    signal: AbortSignal,
-  ): Promise<ArtifactDetail | null> => {
-    const db = get(db$);
-    const [entity] = await db
-      .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-      .from(presentationArtifacts)
-      .where(eq(presentationArtifacts.id, entityId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!entity) {
+    if (!row) {
       return null;
     }
-    const site = await set(
-      hostedSiteDetail$,
-      entity.hostedSiteId,
-      owner,
-      signal,
-    );
-    return site ? { ...summary, kind: "presentation", site } : null;
+    return {
+      id: row.id,
+      slug: row.requestedSlug ?? row.slug,
+      publicSlug: row.publicSlug,
+      url: row.isPublic
+        ? hostedLinkOrigin(
+            linkLayoutFromSegment(row.linkLayoutSegment),
+            row.publicSlug,
+          )
+        : row.url,
+      deploymentVersion: row.deploymentVersion,
+      entrypoint: row.entrypoint,
+      spaFallback: row.spaFallback,
+    };
   },
 );
 
@@ -1462,15 +1401,7 @@ function selectArtifactCatalogEntry(
       updatedAt: artifacts.updatedAt,
     })
     .from(artifacts)
-    .leftJoin(
-      chatThreads,
-      and(
-        eq(chatThreads.id, artifacts.chatThreadId),
-        eq(chatThreads.orgId, args.orgId),
-        eq(chatThreads.userId, args.userId),
-        eq(chatThreads.hidden, false),
-      ),
-    )
+    .leftJoin(chatThreads, ownedChatThreadJoin(args))
     .where(
       and(
         artifactCatalogIdentityFilter(args),
@@ -1505,12 +1436,10 @@ export const getArtifactCatalogEntry$ = command(
     }
 
     const owner = { userId: row.authorUserId, orgId: row.orgId };
-    const shared =
-      row.orgId !== args.orgId ||
-      (row.authorUserId !== args.userId &&
-        row.authorUserId !== sharedThreadArtifactAuthorUserId(args.userId));
     const summary = {
-      ...(shared ? { accessRole: "editor" as const } : {}),
+      ...(isSharedCatalogRow(row, args)
+        ? { accessRole: "editor" as const }
+        : {}),
       ...toArtifactSummary(row),
       ...(row.sourceChatThreadId
         ? { sourceChatThreadId: row.sourceChatThreadId }
@@ -1527,18 +1456,27 @@ export const getArtifactCatalogEntry$ = command(
         sharedThread: { id: row.entityId },
       };
     }
-    if (summary.kind === "avatar") {
-      const file = await set(
+
+    const loadFileDetail = (fileId: string) => {
+      return set(
         fileDetail$,
         {
-          fileId: row.entityId,
+          fileId,
           currentFileId: row.currentFileId,
           sourceUrl: row.sourceUrl,
           thumbnail: row.thumbnail,
         },
         signal,
       );
-      return file
+    };
+
+    if (summary.kind === "avatar" || row.kind === "file") {
+      const file = await loadFileDetail(row.entityId);
+      signal.throwIfAborted();
+      if (!file) {
+        return null;
+      }
+      return summary.kind === "avatar"
         ? {
             ...summary,
             kind: "avatar",
@@ -1546,21 +1484,7 @@ export const getArtifactCatalogEntry$ = command(
             model: null,
             durationSeconds: null,
           }
-        : null;
-    }
-
-    if (row.kind === "file") {
-      const file = await set(
-        fileDetail$,
-        {
-          fileId: row.entityId,
-          currentFileId: row.currentFileId,
-          sourceUrl: row.sourceUrl,
-          thumbnail: row.thumbnail,
-        },
-        signal,
-      );
-      return file ? { ...summary, kind: "file", file } : null;
+        : { ...summary, kind: "file", file };
     }
 
     if (row.kind === "image") {
@@ -1569,25 +1493,29 @@ export const getArtifactCatalogEntry$ = command(
           fileId: imageArtifacts.fileId,
           model: imageArtifacts.model,
           provider: imageArtifacts.provider,
+          storageKey: files.storageKey,
+          filename: files.filename,
+          contentType: files.contentType,
+          sizeBytes: files.sizeBytes,
         })
         .from(imageArtifacts)
+        .innerJoin(
+          files,
+          row.currentFileId
+            ? eq(files.id, row.currentFileId)
+            : eq(files.id, imageArtifacts.fileId),
+        )
         .where(eq(imageArtifacts.id, row.entityId))
         .limit(1);
       signal.throwIfAborted();
-      if (!entity) {
-        return null;
-      }
-      const file = await set(
-        fileDetail$,
-        {
-          fileId: entity.fileId,
-          currentFileId: row.currentFileId,
-          sourceUrl: row.sourceUrl,
-          thumbnail: row.thumbnail,
-        },
-        signal,
-      );
-      return file
+      const file = entity
+        ? formatFileDetail(entity, {
+            fileId: entity.fileId,
+            sourceUrl: row.sourceUrl,
+            thumbnail: row.thumbnail,
+          })
+        : null;
+      return entity && file
         ? {
             ...summary,
             kind: "image",
@@ -1603,6 +1531,15 @@ export const getArtifactCatalogEntry$ = command(
       return site ? { ...summary, kind: "hosted-site", site } : null;
     }
 
-    return await set(presentationDetail$, summary, row.entityId, owner, signal);
+    const [entity] = await db
+      .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
+      .from(presentationArtifacts)
+      .where(eq(presentationArtifacts.id, row.entityId))
+      .limit(1);
+    signal.throwIfAborted();
+    const site = entity
+      ? await set(hostedSiteDetail$, entity.hostedSiteId, owner, signal)
+      : null;
+    return site ? { ...summary, kind: "presentation", site } : null;
   },
 );

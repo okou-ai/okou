@@ -67,6 +67,7 @@ const connectorReadAuth = {
 } as const;
 
 const connectorWriteAuth = {
+  reverify: "connectorAuthorization",
   requireOrganization: true,
   missingOrganizationStatus: 401,
   requiredCapability: "connector:write",
@@ -123,15 +124,6 @@ function connectorAccountMutationFailureResponse(
 type ActionGrantKind =
   PublicConnectorCatalogDetail["authMethods"][number]["grantKind"];
 
-function catalogHasGrantKind(
-  catalog: PublicConnectorCatalogDetail,
-  grantKind: ActionGrantKind,
-): boolean {
-  return catalog.authMethods.some((method) => {
-    return method.grantKind === grantKind;
-  });
-}
-
 function connectorMethodResolutionError(
   resolution: Exclude<ConnectorActionMethodResolution, { readonly ok: true }>,
   args: {
@@ -152,10 +144,9 @@ function connectorMethodResolutionError(
     case "wrong_grant_kind": {
       if (
         args.missingGrantWhenAbsent &&
-        !catalogHasGrantKind(
-          resolution.catalogConnector,
-          args.expectedGrantKind,
-        )
+        !resolution.catalogConnector.authMethods.some((method) => {
+          return method.grantKind === args.expectedGrantKind;
+        })
       ) {
         return badRequestMessage(
           `${args.connectorSlug} connector does not use ${args.expectedGrantLabel}`,
@@ -170,9 +161,7 @@ function connectorMethodResolutionError(
         `${args.connectorSlug} ${args.authMethodId} auth method does not use ${args.expectedGrantLabel}`,
       );
     }
-    case "hidden_auth_method": {
-      return connectorUnavailable(args.connectorSlug);
-    }
+    case "hidden_auth_method":
     case "missing_executable_capability": {
       return connectorUnavailable(args.connectorSlug);
     }
@@ -325,19 +314,6 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 
 const accountMutationLog = logger("api:connector-account-mutation");
 
-function logBuiltinAccountMutation(
-  intent: "add" | "reconnect",
-  selectionCardinality: string,
-  missing: boolean,
-) {
-  accountMutationLog.debug("Resolved connector account mutation", {
-    targetKind: "builtin",
-    intent,
-    selectionCardinality,
-    outcome: missing ? "missing" : intent === "add" ? "insert" : "update",
-  });
-}
-
 type StartGrant = "auth-code" | "openid-auth";
 
 async function prepareAuthorization(
@@ -376,7 +352,7 @@ async function prepareAuthorization(
       nativeAppAuthorization: undefined,
       stored: {
         state: prepared.state,
-        redirectUri: prepared.expectedReturnTo,
+        redirectUri: prepared.returnTo,
         codeVerifier: authResult.codeVerifier,
         oauthContext: JSON.stringify({ realm: prepared.realm }),
       },
@@ -501,15 +477,21 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
       .limit(2);
     signal.throwIfAborted();
     const missing = account.intent === "reconnect" && selected.length === 0;
-    logBuiltinAccountMutation(
-      account.intent,
-      selected.length === 0
-        ? "zero"
-        : selected.length === 1
-          ? "one"
-          : "multiple",
-      missing,
-    );
+    accountMutationLog.debug("Resolved connector account mutation", {
+      targetKind: "builtin",
+      intent: account.intent,
+      selectionCardinality:
+        selected.length === 0
+          ? "zero"
+          : selected.length === 1
+            ? "one"
+            : "multiple",
+      outcome: missing
+        ? "missing"
+        : account.intent === "add"
+          ? "insert"
+          : "update",
+    });
     if (missing) {
       return connectorAccountMutationFailureResponse("missing");
     }

@@ -566,9 +566,40 @@ function RewardsNote() {
   );
 }
 
+function QuestPanelSkeleton({ total }: { total: number }) {
+  return (
+    <div aria-busy="true">
+      <div className="flex h-[34px] items-center px-3">
+        <Skeleton className="h-3 w-36 rounded" />
+      </div>
+      {Array.from({ length: total }, (_, index) => {
+        return (
+          <div
+            key={index}
+            className={QUEST_ROW_CLASS}
+            data-testid="get-started-quest-skeleton"
+          >
+            <Skeleton className="size-9" />
+            <div className="flex flex-col gap-2 py-1">
+              <Skeleton className="h-3 w-3/4 rounded" />
+              <Skeleton className="h-2.5 w-1/3 rounded" />
+            </div>
+            <Skeleton className="h-7 w-full" />
+          </div>
+        );
+      })}
+      <div className="mt-2 flex h-8 items-center px-3">
+        <Skeleton className="h-3 w-32 rounded" />
+      </div>
+    </div>
+  );
+}
+
 function GetStartedPanel({
   handoffs,
+  total,
 }: {
+  total: number;
   handoffs: ReturnType<typeof useQuestHandoffs>;
 }) {
   const { quests, summary, hasCampaign, retry } = useQuestPanel();
@@ -595,7 +626,7 @@ function GetStartedPanel({
         })}
       </DropdownMenuItem>
     ) : (
-      <Skeleton className="h-12 w-full" aria-busy="true" />
+      <QuestPanelSkeleton total={total} />
     );
   }
   const opensModal = (quest: GetStartedQuest): boolean => {
@@ -830,7 +861,7 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
           align="end"
           className="w-[420px] rounded-[16px] p-2"
         >
-          <GetStartedPanel handoffs={handoffs} />
+          <GetStartedPanel handoffs={handoffs} total={counter.total} />
         </DropdownMenuContent>
       </DropdownMenu>
       <GetStartedQuestIntroDialog onInvite={handoffs.invite} />

@@ -1,10 +1,15 @@
 import { AGENT_EXECUTION_TIMEOUT_SECONDS } from "@okouai/api-contracts/contracts/runners";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { FREE_PRESENTATION_SLIDE_INSTRUCTION } from "@okouai/core/presentation-generation-instructions";
-import type { ExecutionOrgPlan } from "../execution-org-context.service";
+import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
+import type { AgentRunContextSignals } from "../agent-run-context.signals";
+import { hasSpendableCredits } from "../execution-credit-balance.service";
 import { computed, type Computed } from "ccstate";
-import { OKOU_IDENTITY_PROMPT } from "../personal-scope-prompt";
 import {
+  OKOU_IDENTITY_PROMPT,
+  PERSONAL_SCOPE_PROMPT,
+} from "../personal-scope-prompt";
+import {
+  type AgentToolsPromptInputs,
   buildAgentToolsPrompt,
   buildAgentToolsPromptInputs,
 } from "../agent-tools-prompt.service";
@@ -13,48 +18,63 @@ import type { PickedThreadInputEvent } from "./types";
 
 function buildExecutionTimeLimitPrompt(): string {
   const executionHours = AGENT_EXECUTION_TIMEOUT_SECONDS / (60 * 60);
-  const executionHourUnit = executionHours === 1 ? "hour" : "hours";
-  return [
-    "# Execution Time Limit",
-    "",
-    `A single agent run has a maximum execution time of ${executionHours} ${executionHourUnit}. When it is reached, the runner stops the run; the user keeps the messages and files delivered before then.`,
-    "The user receives results through your messages and the files or links you deliver.",
-    "Each model request resends the conversation so far, so requests take longer and cost more as the conversation grows. Files saved in the workspace remain available for the rest of the run, including after context compaction.",
-  ].join("\n");
+  return `Run limit: ${executionHours} hours. Files survive compaction. Deliver accessible files or links, never sandbox paths.`;
+}
+
+export function agentInstructions(
+  tools: AgentToolsPromptInputs,
+  limited: boolean,
+  contextType: PickedThreadInputEvent["contextType"],
+) {
+  return {
+    agentIdentity: OKOU_IDENTITY_PROMPT,
+    executionLimit: buildExecutionTimeLimitPrompt(),
+    tools: [
+      buildAgentToolsPrompt(tools),
+      tools.markdownHtmlPreviewEnabled &&
+        (contextType === "web" || contextType === "agent_run") &&
+        "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
+      PERSONAL_SCOPE_PROMPT,
+      limited &&
+        `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Offer ${FREE_PRESENTATION_SLIDE_LIMIT} and return okou upgrade pro --presentation-limit URL.`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
 }
 
 export function createAgentPrompt(
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
-  plan$: Computed<Promise<ExecutionOrgPlan | null>>,
+  workspace: Pick<AgentRunContextSignals, "plan$" | "credits$">,
   contextType$: Computed<Promise<PickedThreadInputEvent["contextType"]>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [featureSwitchContext, disabledPaidTools, plan, contextType] =
-      await Promise.all([
-        get(featureSwitches$),
-        get(disabledPaidTools$),
-        get(plan$),
-        get(contextType$),
-      ]);
+    const [
+      featureSwitchContext,
+      disabledPaidTools,
+      balance,
+      plan,
+      contextType,
+    ] = await Promise.all([
+      get(featureSwitches$),
+      get(disabledPaidTools$),
+      get(workspace.credits$),
+      get(workspace.plan$),
+      get(contextType$),
+    ]);
     const presentationLimitApplies = plan?.planKey === "limited-free-1";
     return {
-      systemPromptVariables: {
-        agentIdentity: OKOU_IDENTITY_PROMPT,
-        executionLimit: buildExecutionTimeLimitPrompt(),
-        tools: [
-          buildAgentToolsPrompt(
-            buildAgentToolsPromptInputs({
-              featureSwitchContext,
-              disabledPaidTools,
-              dataRouterEnabled: contextType !== "proactive",
-            }),
-          ),
-          ...(presentationLimitApplies
-            ? [FREE_PRESENTATION_SLIDE_INSTRUCTION]
-            : []),
-        ].join("\n"),
-      },
+      systemPromptVariables: agentInstructions(
+        buildAgentToolsPromptInputs({
+          featureSwitchContext,
+          disabledPaidTools,
+          dataRouterEnabled:
+            contextType !== "proactive" && hasSpendableCredits(balance),
+        }),
+        presentationLimitApplies,
+        contextType,
+      ),
       userPromptVariables: {},
     };
   });

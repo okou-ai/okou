@@ -68,7 +68,7 @@ export const youtubeProvider: AuthCodeConnectorAuthProvider<"youtube"> = {
   revoke: {
     kind: "token-revoke",
     revokeToken: (args) => {
-      return revokeGoogleToken("youtube", args.inputs.refreshToken);
+      return revokeGoogleToken(args.inputs.refreshToken);
     },
   },
 };

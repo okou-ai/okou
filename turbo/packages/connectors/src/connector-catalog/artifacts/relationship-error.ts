@@ -1,7 +1,6 @@
 // Rule identifiers are content-free. Detailed messages stay inside validation;
 // the artifact loader never forwards them or their private catalog values.
 export type ConnectorCatalogRelationshipRule =
-  | "mcp-auth-contract"
   | "mcp-firewall-contract"
   | "duplicate-identifier"
   | "overlapping-storage-classes"
@@ -17,13 +16,11 @@ export type ConnectorCatalogRelationshipRule =
   | "unknown-category-group"
   | "reserved-connector-ownership"
   | "unknown-category"
-  | "duplicate-skill-storage-owner"
   | "duplicate-skill-version-owner"
   | "duplicate-storage-secret-owner"
   | "duplicate-storage-variable-owner"
   | "unknown-firewall-binding"
   | "conflicting-firewall-host-policies"
-  | "missing-generated-firewall"
   | "invalid-firewall-fixed-host"
   | "invalid-firewall-permission"
   | "duplicate-firewall-permission-rule"

@@ -1,5 +1,3 @@
-import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
-import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { command } from "ccstate";
 import { and, countDistinct, eq, isNull, or } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -24,7 +22,10 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { requireDiscordOutputAccess$ } from "./discord-output-destination.service";
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
-import { replyToFooter } from "./channel-chat-delivery.service";
+import {
+  prepareChannelChatDeliveryContent$,
+  replyToFooter,
+} from "./channel-chat-delivery.service";
 
 const L = logger("DiscordChatDelivery");
 
@@ -55,8 +56,7 @@ interface Destination {
 
 const currentDestinationAccess$ = command(
   async ({ get, set }, destination: Destination, signal: AbortSignal) => {
-    const db = get(db$);
-    const [connection] = await db
+    const baseQuery = get(db$)
       .select({
         discordUserId: discordOrgConnections.discordUserId,
       })
@@ -64,7 +64,32 @@ const currentDestinationAccess$ = command(
       .innerJoin(
         discordOauthStates,
         eq(discordOauthStates.id, discordOrgConnections.oauthGrantId),
-      )
+      );
+    const [connection] = await (
+      destination.routeId !== null
+        ? baseQuery.innerJoin(
+            discordChatThreadRoutes,
+            and(
+              eq(discordChatThreadRoutes.id, destination.routeId),
+              eq(
+                discordChatThreadRoutes.connectionId,
+                discordOrgConnections.id,
+              ),
+              eq(discordChatThreadRoutes.userId, destination.userId),
+              or(
+                eq(
+                  discordChatThreadRoutes.destinationChannelId,
+                  destination.channelId,
+                ),
+                and(
+                  isNull(discordChatThreadRoutes.destinationChannelId),
+                  eq(discordChatThreadRoutes.sessionKey, destination.channelId),
+                ),
+              ),
+            ),
+          )
+        : baseQuery
+    )
       .where(
         and(
           eq(discordOrgConnections.id, destination.connectionId),
@@ -76,33 +101,6 @@ const currentDestinationAccess$ = command(
     signal.throwIfAborted();
     if (!connection) {
       return null;
-    }
-    if (destination.routeId !== null) {
-      const [route] = await db
-        .select({ id: discordChatThreadRoutes.id })
-        .from(discordChatThreadRoutes)
-        .where(
-          and(
-            eq(discordChatThreadRoutes.id, destination.routeId),
-            eq(discordChatThreadRoutes.connectionId, destination.connectionId),
-            eq(discordChatThreadRoutes.userId, destination.userId),
-            or(
-              eq(
-                discordChatThreadRoutes.destinationChannelId,
-                destination.channelId,
-              ),
-              and(
-                isNull(discordChatThreadRoutes.destinationChannelId),
-                eq(discordChatThreadRoutes.sessionKey, destination.channelId),
-              ),
-            ),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!route) {
-        return null;
-      }
     }
     const access = await set(
       requireDiscordOutputAccess$,
@@ -242,7 +240,6 @@ export const sendDiscordChatReply$ = command(
             content: canonicalChatEventDeliveryContent(),
             error: canonicalChatEventError(),
             runFailureId: canonicalChatEventRunFailureId(),
-            runId: chatEvents.runId,
           })
           .from(chatEvents)
           .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
@@ -289,11 +286,13 @@ export const sendDiscordChatReply$ = command(
           signal,
         );
         signal.throwIfAborted();
-        const message = await set(
-          formatIntegrationChatMessage$,
+        const { content: message, modelRecoveryEventId } = await set(
+          prepareChannelChatDeliveryContent$,
           {
             orgId: request.orgId,
             userId: request.userId,
+            chatThreadId: request.chatThreadId,
+            chatEventId: request.chatEventId,
             content: event.content,
             error: event.error,
             runFailureId: event.runFailureId,
@@ -301,22 +300,12 @@ export const sendDiscordChatReply$ = command(
           signal,
         );
         const content = footerText ? `${message}\n\n_${footerText}_` : message;
-        const recovery = await set(
-          integrationModelRecoveryForDelivery$,
-          {
-            ...request,
-            eventId: request.chatEventId,
-            runFailureId: event.runFailureId,
-            error: event.error,
-          },
-          signal,
-        );
         await postParts(
           {
             botToken: access.botToken,
             channelId: request.target.channelId,
             content,
-            components: discordModelRecoveryComponents(recovery?.eventId),
+            components: discordModelRecoveryComponents(modelRecoveryEventId),
           },
           signal,
         );

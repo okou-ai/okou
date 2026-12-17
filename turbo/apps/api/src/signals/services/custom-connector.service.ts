@@ -1,3 +1,8 @@
+import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
+import {
+  customConnectorVisibleTo,
+  connectorAccess,
+} from "./custom-connector-access";
 import { currentAuditContext } from "../../lib/audit-context";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { ConnectorConnectionMetadataArgs } from "./connector-account-mutation.service";
@@ -28,12 +33,10 @@ import {
   canonicalizeFirewallBaseUrl,
   expandHostWildcardsInBaseUrl,
 } from "@okouai/connectors/firewall-types";
-import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { orgCustomConnectorDcrRegistrations } from "@okouai/db/schema/org-custom-connector-dcr-registration";
-import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
   orgCustomConnectorOauthConfigs,
   type OrgCustomConnectorOAuthPkceMethod,
@@ -68,10 +71,10 @@ import { isDeepStrictEqual } from "node:util";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { safeSync, settle } from "../utils";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -79,20 +82,14 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import type { CapturedConnectorClientInvalidationAbort } from "./connector-client-invalidation.service";
 import {
-  connectorConnectionMutationReadPlan as connectionMutationReadPlan,
-  connectorConnectionMutationReadResult as connectionMutationReadResult,
+  resolveConnectorConnectionMutation$,
   type ConnectorConnectionMutationArgs,
   type ReadyConnectorConnectionMutation,
   type ConnectorConnectionMutationResolution,
 } from "./connector-connection-write.service";
 import {
-  connectorRuntimeWakeupRunColumns,
-  connectorRuntimeWakeupCondition,
-  publishConnectorRuntimeWakeupRows,
-  reportConnectorRuntimeWakeupDiscoveryFailure,
-  uniqueConnectorRuntimeTargets,
+  publishBestEffortConnectorRuntimeWakeups$,
   type ConnectorRuntimeWakeupBusinessArgs,
   publishConnectorRuntimeSyncWakeups$,
 } from "./connector-runtime-wakeup.service";
@@ -274,6 +271,7 @@ interface CustomConnectorSharedRow<
   readonly enabled: boolean;
   readonly skillMarkdown: string | null;
   readonly storageVersion: number;
+  readonly accessMode?: typeof orgCustomConnectors.$inferSelect.accessMode;
   readonly createdBy: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -444,34 +442,13 @@ function fieldArray(value: unknown): readonly CustomConnectorField[] {
   });
 }
 
-function headerInjectionArray(
+function injectionArray(
   value: unknown,
 ): readonly CustomConnectorHeaderInjection[] {
   if (!Array.isArray(value)) {
     return [];
   }
   return value.filter((item): item is CustomConnectorHeaderInjection => {
-    if (typeof item !== "object" || item === null) {
-      return false;
-    }
-    const candidate = item as {
-      readonly name?: unknown;
-      readonly valueTemplate?: unknown;
-    };
-    return (
-      typeof candidate.name === "string" &&
-      typeof candidate.valueTemplate === "string"
-    );
-  });
-}
-
-function queryInjectionArray(
-  value: unknown,
-): readonly CustomConnectorQueryInjection[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter((item): item is CustomConnectorQueryInjection => {
     if (typeof item !== "object" || item === null) {
       return false;
     }
@@ -556,22 +533,58 @@ export function normaliseCustomConnectorRow<
     CustomConnectorOAuthConfigRow,
 >(
   row: Omit<CustomConnectorDefinitionRow, "iconDataUrl"> & {
+    readonly accessMode?: typeof orgCustomConnectors.$inferSelect.accessMode;
     readonly iconDataUrl?: string | null;
   },
   oauthConfig: OAuthConfig | null = null,
 ): CustomConnectorRow<OAuthConfig> {
+  const definition = parseStoredCustomConnectorDefinition(row, oauthConfig);
+  if ("error" in definition) {
+    throw new Error(definition.error);
+  }
   return {
-    ...normaliseCustomConnectorConnectionDefinition(row, oauthConfig),
+    ...definition,
     iconDataUrl: row.iconDataUrl,
     enabled: row.enabled,
     skillMarkdown: row.skillMarkdown,
+    accessMode: row.accessMode,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
-export function normaliseCustomConnectorConnectionDefinition<
+/** Invalid stored configuration disables this definition for execution only. */
+export function customConnectorDefinitionForRun<
+  OAuthConfig extends CustomConnectorOAuthAdapter,
+>(
+  row: CustomConnectorConnectionDefinitionRow,
+  oauthConfig: OAuthConfig | null,
+) {
+  const definition = parseStoredCustomConnectorDefinition(row, oauthConfig);
+  // The storage readers tolerate malformed array entries. Never execute a
+  // partial definition that silently lost a field, route or auth injection.
+  if (
+    "error" in definition ||
+    row.fields.length !== definition.fields.length ||
+    row.headerInjections.length !== definition.headerInjections.length ||
+    row.queryInjections.length !== definition.queryInjections.length ||
+    row.prefixTemplates.length !==
+      (definition.kind === "http" ? definition.prefixTemplates.length : 0)
+  ) {
+    L.warn("Custom connector excluded from Run", {
+      customConnectorId: row.id,
+      reason:
+        "error" in definition
+          ? definition.error
+          : "Invalid persisted Custom Connector array entry",
+    });
+    return null;
+  }
+  return definition;
+}
+
+function parseStoredCustomConnectorDefinition<
   OAuthConfig extends CustomConnectorOAuthAdapter,
 >(
   row: CustomConnectorConnectionDefinitionRow,
@@ -579,20 +592,20 @@ export function normaliseCustomConnectorConnectionDefinition<
 ) {
   const prefixTemplates = stringArray(row.prefixTemplates);
   const storedFields = fieldArray(row.fields);
-  const storedHeaderInjections = headerInjectionArray(row.headerInjections);
-  const queryInjections = queryInjectionArray(row.queryInjections);
+  const storedHeaderInjections = injectionArray(row.headerInjections);
+  const queryInjections = injectionArray(row.queryInjections);
   const isHttp = hasHttpDiscriminator(row);
   if (
     (row.authMode === "manual" || row.authMode === "none") &&
     oauthConfig !== null
   ) {
-    throw new Error("Invalid persisted non-OAuth Custom Connector config");
+    return { error: "Invalid persisted non-OAuth Custom Connector config" };
   }
   if (row.authMode === "automatic" && (isHttp || oauthConfig !== null)) {
-    throw new Error("Invalid persisted Automatic Custom Connector config");
+    return { error: "Invalid persisted Automatic Custom Connector config" };
   }
   if (row.authMode === "oauth" && oauthConfig === null) {
-    throw new Error("Invalid persisted Custom OAuth app configuration");
+    return { error: "Invalid persisted Custom OAuth app configuration" };
   }
   const shared = {
     id: row.id,
@@ -617,7 +630,7 @@ export function normaliseCustomConnectorConnectionDefinition<
         queryInjections,
       )
     ) {
-      throw new Error("Invalid persisted HTTP Custom Connector definition");
+      return { error: "Invalid persisted HTTP Custom Connector definition" };
     }
     return {
       ...shared,
@@ -636,7 +649,7 @@ export function normaliseCustomConnectorConnectionDefinition<
       queryInjections,
     )
   ) {
-    throw new Error("Invalid persisted MCP Custom Connector definition");
+    return { error: "Invalid persisted MCP Custom Connector definition" };
   }
   return {
     ...shared,
@@ -675,10 +688,9 @@ function jsonValuesEqual(left: unknown, right: unknown): boolean {
   return isDeepStrictEqual(left, right);
 }
 
-function grantConfigurationChanged(args: {
+function credentialRoutingChanged(args: {
   readonly existing: CustomConnectorRow;
   readonly definition: ValidatedDefinition;
-  readonly nextOAuthConfig: CustomConnectorOAuthConfigRow | null;
 }): boolean {
   const protocolConfigurationChanged =
     args.existing.kind !== args.definition.kind ||
@@ -695,8 +707,6 @@ function grantConfigurationChanged(args: {
         : true);
   return (
     protocolConfigurationChanged ||
-    args.existing.authMode !== args.definition.authMode ||
-    !jsonValuesEqual(args.existing.fields, args.definition.fields) ||
     !jsonValuesEqual(
       args.existing.headerInjections,
       args.definition.headerInjections,
@@ -704,8 +714,7 @@ function grantConfigurationChanged(args: {
     !jsonValuesEqual(
       args.existing.queryInjections,
       args.definition.queryInjections,
-    ) ||
-    !oauthConfigsEqual(args.existing.oauthConfig, args.nextOAuthConfig)
+    )
   );
 }
 
@@ -1291,77 +1300,50 @@ function validateHeaderName(raw: string): string | BadRequestResponse {
   return headerName;
 }
 
-function validateHeaderInjections(args: {
-  readonly raw: readonly CustomConnectorHeaderInjection[];
+function validateTemplateInjections<
+  T extends { readonly name: string; readonly valueTemplate: string },
+>(args: {
+  readonly raw: readonly T[];
   readonly fields: readonly CustomConnectorField[];
   readonly authMode: CustomConnectorAuthMode;
-  readonly connectorKind: CustomConnectorRow["kind"];
-}): readonly CustomConnectorHeaderInjection[] | BadRequestResponse {
+  readonly label: "Header" | "Query";
+  readonly normaliseName: (
+    rawName: string,
+  ) =>
+    { readonly name: string; readonly dedupeKey: string } | BadRequestResponse;
+}):
+  | readonly { readonly name: string; readonly valueTemplate: string }[]
+  | BadRequestResponse {
   const seen = new Set<string>();
-  const headers: CustomConnectorHeaderInjection[] = [];
+  const validated: { readonly name: string; readonly valueTemplate: string }[] =
+    [];
   for (const injection of args.raw) {
-    const name = validateHeaderName(injection.name);
-    if (isBadRequest(name)) {
-      return name;
+    const normalised = args.normaliseName(injection.name);
+    if (isBadRequest(normalised)) {
+      return normalised;
     }
-    const normalisedName = name.toLowerCase();
-    if (
-      args.connectorKind === "mcp" &&
-      (normalisedName.startsWith("mcp-") ||
-        MCP_PROTECTED_HEADER_NAMES.includes(normalisedName))
-    ) {
+    if (seen.has(normalised.dedupeKey)) {
       return badRequestMessage(
-        `MCP custom connector cannot inject protected header: ${name}`,
+        `Duplicate ${args.label.toLowerCase()} injection: ${normalised.name}`,
       );
     }
-    if (seen.has(normalisedName)) {
-      return badRequestMessage(`Duplicate header injection: ${name}`);
-    }
-    seen.add(normalisedName);
+    seen.add(normalised.dedupeKey);
     const templateError = validateTemplateReferences({
       template: injection.valueTemplate,
       fields: args.fields,
       allowSecrets: args.authMode === "manual",
       allowOAuth: args.authMode === "oauth",
-      context: `Header ${name}`,
+      context: `${args.label} ${normalised.name}`,
     });
     if (templateError) {
       return templateError;
     }
-    headers.push({ name, valueTemplate: injection.valueTemplate });
-  }
-  return headers;
-}
-
-function validateQueryInjections(args: {
-  readonly raw: readonly CustomConnectorQueryInjection[];
-  readonly fields: readonly CustomConnectorField[];
-  readonly authMode: CustomConnectorAuthMode;
-}): readonly CustomConnectorQueryInjection[] | BadRequestResponse {
-  const seen = new Set<string>();
-  const queries: CustomConnectorQueryInjection[] = [];
-  for (const injection of args.raw) {
-    const name = injection.name.trim();
-    if (name.length === 0 || name.length > 128) {
-      return badRequestMessage("Query injection names must be 1-128 chars");
-    }
-    if (seen.has(name)) {
-      return badRequestMessage(`Duplicate query injection: ${name}`);
-    }
-    seen.add(name);
-    const templateError = validateTemplateReferences({
-      template: injection.valueTemplate,
-      fields: args.fields,
-      allowSecrets: args.authMode === "manual",
-      allowOAuth: args.authMode === "oauth",
-      context: `Query ${name}`,
+    validated.push({
+      name: normalised.name,
+      valueTemplate: injection.valueTemplate,
     });
-    if (templateError) {
-      return templateError;
-    }
-    queries.push({ name, valueTemplate: injection.valueTemplate });
   }
-  return queries;
+  return validated;
 }
 
 function validateOAuth2Endpoint(
@@ -1617,19 +1599,44 @@ function validateDefinition(
     return authMode;
   }
 
-  const headerInjections = validateHeaderInjections({
+  const headerInjections = validateTemplateInjections({
     raw: input.headerInjections,
     fields,
     authMode,
-    connectorKind: input.kind,
+    label: "Header",
+    normaliseName: (rawName) => {
+      const name = validateHeaderName(rawName);
+      if (isBadRequest(name)) {
+        return name;
+      }
+      const dedupeKey = name.toLowerCase();
+      if (
+        input.kind === "mcp" &&
+        (dedupeKey.startsWith("mcp-") ||
+          MCP_PROTECTED_HEADER_NAMES.includes(dedupeKey))
+      ) {
+        return badRequestMessage(
+          `MCP custom connector cannot inject protected header: ${name}`,
+        );
+      }
+      return { name, dedupeKey };
+    },
   });
   if (isBadRequest(headerInjections)) {
     return headerInjections;
   }
-  const queryInjections = validateQueryInjections({
+  const queryInjections = validateTemplateInjections({
     raw: input.queryInjections,
     fields,
     authMode,
+    label: "Query",
+    normaliseName: (rawName) => {
+      const name = rawName.trim();
+      if (name.length === 0 || name.length > 128) {
+        return badRequestMessage("Query injection names must be 1-128 chars");
+      }
+      return { name, dedupeKey: name };
+    },
   });
   if (isBadRequest(queryInjections)) {
     return queryInjections;
@@ -1699,6 +1706,59 @@ function validateDefinition(
   };
 }
 
+function permissionBundleCatalogReadPlan(
+  permissionBundleRef: CustomConnectorPermissionBundleRef,
+) {
+  // A bundle reads only its dependency connector's firewall metadata.
+  const dependency =
+    customConnectorPermissionBundleDependencySlug(permissionBundleRef);
+  return connectorRuntimeSlugSelectionReadPlan({
+    connectorSlugs: [],
+    metadataConnectorSlugs: dependency === null ? [] : [dependency],
+  });
+}
+
+async function readCustomConnectorPermissionBundle(
+  db: ReadonlyDb,
+  permissionBundleRef: CustomConnectorPermissionBundleRef,
+) {
+  const catalogPlan = permissionBundleCatalogReadPlan(permissionBundleRef);
+  const snapshot = connectorRuntimeSlugSelectionFromRows(
+    catalogPlan.selection,
+    await db
+      .select(catalogPlan.columns)
+      .from(connectorCatalog)
+      .leftJoin(connectorCatalogEntries, catalogPlan.join)
+      .where(currentCatalogSchema),
+  );
+  return await loadCustomConnectorPermissionBundle({
+    catalog: snapshot.serverFirewallMetadata,
+    ref: permissionBundleRef,
+  });
+}
+
+async function readCustomConnectorDefinition(
+  db: ReadonlyDb,
+  orgId: string,
+  connectorId: string,
+): Promise<CustomConnectorRow | null> {
+  const [result] = await db
+    .select({
+      connector: customConnectorDefinitionSelection(),
+      oauthConfig: orgCustomConnectorOauthConfigs,
+    })
+    .from(orgCustomConnectors)
+    .leftJoin(
+      orgCustomConnectorOauthConfigs,
+      customConnectorMutationOAuthJoin(),
+    )
+    .where(customConnectorMutationDefinitionScope(connectorId, orgId))
+    .limit(1);
+  return result
+    ? normaliseCustomConnectorRow(result.connector, result.oauthConfig)
+    : null;
+}
+
 const validatePermissionBundleRef$ = command(
   async (
     { set },
@@ -1708,27 +1768,10 @@ const validatePermissionBundleRef$ = command(
     if (permissionBundleRef === null) {
       return null;
     }
-    const catalogDb = set(writeDb$);
-    // A bundle reads only its dependency connector's firewall metadata.
-    const dependency =
-      customConnectorPermissionBundleDependencySlug(permissionBundleRef);
-    const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
-      connectorSlugs: [],
-      metadataConnectorSlugs: dependency === null ? [] : [dependency],
-    });
-    const snapshot = connectorRuntimeSlugSelectionFromRows(
-      catalogPlan.selection,
-      await catalogDb
-        .select(catalogPlan.columns)
-        .from(connectorCatalog)
-        .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+    const bundle = await readCustomConnectorPermissionBundle(
+      set(writeDb$),
+      permissionBundleRef,
     );
-    signal.throwIfAborted();
-    const bundle = await loadCustomConnectorPermissionBundle({
-      catalog: snapshot.serverFirewallMetadata,
-      ref: permissionBundleRef,
-    });
     signal.throwIfAborted();
     return bundle
       ? null
@@ -1738,84 +1781,43 @@ const validatePermissionBundleRef$ = command(
   },
 );
 
-function definitionFromCreateInput(
-  input: CreateCustomConnectorBody,
-): DefinitionInput {
-  return input.kind === "mcp"
-    ? {
-        kind: "mcp",
-        displayName: input.displayName,
-        iconDataUrl: input.iconDataUrl,
-        endpoint: input.endpoint,
-        transport: input.transport,
-        fields: input.fields,
-        headerInjections: input.headerInjections,
-        queryInjections: input.queryInjections,
-        authMode: input.authMode,
-        permissionBundleRef: null,
-        skillMarkdown: input.skillMarkdown ?? null,
-        slug: input.slug,
-      }
-    : {
-        kind: "http",
-        displayName: input.displayName,
-        iconDataUrl: input.iconDataUrl,
-        prefixTemplates: input.prefixTemplates,
-        fields: input.fields,
-        headerInjections: input.headerInjections,
-        queryInjections: input.queryInjections,
-        authMode: input.authMode,
-        permissionBundleRef: input.permissionBundleRef ?? null,
-        skillMarkdown: input.skillMarkdown ?? null,
-        slug: input.slug,
-      };
-}
-
-function definitionFromUpdateInput(
-  input: UpdateCustomConnectorBody,
+function buildDefinitionInput(
+  input: CreateCustomConnectorBody | UpdateCustomConnectorBody,
   existing?: CustomConnectorRow,
 ): DefinitionInput {
-  const authMode = input.authMode ?? existing?.authMode ?? "manual";
-  const skillMarkdown =
-    input.skillMarkdown !== undefined
-      ? input.skillMarkdown
-      : (existing?.skillMarkdown ?? null);
-  if (input.kind === "mcp") {
-    return {
-      kind: "mcp",
-      displayName: input.displayName,
-      iconDataUrl:
-        input.iconDataUrl !== undefined
-          ? input.iconDataUrl
-          : existing?.iconDataUrl,
-      endpoint: input.endpoint,
-      transport: input.transport,
-      fields: input.fields,
-      headerInjections: input.headerInjections,
-      queryInjections: input.queryInjections,
-      authMode,
-      permissionBundleRef: null,
-      skillMarkdown,
-    };
-  }
-  return {
-    kind: "http",
+  const shared = {
     displayName: input.displayName,
     iconDataUrl:
       input.iconDataUrl !== undefined
         ? input.iconDataUrl
         : existing?.iconDataUrl,
-    prefixTemplates: input.prefixTemplates,
     fields: input.fields,
     headerInjections: input.headerInjections,
     queryInjections: input.queryInjections,
-    authMode,
-    permissionBundleRef:
-      input.permissionBundleRef !== undefined
-        ? input.permissionBundleRef
-        : (existing?.permissionBundleRef ?? null),
-    skillMarkdown,
+    authMode: input.authMode ?? existing?.authMode ?? "manual",
+    skillMarkdown:
+      input.skillMarkdown !== undefined
+        ? input.skillMarkdown
+        : (existing?.skillMarkdown ?? null),
+    ...("slug" in input ? { slug: input.slug } : {}),
   };
+  return input.kind === "mcp"
+    ? {
+        ...shared,
+        kind: "mcp",
+        endpoint: input.endpoint,
+        transport: input.transport,
+        permissionBundleRef: null,
+      }
+    : {
+        ...shared,
+        kind: "http",
+        prefixTemplates: input.prefixTemplates,
+        permissionBundleRef:
+          input.permissionBundleRef !== undefined
+            ? input.permissionBundleRef
+            : (existing?.permissionBundleRef ?? null),
+      };
 }
 
 function protocolColumns(definition: ValidatedDefinition): {
@@ -1903,7 +1905,7 @@ export function customConnectorCreateSource(
     | "definition"
     | "storageVersion"
     | "preparedSkill"
-  >,
+  > & { readonly accessMode: "private" | null },
 ) {
   const protocol = protocolColumns(args.definition);
   const skill = customConnectorSkillBundleValues(args.preparedSkill);
@@ -1974,6 +1976,10 @@ export function customConnectorCreateSource(
       sql`${sql.param(args.storageVersion, orgCustomConnectors.storageVersion)}`
         .mapWith(orgCustomConnectors.storageVersion)
         .as("storage_version"),
+    accessMode:
+      sql`${sql.param(args.accessMode, orgCustomConnectors.accessMode)}`
+        .mapWith(orgCustomConnectors.accessMode)
+        .as("access_mode"),
     createdBy: sql`${sql.param(args.userId, orgCustomConnectors.createdBy)}`
       .mapWith(orgCustomConnectors.createdBy)
       .as("created_by"),
@@ -2069,7 +2075,9 @@ const persistCustomConnectorCreate$ = command(
       throw new Error("custom connector OAuth mode and config do not match");
     }
     const source = sql`(VALUES (1)) AS connector_create_source`;
-    const values = db.select(customConnectorCreateSource(args)).from(source);
+    const values = db
+      .select(customConnectorCreateSource({ ...args, accessMode: "private" }))
+      .from(source);
     const definitionColumns = customConnectorDefinitionSelection();
     const created = db.$with("created_connector").as(
       db
@@ -2144,7 +2152,7 @@ export const createCustomConnector$ = command(
     },
     signal: AbortSignal,
   ): Promise<CustomConnectorRow | BadRequestResponse> => {
-    const v = validateDefinition(definitionFromCreateInput(args.input));
+    const v = validateDefinition(buildDefinitionInput(args.input));
     if (isBadRequest(v)) {
       return v;
     }
@@ -2201,7 +2209,6 @@ export const createCustomConnector$ = command(
           );
     signal.throwIfAborted();
 
-    let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;
     const creation = await settle(
       set(
         persistCustomConnectorCreate$,
@@ -2219,28 +2226,15 @@ export const createCustomConnector$ = command(
         signal,
       ),
     );
-    if (signal.aborted) {
-      postCommitAbort = { reason: signal.reason };
-    }
+    signal.throwIfAborted();
     if (!creation.ok) {
-      signal.throwIfAborted();
       throw creation.error;
     }
     const created = creation.value;
     if (isBadRequest(created)) {
-      signal.throwIfAborted();
       return created;
     }
-
-    const result = normaliseCustomConnectorRow(
-      created.row,
-      created.oauthConfig,
-    );
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
-    }
-    signal.throwIfAborted();
-    return result;
+    return normaliseCustomConnectorRow(created.row, created.oauthConfig);
   },
 );
 
@@ -2250,34 +2244,13 @@ const loadCustomConnectorForUpdate$ = command(
     args: { readonly orgId: string; readonly id: string },
     signal: AbortSignal,
   ): Promise<CustomConnectorRow | null> => {
-    const db = set(writeDb$);
-    const [result] = await db
-      .select({
-        connector: customConnectorDefinitionSelection(),
-        oauthConfig: orgCustomConnectorOauthConfigs,
-      })
-      .from(orgCustomConnectors)
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .where(
-        and(
-          eq(orgCustomConnectors.id, args.id),
-          eq(orgCustomConnectors.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
+    const connector = await readCustomConnectorDefinition(
+      set(writeDb$),
+      args.orgId,
+      args.id,
+    );
     signal.throwIfAborted();
-    return result
-      ? normaliseCustomConnectorRow(result.connector, result.oauthConfig)
-      : null;
+    return connector;
   },
 );
 
@@ -2377,6 +2350,7 @@ function customConnectorUpdatePublicationPlan(
         and(
           eq(orgCustomConnectors.id, args.id),
           eq(orgCustomConnectors.orgId, args.orgId),
+          sql`${orgCustomConnectors.accessMode} IS NOT DISTINCT FROM ${args.existing.accessMode ?? null}`,
           eq(orgCustomConnectors.storageVersion, args.existing.storageVersion),
           eq(orgCustomConnectors.enabled, true),
           gte(orgCustomConnectors.updatedAt, args.existing.updatedAt),
@@ -2396,7 +2370,6 @@ function customConnectorUpdatePublicationPlan(
   return {
     locked,
     ctes: [locked],
-    ready,
     definition: and(
       eq(orgCustomConnectors.id, args.id),
       eq(orgCustomConnectors.orgId, args.orgId),
@@ -2423,7 +2396,6 @@ const failedCustomConnectorUpdate$ = command(
     const db = set(writeDb$);
     const [current] = await db
       .select({
-        id: orgCustomConnectors.id,
         storageVersion: orgCustomConnectors.storageVersion,
         updatedAt: orgCustomConnectors.updatedAt,
       })
@@ -2653,31 +2625,22 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
     { set },
     args: PersistCustomConnectorUpdateArgs,
     signal: AbortSignal,
-  ): Promise<{
-    readonly result: CustomConnectorRow | BadRequestResponse | null;
-    readonly postCommitAbort?: CapturedConnectorClientInvalidationAbort;
-  }> => {
+  ): Promise<CustomConnectorRow | BadRequestResponse | null> => {
     const publication = await settle(
       set(persistCustomConnectorUpdate$, args, signal),
     );
     if (signal.aborted) {
-      // A successful publication still completes its runtime wakeup below.
       if (!publication.ok) {
         signal.throwIfAborted();
       }
     }
     if (!publication.ok) {
-      signal.throwIfAborted();
       throw publication.error;
     }
     const result = publication.value;
     if (isBadRequest(result) || !result) {
-      return {
-        result,
-        ...(signal.aborted
-          ? { postCommitAbort: { reason: signal.reason } }
-          : {}),
-      };
+      signal.throwIfAborted();
+      return result;
     }
     const connector = normaliseCustomConnectorRow(
       result.row,
@@ -2687,7 +2650,6 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
       args.grantConfigurationChanged ||
       connector.storageVersion !== args.existing.storageVersion
     ) {
-      // eslint-disable-next-line api/signal-check-await -- Preserve the committed wakeup outcome for the caller to propagate cancellation.
       const wakeup = await settle(
         set(
           publishConnectorRuntimeSyncWakeups$,
@@ -2698,16 +2660,18 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
           signal,
         ),
       );
-      // The wakeup command observes cancellation only after its publication.
-      // Keep that outcome for the caller to propagate after resolving the result.
-      if (!wakeup.ok && (!signal.aborted || wakeup.error !== signal.reason)) {
+      if (signal.aborted) {
+        if (!wakeup.ok && wakeup.error !== signal.reason) {
+          throw wakeup.error;
+        }
+        signal.throwIfAborted();
+      }
+      if (!wakeup.ok) {
         throw wakeup.error;
       }
     }
-    return {
-      result: connector,
-      ...(signal.aborted ? { postCommitAbort: { reason: signal.reason } } : {}),
-    };
+    signal.throwIfAborted();
+    return connector;
   },
 );
 
@@ -2726,7 +2690,7 @@ function prepareCustomConnectorUpdate(args: {
     );
   }
   const definition = validateDefinition(
-    definitionFromUpdateInput(args.input, args.existing),
+    buildDefinitionInput(args.input, args.existing),
   );
   if (isBadRequest(definition)) {
     return definition;
@@ -2760,25 +2724,43 @@ function resolveCustomConnectorUpdateWrite(args: {
     update: args.oauthConfigUpdate,
     encryptedClientSecret: args.encryptedClientSecret,
   });
+  const previous = args.existing.oauthConfig;
+  if (
+    previous &&
+    nextOAuthConfig &&
+    args.oauthConfigUpdate.kind === "upsert" &&
+    !args.oauthConfigUpdate.clientSecret &&
+    (previous.clientId !== nextOAuthConfig.clientId ||
+      previous.tokenUrl !== nextOAuthConfig.tokenUrl ||
+      previous.authorizationUrl !== nextOAuthConfig.authorizationUrl ||
+      previous.providerAdapter !== nextOAuthConfig.providerAdapter ||
+      previous.tokenEndpointAuthMethod !==
+        nextOAuthConfig.tokenEndpointAuthMethod)
+  ) {
+    return badRequestMessage(
+      "Provide a new OAuth client secret when changing the client or provider",
+    );
+  }
+  const routingChanged = credentialRoutingChanged(args);
+  const contractChanged = credentialContractChanged({
+    ...args,
+    nextOAuthConfig,
+  });
+  // Other accounts can outlive a change back to private visibility.
   const storageVersion = resolveUpdatedStorageVersion({
     current: args.existing.storageVersion,
     requested: args.requestedStorageVersion,
-    contractChanged: credentialContractChanged({
-      existing: args.existing,
-      definition: args.definition,
-      nextOAuthConfig,
-    }),
+    contractChanged: contractChanged || routingChanged,
   });
   if (isBadRequest(storageVersion)) {
     return storageVersion;
   }
   return {
     storageVersion,
-    grantConfigurationChanged: grantConfigurationChanged({
-      existing: args.existing,
-      definition: args.definition,
-      nextOAuthConfig,
-    }),
+    grantConfigurationChanged:
+      routingChanged ||
+      contractChanged ||
+      !jsonValuesEqual(args.existing.fields, args.definition.fields),
   };
 }
 
@@ -2807,6 +2789,12 @@ export const updateCustomConnectorDefinition$ = command(
     signal.throwIfAborted();
     if (!existingConnector) {
       return notFound("Custom connector not found");
+    }
+    if (
+      existingConnector.createdBy !== args.userId &&
+      existingConnector.accessMode !== "editor"
+    ) {
+      return forbidden("You cannot edit this connector");
     }
     if (isIntegrationManagedCustomConnector(existingConnector)) {
       return integrationManagedCustomConnectorMutationForbidden();
@@ -2870,7 +2858,7 @@ export const updateCustomConnectorDefinition$ = command(
             signal,
           );
     signal.throwIfAborted();
-    const { result: normalized, postCommitAbort } = await set(
+    const normalized = await set(
       persistCustomConnectorUpdateAndPublishRuntimeWakeup$,
       {
         orgId: args.orgId,
@@ -2885,14 +2873,10 @@ export const updateCustomConnectorDefinition$ = command(
       },
       signal,
     );
+    signal.throwIfAborted();
     if (isBadRequest(normalized) || !normalized) {
-      signal.throwIfAborted();
       return normalized ?? notFound("Custom connector not found");
     }
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
-    }
-    signal.throwIfAborted();
     return normalized;
   },
 );
@@ -2914,161 +2898,218 @@ function customConnectorMutationDefinitionScope(
   );
 }
 
+const deleteCustomConnectorRecordAndWakeup$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly id: string;
+      readonly userId: string;
+    },
+  ): Promise<boolean> => {
+    const writeDb = set(writeDb$);
+    const allowed = writeDb.$with("deletable_definition").as(
+      writeDb
+        .select({ id: orgCustomConnectors.id })
+        .from(orgCustomConnectors)
+        .where(
+          and(
+            customConnectorMutationDefinitionScope(args.id, args.orgId),
+            eq(orgCustomConnectors.createdBy, args.userId),
+          ),
+        )
+        .for("update"),
+    );
+    const ready = exists(writeDb.select({ id: allowed.id }).from(allowed));
+    const removedSelections = writeDb
+      .$with("deleted_custom_connector_selections")
+      .as(
+        writeDb
+          .delete(chatThreadConnectorSelections)
+          .where(
+            and(
+              ready,
+              eq(chatThreadConnectorSelections.customConnectorId, args.id),
+            ),
+          )
+          .returning({
+            connectorId: chatThreadConnectorSelections.connectorId,
+          }),
+      );
+    // Consume the complete cleanup before cascading account deletion. Both
+    // writes share one statement, including the existing NO ACTION checks.
+    const [deleted] = await writeDb
+      .with(allowed, removedSelections)
+      .delete(orgCustomConnectors)
+      .where(
+        and(
+          eq(orgCustomConnectors.id, args.id),
+          eq(orgCustomConnectors.orgId, args.orgId),
+          ready,
+          gte(writeDb.select({ count: count() }).from(removedSelections), 0),
+        ),
+      )
+      .returning({
+        auditEventId: customDefinitionAudit("connector.deleted", undefined).as(
+          "audit_event_id",
+        ),
+      });
+    if (!deleted) {
+      return false;
+    }
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      scope: { orgId: args.orgId },
+      targets: [{ kind: "custom", customConnectorId: args.id }],
+      dbMode: "write",
+    });
+    return true;
+  },
+);
+
+export const shareCustomConnector$ = command(
+  async (
+    { set },
+    args: {
+      orgId: string;
+      userId: string;
+      id: string;
+      mode: NonNullable<CustomConnectorResponse["access"]>["mode"];
+    },
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    const existing = await readCustomConnectorDefinition(
+      db,
+      args.orgId,
+      args.id,
+    );
+    signal.throwIfAborted();
+    if (
+      !existing ||
+      (existing.accessMode === "private" && existing.createdBy !== args.userId)
+    ) {
+      return notFound("Custom connector not found");
+    }
+    if (isIntegrationManagedCustomConnector(existing)) {
+      return integrationManagedCustomConnectorMutationForbidden();
+    }
+    if (existing.createdBy !== args.userId) {
+      return forbidden("Only the creator can change access");
+    }
+    const [updated] = await db
+      .update(orgCustomConnectors)
+      .set({ accessMode: args.mode, updatedAt: nowDate() })
+      .where(
+        and(
+          customConnectorMutationDefinitionScope(args.id, args.orgId),
+          eq(orgCustomConnectors.createdBy, args.userId),
+        ),
+      )
+      .returning({
+        auditEventId: customDefinitionAudit(
+          "connector.updated",
+          args.userId,
+        ).as("audit_event_id"),
+      });
+    signal.throwIfAborted();
+    if (!updated) {
+      return notFound("Custom connector not found");
+    }
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      scope: { orgId: args.orgId },
+      targets: [{ kind: "custom", customConnectorId: args.id }],
+      dbMode: "write",
+    });
+    signal.throwIfAborted();
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 export const deleteCustomConnector$ = command(
   async (
     { set },
-    args: { readonly orgId: string; readonly id: string },
+    args: {
+      readonly orgId: string;
+      readonly id: string;
+      readonly userId: string;
+    },
     signal: AbortSignal,
   ): Promise<NotFoundResponse | ForbiddenResponse | undefined> => {
     const writeDb = set(writeDb$);
-    const deletion = (async () => {
-      const [existing] = await writeDb
-        .select({
-          id: orgCustomConnectors.id,
-          providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
-        })
-        .from(orgCustomConnectors)
-        .leftJoin(
-          orgCustomConnectorOauthConfigs,
-          customConnectorMutationOAuthJoin(),
-        )
-        .where(customConnectorMutationDefinitionScope(args.id, args.orgId))
-        .limit(1);
-      if (!existing) {
-        return false;
-      }
-      if (
-        isIntegrationManagedCustomConnectorProviderAdapter(
-          existing.providerAdapter,
-        )
-      ) {
-        return integrationManagedCustomConnectorMutationForbidden();
-      }
-      signal.throwIfAborted();
-      const removedSelections = writeDb
-        .$with("deleted_custom_connector_selections")
-        .as(
-          writeDb
-            .delete(chatThreadConnectorSelections)
-            .where(eq(chatThreadConnectorSelections.customConnectorId, args.id))
-            .returning({
-              connectorId: chatThreadConnectorSelections.connectorId,
-            }),
-        );
-      // Consume the complete cleanup before cascading account deletion. Both
-      // writes share one statement, including the existing NO ACTION checks.
-      await writeDb
-        .with(removedSelections)
-        .delete(orgCustomConnectors)
-        .where(
-          and(
-            eq(orgCustomConnectors.id, args.id),
-            eq(orgCustomConnectors.orgId, args.orgId),
-            gte(writeDb.select({ count: count() }).from(removedSelections), 0),
-          ),
-        )
-        .returning({
-          auditEventId: customDefinitionAudit(
-            "connector.deleted",
-            undefined,
-          ).as("audit_event_id"),
-        });
-      return true;
-    })();
-    let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;
-    const deleted = await (async () => {
-      const result = await deletion;
-      const wakeup: ConnectorRuntimeWakeupBusinessArgs | undefined =
-        result === true
-          ? {
-              scope: { orgId: args.orgId },
-              targets: [{ kind: "custom", customConnectorId: args.id }],
-            }
-          : undefined;
-      if (wakeup) {
-        await (async () => {
-          const result = await settle(
-            (async () => {
-              const targets = uniqueConnectorRuntimeTargets(wakeup.targets);
-              if (targets.length === 0) {
-                return;
-              }
-              const rows = await writeDb
-                .select(connectorRuntimeWakeupRunColumns())
-                .from(activeAgentRuns)
-                .where(connectorRuntimeWakeupCondition(wakeup.scope));
-              await publishConnectorRuntimeWakeupRows({
-                scope: wakeup.scope,
-                targets,
-                rows,
-              });
-            })(),
-          );
-          if (!result.ok) {
-            reportConnectorRuntimeWakeupDiscoveryFailure({
-              orgId: wakeup.scope.orgId,
-              scopedToUser: wakeup.scope.userId !== undefined,
-              targetCount: uniqueConnectorRuntimeTargets(wakeup.targets).length,
-              error: result.error,
-            });
-          }
-        })();
-      }
-      return result;
-    })();
-    if (signal.aborted) {
-      postCommitAbort = { reason: signal.reason };
-    }
-    if (deleted === false) {
-      signal.throwIfAborted();
+    const [existing] = await writeDb
+      .select({
+        createdBy: orgCustomConnectors.createdBy,
+        providerAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
+      })
+      .from(orgCustomConnectors)
+      .leftJoin(
+        orgCustomConnectorOauthConfigs,
+        customConnectorMutationOAuthJoin(),
+      )
+      .where(customConnectorMutationDefinitionScope(args.id, args.orgId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!existing) {
       return notFound("Custom connector not found");
     }
-    if (deleted !== true) {
-      signal.throwIfAborted();
-      return deleted;
+    if (
+      isIntegrationManagedCustomConnectorProviderAdapter(
+        existing.providerAdapter,
+      )
+    ) {
+      return integrationManagedCustomConnectorMutationForbidden();
     }
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
+    if (existing.createdBy !== args.userId) {
+      return forbidden("Only the creator can delete this connector");
     }
+    const deleted = await set(deleteCustomConnectorRecordAndWakeup$, args);
     signal.throwIfAborted();
+    if (!deleted) {
+      return notFound("Custom connector not found");
+    }
     L.debug("custom connector deleted", { orgId: args.orgId, id: args.id });
     return undefined;
   },
 );
 
 export function getCustomConnectorById(args: {
+  readonly userId?: string;
   readonly orgId: string;
   readonly connectorId: string;
 }): Computed<Promise<CustomConnectorRow | null>> {
   return computed(async (get): Promise<CustomConnectorRow | null> => {
-    const db = get(db$);
-    const [result] = await db
-      .select({
-        connector: customConnectorDefinitionSelection(),
-        oauthConfig: orgCustomConnectorOauthConfigs,
-      })
-      .from(orgCustomConnectors)
-      .leftJoin(
-        orgCustomConnectorOauthConfigs,
-        and(
-          eq(
-            orgCustomConnectorOauthConfigs.connectorId,
-            orgCustomConnectors.id,
-          ),
-          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
-        ),
-      )
-      .where(
-        and(
-          eq(orgCustomConnectors.id, args.connectorId),
-          eq(orgCustomConnectors.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-    if (!result) {
-      return null;
-    }
-    return normaliseCustomConnectorRow(result.connector, result.oauthConfig);
+    const row = await readCustomConnectorDefinition(
+      get(db$),
+      args.orgId,
+      args.connectorId,
+    );
+    return row?.accessMode === "private" && row.createdBy !== args.userId
+      ? null
+      : row;
+  });
+}
+
+export function serialiseCustomConnectorWithManagedStatus(args: {
+  readonly definition: Parameters<typeof serialiseCustomConnector>[0]["row"];
+  readonly valueMarkers: readonly CustomConnectorCredentialValueMarker[];
+  readonly connectedConnections: Parameters<
+    typeof customConnectorDefinitionConnectedAccount
+  >[0]["connectedConnections"];
+}): CustomConnectorResponse {
+  if (!isIntegrationManagedCustomConnector(args.definition)) {
+    return serialiseCustomConnector({ row: args.definition });
+  }
+  const connectedAccount = customConnectorDefinitionConnectedAccount({
+    connectedConnections: args.connectedConnections,
+    definition: args.definition,
+  });
+  return serialiseCustomConnector({
+    row: args.definition,
+    managedStatus: {
+      valueMarkers: args.valueMarkers,
+      connectedAccountId: connectedAccount?.id ?? null,
+      connectedAccountUpdatedAt: connectedAccount?.updatedAt,
+    },
   });
 }
 
@@ -3078,6 +3119,7 @@ export function getCustomConnectorResponse(args: {
   readonly connectorId: string;
 }): Computed<Promise<CustomConnectorResponse | null>> {
   const connector$ = getCustomConnectorById({
+    userId: args.userId,
     orgId: args.orgId,
     connectorId: args.connectorId,
   });
@@ -3101,28 +3143,26 @@ export function getCustomConnectorResponse(args: {
       return null;
     }
     if (!isIntegrationManagedCustomConnector(connector)) {
-      return serialiseCustomConnector({ row: connector });
+      const response = serialiseCustomConnector({ row: connector });
+      return {
+        ...response,
+        ...connectorAccess(connector, args.userId),
+      };
     }
-    const [markers, connectedConnections] = await Promise.all([
+    const [valueMarkers, connectedConnections] = await Promise.all([
       get(markers$),
       get(connectedConnections$),
     ]);
-    const connectedAccount = customConnectorDefinitionConnectedAccount({
-      connectedConnections,
+    return serialiseCustomConnectorWithManagedStatus({
       definition: connector,
-    });
-    return serialiseCustomConnector({
-      row: connector,
-      managedStatus: {
-        valueMarkers: markers,
-        connectedAccountId: connectedAccount?.id ?? null,
-        connectedAccountUpdatedAt: connectedAccount?.updatedAt,
-      },
+      valueMarkers,
+      connectedConnections,
     });
   });
 }
 
 export function getCustomConnectorPermissionBundle(args: {
+  readonly userId: string;
   readonly orgId: string;
   readonly connectorId: string;
 }): Computed<Promise<CustomConnectorPermissionBundleResponse | null>> {
@@ -3136,25 +3176,10 @@ export function getCustomConnectorPermissionBundle(args: {
     if (!permissionBundleRef) {
       return null;
     }
-    const catalogDb = db;
-    const dependency =
-      customConnectorPermissionBundleDependencySlug(permissionBundleRef);
-    const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
-      connectorSlugs: [],
-      metadataConnectorSlugs: dependency === null ? [] : [dependency],
-    });
-    const snapshot = connectorRuntimeSlugSelectionFromRows(
-      catalogPlan.selection,
-      await catalogDb
-        .select(catalogPlan.columns)
-        .from(connectorCatalog)
-        .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+    const bundle = await readCustomConnectorPermissionBundle(
+      db,
+      permissionBundleRef,
     );
-    const bundle = await loadCustomConnectorPermissionBundle({
-      catalog: snapshot.serverFirewallMetadata,
-      ref: permissionBundleRef,
-    });
     if (!bundle) {
       return null;
     }
@@ -3354,6 +3379,18 @@ function prepareCustomConnectorValueWrite(args: {
   return { connector, currentValues };
 }
 
+export function connectorConnectionMutationFailure(
+  resolution: Exclude<ConnectorConnectionMutationResolution, { kind: "ready" }>,
+) {
+  return resolution.kind === "missing"
+    ? notFound("Connector account not found")
+    : conflict(
+        resolution.kind === "ambiguous"
+          ? "Multiple connector accounts require an exact choice"
+          : "This connector does not support additional accounts",
+      );
+}
+
 function customConnectorValueWriteState(
   connector: CustomConnectorRow,
   currentValues: readonly CustomConnectorValueInput[],
@@ -3364,13 +3401,7 @@ function customConnectorValueWriteState(
   | NotFoundResponse
   | ConflictResponse {
   if (resolution.kind !== "ready") {
-    return resolution.kind === "missing"
-      ? notFound("Connector account not found")
-      : conflict(
-          resolution.kind === "ambiguous"
-            ? "Multiple connector accounts require an exact choice"
-            : "This connector does not support additional accounts",
-        );
+    return connectorConnectionMutationFailure(resolution);
   }
   const storedConnector =
     resolution.mutation.kind === "update"
@@ -3474,6 +3505,7 @@ const prepareCustomConnectorValuePublication$ = command(
       .from(orgCustomConnectors)
       .where(
         and(
+          customConnectorVisibleTo(context.request.userId),
           eq(orgCustomConnectors.id, context.request.connectorId),
           eq(orgCustomConnectors.orgId, context.request.orgId),
         ),
@@ -3501,49 +3533,10 @@ const prepareCustomConnectorValuePublication$ = command(
       mutation: context.request.account,
       allowSiblings: true,
     };
-    const mutation = await (async () => {
-      let read = connectionMutationReadPlan(mutationReadArgs);
-      for (;;) {
-        const rows = await writeDb
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        const result = connectionMutationReadResult(
-          mutationReadArgs,
-          read,
-          rows,
-        );
-        if (result.kind === "resolved") {
-          if (
-            result.resolution.kind === "ready" &&
-            result.resolution.mutation.kind === "update"
-          ) {
-            const existingId = result.resolution.mutation.existing.id;
-            const observed = rows.find((row) => {
-              return row.id === existingId;
-            });
-            if (!observed) {
-              throw new Error(
-                "Prepared connector account has no observed row version",
-              );
-            }
-            return {
-              resolution: result.resolution,
-              accountRevision: observed.publicationRevision,
-            };
-          }
-          return { resolution: result.resolution, accountRevision: null };
-        }
-        read = result.read;
-      }
-    })();
+    const mutation = await set(
+      resolveConnectorConnectionMutation$,
+      mutationReadArgs,
+    );
     const state = customConnectorValueWriteState(
       current.connector,
       current.currentValues,
@@ -3556,6 +3549,46 @@ const prepareCustomConnectorValuePublication$ = command(
       state,
       definitionRevision: observedDefinition.revision,
       accountRevision: mutation.accountRevision,
+    };
+  },
+);
+
+const commitCustomConnectorValuesAndWakeup$ = command(
+  async (
+    { set },
+    args: {
+      readonly request: SetCustomConnectorValuesArgs;
+      readonly connector: CustomConnectorRow;
+      readonly runtimeRecovered: boolean;
+      readonly statement: SQL;
+    },
+  ): Promise<CustomConnectorValueWriteResult> => {
+    const [published] = parseRawRows(
+      customConnectorValuesPublicationRow,
+      await set(writeDb$).execute(args.statement),
+    );
+    if (!published) {
+      throw new Error("Custom connector value publication returned no row");
+    }
+    if (!published.definition_current || published.connection_id === null) {
+      return badRequestMessage(
+        "Custom connector changed while values were being saved; retry",
+      );
+    }
+    await publishCustomConnectorChanged(
+      args.request.userId,
+      args.request.connectorId,
+    );
+    if (args.runtimeRecovered) {
+      await set(publishBestEffortConnectorRuntimeWakeups$, {
+        ...customConnectorUserMutationWakeup(args.request),
+        dbMode: "write",
+      });
+    }
+    return {
+      connector: args.connector,
+      runtimeRecovered: args.runtimeRecovered,
+      connectedAccountId: published.connection_id,
     };
   },
 );
@@ -3575,7 +3608,6 @@ const publishCustomConnectorValues$ = command(
       return prepared;
     }
     const { state } = prepared;
-    const writeDb = set(writeDb$);
     const accountId =
       state.resolution.kind === "update"
         ? state.resolution.existing.id
@@ -3599,23 +3631,12 @@ const publishCustomConnectorValues$ = command(
       ),
     });
     signal.throwIfAborted();
-    const [published] = parseRawRows(
-      customConnectorValuesPublicationRow,
-      await writeDb.execute(statement),
-    );
-    if (!published) {
-      throw new Error("Custom connector value publication returned no row");
-    }
-    if (!published.definition_current || published.connection_id === null) {
-      return badRequestMessage(
-        "Custom connector changed while values were being saved; retry",
-      );
-    }
-    return {
+    return await set(commitCustomConnectorValuesAndWakeup$, {
+      request: context.request,
       connector: state.connector,
       runtimeRecovered: state.runtimeRecovered,
-      connectedAccountId: published.connection_id,
-    };
+      statement,
+    });
   },
 );
 
@@ -3627,6 +3648,7 @@ export const setCustomConnectorValues$ = command(
   ): Promise<SetCustomConnectorValuesResponse> => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.connectorId,
       }),
@@ -3651,13 +3673,12 @@ export const setCustomConnectorValues$ = command(
     if (isBadRequest(values)) {
       return values;
     }
-    const writeDb = set(writeDb$);
     const preparationInput = { values, featureSwitchContext };
     const preparedValues = await prepareCustomConnectorValues(
       preparationInput,
       signal,
     );
-    const valueWrite = set(
+    const writeResult = await set(
       publishCustomConnectorValues$,
       {
         request: args,
@@ -3667,55 +3688,10 @@ export const setCustomConnectorValues$ = command(
       },
       signal,
     );
-    let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;
-    const writeResult = await (async () => {
-      const result = await valueWrite;
-      const wakeup: ConnectorRuntimeWakeupBusinessArgs | undefined =
-        !("status" in result) && result.runtimeRecovered
-          ? customConnectorUserMutationWakeup(args)
-          : undefined;
-      if (wakeup) {
-        await (async () => {
-          const result = await settle(
-            (async () => {
-              const targets = uniqueConnectorRuntimeTargets(wakeup.targets);
-              if (targets.length === 0) {
-                return;
-              }
-              const rows = await writeDb
-                .select(connectorRuntimeWakeupRunColumns())
-                .from(activeAgentRuns)
-                .where(connectorRuntimeWakeupCondition(wakeup.scope));
-              await publishConnectorRuntimeWakeupRows({
-                scope: wakeup.scope,
-                targets,
-                rows,
-              });
-            })(),
-          );
-          if (!result.ok) {
-            reportConnectorRuntimeWakeupDiscoveryFailure({
-              orgId: wakeup.scope.orgId,
-              scopedToUser: wakeup.scope.userId !== undefined,
-              targetCount: uniqueConnectorRuntimeTargets(wakeup.targets).length,
-              error: result.error,
-            });
-          }
-        })();
-      }
-      return result;
-    })();
-    if (signal.aborted) {
-      postCommitAbort = { reason: signal.reason };
-    }
+    signal.throwIfAborted();
     if ("status" in writeResult) {
-      signal.throwIfAborted();
       return writeResult;
     }
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
-    }
-    signal.throwIfAborted();
 
     return {
       ...serialiseCustomConnector({
@@ -3731,13 +3707,6 @@ function customConnectorAccountDeletionColumns() {
     oauthProviderAdapter: orgCustomConnectorOauthConfigs.providerAdapter,
     revision: sql`${orgCustomConnectors}.xmin::text`.mapWith(pgTextDecoder),
   };
-}
-
-function customConnectorAccountDeletionWhere(args: {
-  readonly connectorId: string;
-  readonly orgId: string;
-}) {
-  return customConnectorMutationDefinitionScope(args.connectorId, args.orgId);
 }
 
 // Once this one-statement mutation starts, its owner completes commit and
@@ -3763,13 +3732,22 @@ const deleteCustomConnectorAccount$ = command(
     if (!result) {
       throw new Error("Custom connector account deletion returned no receipt");
     }
-    return result.deleted_count === 0
-      ? { kind: "missing" }
-      : {
-          kind: "deleted",
-          resolvedSelectionCount: result.resolved_selection_count,
-          promotedDefaultConnectionId: result.promoted_default_connection_id,
-        };
+    if (result.deleted_count === 0) {
+      return { kind: "missing" };
+    }
+    await publishCustomConnectorChanged(
+      args.request.userId,
+      args.request.connectorId,
+    );
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      ...customConnectorUserMutationWakeup(args.request),
+      dbMode: "write",
+    });
+    return {
+      kind: "deleted",
+      resolvedSelectionCount: result.resolved_selection_count,
+      promotedDefaultConnectionId: result.promoted_default_connection_id,
+    };
   },
 );
 
@@ -3780,7 +3758,6 @@ export const deleteCustomConnectorAccountAndPublish$ = command(
     signal: AbortSignal,
   ) => {
     const writeDb = set(writeDb$);
-    let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;
     const [definition] = await writeDb
       .select(customConnectorAccountDeletionColumns())
       .from(orgCustomConnectors)
@@ -3788,7 +3765,9 @@ export const deleteCustomConnectorAccountAndPublish$ = command(
         orgCustomConnectorOauthConfigs,
         customConnectorMutationOAuthJoin(),
       )
-      .where(customConnectorAccountDeletionWhere(args))
+      .where(
+        customConnectorMutationDefinitionScope(args.connectorId, args.orgId),
+      )
       .limit(1);
     signal.throwIfAborted();
     if (!definition) {
@@ -3801,57 +3780,10 @@ export const deleteCustomConnectorAccountAndPublish$ = command(
     ) {
       return { kind: "managed" as const };
     }
-    const deletion = set(deleteCustomConnectorAccount$, {
+    const result = await set(deleteCustomConnectorAccount$, {
       request: args,
       definitionRevision: definition.revision,
     });
-    const result = await (async () => {
-      const result = await deletion;
-      const wakeup: ConnectorRuntimeWakeupBusinessArgs | undefined =
-        result.kind === "deleted"
-          ? customConnectorUserMutationWakeup(args)
-          : undefined;
-      if (wakeup) {
-        await (async () => {
-          const result = await settle(
-            (async () => {
-              const targets = uniqueConnectorRuntimeTargets(wakeup.targets);
-              if (targets.length === 0) {
-                return;
-              }
-              const rows = await writeDb
-                .select(connectorRuntimeWakeupRunColumns())
-                .from(activeAgentRuns)
-                .where(connectorRuntimeWakeupCondition(wakeup.scope));
-              await publishConnectorRuntimeWakeupRows({
-                scope: wakeup.scope,
-                targets,
-                rows,
-              });
-            })(),
-          );
-          if (!result.ok) {
-            reportConnectorRuntimeWakeupDiscoveryFailure({
-              orgId: wakeup.scope.orgId,
-              scopedToUser: wakeup.scope.userId !== undefined,
-              targetCount: uniqueConnectorRuntimeTargets(wakeup.targets).length,
-              error: result.error,
-            });
-          }
-        })();
-      }
-      return result;
-    })();
-    if (signal.aborted) {
-      postCommitAbort = { reason: signal.reason };
-    }
-    if (result.kind !== "deleted") {
-      signal.throwIfAborted();
-      return result;
-    }
-    if (postCommitAbort) {
-      throw postCommitAbort.reason;
-    }
     signal.throwIfAborted();
     return result;
   },
@@ -3874,7 +3806,6 @@ export function renderCustomConnectorTemplateForRuntime(args: {
   readonly template: string;
   readonly connectorId: string;
   readonly fields: readonly CustomConnectorField[];
-  readonly configuredValueMarkers?: ReadonlySet<string>;
 }): string | null {
   const fieldByReference = new Map<string, CustomConnectorField>(
     args.fields.map((field) => {
@@ -3895,27 +3826,10 @@ export function renderCustomConnectorTemplateForRuntime(args: {
       namespace === "oauth" &&
       key === CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME
     ) {
-      if (
-        args.configuredValueMarkers &&
-        !args.configuredValueMarkers.has(
-          customConnectorValueMarkerKey({
-            kind: "secret",
-            key: CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_RUNTIME_KEY,
-          }),
-        )
-      ) {
-        return null;
-      }
       continue;
     }
     const field = fieldByReference.get(`${namespace}.${key}`);
     if (!field) {
-      return null;
-    }
-    if (
-      args.configuredValueMarkers &&
-      !args.configuredValueMarkers.has(customConnectorValueMarkerKey(field))
-    ) {
       return null;
     }
   }
@@ -3999,6 +3913,7 @@ export function renderCustomConnectorRuntimePrefix(args: {
 }
 
 export function customConnectorRuntimeDefinitionReadPlan(args: {
+  readonly userId: string;
   readonly orgId: string;
   readonly connectorIds: readonly string[] | undefined;
 }) {
@@ -4018,11 +3933,13 @@ export function customConnectorRuntimeDefinitionReadPlan(args: {
     where: args.connectorIds
       ? and(
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
           eq(orgCustomConnectors.enabled, true),
           inArray(orgCustomConnectors.id, [...args.connectorIds]),
         )
       : and(
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
           eq(orgCustomConnectors.enabled, true),
         ),
   };
@@ -4069,11 +3986,14 @@ export function customConnectorRuntimeDataFromRows(
     values.push(value);
     valuesByConnectorId.set(value.connectorId, values);
   }
-  return connectorRows.map((row) => {
-    const connector = normaliseCustomConnectorRow(
+  return connectorRows.flatMap((row) => {
+    const connector = customConnectorDefinitionForRun(
       row.connector,
       row.oauthConfig,
     );
+    if (!connector) {
+      return [];
+    }
     const credentialAccess = runtimeStorage.accesses.get(connector.id);
     if (!credentialAccess) {
       throw new Error("Expected custom connector credential access");
@@ -4088,14 +4008,13 @@ export function customConnectorRuntimeDataFromRows(
         return declaredFields.has(customConnectorValueMarkerKey(value));
       },
     );
-    return { connector, values, credentialAccess };
+    return [{ connector, values, credentialAccess }];
   });
 }
 
 interface SaveCustomConnectorProposalArgs {
   readonly orgId: string;
   readonly userId: string;
-  readonly isAdmin: boolean;
   readonly proposal: CustomConnectorProposal;
   readonly values: readonly CustomConnectorValueInput[];
 }
@@ -4134,9 +4053,6 @@ const saveProposalDefinition$ = command(
   > => {
     const updateInput = proposalUpdateInput(args.proposal);
     if (args.proposal.operation === "create") {
-      if (!args.isAdmin) {
-        return forbidden("Only org admins can create custom connectors");
-      }
       return await set(
         createCustomConnector$,
         {
@@ -4149,9 +4065,6 @@ const saveProposalDefinition$ = command(
     }
     if (!args.proposal.connectorId) {
       return badRequestMessage("connectorId is required for updates");
-    }
-    if (!args.isAdmin) {
-      return forbidden("Only org admins can update custom connectors");
     }
     return await set(
       updateCustomConnectorDefinition$,
@@ -4173,7 +4086,7 @@ export const saveCustomConnectorProposal$ = command(
     signal: AbortSignal,
   ): Promise<SaveCustomConnectorProposalResult> => {
     const proposalDefinition = validateDefinition(
-      definitionFromUpdateInput(proposalUpdateInput(args.proposal)),
+      buildDefinitionInput(proposalUpdateInput(args.proposal)),
     );
     if (isBadRequest(proposalDefinition)) {
       return proposalDefinition;

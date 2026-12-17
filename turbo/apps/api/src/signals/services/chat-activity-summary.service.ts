@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
@@ -15,8 +16,8 @@ import {
   resolveRunnerControlTarget,
   type RunnerControlTarget,
 } from "../external/runner-control";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
-import { generateVertexText } from "../external/vertex-text";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
+import { generateOpenRouterText } from "../external/openrouter-text";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
@@ -97,17 +98,19 @@ function afterMs(milliseconds: number) {
 }
 
 async function generatePhrase(
+  apiKey: string | undefined,
   identity: ActivityRunIdentity,
   input: { messages: readonly unknown[]; activity: readonly unknown[] },
   signal: AbortSignal,
 ): Promise<string | null> {
   const generated = await settleIncludingAbort(
     generateAuxiliary(
+      apiKey,
       {
         feature: "chat_activity_summary",
-        generate: () => {
-          return generateVertexText(
-            VERTEX_TEXT_MODEL,
+        generate: (key) => {
+          return generateOpenRouterText(
+            { key, model: OPENROUTER_TEXT_MODEL },
             [
               { role: "system", content: SYSTEM_PROMPT },
               { role: "user", content: JSON.stringify(input) },
@@ -144,7 +147,7 @@ async function generatePhrase(
   );
 }
 
-async function fetchRunnerActivitySnapshot(
+export async function fetchRunnerActivitySnapshot(
   runId: string,
   target: RunnerControlTarget,
   signal: AbortSignal,
@@ -221,33 +224,33 @@ const releaseActivityClaim$ = command(
 
 const generateSummary$ = command(
   async (
-    { set },
-    identity: ActivityRunIdentity,
-    prompt: string,
-    runnerTarget: RunnerControlTarget | null,
+    { get, set },
+    args: {
+      readonly identity: ActivityRunIdentity;
+      readonly summary: string | null;
+      readonly summaryRevision: string | null;
+      readonly prompt: string;
+      readonly runnerTarget: RunnerControlTarget | null;
+    },
     signal: AbortSignal,
-  ): Promise<ActivitySummaryResponse> => {
+  ): Promise<{
+    readonly response: ActivitySummaryResponse;
+    readonly performedExternalIo: boolean;
+  }> => {
+    const { identity, runnerTarget } = args;
+    if (runnerTarget === null) {
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: false,
+      };
+    }
     const db = set(writeDb$);
     const active = and(
       eq(activeAgentRuns.runId, identity.runId),
       eq(activeAgentRuns.userId, identity.userId),
     );
-    const [row] = await db
-      .select({
-        summary: activeAgentRuns.summary,
-        summaryRevision: activeAgentRuns.summaryRevision,
-      })
-      .from(activeAgentRuns)
-      .where(active);
-    signal.throwIfAborted();
-    if (!row) {
-      return emptyResponse(identity.runId, "ineligible");
-    }
-    if (runnerTarget === null) {
-      return storedOrUnavailable(identity.runId, row.summary);
-    }
     const claimId = randomUUID();
-    const [claimed] = await db
+    const claimed = await db
       .update(activeAgentRuns)
       .set({
         claimId,
@@ -266,13 +269,15 @@ const generateSummary$ = command(
             lte(activeAgentRuns.nextAttemptAt, activityClock),
           ),
         ),
-      )
-      .returning({ claimId: activeAgentRuns.claimId });
+      );
     signal.throwIfAborted();
-    if (!claimed) {
+    if (!claimed.rowCount) {
       // Another viewer holds the attempt, or it is cooling down. Show whatever
       // batch exists; the next poll picks up a fresh one.
-      return storedOrUnavailable(identity.runId, row.summary);
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: false,
+      };
     }
 
     const snapshot = await fetchRunnerActivitySnapshot(
@@ -282,16 +287,23 @@ const generateSummary$ = command(
     );
     if (!snapshot) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedOrUnavailable(identity.runId, row.summary);
+      return {
+        response: storedOrUnavailable(identity.runId, args.summary),
+        performedExternalIo: true,
+      };
     }
 
-    if (snapshot.revision === row.summaryRevision) {
+    if (snapshot.revision === args.summaryRevision) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedResponse(identity.runId, row.summary);
+      return {
+        response: storedResponse(identity.runId, args.summary),
+        performedExternalIo: true,
+      };
     }
 
-    const trimmed = prompt.trim();
+    const trimmed = args.prompt.trim();
     const phrase = await generatePhrase(
+      await get(openRouterKey$),
       identity,
       {
         messages: trimmed
@@ -327,13 +339,23 @@ const generateSummary$ = command(
         .where(active);
       signal.throwIfAborted();
       if (!current) {
-        return emptyResponse(identity.runId, "ineligible");
+        return {
+          response: emptyResponse(identity.runId, "ineligible"),
+          performedExternalIo: true,
+        };
       }
-      return current.summary === null
-        ? emptyResponse(identity.runId, "unavailable")
-        : storedResponse(identity.runId, current.summary);
+      return {
+        response:
+          current.summary === null
+            ? emptyResponse(identity.runId, "unavailable")
+            : storedResponse(identity.runId, current.summary),
+        performedExternalIo: true,
+      };
     }
-    return storedResponse(identity.runId, completed.summary);
+    return {
+      response: storedResponse(identity.runId, completed.summary),
+      performedExternalIo: true,
+    };
   },
 );
 
@@ -342,7 +364,6 @@ export const requestActivitySummary$ = command(
     const db = set(writeDb$);
     const [row] = await db
       .select({
-        threadId: chatThreads.id,
         runId: activeAgentRuns.runId,
         status: activeAgentRuns.status,
         // The Run's `input.prompt` event shares its id.
@@ -351,6 +372,8 @@ export const requestActivitySummary$ = command(
         runnerHostname: activeAgentRuns.runnerHostname,
         runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         runnerGroup: activeAgentRuns.runnerGroup,
+        summary: activeAgentRuns.summary,
+        summaryRevision: activeAgentRuns.summaryRevision,
       })
       .from(chatThreads)
       .leftJoin(
@@ -395,14 +418,20 @@ export const requestActivitySummary$ = command(
             heartbeatGeneration: row.runnerHeartbeatGeneration,
           })
         : null;
-    const response = await set(
+    const { response, performedExternalIo } = await set(
       generateSummary$,
-      identity,
-      row.userMessage ? projectUserMessage(row.userMessage).agentPrompt : "",
-      runnerTarget,
+      {
+        identity,
+        summary: row.summary,
+        summaryRevision: row.summaryRevision,
+        prompt: row.userMessage
+          ? projectUserMessage(row.userMessage).agentPrompt
+          : "",
+        runnerTarget,
+      },
       signal,
     );
-    if (response.status === "ineligible") {
+    if (response.status === "ineligible" || !performedExternalIo) {
       return { kind: "summary" as const, response };
     }
     // A run that turned terminal while this request ran keeps its active row

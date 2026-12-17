@@ -1,7 +1,11 @@
 import type {
+  CompleteMultipartUploadCommandInput,
+  CreateMultipartUploadCommandInput,
   DeleteObjectsCommandInput,
   GetObjectCommandInput,
   HeadObjectCommandInput,
+  PutObjectCommandInput,
+  UploadPartCommandInput,
   S3Client as RealS3Client,
   S3ClientConfig,
 } from "@aws-sdk/client-s3";
@@ -35,6 +39,8 @@ import {
   browserExtensionReply,
 } from "./browser-extension";
 
+type ClerkHttpEndpoint =
+  "memberships" | "organization" | "users" | "invitations" | "roles";
 type AsyncMock = Mock<(...args: unknown[]) => Promise<unknown>>;
 type AblyBatchPublish = (
   spec: BatchPublishSpec,
@@ -52,6 +58,7 @@ type AbortSignalTimeoutMock = Mock<
 type SyncMock = Mock<(...args: unknown[]) => void>;
 type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
+type AxiomTelemetryMode = (dataset?: string) => false | "sdk-stub" | "http";
 type AxiomSdkClient = InstanceType<AxiomSdkConstructor>;
 type AxiomSdkConstructorArguments = ConstructorParameters<AxiomSdkConstructor>;
 type ResendConstructorArguments = ConstructorParameters<
@@ -129,7 +136,7 @@ export interface ApiTestMocks {
     readonly timeout: AbortSignalTimeoutMock;
   };
   readonly axiom: {
-    readonly useRealTelemetry: Mock<() => false | "sdk-stub" | "http">;
+    readonly useRealTelemetry: Mock<AxiomTelemetryMode>;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
@@ -164,6 +171,7 @@ export interface ApiTestMocks {
     readonly createTokenRequest: AsyncMock;
   };
   readonly clerk: {
+    readonly directoryHttp: Mock<(endpoint: ClerkHttpEndpoint) => boolean>;
     readonly sessions: { readonly getSession: AsyncMock };
     readonly authenticateRequest: AsyncMock;
     readonly verifyWebhook: AsyncMock;
@@ -200,18 +208,20 @@ export interface ApiTestMocks {
     readonly send: AsyncMock;
     readonly useRealGetObject: Mock<() => boolean>;
     readonly useRealHeadAndDelete: Mock<() => boolean>;
+    readonly useRealUploads: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
     readonly requestConfig: SyncMock;
   };
   readonly resend: {
+    readonly useRealClient: Mock<() => boolean>;
     readonly send: AsyncMock;
   };
   readonly signalTimers: {
     readonly delay: SignalTimerDelayMock;
   };
   readonly slack: {
-    readonly useRealClient: Mock<() => boolean>;
+    readonly useRealClient: Mock<() => boolean | "members">;
     readonly createClient: Mock<
       (...args: SlackWebClientConstructorArguments) => void
     >;
@@ -248,12 +258,12 @@ export interface ApiTestMocks {
       readonly info: AsyncMock;
       readonly identities: Map<string, SlackFixtureIdentity>;
     };
-    readonly fetchFile: AsyncMock;
   };
   readonly stripe: {
     readonly events: {
       readonly list: AsyncMock;
     };
+    readonly promotionCodes: { readonly list: AsyncMock };
     readonly paymentMethods: {
       readonly list: AsyncMock;
       readonly retrieve: AsyncMock;
@@ -281,9 +291,9 @@ export interface ApiTestMocks {
       readonly list: AsyncMock;
       readonly preview: AsyncMock;
       readonly create: AsyncMock;
-      readonly retrieve: AsyncMock;
     };
     readonly customers: {
+      readonly search: AsyncMock;
       readonly retrieve: AsyncMock;
       readonly create: AsyncMock;
       readonly update: AsyncMock;
@@ -363,14 +373,14 @@ interface ResendClientMock {
 }
 type SlackWebClientMock = Omit<
   ApiTestMocks["slack"],
-  "fetchFile" | "createClient" | "useRealClient"
+  "createClient" | "useRealClient"
 >;
 type AxiomLoggerMock = Omit<ApiTestMocks["axiomLogging"], "useRealTransport">;
 type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealTelemetry: vi.fn<() => false | "sdk-stub" | "http">(),
+    useRealTelemetry: vi.fn<AxiomTelemetryMode>(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -398,6 +408,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const clerk = {
+    directoryHttp: vi.fn<(endpoint: ClerkHttpEndpoint) => boolean>(),
     sessions: { getSession: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     authenticateRequest: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     verifyWebhook: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -439,7 +450,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const slack = {
-    useRealClient: vi.fn<() => boolean>(),
+    useRealClient: vi.fn<() => boolean | "members">(),
     createClient:
       vi.fn<(...args: SlackWebClientConstructorArguments) => void>(),
     apiCall: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -475,13 +486,13 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       info: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       identities: new Map<string, SlackFixtureIdentity>(),
     },
-    fetchFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   };
 
   const stripe = {
     events: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
+    promotionCodes: { list: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     paymentMethods: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -509,9 +520,9 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       preview: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-      retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     customers: {
+      search: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       update: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -630,11 +641,13 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       useRealGetObject: vi.fn<() => boolean>(),
       useRealHeadAndDelete: vi.fn<() => boolean>(),
+      useRealUploads: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
     },
     resend: {
+      useRealClient: vi.fn<() => boolean>(),
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     signalTimers: {
@@ -825,9 +838,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class CompleteMultipartUploadCommand {
-    readonly input: unknown;
+    readonly input: CompleteMultipartUploadCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: CompleteMultipartUploadCommandInput) {
       this.input = input;
     }
   }
@@ -841,9 +854,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class CreateMultipartUploadCommand {
-    readonly input: unknown;
+    readonly input: CreateMultipartUploadCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: CreateMultipartUploadCommandInput) {
       this.input = input;
     }
   }
@@ -897,9 +910,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class PutObjectCommand {
-    readonly input: unknown;
+    readonly input: PutObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: PutObjectCommandInput) {
       this.input = input;
     }
   }
@@ -943,11 +956,27 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
       ) {
         return this.#sendStorageHttp(command, options);
       }
+      if (
+        (command instanceof PutObjectCommand ||
+          command instanceof CreateMultipartUploadCommand ||
+          command instanceof UploadPartCommand ||
+          command instanceof CompleteMultipartUploadCommand) &&
+        apiTestMocks.s3.useRealUploads()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
       return apiTestMocks.s3.send(...args);
     }
 
     async #sendStorageHttp(
-      command: GetObjectCommand | HeadObjectCommand | DeleteObjectsCommand,
+      command:
+        | GetObjectCommand
+        | HeadObjectCommand
+        | DeleteObjectsCommand
+        | PutObjectCommand
+        | CreateMultipartUploadCommand
+        | UploadPartCommand
+        | CompleteMultipartUploadCommand,
       options?: RequestOptions,
     ) {
       const actual =
@@ -965,6 +994,30 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
           options,
         );
       }
+      if (command instanceof PutObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.PutObjectCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof CreateMultipartUploadCommand) {
+        return await this.#httpClient.send(
+          new actual.CreateMultipartUploadCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof UploadPartCommand) {
+        return await this.#httpClient.send(
+          new actual.UploadPartCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof CompleteMultipartUploadCommand) {
+        return await this.#httpClient.send(
+          new actual.CompleteMultipartUploadCommand(command.input),
+          options,
+        );
+      }
       return await this.#httpClient.send(
         new actual.DeleteObjectsCommand(command.input),
         options,
@@ -973,9 +1026,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class UploadPartCommand {
-    readonly input: unknown;
+    readonly input: UploadPartCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: UploadPartCommandInput) {
       this.input = input;
     }
   }
@@ -1106,8 +1159,80 @@ vi.mock("@clerk/backend", async (importOriginal) => {
   const original = await importOriginal<typeof import("@clerk/backend")>();
   return {
     verifyToken: original.verifyToken,
-    createClerkClient: () => {
-      return apiTestMocks.clerk;
+    createClerkClient: (
+      options: Parameters<typeof original.createClerkClient>[0],
+    ) => {
+      const mocks = apiTestMocks.clerk;
+      const sdk = original.createClerkClient(options);
+      // The application binds SDK methods once. Select the transport at call time
+      // so later cases and teardown see the reset registry.
+      function directory<Args extends unknown[]>(
+        fallback: AsyncMock,
+        real: (...args: Args) => Promise<unknown>,
+        endpoint: ClerkHttpEndpoint,
+      ) {
+        return (...args: Args) => {
+          return mocks.directoryHttp(endpoint)
+            ? real(...args)
+            : fallback(...args);
+        };
+      }
+      const orgs = sdk.organizations;
+      const users = sdk.users;
+      return {
+        ...mocks,
+        users: {
+          ...mocks.users,
+          getOrganizationMembershipList: directory(
+            mocks.users.getOrganizationMembershipList,
+            users.getOrganizationMembershipList.bind(users),
+            "memberships",
+          ),
+          getUserList: directory(
+            mocks.users.getUserList,
+            users.getUserList.bind(users),
+            "users",
+          ),
+        },
+        organizations: {
+          ...mocks.organizations,
+          getOrganization: directory(
+            mocks.organizations.getOrganization,
+            orgs.getOrganization.bind(orgs),
+            "organization",
+          ),
+          getOrganizationMembershipList: directory(
+            mocks.organizations.getOrganizationMembershipList,
+            orgs.getOrganizationMembershipList.bind(orgs),
+            "memberships",
+          ),
+          updateOrganizationMembership: directory(
+            mocks.organizations.updateOrganizationMembership,
+            orgs.updateOrganizationMembership.bind(orgs),
+            "roles",
+          ),
+          deleteOrganizationMembership: directory(
+            mocks.organizations.deleteOrganizationMembership,
+            orgs.deleteOrganizationMembership.bind(orgs),
+            "roles",
+          ),
+          updateOrganization: directory(
+            mocks.organizations.updateOrganization,
+            orgs.updateOrganization.bind(orgs),
+            "organization",
+          ),
+          revokeOrganizationInvitation: directory(
+            mocks.organizations.revokeOrganizationInvitation,
+            orgs.revokeOrganizationInvitation.bind(orgs),
+            "invitations",
+          ),
+          createOrganizationInvitation: directory(
+            mocks.organizations.createOrganizationInvitation,
+            orgs.createOrganizationInvitation.bind(orgs),
+            "invitations",
+          ),
+        },
+      };
     },
   };
 });
@@ -1148,18 +1273,24 @@ vi.mock("web-push", async (importActual) => {
   };
 });
 
-vi.mock("resend", () => {
+vi.mock("resend", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("resend")>();
   return {
-    Resend: vi.fn<(...args: ResendConstructorArguments) => ResendClientMock>(
-      function () {
-        const client: ResendClientMock = {
-          emails: {
-            send: apiTestMocks.resend.send,
-          },
-        };
-        return client;
-      },
-    ),
+    Resend: vi.fn<
+      (
+        ...args: ResendConstructorArguments
+      ) => ResendClientMock | InstanceType<typeof actual.Resend>
+    >(function (...args) {
+      if (apiTestMocks.resend.useRealClient()) {
+        return new actual.Resend(...args);
+      }
+      const client: ResendClientMock = {
+        emails: {
+          send: apiTestMocks.resend.send,
+        },
+      };
+      return client;
+    }),
   };
 });
 
@@ -1250,6 +1381,7 @@ vi.mock("stripe", async (importOriginal) => {
         events: {
           list: apiTestMocks.stripe.events.list,
         },
+        promotionCodes: { list: apiTestMocks.stripe.promotionCodes.list },
         paymentMethods: {
           list: apiTestMocks.stripe.paymentMethods.list,
           retrieve: apiTestMocks.stripe.paymentMethods.retrieve,
@@ -1277,9 +1409,9 @@ vi.mock("stripe", async (importOriginal) => {
           list: apiTestMocks.stripe.creditNotes.list,
           preview: apiTestMocks.stripe.creditNotes.preview,
           create: apiTestMocks.stripe.creditNotes.create,
-          retrieve: apiTestMocks.stripe.creditNotes.retrieve,
         },
         customers: {
+          search: apiTestMocks.stripe.customers.search,
           retrieve: apiTestMocks.stripe.customers.retrieve,
           create: apiTestMocks.stripe.customers.create,
           update: apiTestMocks.stripe.customers.update,
@@ -1335,65 +1467,60 @@ vi.mock("stripe", async (importOriginal) => {
 
 vi.mock("@slack/web-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@slack/web-api")>();
-  return {
-    WebClient: vi.fn<
-      (
-        ...args: SlackWebClientConstructorArguments
-      ) => SlackWebClientMock | InstanceType<typeof actual.WebClient>
-    >(function (...args) {
-      apiTestMocks.slack.createClient(...args);
-      if (apiTestMocks.slack.useRealClient()) {
-        return new actual.WebClient(...args);
-      }
-      const client: SlackWebClientMock = {
-        apiCall: apiTestMocks.slack.apiCall,
-        chat: {
-          unfurl: apiTestMocks.slack.chat.unfurl,
-          getPermalink: apiTestMocks.slack.chat.getPermalink,
-          postMessage: apiTestMocks.slack.chat.postMessage,
-          postEphemeral: apiTestMocks.slack.chat.postEphemeral,
+  function createWebClient(...args: SlackWebClientConstructorArguments) {
+    apiTestMocks.slack.createClient(...args);
+    const transport = apiTestMocks.slack.useRealClient();
+    if (transport === true) {
+      return new actual.WebClient(...args);
+    }
+    const client: SlackWebClientMock = {
+      apiCall: apiTestMocks.slack.apiCall,
+      chat: {
+        unfurl: apiTestMocks.slack.chat.unfurl,
+        getPermalink: apiTestMocks.slack.chat.getPermalink,
+        postMessage: apiTestMocks.slack.chat.postMessage,
+        postEphemeral: apiTestMocks.slack.chat.postEphemeral,
+      },
+      conversations: {
+        members: apiTestMocks.slack.conversations.members,
+        list: apiTestMocks.slack.conversations.list,
+        open: apiTestMocks.slack.conversations.open,
+        history: apiTestMocks.slack.conversations.history,
+        replies: apiTestMocks.slack.conversations.replies,
+      },
+      files: {
+        info: apiTestMocks.slack.files.info,
+        getUploadURLExternal: apiTestMocks.slack.files.getUploadURLExternal,
+        completeUploadExternal: apiTestMocks.slack.files.completeUploadExternal,
+      },
+      oauth: {
+        v2: {
+          access: apiTestMocks.slack.oauth.v2.access,
         },
+      },
+      views: {
+        publish: apiTestMocks.slack.views.publish,
+        open: apiTestMocks.slack.views.open,
+        update: apiTestMocks.slack.views.update,
+      },
+      users: {
+        info: apiTestMocks.slack.users.info,
+        identities: apiTestMocks.slack.users.identities,
+      },
+    };
+    if (transport === "members") {
+      const web = new actual.WebClient(...args);
+      return {
+        ...client,
         conversations: {
-          members: apiTestMocks.slack.conversations.members,
-          list: apiTestMocks.slack.conversations.list,
-          open: apiTestMocks.slack.conversations.open,
-          history: apiTestMocks.slack.conversations.history,
-          replies: apiTestMocks.slack.conversations.replies,
-        },
-        files: {
-          info: apiTestMocks.slack.files.info,
-          getUploadURLExternal: apiTestMocks.slack.files.getUploadURLExternal,
-          completeUploadExternal:
-            apiTestMocks.slack.files.completeUploadExternal,
-        },
-        oauth: {
-          v2: {
-            access: apiTestMocks.slack.oauth.v2.access,
-          },
-        },
-        views: {
-          publish: apiTestMocks.slack.views.publish,
-          open: apiTestMocks.slack.views.open,
-          update: apiTestMocks.slack.views.update,
-        },
-        users: {
-          info: apiTestMocks.slack.users.info,
-          identities: apiTestMocks.slack.users.identities,
+          ...client.conversations,
+          members: web.conversations.members,
         },
       };
-      return client;
-    }),
-  };
-});
-
-vi.mock("../signals/external/slack-file-fetcher", async () => {
-  const actual = await vi.importActual<
-    typeof import("../signals/external/slack-file-fetcher")
-  >("../signals/external/slack-file-fetcher");
-  return {
-    ...actual,
-    fetchSlackFile: apiTestMocks.slack.fetchFile,
-  };
+    }
+    return client;
+  }
+  return { WebClient: vi.fn<typeof createWebClient>(createWebClient) };
 });
 
 vi.mock("../signals/external/telegram-client", async () => {
@@ -1422,7 +1549,7 @@ vi.mock("../signals/external/axiom", async () => {
       dataset: string,
       events: readonly Record<string, unknown>[],
     ) => {
-      return apiTestMocks.axiom.useRealTelemetry()
+      return apiTestMocks.axiom.useRealTelemetry(dataset)
         ? actual.ingestToAxiom(dataset, events)
         : apiTestMocks.axiom.ingest(dataset, events);
     },
@@ -1551,7 +1678,7 @@ type AxiomSdkTelemetryFailure =
 export function mockAxiomSdkTelemetryFailure(
   failure: AxiomSdkTelemetryFailure,
 ): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
+  useAxiomTelemetrySdkStub();
   if (failure.mode === "flush") {
     apiTestMocks.axiom.flush.mockRejectedValue(
       new Error("Axiom SDK flush failed"),
@@ -1588,8 +1715,15 @@ export function mockAxiomSdkTelemetryFailure(
   );
 }
 
-export function useAxiomTelemetryHttp(): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("http");
+export function useAxiomTelemetrySdkStub(): void {
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
+}
+
+export function useAxiomTelemetryHttp(onlyDataset: string): void {
+  // Scope buffered writes while keeping dataset naming and flushing real.
+  apiTestMocks.axiom.useRealTelemetry.mockImplementation((dataset) => {
+    return dataset === undefined || dataset === onlyDataset ? "http" : false;
+  });
 }
 
 export function getApiTestMocks(): ApiTestMocks {
@@ -1653,6 +1787,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.console.warn.mockReset();
   apiTestMocks.browserUseCdp.connect.mockReset();
   apiTestMocks.browserUseCdp.command.mockReset();
+  apiTestMocks.clerk.directoryHttp.mockReset();
   apiTestMocks.clerk.sessions.getSession.mockReset();
   apiTestMocks.clerk.authenticateRequest.mockReset();
   apiTestMocks.clerk.verifyWebhook.mockReset();
@@ -1681,6 +1816,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.s3.send.mockReset();
   apiTestMocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
   apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
+  apiTestMocks.s3.useRealUploads.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
     (_client: unknown, command: unknown) => {
@@ -1688,6 +1824,7 @@ export function resetApiTestMocks(): void {
     },
   );
   apiTestMocks.s3.clientConfig.mockReset();
+  apiTestMocks.resend.useRealClient.mockReset();
   apiTestMocks.resend.send.mockReset();
   apiTestMocks.signalTimers.delay.mockReset();
   apiTestMocks.slack.useRealClient.mockReset();
@@ -1710,7 +1847,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.slack.views.update.mockReset();
   apiTestMocks.slack.users.info.mockReset();
   apiTestMocks.slack.users.identities.clear();
-  apiTestMocks.slack.fetchFile.mockReset();
   apiTestMocks.stripe.paymentMethods.list.mockReset();
   apiTestMocks.stripe.paymentMethods.list.mockResolvedValue({ data: [] });
   apiTestMocks.stripe.invoices.list.mockReset();
@@ -1718,6 +1854,7 @@ export function resetApiTestMocks(): void {
     data: [],
     has_more: false,
   });
+  apiTestMocks.stripe.promotionCodes.list.mockReset();
   apiTestMocks.stripe.events.list.mockReset();
   apiTestMocks.stripe.events.list.mockResolvedValue({
     data: [],
@@ -1745,7 +1882,9 @@ export function resetApiTestMocks(): void {
   });
   apiTestMocks.stripe.creditNotes.preview.mockReset();
   apiTestMocks.stripe.creditNotes.create.mockReset();
-  apiTestMocks.stripe.creditNotes.retrieve.mockReset();
+  apiTestMocks.stripe.customers.search
+    .mockReset()
+    .mockResolvedValue({ data: [], has_more: false });
   apiTestMocks.stripe.customers.retrieve.mockReset();
   apiTestMocks.stripe.customers.create
     .mockReset()

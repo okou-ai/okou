@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.37.21](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.20...runner-remote-v0.37.21) (2026-12-17)
+
+## [0.37.20](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.19...runner-remote-v0.37.20) (2026-12-17)
+
+## [0.37.19](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.18...runner-remote-v0.37.19) (2026-12-16)
+
+## [0.37.18](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.17...runner-remote-v0.37.18) (2026-12-16)
+
+## [0.37.17](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.16...runner-remote-v0.37.17) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+## [0.37.16](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.15...runner-remote-v0.37.16) (2026-12-16)
+
+## [0.37.15](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.14...runner-remote-v0.37.15) (2026-12-16)
+
+## [0.37.14](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.13...runner-remote-v0.37.14) (2026-12-16)
+
+## [0.37.13](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.12...runner-remote-v0.37.13) (2026-12-15)
+
+## [0.37.12](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.11...runner-remote-v0.37.12) (2026-12-15)
+
+## [0.37.11](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.10...runner-remote-v0.37.11) (2026-12-15)
+
+## [0.37.10](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.9...runner-remote-v0.37.10) (2026-12-15)
+
+## [0.37.9](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.8...runner-remote-v0.37.9) (2026-12-15)
+
+## [0.37.8](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.7...runner-remote-v0.37.8) (2026-12-15)
+
+## [0.37.7](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.6...runner-remote-v0.37.7) (2026-12-14)
+
+## [0.37.6](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.5...runner-remote-v0.37.6) (2026-12-14)
+
+
+### Bug Fixes
+
+* **runner:** stamp host _time on debug events before axiom batching ([#56255](https://github.com/okou-ai/okou/issues/56255)) ([afd67c3](https://github.com/okou-ai/okou/commit/afd67c3f95bafd5eb01da5530b001ed6b68349d8))
+
+## [0.37.5](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.4...runner-remote-v0.37.5) (2026-12-14)
+
+## [0.37.4](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.3...runner-remote-v0.37.4) (2026-12-14)
+
 ## [0.37.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.2...runner-remote-v0.37.3) (2026-12-13)
 
 ## [0.37.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.1...runner-remote-v0.37.2) (2026-12-13)

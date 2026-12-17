@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +11,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
@@ -22,16 +23,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal class ConversationRunControls(
     val model: RunControlsModel,
     val threadId: String,
     val state: RunControlsState,
-    val confirmed: ConversationUiState?,
+    val history: ConversationUiState,
     displayedRunId: String?,
     val pending: List<RunControlIntent>,
     val presentation: ConversationContent,
@@ -54,7 +53,7 @@ internal class ConversationRunControls(
     fun skip(eventId: String): (() -> Unit)? {
         if (
             eventId in state.settledQueueInputs[threadId].orEmpty() ||
-                !confirmed.canSkipAutomation(threadId, eventId)
+                !history.canSkipAutomation(threadId, eventId)
         )
             return null
         val intent = pending.firstOrNull {
@@ -78,7 +77,10 @@ internal fun conversationRunControls(
     composer: ChatComposerModel?,
 ): ConversationRunControls {
     val state by model.uiState.collectAsStateWithLifecycle()
-    val historyState by history.uiState.collectAsStateWithLifecycle()
+    val historyState by
+        key(history, threadId) {
+            remember { history.observe(threadId) }.collectAsStateWithLifecycle()
+        }
     val output by history.output.state.collectAsStateWithLifecycle()
     val input = composer?.uiState?.collectAsStateWithLifecycle()
     val previews by
@@ -96,20 +98,18 @@ internal fun conversationRunControls(
         remember(state.pending, threadId) { state.pending.filter { it.threadId == threadId } }
     val hiddenQueueInputs = remember(state, threadId) { state.hiddenQueueInputs(threadId) }
     val presentation =
-        remember(confirmed?.transcript, output, threadId, previews, hiddenQueueInputs) {
-            conversationContent(
-                confirmed?.transcript,
-                output,
-                threadId,
-                previews,
-                hiddenQueueInputs,
-            )
-        }
+        rememberConversationContent(
+            confirmed?.transcript,
+            output,
+            threadId,
+            previews,
+            hiddenQueueInputs,
+        )
     return ConversationRunControls(
         model,
         threadId,
         state,
-        confirmed,
+        historyState,
         confirmed?.controlRunIds(output)?.lastOrNull(),
         pending,
         presentation,
@@ -148,7 +148,8 @@ internal fun rememberConversationQueueCount(
     threadId: String,
 ): State<Int> {
     val controls = model.uiState.collectAsStateWithLifecycle()
-    val read = history.uiState.collectAsStateWithLifecycle()
+    val read =
+        remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
     return remember(read, controls, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
             controls.value.visibleQueueIds(read.value, threadId).size
@@ -170,7 +171,8 @@ internal fun ConversationRunControlVerification(
             }
         }
     if (pending) {
-        val read = history.uiState.collectAsStateWithLifecycle()
+        val read =
+            remember(history, threadId) { history.observe(threadId) }.collectAsStateWithLifecycle()
         val confirmation by
             remember(read, threadId) {
                 derivedStateOf(structuralEqualityPolicy()) {
@@ -178,19 +180,15 @@ internal fun ConversationRunControlVerification(
                 }
             }
         // A successful timeline read can resume verification after an independent read failed.
-        LaunchedEffect(model, threadId, confirmation) {
+        LaunchedWhenInteractive(model, threadId, confirmation) {
             if (confirmation != null) model.checkUnknown(threadId)
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(model, lifecycle, threadId) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) model.check(threadId)
+    if (LocalDestinationInteractive.current) {
+        LifecycleResumeEffect(model, threadId) {
+            model.check(threadId)
+            onPauseOrDispose {}
         }
-        // Adding the observer to an already resumed owner delivers ON_RESUME immediately.
-        lifecycle.addObserver(observer)
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) model.check(threadId)
-        onDispose { lifecycle.removeObserver(observer) }
     }
 }
 

@@ -4,8 +4,8 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.ComposerDraft
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -22,96 +22,141 @@ internal class ComposerMentionDocumentTest {
 
     @Test
     fun duplicateInsertionAtTheLeftBoundaryMovesTheMention() {
-        val result =
-            applyComposerTextEdit(
-                TextFieldValue("@Topic", TextRange(0)),
-                mentions,
-                TextFieldValue("@@Topic", TextRange(1)),
-            )
-        assertEquals(listOf(ComposerInlineMention(1, 7, chat)), result.mentions)
+        val state = TextFieldState("@Topic", TextRange(0))
+        var remaining = mentions
+        state.edit {
+            replace(0, 0, "@")
+            selection = TextRange(1)
+            remaining = applyMentionInputTransform(this, null, mentions)
+        }
+        assertEquals("@@Topic", state.text.toString())
+        assertEquals(listOf(ComposerInlineMention(1, 7, chat)), remaining)
     }
 
     @Test
     fun editsOutsideAMentionKeepItsBinding() {
-        val previous = TextFieldValue("Read @Topic soon", TextRange(5))
-        val original = listOf(ComposerInlineMention(5, 11, chat))
-        val result =
-            applyComposerTextEdit(
-                previous,
-                original,
-                TextFieldValue("Read about @Topic soon", TextRange(11)),
-            )
-        assertEquals(listOf(ComposerInlineMention(11, 17, chat)), result.mentions)
-        val append =
-            applyComposerTextEdit(
-                result.value.copy(selection = TextRange(22)),
-                result.mentions,
-                TextFieldValue("Read about @Topic soon!", TextRange(23)),
-            )
-        assertEquals(result.mentions, append.mentions)
+        val state = TextFieldState("Read @Topic soon", TextRange(5))
+        var remaining = listOf(ComposerInlineMention(5, 11, chat))
+        state.edit {
+            replace(5, 5, "about ")
+            selection = TextRange(11)
+            remaining = applyMentionInputTransform(this, null, remaining)
+        }
+        assertEquals(listOf(ComposerInlineMention(11, 17, chat)), remaining)
+        state.edit { selection = TextRange(22) }
+        val beforeAppend = remaining
+        state.edit {
+            replace(22, 22, "!")
+            selection = TextRange(23)
+            remaining = applyMentionInputTransform(this, null, remaining)
+        }
+        assertEquals(beforeAppend, remaining)
     }
 
     @Test
-    fun caretSkipsTokenAndReverseSelectionExpandsToItsBoundary() {
-        val previous = TextFieldValue("@Topic end", TextRange(0))
-        val caret =
-            applyComposerTextEdit(previous, mentions, previous.copy(selection = TextRange(1)))
-        assertEquals(TextRange(6), caret.value.selection)
-        val selection =
-            applyComposerTextEdit(previous, mentions, previous.copy(selection = TextRange(8, 2)))
-        assertEquals(TextRange(8, 0), selection.value.selection)
+    fun characterKeysCrossTheWholeMentionRegardlessOfItsLastCharacter() {
+        val start = "See ".length
+        for (suffix in listOf("", "🚀", "𠮷", "e\u0301", "👩‍💻")) {
+            val target = project.copy(nameSnapshot = "Research$suffix")
+            val end = start + target.displayToken().length
+            val spans = listOf(ComposerInlineMention(start, end, target))
+            assertEquals(
+                TextRange(start),
+                moveAcrossMention(TextRange(end), spans, backward = true),
+            )
+            assertEquals(
+                TextRange(end),
+                moveAcrossMention(TextRange(start), spans, backward = false),
+            )
+        }
+    }
+
+    @Test
+    fun placementBeforeTheEmojiSnapsToTheNearerEndAndRangesExpandInEitherDirection() {
+        val target = chat.copy(titleSnapshot = "Topic🚀")
+        val end = target.displayToken().length
+        val spans = listOf(ComposerInlineMention(0, end, target))
+        val beforeEmoji = TextRange("@Topic".length)
+        assertEquals(TextRange(end), snapMentionSelection(beforeEmoji, null, spans))
+        assertEquals(TextRange(0), snapMentionSelection(TextRange(1), null, spans))
+        assertEquals(TextRange(10, 0), snapMentionSelection(TextRange(10, 2), null, spans))
+        assertEquals(TextRange(0, end), snapMentionSelection(TextRange(0, 2), null, spans))
+        assertNull(moveAcrossMention(TextRange(0, end), spans, backward = true))
+        assertNull(moveAcrossMention(TextRange(end + 1), spans, backward = true))
     }
 
     @Test
     fun boundaryBackspaceDeletesOnlyTheBoundMentionAndShiftsTheNextOne() {
         val values = mentions + ComposerInlineMention(8, 17, project)
-        val result =
-            applyComposerTextEdit(
-                TextFieldValue("@Topiccc@Research", TextRange(6)),
-                values,
-                TextFieldValue("@Topicc@Research", TextRange(5)),
-            )
-        assertEquals(TextFieldValue("cc@Research", TextRange(0)), result.value)
-        assertEquals(listOf(ComposerInlineMention(2, 11, project)), result.mentions)
+        val state = TextFieldState("@Topiccc@Research", TextRange(6))
+        var remaining = values
+        state.edit {
+            replace(5, 6, "")
+            selection = TextRange(5)
+            remaining = applyMentionInputTransform(this, null, values)
+        }
+        assertEquals("cc@Research", state.text.toString())
+        assertEquals(TextRange(0), state.selection)
+        assertEquals(listOf(ComposerInlineMention(2, 11, project)), remaining)
     }
 
     @Test
     fun forwardDeleteDoesNotConsumeTheBoundMention() {
-        val result =
-            applyComposerTextEdit(
-                TextFieldValue("@Topicc", TextRange(6)),
-                mentions,
-                TextFieldValue("@Topic", TextRange(6)),
-            )
-        assertEquals(mentions, result.mentions)
-        assertEquals("@Topic", result.value.text)
+        val state = TextFieldState("@Topicc", TextRange(6))
+        var remaining = mentions
+        state.edit {
+            replace(6, 7, "")
+            selection = TextRange(6)
+            remaining = applyMentionInputTransform(this, null, mentions)
+        }
+        assertEquals(mentions, remaining)
+        assertEquals("@Topic", state.text.toString())
     }
 
     @Test
     fun composingInsideAMentionUnbindsItWithoutDestroyingUserInput() {
-        val before = TextFieldValue("@Topic", TextRange(3), TextRange(2, 3))
-        val after = TextFieldValue("@T友pic", TextRange(3), TextRange(2, 3))
-        val result = applyComposerTextEdit(before, mentions, after)
-        assertEquals(after, result.value)
-        assertTrue(result.mentions.isEmpty())
+        val state = TextFieldState("@Topic", TextRange(3))
+        var remaining = mentions
+        state.edit {
+            replace(2, 3, "友")
+            selection = TextRange(3)
+            remaining = applyMentionInputTransform(this, TextRange(2, 3), mentions)
+        }
+        assertEquals("@T友pic", state.text.toString())
+        assertEquals(TextRange(3), state.selection)
+        assertTrue(remaining.isEmpty())
+        assertEquals(
+            TextRange(3),
+            snapMentionSelection(TextRange(3), TextRange(2, 3), mentions),
+        )
     }
 
     @Test
     fun composingBesideAMentionPreservesBothTheNativeCompositionAndBinding() {
-        val before = TextFieldValue("@Topic ", TextRange(7))
-        val after = TextFieldValue("@Topic 日", TextRange(8), TextRange(7, 8))
-        val result = applyComposerTextEdit(before, mentions, after)
-        assertEquals(after, result.value)
-        assertEquals(mentions, result.mentions)
+        val state = TextFieldState("@Topic ", TextRange(7))
+        var remaining = mentions
+        state.edit {
+            replace(7, 7, "日")
+            selection = TextRange(8)
+            remaining = applyMentionInputTransform(this, null, mentions)
+        }
+        assertEquals("@Topic 日", state.text.toString())
+        assertEquals(TextRange(8), state.selection)
+        assertEquals(mentions, remaining)
     }
 
     @Test
     fun replacingASelectedMentionWithPlainTextKeepsNoBinding() {
-        val before = TextFieldValue("@Topic", TextRange(0, 6))
-        val after = TextFieldValue("@Topic copied", TextRange(13))
-        val result = applyComposerTextEdit(before, mentions, after)
-        assertEquals(after, result.value)
-        assertTrue(result.mentions.isEmpty())
+        val state = TextFieldState("@Topic", TextRange(0, 6))
+        var remaining = mentions
+        state.edit {
+            replace(0, 6, "@Topic copied")
+            selection = TextRange(13)
+            remaining = applyMentionInputTransform(this, null, mentions)
+        }
+        assertEquals("@Topic copied", state.text.toString())
+        assertEquals(TextRange(13), state.selection)
+        assertTrue(remaining.isEmpty())
     }
 
     @Test

@@ -1,8 +1,8 @@
 import type { BillingCheckoutAttribution } from "../billing-attribution.ts";
-// Paid-onboarding product analytics. Marketing owns attribution and advertising delivery.
+// Paid-onboarding product analytics. Attribution and advertising delivery happen on the website.
 import { command } from "ccstate";
 import { capturePaidOnboardingEvent } from "../../lib/posthog.ts";
-import { sendEvent$ } from "../marketing/events.ts";
+import { sendAcquisitionEvent$ } from "../acquisition/events.ts";
 
 type TelemetryProperties = Record<string, string | number | boolean>;
 
@@ -27,29 +27,21 @@ export const capturePaidOnboardingStepViewed$ = command((): void => {
 });
 
 export const capturePaidOnboardingCheckoutCreated$ = command(
-  (
-    _context,
-    checkoutSource: string,
-    attribution?: BillingCheckoutAttribution,
-  ): void => {
+  (_context, attribution?: BillingCheckoutAttribution): void => {
     capturePaidOnboardingEvent("CheckoutCreated", {
       ...telemetryProperties(),
-      checkout_source: checkoutSource,
+      checkout_source: "paywall",
       ...attribution,
     });
   },
 );
 
 export const capturePaidOnboardingRedirectToStripe$ = command(
-  (
-    { set },
-    checkoutSource: "paywall",
-    attribution?: BillingCheckoutAttribution,
-  ): void => {
-    set(sendEvent$, "checkout-start");
+  ({ set }, attribution?: BillingCheckoutAttribution): void => {
+    set(sendAcquisitionEvent$, "checkout-start");
     capturePaidOnboardingEvent("RedirectToStripe", {
       ...telemetryProperties(),
-      checkout_source: checkoutSource,
+      checkout_source: "paywall",
       ...attribution,
     });
   },

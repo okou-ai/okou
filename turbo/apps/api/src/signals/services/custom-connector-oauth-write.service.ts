@@ -1,29 +1,25 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { variables } from "@okouai/db/schema/variable";
 import {
+  tokenPublicationChainedDeletionClauses,
+  tokenPublicationDefaultFirstAccountClauses,
+  tokenPublicationUpdateSet,
+} from "./builtin-token-connection-metadata";
+import {
   connectorConnectionMetadataWritePlan,
-  connectorConnectionMetadataWriteResult,
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
-import { boolean, object, uuid } from "zod";
+import { array, boolean, object, string, uuid } from "zod";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
-import {
-  and,
-  eq,
-  exists,
-  getTableColumns,
-  ne,
-  notExists,
-  SQL,
-  sql,
-  type Column,
-} from "drizzle-orm";
+import { and, eq, exists, ne, notExists, SQL, sql } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 
@@ -66,6 +62,7 @@ export function customConnectorOAuthStartSql(args: CustomOAuthStart) {
       and(
         eq(orgCustomConnectors.id, args.connectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
         eq(orgCustomConnectors.authMode, args.authMode),
         eq(orgCustomConnectors.storageVersion, args.storageVersion),
         customConnectorNetworkPublicationCondition(args),
@@ -150,6 +147,15 @@ export interface CustomConnectorOAuthConnectionReadIdentity {
   readonly definitionAuthMode: "oauth" | "automatic";
 }
 
+const customConnectorOAuthTokenRowsDecoder = zodDriverValueDecoder(
+  array(
+    object({
+      secretName: string(),
+      encryptedValue: string(),
+    }),
+  ),
+);
+
 export function customConnectorOAuthConnectionReadPlan(
   args: CustomConnectorOAuthConnectionReadIdentity,
 ) {
@@ -162,41 +168,11 @@ export function customConnectorOAuthConnectionReadPlan(
       externalId: connectors.externalId,
       externalUsername: connectors.externalUsername,
       externalEmail: connectors.externalEmail,
+      tokens:
+        sql`COALESCE((SELECT jsonb_agg(jsonb_build_object('secretName', ${secrets.name}, 'encryptedValue', ${secrets.encryptedValue})) FROM ${secrets} WHERE ${secrets.connectorId} = ${connectors.id}), '[]'::jsonb)`.mapWith(
+          customConnectorOAuthTokenRowsDecoder,
+        ),
     },
-    condition: and(
-      eq(connectors.id, args.memberConnectorId),
-      eq(connectors.customConnectorId, args.customConnectorId),
-      eq(connectors.orgId, args.orgId),
-      eq(connectors.userId, args.userId),
-      eq(connectors.authMethod, "oauth"),
-      eq(connectors.storageVersion, args.storageVersion),
-      exists(
-        new QueryBuilder()
-          .select({ id: orgCustomConnectors.id })
-          .from(orgCustomConnectors)
-          .where(
-            and(
-              eq(orgCustomConnectors.id, args.customConnectorId),
-              eq(orgCustomConnectors.orgId, args.orgId),
-              eq(orgCustomConnectors.authMode, args.definitionAuthMode),
-              eq(orgCustomConnectors.storageVersion, args.storageVersion),
-            ),
-          ),
-      ),
-    ),
-  };
-}
-
-export function customConnectorOAuthConnectionTokenReadPlan(
-  args: CustomConnectorOAuthConnectionReadIdentity,
-  connectionId: string,
-) {
-  return {
-    columns: {
-      secretName: secrets.name,
-      encryptedValue: secrets.encryptedValue,
-    },
-    accountJoin: eq(connectors.id, secrets.connectorId),
     definitionJoin: and(
       eq(orgCustomConnectors.id, connectors.customConnectorId),
       eq(orgCustomConnectors.orgId, connectors.orgId),
@@ -204,7 +180,7 @@ export function customConnectorOAuthConnectionTokenReadPlan(
       eq(orgCustomConnectors.storageVersion, args.storageVersion),
     ),
     condition: and(
-      eq(connectors.id, connectionId),
+      eq(connectors.id, args.memberConnectorId),
       eq(connectors.customConnectorId, args.customConnectorId),
       eq(connectors.orgId, args.orgId),
       eq(connectors.userId, args.userId),
@@ -251,50 +227,6 @@ export function customConnectorRefreshReconnectCondition(
   );
 }
 
-function automaticNoAuthAccountFields(
-  values: Readonly<Record<string, unknown>>,
-) {
-  const columns: Readonly<Record<string, Column>> = getTableColumns(connectors);
-  return Object.entries(values).flatMap(([key, value]) => {
-    if (value === undefined) {
-      return [];
-    }
-    const column = columns[key];
-    if (!column) {
-      throw new Error("Automatic no-auth write contains an unknown column");
-    }
-    return [
-      {
-        key,
-        column,
-        value: value instanceof SQL ? value : sql.param(value, column),
-      },
-    ];
-  });
-}
-
-/** Conditional partial INSERT retains database defaults and column encoders. */
-function insertAutomaticNoAuthAccount(
-  values: typeof connectors.$inferInsert,
-  condition: SQL,
-  conflict: SQL,
-): SQL {
-  const fields = automaticNoAuthAccountFields(values);
-  return sql`INSERT INTO ${connectors} (${sql.join(
-    fields.map(({ column }) => {
-      return column instanceof SQL
-        ? sql`(${column})`
-        : sql.identifier(column.name);
-    }),
-    sql`, `,
-  )}) SELECT ${sql.join(
-    fields.map(({ value }) => {
-      return value;
-    }),
-    sql`, `,
-  )} WHERE ${condition} ${conflict} RETURNING id, ${connectorAccountAuditSql("account.connected")} AS audit_event_id`;
-}
-
 function noAuthCleanupTables() {
   return [
     { table: secrets, parent: secrets.connectorId },
@@ -336,6 +268,7 @@ export function automaticNoAuthPublicationSql(
       and(
         eq(orgCustomConnectors.id, args.target.customConnectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
         customConnectorNetworkPublicationCondition(network),
       ),
     )
@@ -358,11 +291,7 @@ export function automaticNoAuthPublicationSql(
       .getSQL();
     const update = new PgDialect().buildUpdateQuery({
       table: connectors,
-      set: Object.fromEntries(
-        automaticNoAuthAccountFields(write.values).map(({ key, value }) => {
-          return [key, value];
-        }),
-      ),
+      set: tokenPublicationUpdateSet(connectors, write.values),
       joins: [],
       where: and(
         write.where,
@@ -385,49 +314,22 @@ export function automaticNoAuthPublicationSql(
       sql`no_auth_connection AS (${update})`,
     );
   } else {
-    const sibling = connectorConnectionMetadataWriteResult(write, undefined);
-    if (
-      !write.conflict ||
-      sibling.kind !== "write" ||
-      sibling.write.kind !== "insert" ||
-      sibling.write.phase !== "sibling"
-    ) {
-      throw new Error("Automatic no-auth add requires default-first siblings");
-    }
-    const conflict = sql`ON CONFLICT (${sql.join(
-      write.conflict.target.map((column) => {
-        return column instanceof SQL
-          ? sql`(${column})`
-          : sql.identifier(column.name);
-      }),
-      sql`, `,
-    )}) WHERE ${write.conflict.where} DO NOTHING`;
     clauses.push(
-      sql`no_auth_default AS (${insertAutomaticNoAuthAccount(write.values, admitted, conflict)})`,
-      sql`no_auth_sibling AS (${insertAutomaticNoAuthAccount(
-        sibling.write.values,
-        sql`${admitted} AND NOT EXISTS (SELECT 1 FROM no_auth_default)`,
-        sql.empty(),
-      )})`,
-      sql`no_auth_connection AS (
-        SELECT id FROM no_auth_default UNION ALL SELECT id FROM no_auth_sibling
-      )`,
+      ...tokenPublicationDefaultFirstAccountClauses({
+        prefix: "no_auth",
+        write,
+        admitted,
+        errorMessage: "Automatic no-auth add requires default-first siblings",
+      }),
     );
   }
-  const deletions = noAuthCleanupTables();
-  let previous: string | undefined;
-  for (const [index, deletion] of deletions.entries()) {
-    const name = "no_auth_removed_" + index;
-    const after = previous
-      ? sql`AND (SELECT count(*) FROM ${sql.identifier(previous)}) >= 0`
-      : sql.empty();
-    clauses.push(sql`${sql.identifier(name)} AS (
-      DELETE FROM ${deletion.table}
-      WHERE ${deletion.parent} IN (SELECT id FROM no_auth_connection) ${after}
-      RETURNING 1
-    )`);
-    previous = name;
-  }
+  clauses.push(
+    ...tokenPublicationChainedDeletionClauses({
+      prefix: "no_auth_removed",
+      connectionCteName: "no_auth_connection",
+      deletions: noAuthCleanupTables(),
+    }).clauses,
+  );
   return sql`WITH no_auth_definition AS (${definition}),
     ${sql.join(clauses, sql`,\n`)}
     SELECT ${admitted} AS contract_current,

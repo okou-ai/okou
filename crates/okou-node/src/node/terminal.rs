@@ -1,6 +1,7 @@
 //! Persistent PTYs belong to this node, never to a transport or a chat.
 //! The screen, subscription point and input owner change under one lock.
 use super::frame::{read_json, write_json};
+use super::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
@@ -13,19 +14,20 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     os::fd::AsRawFd,
+    path::PathBuf,
     process::Stdio,
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, unix::AsyncFd},
-    process::Command,
-    sync::broadcast,
+    sync::{broadcast, mpsc},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const MAX_SESSIONS: usize = 16;
+const MAX_PENDING_INPUTS: usize = 64;
 const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
@@ -35,6 +37,7 @@ pub(super) struct Hub(Arc<Mutex<BTreeMap<Uuid, Session>>>);
 struct Session {
     master: Arc<AsyncFd<File>>,
     state: Arc<Mutex<Screen>>,
+    input: mpsc::Sender<(Uuid, Vec<u8>)>,
     stop: CancellationToken,
 }
 impl Drop for Session {
@@ -43,8 +46,22 @@ impl Drop for Session {
     }
 }
 
+// Keep the shell's OSC title with the PTY even when there are no viewers.
+// vt100 already handles control sequences split across reads.
+#[derive(Default)]
+struct Title(String);
+impl vt100::Callbacks for Title {
+    fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
+        self.0 = String::from_utf8_lossy(title)
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(96)
+            .collect();
+    }
+}
+
 struct Screen {
-    parser: vt100::Parser,
+    parser: vt100::Parser<Title>,
     controller: Uuid,
     events: broadcast::Sender<Event>,
 }
@@ -60,12 +77,55 @@ enum Event {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
     List,
-    Create,
+    Create { cwd: Option<PathBuf> },
     Attach { id: Uuid },
     End { id: Uuid },
     Take { id: Uuid },
     Input { id: Uuid, data: String },
     Resize { id: Uuid, cols: u16, rows: u16 },
+}
+
+// Use the installed Ghostty startup files, never modify the user's dotfiles.
+// Other shells and programs can still set their own OSC 0/2 titles.
+fn configure_titles(cmd: &mut std::process::Command, shell: &std::path::Path) {
+    let resources = std::env::var_os("GHOSTTY_RESOURCES_DIR")
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .chain([
+            "/Applications/Ghostty.app/Contents/Resources/ghostty".into(),
+            "/usr/share/ghostty".into(),
+            "/usr/local/share/ghostty".into(),
+            "/opt/homebrew/share/ghostty".into(),
+        ])
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("shell-integration"));
+    for dir in resources {
+        match shell.file_name().and_then(|s| s.to_str()) {
+            Some("zsh")
+                if dir.join("zsh/.zshenv").is_file()
+                    && dir.join("zsh/ghostty-integration").is_file() =>
+            {
+                if let Some(original) = std::env::var_os("ZDOTDIR") {
+                    cmd.env("GHOSTTY_ZSH_ZDOTDIR", original);
+                }
+                cmd.env("ZDOTDIR", dir.join("zsh"));
+            }
+            Some("bash")
+                if !(cfg!(target_os = "macos") && shell == std::path::Path::new("/bin/bash"))
+                    && dir.join("bash/ghostty.bash").is_file() =>
+            {
+                if let Some(original) = std::env::var_os("ENV") {
+                    cmd.env("GHOSTTY_BASH_ENV", original);
+                }
+                cmd.arg("--posix")
+                    .env("ENV", dir.join("bash/ghostty.bash"))
+                    .env("GHOSTTY_BASH_INJECT", "1");
+            }
+            _ => continue,
+        }
+        cmd.env("GHOSTTY_SHELL_FEATURES", "title");
+        break;
+    }
 }
 
 fn dimensions(cols: u16, rows: u16) -> Winsize {
@@ -77,28 +137,11 @@ fn dimensions(cols: u16, rows: u16) -> Winsize {
     }
 }
 
-async fn terminate_session(child: &mut tokio::process::Child) {
-    if let Some(pgid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        // SAFETY: `child` has not been reaped yet and ran `setsid()`, so `pgid` is its own process group.
-        unsafe {
-            libc::killpg(pgid, libc::SIGHUP);
-        }
-        if tokio::time::timeout(KILL_GRACE, child.wait()).await.is_ok() {
-            return;
-        }
-        // SAFETY: `child` is still un-reaped; force-kill its process group.
-        unsafe {
-            libc::killpg(pgid, libc::SIGKILL);
-        }
-    }
-    let _ = child.kill().await;
-    let _ = child.wait().await;
-}
-
 impl Session {
     fn start(
         id: Uuid,
         controller: Uuid,
+        cwd: Option<PathBuf>,
         sessions: Weak<Mutex<BTreeMap<Uuid, Session>>>,
     ) -> io::Result<Self> {
         let pair = openpty(Some(&dimensions(80, 24)), None)?;
@@ -109,49 +152,60 @@ impl Session {
         // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
         let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
         let slave = File::from(pair.slave);
-        let mut cmd = Command::new(super::shell::user_shell());
+        let shell = super::shell::terminal_shell();
+        let mut cmd = std::process::Command::new(&shell);
+        configure_titles(&mut cmd, &shell);
         cmd.args(["-l", "-i"])
+            .env("SHELL", &shell)
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
-            .stderr(Stdio::from(slave))
-            .kill_on_drop(true);
-        if let Some(home) = std::env::var_os("HOME") {
+            .stderr(Stdio::from(slave));
+        if let Some(path) = cwd {
+            if !path.is_absolute() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            cmd.current_dir(path);
+        } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
-        // SAFETY: only session and terminal syscalls between fork and exec.
-        // stdin has already been redirected to the slave by Command.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = cmd.spawn()?;
+        let mut group = ManagedProcessGroup::spawn(
+            cmd,
+            SessionSetup::ControllingTerminal,
+            DropPolicy::KillGroup,
+        )?;
         let state = Arc::new(Mutex::new(Screen {
-            parser: vt100::Parser::new(24, 80, 0),
+            parser: vt100::Parser::new_with_callbacks(24, 80, 0, Title::default()),
             controller,
             events: broadcast::channel(128).0,
         }));
+        let (input, input_rx) = mpsc::channel(MAX_PENDING_INPUTS);
         let stop = CancellationToken::new();
         let session = Self {
             master: master.clone(),
             state: state.clone(),
+            input,
             stop: stop.clone(),
         };
         tokio::spawn(async move {
             let exited = {
-                let reader = read_pty(master, state);
+                let reader = read_pty(master.clone(), state.clone());
+                let writer = write_pty(master, state, input_rx);
+                let wait = group.wait();
                 tokio::pin!(reader);
-                tokio::select! {
-                    _ = stop.cancelled() => false,
-                    _ = child.wait() => {
-                        let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
-                        true
+                tokio::pin!(writer);
+                tokio::pin!(wait);
+                let mut writing = true;
+                loop {
+                    tokio::select! {
+                        _ = stop.cancelled() => break false,
+                        _ = &mut wait => {
+                            let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
+                            break true;
+                        }
+                        _ = &mut reader => break false,
+                        _ = &mut writer, if writing => writing = false,
                     }
-                    _ = &mut reader => false,
                 }
             };
             if let Some(sessions) = sessions.upgrade() {
@@ -162,7 +216,7 @@ impl Session {
             }
             stop.cancel();
             if !exited {
-                terminate_session(&mut child).await;
+                let _ = group.terminate_with(ProcessSignal::Hup, KILL_GRACE).await;
             }
         });
         Ok(session)
@@ -213,13 +267,47 @@ async fn read_pty(master: Arc<AsyncFd<File>>, state: Arc<Mutex<Screen>>) -> io::
     }
 }
 
+async fn write_pty(
+    master: Arc<AsyncFd<File>>,
+    state: Arc<Mutex<Screen>>,
+    mut input: mpsc::Receiver<(Uuid, Vec<u8>)>,
+) {
+    while let Some((viewer, bytes)) = input.recv().await {
+        let mut data = bytes.as_slice();
+        while !data.is_empty() {
+            let Ok(mut ready) = master.writable().await else {
+                return;
+            };
+            let screen = state.lock().unwrap_or_else(|e| e.into_inner());
+            if screen.controller != viewer {
+                break;
+            }
+            if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
+                match result {
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => data = data.get(n..).unwrap_or_default(),
+                }
+            }
+        }
+    }
+}
+
 struct View {
     id: Uuid,
     events: broadcast::Receiver<Event>,
     stop: CancellationToken,
 }
 
+enum SessionTarget {
+    New(Option<PathBuf>),
+    Existing(Uuid),
+}
+
 impl Hub {
+    pub(super) fn is_empty(&self) -> bool {
+        self.sessions().is_empty()
+    }
     pub fn clear(&self) {
         self.sessions().clear();
     }
@@ -230,19 +318,23 @@ impl Hub {
     }
     fn attach(
         &self,
-        requested: Option<Uuid>,
+        target: SessionTarget,
         viewer: Uuid,
     ) -> io::Result<(View, Vec<u8>, u16, u16, bool)> {
         let mut sessions = self.sessions();
-        let id = if let Some(id) = requested {
-            id
-        } else {
-            if sessions.len() >= MAX_SESSIONS {
-                return Err(io::ErrorKind::StorageFull.into());
+        let id = match target {
+            SessionTarget::Existing(id) => id,
+            SessionTarget::New(cwd) => {
+                if sessions.len() >= MAX_SESSIONS {
+                    return Err(io::ErrorKind::StorageFull.into());
+                }
+                let id = Uuid::new_v4();
+                sessions.insert(
+                    id,
+                    Session::start(id, viewer, cwd, Arc::downgrade(&self.0))?,
+                );
+                id
             }
-            let id = Uuid::new_v4();
-            sessions.insert(id, Session::start(id, viewer, Arc::downgrade(&self.0))?);
-            id
         };
         let session = sessions.get(&id).ok_or(io::ErrorKind::NotFound)?;
         let screen = session.screen();
@@ -259,32 +351,11 @@ impl Hub {
             screen.controller == viewer,
         ))
     }
-    async fn input(&self, id: Uuid, viewer: Uuid, mut data: &[u8]) {
-        let Some((master, state, stop)) = self
-            .sessions()
-            .get(&id)
-            .map(|s| (s.master.clone(), s.state.clone(), s.stop.clone()))
-        else {
-            return;
-        };
-        while !data.is_empty() {
-            let mut ready = tokio::select! {
-                _ = stop.cancelled() => return,
-                ready = master.writable() => match ready {
-                    Ok(ready) => ready,
-                    Err(_) => return,
-                },
-            };
-            let screen = state.lock().unwrap_or_else(|e| e.into_inner());
-            if screen.controller != viewer || stop.is_cancelled() {
-                return;
-            }
-            if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
-                match result {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => data = data.get(n..).unwrap_or_default(),
-                }
-            }
+    fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) {
+        if let Some(session) = self.sessions().get(&id)
+            && session.screen().controller == viewer
+        {
+            let _ = session.input.try_send((viewer, data));
         }
     }
 }
@@ -327,33 +398,34 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
             }
         };
         let attached = view.as_ref().map(|v| v.id);
-        match action {
+        let target = match action {
             Request::List => {
-                let ids: Vec<_> = hub.sessions().keys().copied().collect();
-                write_json(&mut out, &json!({"type":"list","ids":ids})).await?;
-            }
-            Request::Create | Request::Attach { .. } => {
-                let requested = if let Request::Attach { id } = action {
-                    Some(id)
-                } else {
-                    None
+                let list = {
+                    let sessions = hub.sessions();
+                    let ids: Vec<_> = sessions.keys().collect();
+                    let mut titles = BTreeMap::new();
+                    for (id, session) in sessions.iter() {
+                        let screen = session.screen();
+                        let title = &screen.parser.callbacks().0;
+                        if !title.is_empty() {
+                            titles.insert(*id, title.clone());
+                        }
+                    }
+                    if titles.is_empty() {
+                        json!({"type":"list","ids":ids})
+                    } else {
+                        json!({"type":"list","ids":ids,"titles":titles})
+                    }
                 };
-                let Ok((next, bytes, cols, rows, control)) = hub.attach(requested, viewer) else {
-                    write_json(&mut out, &json!({"type":"unavailable"})).await?;
-                    continue;
-                };
-                write_json(
-                    &mut out,
-                    &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
-                )
-                .await?;
-                output(&mut out, &bytes).await?;
-                write_json(&mut out, &json!({"type":"control","control":control})).await?;
-                view = Some(next);
+                write_json(&mut out, &list).await?;
+                continue;
             }
+            Request::Create { cwd } => SessionTarget::New(cwd),
+            Request::Attach { id } => SessionTarget::Existing(id),
             Request::End { id } => {
                 hub.sessions().remove(&id);
                 write_json(&mut out, &json!({"type":"ended","id":id})).await?;
+                continue;
             }
             Request::Take { id } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
@@ -361,17 +433,32 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
                     screen.controller = viewer;
                     let _ = screen.events.send(Event::Control(viewer));
                 }
+                continue;
             }
             Request::Input { id, data } if attached == Some(id) => {
-                hub.input(id, viewer, data.as_bytes()).await;
+                hub.input(id, viewer, data.into_bytes());
+                continue;
             }
             Request::Resize { id, cols, rows } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
                     session.resize(viewer, cols, rows);
                 }
+                continue;
             }
-            _ => {}
-        }
+            _ => continue,
+        };
+        let Ok((next, bytes, cols, rows, control)) = hub.attach(target, viewer) else {
+            write_json(&mut out, &json!({"type":"unavailable"})).await?;
+            continue;
+        };
+        write_json(
+            &mut out,
+            &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
+        )
+        .await?;
+        output(&mut out, &bytes).await?;
+        write_json(&mut out, &json!({"type":"control","control":control})).await?;
+        view = Some(next);
     }
 }
 
@@ -391,6 +478,93 @@ pub(super) async fn serve(
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[tokio::test]
+    async fn create_starts_the_shell_in_the_literal_project_directory() {
+        let folder = tempfile::Builder::new()
+            .prefix("project $HOME ")
+            .tempdir()
+            .unwrap();
+        let cwd = folder.path().canonicalize().unwrap();
+        let hub = Hub::default();
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"create", "cwd":cwd}))
+                .await
+                .unwrap();
+            let snapshot: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(snapshot["type"], "snapshot");
+            write_json(
+                &mut client,
+                &json!({
+                    "type":"input", "id":snapshot["id"],
+                    "data":"printf 'cwd=%s\\n' \"$(pwd -P)\"; exit\n",
+                }),
+            )
+            .await
+            .unwrap();
+            let mut output = Vec::new();
+            loop {
+                let message: Value = read_json(&mut client).await.unwrap();
+                match message["type"].as_str() {
+                    Some("output") => {
+                        output.extend(STANDARD.decode(message["data"].as_str().unwrap()).unwrap())
+                    }
+                    Some("detached") => break,
+                    _ => {}
+                }
+            }
+            let output = String::from_utf8_lossy(&output);
+            assert!(
+                output.contains(&format!("cwd={}", cwd.display())),
+                "{output:?}"
+            );
+        };
+        tokio::select! {
+            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn list_includes_an_unattached_shells_latest_title() {
+        let hub = Hub::default();
+        let viewer = Uuid::new_v4();
+        let (mut view, ..) = hub.attach(SessionTarget::New(None), viewer).unwrap();
+        let id = view.id.to_string();
+        // Keep the command active so a prompt hook cannot replace the title.
+        hub.input(
+            view.id,
+            viewer,
+            b"printf '\\033]0;old\\007\\033]2;worker\\007'; read -r line\n".to_vec(),
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                view.events.recv().await.unwrap();
+                let sessions = hub.sessions();
+                let screen = sessions.get(&view.id).unwrap().screen();
+                if screen.parser.callbacks().0 == "worker" {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the shell should set its title");
+        drop(view);
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"list"}))
+                .await
+                .unwrap();
+            let list: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(list["ids"][0], id);
+            assert_eq!(list["titles"][&id], "worker");
+        };
+        tokio::select! {
+            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            () = request => {}
+        }
+    }
 
     #[tokio::test]
     async fn interact_flushes_final_output_cleans_hub_and_survives_concurrent_exit() {
@@ -499,6 +673,138 @@ mod tests {
             .unwrap();
         let list: Value = read_json(&mut client_io).await.unwrap();
         assert_eq!(list, json!({"type": "list", "ids": []}));
+
+        drop(client_io);
+        let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn large_input_to_non_reading_command_does_not_block_output_or_control() {
+        let hub = Arc::new(Hub::default());
+        let (server_io, mut client_io) = tokio::io::duplex(65536);
+        let hub_task = hub.clone();
+        let server = tokio::spawn(async move { interact(server_io, &hub_task).await });
+
+        write_json(&mut client_io, &json!({"type": "create"}))
+            .await
+            .unwrap();
+        let snapshot: Value = read_json(&mut client_io).await.unwrap();
+        assert_eq!(snapshot["type"], "snapshot");
+        let id = snapshot["id"].as_str().unwrap().to_string();
+        loop {
+            let msg: Value = read_json(&mut client_io).await.unwrap();
+            if msg["type"] == "control" {
+                break;
+            }
+        }
+
+        // Start a foreground command that produces output while ignoring stdin.
+        // Disable canonical mode (`-icanon`) so Linux n_tty cannot silently
+        // discard overflow bytes instead of exerting EAGAIN backpressure, and
+        // split each marker literal so PTY echo cannot satisfy checks early.
+        write_json(
+            &mut client_io,
+            &json!({
+                "type": "input",
+                "id": id,
+                "data": "sh -c 'stty -echo -icanon; printf \"%s_%s\\n\" READY BLOCK; sleep 0.2; printf \"%s_%s\\n\" LIVE WHILE_BLOCKED; sleep 30'\n",
+            }),
+        )
+        .await
+        .unwrap();
+
+        let mut collected = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                if msg["type"] == "output" {
+                    let chunk = STANDARD.decode(msg["data"].as_str().unwrap()).unwrap();
+                    collected.extend_from_slice(&chunk);
+                    if String::from_utf8_lossy(&collected).contains("READY_BLOCK") {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("foreground command should start");
+
+        // A non-controller viewer must not be able to fill the input queue.
+        let non_controller = Uuid::new_v4();
+        let session_id = Uuid::parse_str(&id).unwrap();
+        for _ in 0..(MAX_PENDING_INPUTS + 8) {
+            hub.input(session_id, non_controller, b"noise".to_vec());
+        }
+        assert_eq!(
+            hub.sessions().get(&session_id).unwrap().input.capacity(),
+            MAX_PENDING_INPUTS
+        );
+
+        // Saturate the kernel PTY input buffer across multiple 8 KiB chunks
+        // (matching the browser client) so write_pty genuinely blocks on
+        // EAGAIN on both macOS (~1 KiB) and Linux (~14 KiB) while leaving
+        // remaining chunks queued in `session.input`.
+        let chunk = "x\n".repeat(4096);
+        for _ in 0..4 {
+            write_json(
+                &mut client_io,
+                &json!({
+                    "type": "input",
+                    "id": id,
+                    "data": chunk,
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        write_json(&mut client_io, &json!({"type": "list"}))
+            .await
+            .unwrap();
+
+        let mut saw_list = false;
+        let mut saw_live = false;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !saw_list || !saw_live {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                match msg["type"].as_str() {
+                    Some("list") => {
+                        assert_eq!(msg["ids"][0], id);
+                        saw_list = true;
+                    }
+                    Some("output") => {
+                        let chunk = STANDARD.decode(msg["data"].as_str().unwrap()).unwrap();
+                        collected.extend_from_slice(&chunk);
+                        if String::from_utf8_lossy(&collected).contains("LIVE_WHILE_BLOCKED") {
+                            saw_live = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("saturated PTY input must not stall list or output");
+
+        assert!(
+            hub.sessions().get(&session_id).unwrap().input.capacity() < MAX_PENDING_INPUTS,
+            "saturated PTY input should backpressure into the pending queue"
+        );
+
+        // Ending the session must also complete immediately.
+        write_json(&mut client_io, &json!({"type": "end", "id": id}))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                if msg["type"] == "ended" {
+                    assert_eq!(msg["id"], id);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("end request should complete promptly");
 
         drop(client_io);
         let _ = server.await;

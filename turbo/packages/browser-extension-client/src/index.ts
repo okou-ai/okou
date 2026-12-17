@@ -340,8 +340,6 @@ export class OkouBrowserClient {
     runtimeId: string;
     signal?: AbortSignal;
     readinessTimeoutMs?: number;
-    /** Wake the known Okou extension; stopped workers may retain a CDP target. */
-    wakeWorker?: boolean;
   }): Promise<OkouBrowserClient> {
     const client = new OkouBrowserClient(
       options.transport,
@@ -349,10 +347,7 @@ export class OkouBrowserClient {
       options.signal,
     );
     try {
-      await client.initialize(
-        options.readinessTimeoutMs ?? 10_000,
-        options.wakeWorker ?? true,
-      );
+      await client.initialize(options.readinessTimeoutMs ?? 10_000);
       return client;
     } catch (error) {
       const reason: unknown = client.signal.aborted
@@ -487,10 +482,7 @@ export class OkouBrowserClient {
     return id;
   }
 
-  private async initialize(
-    timeoutMs: number,
-    wakeWorker: boolean,
-  ): Promise<void> {
+  private async initialize(timeoutMs: number): Promise<void> {
     await this.attach("browser");
     this.current();
     this.stage = "discover-targets";
@@ -504,7 +496,7 @@ export class OkouBrowserClient {
     const targets = await this.listTargets();
     for (const info of targets) this.workerTarget ??= this.worker(info);
     this.stage = "start-worker";
-    const worker = await this.startWorker(targets, timeoutMs, wakeWorker);
+    const worker = await this.startWorker(targets, timeoutMs);
     this.current();
     this.stage = "enable-runtime";
     await this.request("Runtime.enable", {}, worker);
@@ -546,7 +538,6 @@ export class OkouBrowserClient {
   private async startWorker(
     targets: unknown[],
     timeoutMs: number,
-    wakeWorker: boolean,
   ): Promise<string> {
     const browser = this.browserSession;
     let woken = false;
@@ -570,11 +561,11 @@ export class OkouBrowserClient {
             const tab = targets.find((info) => {
               return record(info).type === "tab";
             });
-            if (wakeWorker && tab && !woken) {
+            if (tab && !woken) {
               woken = await this.wakeWorker(record(tab).targetId, observer);
               this.current();
             }
-            if (!this.workerTarget && !observer && (!wakeWorker || !tab))
+            if (!this.workerTarget && !observer && !tab)
               throw this.failure("unavailable", "worker-unobserved");
             await this.waitForWorker(observer);
             this.current();

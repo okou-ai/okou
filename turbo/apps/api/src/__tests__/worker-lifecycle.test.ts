@@ -6,31 +6,25 @@ import type {
   Span,
   Tracing,
 } from "@cloudflare/workers-types";
-import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { http, HttpResponse } from "msw";
 import { expect, onTestFinished, test } from "vitest";
-import { object, string } from "zod";
 
 import { env, mockOptionalEnv } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
-import { onboardingCompleteRoutes } from "../signals/routes/onboarding-complete";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
 import { createRunsApi } from "../signals/routes/__tests__/helpers/api-bdd-runs";
 import {
   GOOGLE_IMPERSONATION_URL,
-  GOOGLE_VOICE_PROVIDER,
-  VERTEX_VOICE_URL,
-  vertexVoiceResponse,
-} from "../signals/routes/__tests__/helpers/google-voice";
+  GOOGLE_FCM_PROVIDER,
+} from "../signals/routes/__tests__/helpers/google-fcm";
 import { publicRunOwner } from "../signals/routes/__tests__/helpers/public-run-owner";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import worker from "../worker";
 import { stubTestVercelRuntimeToken } from "./env-stub";
-import { accept, testContext } from "./test-context";
-import { setupApp } from "./test-helpers";
+import { testContext } from "./test-context";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "./test-timeouts";
 
 const context = testContext();
@@ -163,141 +157,6 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ).toStrictEqual([]);
 });
 
-test("worker-lifecycle-006 uses the certificate binding to call Vertex through the Worker HTTP entrypoint", async () => {
-  const member = {
-    userId: `user_${randomUUID()}`,
-    orgId: `org_${randomUUID()}`,
-  };
-  createRouteMocks(context).clerk.session(member.userId, member.orgId);
-  context.mocks.s3.send.mockResolvedValue({ ETag: '"ok"' });
-  const headers = {
-    authorization: "Bearer clerk-session",
-    "content-type": "application/json",
-  };
-
-  const project = "worker-mtls-test";
-  const serviceAccount = `llm-worker@${project}.iam.gserviceaccount.com`;
-  const certificateChain = ["Y2VydC1sZWFm", "Y2VydC1yb290"];
-  mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
-  mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_VOICE_PROVIDER);
-  mockOptionalEnv("GCP_LLM_SERVICE_ACCOUNT_EMAIL", serviceAccount);
-  mockOptionalEnv(
-    "GCP_MTLS_CERTIFICATE_CHAIN",
-    JSON.stringify(certificateChain),
-  );
-  stubTestVercelRuntimeToken(undefined);
-  onTestFinished(() => {
-    stubTestVercelRuntimeToken(undefined);
-  });
-
-  const stsRequests: { readonly url: string; readonly body: unknown }[] = [];
-  const impersonationAuthHeaders: (string | null)[] = [];
-  const vertexAuthHeaders: (string | null)[] = [];
-
-  const gcpMtls: RequestRuntime["gcpMtls"] = {
-    fetch(url, init) {
-      const bodyText = typeof init?.body === "string" ? init.body : "";
-      stsRequests.push({
-        url,
-        body: bodyText ? (JSON.parse(bodyText) as unknown) : null,
-      });
-      return Promise.resolve(
-        HttpResponse.json({
-          access_token: "synthetic-mtls-sts-token",
-          token_type: "Bearer",
-          issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
-          expires_in: 3600,
-        }),
-      );
-    },
-  };
-
-  server.use(
-    http.post(GOOGLE_IMPERSONATION_URL, ({ request }) => {
-      impersonationAuthHeaders.push(request.headers.get("authorization"));
-      return HttpResponse.json({
-        accessToken: "synthetic-worker-vertex-token",
-        expireTime: new Date(now() + 3_599_000).toISOString(),
-      });
-    }),
-    http.post(VERTEX_VOICE_URL, ({ request }) => {
-      vertexAuthHeaders.push(request.headers.get("authorization"));
-      return vertexVoiceResponse("Synthetic worker dictation.");
-    }),
-  );
-
-  const onboardRes = await accept(
-    setupApp({ context, routes: onboardingCompleteRoutes })(
-      onboardingCompleteContract,
-    ).complete({
-      headers: { authorization: "Bearer clerk-session" },
-      body: {},
-    }),
-    [200],
-  );
-  expect(onboardRes.body.onboardingComplete).toBeTruthy();
-
-  const boundHost = workerHost({ gcpMtls });
-
-  const payload = JSON.stringify({ segments: ["synthetic worker dictation"] });
-  const first = await boundHost.request("/api/voice-io/polish/segments", {
-    method: "POST",
-    headers,
-    body: payload,
-  });
-  const firstBody = object({ text: string() }).parse(await first.json());
-
-  const second = await boundHost.request("/api/voice-io/polish/segments", {
-    method: "POST",
-    headers,
-    body: payload,
-  });
-  const secondBody = object({ text: string() }).parse(await second.json());
-
-  const unboundHost = workerHost();
-  const third = await unboundHost.request("/api/voice-io/polish/segments", {
-    method: "POST",
-    headers,
-    body: payload,
-  });
-  const thirdBody = object({
-    error: object({ code: string() }),
-  }).parse(await third.json());
-
-  await Promise.allSettled([
-    ...boundHost.background,
-    ...unboundHost.background,
-  ]);
-
-  expect(first.status).toBe(200);
-  expect(firstBody).toStrictEqual({ text: "Synthetic worker dictation." });
-  expect(second.status).toBe(200);
-  expect(secondBody).toStrictEqual({ text: "Synthetic worker dictation." });
-  expect(third.status).toBe(503);
-  expect(thirdBody.error.code).toBe("NOT_CONFIGURED");
-
-  expect(stsRequests).toStrictEqual([
-    {
-      url: "https://sts.mtls.googleapis.com/v1/token",
-      body: {
-        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-        audience: `//iam.googleapis.com/${GOOGLE_VOICE_PROVIDER}`,
-        scope: "https://www.googleapis.com/auth/cloud-platform",
-        requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-        subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
-        subject_token: JSON.stringify(certificateChain),
-      },
-    },
-  ]);
-  expect(impersonationAuthHeaders).toStrictEqual([
-    "Bearer synthetic-mtls-sts-token",
-  ]);
-  expect(vertexAuthHeaders).toStrictEqual([
-    "Bearer synthetic-worker-vertex-token",
-    "Bearer synthetic-worker-vertex-token",
-  ]);
-});
-
 test(
   "worker-lifecycle-007 uses the Worker mTLS binding to impersonate GCP_FCM_SERVICE_ACCOUNT_EMAIL with firebase.messaging scope during waitUntil",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -328,11 +187,7 @@ test(
     const fcmAccount = `fcm-worker@${project}.iam.gserviceaccount.com`;
     const certificateChain = ["Y2VydC1sZWFm", "Y2VydC1yb290"];
     mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
-    mockOptionalEnv(
-      "GCP_LLM_WORKLOAD_IDENTITY_PROVIDER",
-      GOOGLE_VOICE_PROVIDER,
-    );
-    mockOptionalEnv("GCP_LLM_SERVICE_ACCOUNT_EMAIL", undefined);
+    mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
     mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);
     mockOptionalEnv(
       "GCP_MTLS_CERTIFICATE_CHAIN",
@@ -460,11 +315,7 @@ test(
       body: JSON.stringify({
         runId: sent.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: execution.cliAgentType ?? "claude-code",
-          cliAgentSessionId: execution.piSessionId ?? sent.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       }),
     });
     expect(completeRes.status).toBe(200);
@@ -487,7 +338,7 @@ test(
         url: "https://sts.mtls.googleapis.com/v1/token",
         body: {
           grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-          audience: `//iam.googleapis.com/${GOOGLE_VOICE_PROVIDER}`,
+          audience: `//iam.googleapis.com/${GOOGLE_FCM_PROVIDER}`,
           scope: "https://www.googleapis.com/auth/cloud-platform",
           requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
           subject_token_type: "urn:ietf:params:oauth:token-type:mtls",

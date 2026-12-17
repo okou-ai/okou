@@ -1,4 +1,5 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
+import { personalToolCounts$ } from "../services/connector-tool-policy";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import {
@@ -22,8 +23,9 @@ import {
   isConnectorCatalogUnavailableError,
 } from "../services/connector-catalog-reader.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogDisplayColumns,
-  materializeConnectorCatalogDisplayRow,
   type ConnectorCatalogDisplayConnector,
 } from "../services/connector-catalog-columns";
 import {
@@ -37,7 +39,6 @@ import {
   type ConnectorCatalogSlugSource,
 } from "../services/connector-catalog-external-reader.service";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "../services/connector-catalog-slug-source.service";
@@ -95,24 +96,70 @@ const connectorCatalogRequestContext$ = command(async ({ get }) => {
   };
 });
 
+function withPersonalTools<
+  T extends Pick<
+    ConnectorCatalogDisplayConnector,
+    "slug" | "permissionSummary"
+  >,
+>(entry: T, counts: ReadonlyMap<string, number>) {
+  const extra = counts.get(entry.slug);
+  if (!extra) {
+    return entry;
+  }
+  const { permissionSummary } = entry;
+  return {
+    ...entry,
+    permissionSummary: {
+      ...permissionSummary,
+      hasPermissions: true,
+      permissionCount: permissionSummary.permissionCount + extra,
+    },
+  };
+}
+
+const memberDisplayCatalog$ = command(async ({ get, set }) => {
+  const snapshot = await set(loadAcceptedDisplayConnectorCatalogSnapshot$);
+  if (
+    !snapshot.artifact.connectors.some(({ permissionSummary }) => {
+      return permissionSummary.hasToolPolicy;
+    })
+  ) {
+    return snapshot;
+  }
+  const { orgId, userId } = get(organizationAuthContext$);
+  const counts = await set(
+    personalToolCounts$,
+    { orgId, userId },
+    snapshot.identity.catalogDigest,
+  );
+  if (!counts.size) {
+    return snapshot;
+  }
+  const connectors = snapshot.artifact.connectors.map((entry) => {
+    return withPersonalTools(entry, counts);
+  });
+  return {
+    ...snapshot,
+    artifact: { connectors },
+    connectorBySlug: new Map(
+      connectors.map((entry) => {
+        return [entry.slug, entry];
+      }),
+    ),
+  };
+});
 const listConnectorCatalogInner$ = command(
   async ({ set }, signal: AbortSignal) => {
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
-    const catalogReadFeatureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        return await (async () => {
-          const viewArgs = { featureStates: catalogReadFeatureStates };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogListFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
+        const snapshot = await set(memberDisplayCatalog$);
+        return connectorCatalogListFromSnapshot({
+          featureStates: context.featureStates,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );
@@ -128,27 +175,13 @@ const loadDisplayCatalogSlugs$ = command(
   async ({ get }, slugs: readonly ConnectorSlug[]) => {
     const rows = await get(db$)
       .select({
-        current: {
-          schemaVersion: connectorCatalog.schemaVersion,
-          hash: connectorCatalog.hash,
-        },
+        current: catalogIdentityColumns,
         entry: connectorCatalogDisplayColumns,
       })
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
-      .where(connectorCatalogCurrentWhere());
-    return connectorCatalogSlugSourceFromRows(
-      rows.map((row) => {
-        return {
-          current: row.current,
-          entry:
-            row.entry === null
-              ? null
-              : materializeConnectorCatalogDisplayRow(row.entry),
-        };
-      }),
-      slugs,
-    );
+      .where(currentCatalogSchema);
+    return connectorCatalogSlugSourceFromRows(rows, slugs);
   },
 );
 
@@ -160,14 +193,11 @@ const listConnectorCatalogStatusInner$ = command(
     const featureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const snapshot = await set(
-          loadAcceptedDisplayConnectorCatalogSnapshot$,
-        );
+        const snapshot = await set(memberDisplayCatalog$);
         return connectorCatalogStatusFromSnapshot({
           featureStates,
-          referenceConnectorSlugs: [],
           catalog: snapshot,
-        }).status;
+        });
       })(),
       signal,
     );
@@ -252,23 +282,14 @@ const discoverConnectorCatalogInner$ = command(
     const catalogDiscoveryCategory = query.category;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const read = await (async () => {
-          const viewArgs = {
-            featureStates: catalogDiscoveryFeatureStates,
-            savedConnectorSlugs,
-            keyword: catalogDiscoveryKeyword,
-            category: catalogDiscoveryCategory,
-            referenceConnectorSlugs: [],
-          };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogDiscoveryFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
-        return read.status;
+        const snapshot = await set(memberDisplayCatalog$);
+        return connectorCatalogDiscoveryFromSnapshot({
+          featureStates: catalogDiscoveryFeatureStates,
+          savedConnectorSlugs,
+          keyword: catalogDiscoveryKeyword,
+          category: catalogDiscoveryCategory,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );
@@ -293,11 +314,22 @@ const getConnectorCatalogInner$ = command(
         const catalog = await set(loadDisplayCatalogSlugs$, [
           params.connectorSlug,
         ]);
-        return publicConnectorCatalogStatusFromSource({
+        const item = publicConnectorCatalogStatusFromSource({
           catalog,
           connectorSlug: params.connectorSlug,
           featureStates,
         });
+        if (!item || !catalog.connectors[0]?.permissionSummary.hasToolPolicy) {
+          return item;
+        }
+        const { orgId, userId } = get(organizationAuthContext$);
+        const counts = await set(
+          personalToolCounts$,
+          { orgId, userId },
+          catalog.identity.catalogDigest,
+          item.slug,
+        );
+        return withPersonalTools(item, counts);
       })(),
       signal,
     );
@@ -324,7 +356,7 @@ const getConnectorCatalogIcon$ = command(
         connectorCatalogEntries,
         connectorCatalogSlugJoin([connectorSlug]),
       )
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     if (!row) {
       return connectorCatalogUnavailable();
@@ -348,6 +380,7 @@ const connectorCatalogPermissionsScope$ = computed(async (get) => {
   const featureContext = await get(connectorCatalogFeatureContext$);
   const params = get(pathParamsOf(connectorCatalogContract.permissions));
   return {
+    ...(await get(connectorCatalogIdentity$)),
     connectorSlug: params.connectorSlug,
     featureStates: getAllFeatureStates(featureContext),
   };
@@ -359,9 +392,6 @@ const connectorCatalogPermissions$ = publicConnectorCatalogPermissionDetail(
 
 const getConnectorCatalogPermissionsInner$ = command(
   async ({ get }, signal: AbortSignal) => {
-    await get(connectorCatalogPermissionsScope$);
-    signal.throwIfAborted();
-
     const permissions = await settleConnectorCatalogRead(
       get(connectorCatalogPermissions$),
       signal,
@@ -379,9 +409,14 @@ const getConnectorCatalogPermissionsInner$ = command(
 
 const getConnectorCatalogReleaseInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const catalog = await get(acceptedConnectorCatalogRelease$);
+    const release = await get(acceptedConnectorCatalogRelease$);
     signal.throwIfAborted();
     set(setResHeader$, "Cache-Control", "no-store");
+    const catalog = release && {
+      schemaVersion: release.schemaVersion,
+      catalogVersion: release.catalogVersion,
+      catalogDigest: release.hash,
+    };
     return { status: 200 as const, body: { catalog } };
   },
 );
