@@ -22,7 +22,7 @@ import { env, optionalEnv } from "../lib/env";
 import { nowDate } from "../lib/time";
 import { writeDb$ } from "../signals/external/db";
 import { putS3Object$ } from "../signals/external/s3";
-import { immutableCatalogHash$ } from "../signals/services/connector-catalog-immutable.service";
+import { readPublishedCatalogIdentity$ } from "../signals/services/connector-catalog-release.service";
 import { syncConnectorCatalog$ } from "../signals/services/connector-catalog-sync.service";
 import { publishDefaultPersonalInstructions$ } from "../signals/services/personal-instructions.service";
 import { onRejection } from "../signals/utils";
@@ -577,7 +577,8 @@ const seedPreparedSkills$ = command(
 );
 
 async function devSeed() {
-  const pricing = devSeedUsagePricing(optionalEnv("ENV"));
+  const environment = optionalEnv("ENV");
+  const pricing = devSeedUsagePricing(environment);
   if (!optionalEnv("DATABASE_URL")) {
     throw new Error("DATABASE_URL environment variable is not set");
   }
@@ -648,25 +649,25 @@ async function devSeed() {
   writeLine("Published default personal Instructions");
 
   writeLine("Syncing connector catalog");
-  const preview = process.argv.includes("--preview-onboarding-catalog");
+  const preview = environment === "preview";
   const connectorCatalog = await store.set(
     syncConnectorCatalog$,
+    preview ? "preview" : "sync",
     signal,
-    preview ? "preview" : undefined,
   );
   if (preview && connectorCatalog.outcome === "rejected") {
     throw new Error(
       `Preview connector catalog seed failed (${connectorCatalog.failureCode})`,
     );
   }
-  const catalogHash = await store.set(immutableCatalogHash$, signal);
-  if (catalogHash === null) {
+  const published = await store.set(readPublishedCatalogIdentity$, signal);
+  if (published === null) {
     throw new Error(
       `Connector catalog seed did not publish a catalog (${connectorCatalog.outcome}${connectorCatalog.failureCode === null ? "" : `: ${connectorCatalog.failureCode}`})`,
     );
   }
   writeLine(
-    `Seeded connector catalog ${catalogHash} (${connectorCatalog.outcome})`,
+    `Seeded connector catalog ${published.hash} (${connectorCatalog.outcome})`,
   );
 }
 
@@ -679,12 +680,6 @@ function isMainModule(): boolean {
 }
 
 async function runDevSeed(): Promise<void> {
-  if (
-    process.argv.includes("--preview-onboarding-catalog") &&
-    optionalEnv("ENV") !== "preview"
-  ) {
-    throw new Error("Preview connector catalog seed is restricted to preview");
-  }
   await onRejection(devSeed(), closeDbPool);
   await closeDbPool();
 }

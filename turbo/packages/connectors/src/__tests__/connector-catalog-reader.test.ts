@@ -48,11 +48,9 @@ function plaudServer(artifact: ConnectorCatalogArtifact) {
 }
 
 function plaudEntry(artifact: ConnectorCatalogArtifact) {
-  const entry = prepareConnectorCatalog(artifact).connectors.find(
-    ({ slug }) => {
-      return slug === "plaud-mcp";
-    },
-  );
+  const entry = prepareConnectorCatalog(artifact).entries.find(({ slug }) => {
+    return slug === "plaud-mcp";
+  });
   if (!entry) throw new Error("Missing Plaud entry");
   return entry;
 }

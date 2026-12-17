@@ -29,8 +29,8 @@ import {
   connectorAccessAccountOwner,
   type ConnectorAccessOwner,
 } from "./connector-access-owner";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -79,7 +79,7 @@ export function connectorPermissions(
               )
               .where(
                 and(
-                  connectorCatalogCurrentWhere(),
+                  currentCatalogSchema,
                   eq(connectorCatalogEntries.slug, owner.target.connectorSlug),
                   personalPermissionCondition,
                 ),
@@ -174,7 +174,7 @@ const customPermissionNames$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     signal.throwIfAborted();
     const bundle = await loadCustomConnectorPermissionBundle({
@@ -218,7 +218,7 @@ const builtinPermissionRules$ = command(
           eq(connectorCatalogEntries.slug, slug),
         ),
       )
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     if (!entry) {
       return undefined;

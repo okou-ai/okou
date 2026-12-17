@@ -24,10 +24,12 @@ import {
   type ConnectorCatalogRelationshipRule,
 } from "./relationship-error";
 
-import { prepareConnectorCatalog } from "./prepare";
-import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
+import {
+  prepareConnectorCatalog,
+  type PreparedConnectorCatalog,
+} from "./prepare";
 
-const ACTIVE_POINTER_MAX_BYTES = 16 * 1024;
+export const CONNECTOR_CATALOG_ACTIVE_MAX_BYTES = 16 * 1024;
 
 const connectorCatalogActivePointerSchema = object({
   catalogVersion: connectorCatalogVersionSchema,
@@ -45,10 +47,8 @@ export type ConnectorCatalogActivePointer = zInfer<
   typeof connectorCatalogActivePointerSchema
 >;
 
-export interface ValidatedConnectorCatalogCandidate {
+export interface ValidatedConnectorCatalogCandidate extends PreparedConnectorCatalog {
   readonly pointer: ConnectorCatalogActivePointer;
-  readonly artifact: ConnectorCatalogArtifact;
-  readonly entries: CatalogEntry[];
   readonly byteLength: number;
 }
 
@@ -150,19 +150,15 @@ function parseAndValidateCatalog(args: {
     fail("invalid-reference");
   }
   const prepared = prepareConnectorCatalog(artifact);
-  validateRelationships(prepared);
-  return { artifact, entries: prepared.connectors };
-}
 
-function validateRelationships(artifact: CatalogValidationView) {
   const publicProjection = attempt(() => {
-    validateConnectorCatalogPublicProjection(artifact);
+    validateConnectorCatalogPublicProjection(prepared);
   });
   if (!("ok" in publicProjection)) {
     fail("public-leakage");
   }
   const relationships = attempt(() => {
-    validateConnectorCatalogArtifact(artifact);
+    validateConnectorCatalogArtifact(prepared);
   });
   if (!("ok" in relationships)) {
     fail(
@@ -172,14 +168,13 @@ function validateRelationships(artifact: CatalogValidationView) {
         : undefined,
     );
   }
+  return prepared;
 }
-
-export const CONNECTOR_CATALOG_ACTIVE_MAX_BYTES = ACTIVE_POINTER_MAX_BYTES;
 
 export function parseConnectorCatalogActivePointer(
   bytes: Uint8Array,
 ): ConnectorCatalogActivePointer {
-  if (bytes.length > ACTIVE_POINTER_MAX_BYTES) {
+  if (bytes.length > CONNECTOR_CATALOG_ACTIVE_MAX_BYTES) {
     fail("object-too-large");
   }
   return parseStrict(
@@ -202,9 +197,9 @@ export function validateConnectorCatalogCandidateBytes(args: {
   if (rawBytes.length > CONNECTOR_CATALOG_MAX_RAW_BYTES)
     fail("object-too-large");
   assertDigest(rawBytes, pointer.catalogDigest);
-  const { artifact, entries } = parseAndValidateCatalog({
+  const prepared = parseAndValidateCatalog({
     bytes: rawBytes,
     catalogVersion: pointer.catalogVersion,
   });
-  return { pointer, artifact, entries, byteLength: rawBytes.byteLength };
+  return { pointer, ...prepared, byteLength: rawBytes.byteLength };
 }

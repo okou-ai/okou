@@ -1,4 +1,5 @@
-import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
+import type { CatalogEntry } from "../entry-columns";
+import type { PreparedConnectorCatalog } from "./prepare";
 import type { ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   isPrivateTokenLikeKey,
@@ -303,9 +304,10 @@ function publicConnector(connector: CatalogEntry) {
   };
 }
 
-export function validateConnectorCatalogPublicProjection(
-  artifact: CatalogValidationView,
-): void {
+export function validateConnectorCatalogPublicProjection({
+  artifact,
+  entries,
+}: PreparedConnectorCatalog): void {
   assertPublicValueHasNoPrivateFields(
     {
       artifactSchemaVersion: artifact.artifactSchemaVersion,
@@ -314,7 +316,7 @@ export function validateConnectorCatalogPublicProjection(
     },
     { exact: new Set(), derived: [] },
   );
-  for (const connector of artifact.connectors) {
+  for (const connector of entries) {
     // A connector slug is public identity even when a private storage name
     // produces the same credential-like token. Exclude only the exact slug.
     const sensitiveValues = new Set(connectorCatalogSensitiveValues(connector));

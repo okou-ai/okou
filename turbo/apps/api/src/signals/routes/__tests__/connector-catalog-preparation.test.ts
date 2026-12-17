@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   builtinConnectorManualGrantContract,
@@ -16,6 +17,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { runnersRoutes } from "../runners";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
@@ -39,6 +41,53 @@ function signInAdmin() {
 }
 
 describe("connector catalog preparation", () => {
+  it("connector-catalog-preparation-011 serves the active catalog through discovery, detail and Runner firewall lookup", async () => {
+    signInAdmin();
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const firewalls = setupApp({ context, routes: runnersRoutes })(
+      runnersBuiltinFirewallCatalogContract,
+    );
+
+    const list = await accept(catalog.list({ headers }), [200]);
+    const detail = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gitlab" } }),
+      [200],
+    );
+    const discovery = await accept(
+      catalog.discovery({ headers, query: { keyword: "gitlab" } }),
+      [200],
+    );
+    const resolved = await accept(
+      firewalls.get({
+        headers: {
+          authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+        },
+      }),
+      [200],
+    );
+
+    const listedSlugs = list.body.connectors.map((connector) => {
+      return connector.slug;
+    });
+    expect(listedSlugs).toStrictEqual(
+      expect.arrayContaining(["github", "gitlab"]),
+    );
+    expect(detail.body.connector).toMatchObject({
+      slug: "gitlab",
+      label: "GitLab",
+    });
+    expect(
+      discovery.body.connectors.map((connector) => {
+        return connector.slug;
+      }),
+    ).toContain("gitlab");
+    expect(Object.keys(resolved.body.firewalls)).toStrictEqual(
+      expect.arrayContaining(["github", "gitlab"]),
+    );
+  });
+
   it("connector-catalog-preparation-009 finds the current Monday MCP connector by name and slug", async () => {
     signInAdmin();
     const search = setupApp({ context, routes: builtinConnectorsRoutes })(

@@ -49,6 +49,7 @@ import {
 import { catalogIdentityFromCapture } from "./connector-catalog-view";
 import {
   currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
   connectorCatalogSkillSourceVersionId,
@@ -100,10 +101,6 @@ interface CapturedEntries {
   readonly entries: readonly ConnectorCatalogExecutionConnector[];
 }
 
-const catalogIdentityColumns = Object.freeze({
-  schemaVersion: connectorCatalog.schemaVersion,
-  hash: connectorCatalog.hash,
-});
 export const bootstrapCatalogIdentitySchema = object({
   schemaVersion: number().int(),
   hash: string(),
@@ -133,8 +130,7 @@ export function bootstrapConnectorCatalogIdentityCte() {
       builder
         .select(catalogIdentityColumns)
         .from(connectorCatalog)
-        .where(currentCatalogSchema)
-        .limit(1),
+        .where(currentCatalogSchema),
     );
 }
 

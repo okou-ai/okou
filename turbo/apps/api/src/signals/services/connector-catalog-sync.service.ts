@@ -27,10 +27,10 @@ import { currentCatalogSchema } from "./connector-catalog-columns";
 import { logger } from "../../lib/log";
 import { writeDb$ } from "../external/db";
 import {
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   S3ObjectSizeLimitError,
 } from "../external/s3";
-import { safeSync, settle, settleIncludingAbort } from "../utils";
+import { settle, settleIncludingAbort } from "../utils";
 import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.service";
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
@@ -91,80 +91,40 @@ function rejectedAttempt(args: {
   return { outcome: "rejected", failureCode: args.failureCode };
 }
 
-type PointerLoadResult =
-  | {
-      readonly kind: "loaded";
-      readonly pointer: ConnectorCatalogActivePointer;
-    }
-  | { readonly kind: "rejected"; readonly error: unknown };
-
 const loadPointerForSync$ = command(
-  async (
-    { get },
-    source: ConnectorCatalogSource,
-    signal: AbortSignal,
-  ): Promise<PointerLoadResult> => {
-    const downloaded = await settle(
-      get(
-        downloadS3BufferWithMaxBytes(
-          source.bucket,
-          CONNECTOR_CATALOG_ACTIVE_KEY,
-          CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
-          signal,
-        ),
-      ),
+  async ({ set }, source: ConnectorCatalogSource, signal: AbortSignal) => {
+    const bytes = await set(
+      downloadS3BufferWithMaxBytes$,
+      {
+        bucket: source.bucket,
+        key: CONNECTOR_CATALOG_ACTIVE_KEY,
+        maxBytes: CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
+      },
       signal,
     );
     signal.throwIfAborted();
-    if (!downloaded.ok) {
-      return { kind: "rejected", error: downloaded.error };
-    }
-    const parsed = safeSync(() => {
-      return parseConnectorCatalogActivePointer(downloaded.value);
-    });
-    return "ok" in parsed
-      ? { kind: "loaded", pointer: parsed.ok }
-      : { kind: "rejected", error: parsed.error };
+    return parseConnectorCatalogActivePointer(bytes);
   },
 );
 
-type CandidateLoadResult =
-  | {
-      readonly kind: "loaded";
-      readonly candidate: ValidatedConnectorCatalogCandidate;
-    }
-  | { readonly kind: "rejected"; readonly error: unknown };
-
 const loadCandidateForSync$ = command(
   async (
-    { get },
+    { set },
     source: ConnectorCatalogSource,
     pointer: ConnectorCatalogActivePointer,
     signal: AbortSignal,
-  ): Promise<CandidateLoadResult> => {
-    const downloaded = await settle(
-      get(
-        downloadS3BufferWithMaxBytes(
-          source.bucket,
-          pointer.catalogKey,
-          CONNECTOR_CATALOG_MAX_RAW_BYTES,
-          signal,
-        ),
-      ),
+  ) => {
+    const rawBytes = await set(
+      downloadS3BufferWithMaxBytes$,
+      {
+        bucket: source.bucket,
+        key: pointer.catalogKey,
+        maxBytes: CONNECTOR_CATALOG_MAX_RAW_BYTES,
+      },
       signal,
     );
     signal.throwIfAborted();
-    const result = downloaded.ok
-      ? safeSync(() => {
-          return validateConnectorCatalogCandidateBytes({
-            pointer,
-            rawBytes: downloaded.value,
-          });
-        })
-      : { error: downloaded.error };
-    return "ok" in result
-      ? { kind: "loaded", candidate: result.ok }
-      : { kind: "rejected", error: result.error };
+    return validateConnectorCatalogCandidateBytes({ pointer, rawBytes });
   },
 );
 
@@ -239,14 +199,16 @@ const publishCandidate$ = command(
         await set(prepareConnectorCatalogSkillBundles$, hash, signal);
         // Preparing entries and Skills can take minutes. Check the publication
         // again before committing a release that may have been withdrawn.
-        const latest = await set(loadPointerForSync$, args.source, signal);
-        if (latest.kind === "rejected") {
+        const latest = await settle(
+          set(loadPointerForSync$, args.source, signal),
+          signal,
+        );
+        if (!latest.ok) {
           return classifySyncFailure(latest.error);
         }
         if (
-          latest.pointer.catalogDigest !== hash ||
-          latest.pointer.catalogVersion !==
-            args.candidate.pointer.catalogVersion
+          latest.value.catalogDigest !== hash ||
+          latest.value.catalogVersion !== args.candidate.pointer.catalogVersion
         ) {
           return "invalid-reference";
         }
@@ -254,7 +216,7 @@ const publishCandidate$ = command(
           publishCatalogPointer$,
           {
             baseline: args.baseline,
-            pointer: latest.pointer,
+            pointer: latest.value,
           },
           signal,
         );
@@ -336,7 +298,6 @@ const prepareUnchangedCatalog$ = command(
 );
 
 const loadPreviousRuntime$ = command(async ({ set }, signal: AbortSignal) => {
-  set(writeDb$);
   const previous = await settle(
     (async () => {
       return materializeConnectorRuntimeSnapshot(
@@ -359,15 +320,15 @@ const loadPreviousRuntime$ = command(async ({ set }, signal: AbortSignal) => {
 export const syncConnectorCatalog$ = command(
   async (
     { get, set },
+    trigger: CatalogPromotion | "preview" | "sync",
     signal: AbortSignal,
-    trigger?: CatalogPromotion | "preview",
   ): Promise<ConnectorCatalogSyncAttemptReport> => {
     const preview = trigger === "preview";
-    const promotion = preview ? undefined : trigger;
+    const promotion = typeof trigger === "string" ? undefined : trigger;
     const source = connectorCatalogSource();
     const servingCatalog = await get(acceptedConnectorCatalogRelease$);
     signal.throwIfAborted();
-    const servingHash = servingCatalog?.catalogDigest ?? null;
+    const servingHash = servingCatalog?.hash ?? null;
     if (
       promotion &&
       (promotion.baselineHash !== servingHash ||
@@ -379,15 +340,18 @@ export const syncConnectorCatalog$ = command(
         servingHash,
       });
     }
-    const pointerResult = await set(loadPointerForSync$, source, signal);
-    if (pointerResult.kind === "rejected") {
+    const pointerResult = await settle(
+      set(loadPointerForSync$, source, signal),
+      signal,
+    );
+    if (!pointerResult.ok) {
       return rejectedAttempt({
         source,
         failureCode: classifySyncFailure(pointerResult.error),
         servingHash,
       });
     }
-    const { pointer } = pointerResult;
+    const pointer = pointerResult.value;
     if (promotion && pointer.catalogDigest !== promotion.catalogHash) {
       return rejectedAttempt({
         source,
@@ -404,13 +368,11 @@ export const syncConnectorCatalog$ = command(
       return await set(prepareUnchangedCatalog$, { source, pointer }, signal);
     }
 
-    const candidateResult = await set(
-      loadCandidateForSync$,
-      source,
-      pointer,
+    const candidateResult = await settle(
+      set(loadCandidateForSync$, source, pointer, signal),
       signal,
     );
-    if (candidateResult.kind === "rejected") {
+    if (!candidateResult.ok) {
       return rejectedAttempt({
         source,
         failureCode: classifySyncFailure(candidateResult.error),
@@ -421,7 +383,7 @@ export const syncConnectorCatalog$ = command(
         servingHash,
       });
     }
-    const { candidate } = candidateResult;
+    const candidate = candidateResult.value;
 
     // A preview seed only initializes its own database. It must never publish
     // workspace notifications or a Run snapshot to a shared bucket.

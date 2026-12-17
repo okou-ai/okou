@@ -5,18 +5,12 @@ import {
   literal,
   number,
   object,
-  record,
   string,
   union,
-  enum as zEnum,
   type infer as zInfer,
 } from "zod";
 
-import {
-  connectorCatalogVersionSchema,
-  connectorSlugSchema,
-  privateNameSchema,
-} from "./common";
+import { connectorCatalogVersionSchema, connectorSlugSchema } from "./common";
 import {
   firewallAuthSchema,
   firewallCategoriesSchema,
@@ -24,21 +18,13 @@ import {
   firewallPolicyValueSchema,
 } from "./firewall";
 import {
-  catalogSourceSchema,
-  connectorAccessSourceSchema,
-  connectorAuthClientSourceSchema,
-  connectorAuthMethodIdSchema,
-  connectorRevokeSourceSchema,
-  connectorStorageSourceSchema,
-  connectorValueRefSchema,
-  internalOptionNameSchema,
-  publicFieldIdSchema,
-  noneGrantSourceSchema,
-  automaticGrantSourceSchema,
-  connectorSourceFields,
-  validateConnectorProtocolSemantics,
+  categoryMetadataSchema,
+  connectorCatalogAuthMethodSchema,
+  connectorCategoryIdSchema,
+  connectorGenerationTypeSchema,
+  validAuthMethods,
+  type ConnectorCatalogAuthMethod,
 } from "./source";
-import { attempt } from "../safe";
 import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
 import { namedServerSchema } from "./mcp-endpoint";
 import {
@@ -64,75 +50,7 @@ const connectorCatalogIconSchema = object({
   scale: number().min(1).max(3).optional(),
 }).strict();
 
-const outputBindingsSchema = record(string().min(1), connectorValueRefSchema);
-
-const connectorCatalogManualGrantFieldSchema = object({
-  privateName: privateNameSchema,
-  publicId: publicFieldIdSchema,
-  label: string().min(1),
-  required: boolean(),
-  placeholder: string().min(1).nullable(),
-  storage: zEnum(["secret", "variable"]),
-  normalize: literal("host").optional(),
-}).strict();
-
-const connectorCatalogDeviceStartOptionSchema = object({
-  privateName: internalOptionNameSchema,
-  publicId: publicFieldIdSchema,
-  kind: literal("select"),
-  label: string().min(1),
-  required: boolean(),
-  defaultValue: string().min(1).nullable(),
-  options: array(
-    object({
-      value: string().min(1),
-      label: string().min(1),
-    }).strict(),
-  ).min(1),
-}).strict();
-
-const connectorCatalogGrantSchema = discriminatedUnion("kind", [
-  noneGrantSourceSchema,
-  automaticGrantSourceSchema,
-  object({
-    kind: literal("manual"),
-    fields: array(connectorCatalogManualGrantFieldSchema).min(1),
-  }).strict(),
-  object({
-    kind: literal("auth-code"),
-    scopes: array(string()),
-    callbackOrigin: zEnum(["web", "api"]),
-    outputs: outputBindingsSchema,
-  }).strict(),
-  object({
-    kind: literal("openid-auth"),
-    callbackOrigin: zEnum(["web", "api"]),
-    outputs: outputBindingsSchema,
-  }).strict(),
-  object({
-    kind: literal("external-code"),
-    scopes: array(string()),
-    outputs: outputBindingsSchema,
-  }).strict(),
-  object({
-    kind: literal("device-auth"),
-    scopes: array(string()),
-    outputs: outputBindingsSchema,
-    startOptions: array(connectorCatalogDeviceStartOptionSchema),
-  }).strict(),
-]);
-
-export const connectorCatalogAuthMethodSchema = object({
-  id: connectorAuthMethodIdSchema,
-  label: string().min(1),
-  description: string().min(1).nullable(),
-  visible: boolean(),
-  client: connectorAuthClientSourceSchema.optional(),
-  storage: connectorStorageSourceSchema,
-  grant: connectorCatalogGrantSchema,
-  access: connectorAccessSourceSchema,
-  revoke: connectorRevokeSourceSchema,
-}).strict();
+export { connectorCatalogAuthMethodSchema, type ConnectorCatalogAuthMethod };
 
 const connectorSkillVersionIdSchema = string().regex(/^[a-f0-9]{64}$/u);
 
@@ -144,7 +62,7 @@ const bundledConnectorCatalogSkillSchema = object({
   fileCount: number().int().positive().max(CONNECTOR_SKILL_MAX_FILES),
 }).strict();
 
-export const connectorCatalogSkillSchema = union([
+const connectorCatalogSkillSchema = union([
   object({ kind: literal("none") }).strict(),
   bundledConnectorCatalogSkillSchema,
 ]);
@@ -192,27 +110,11 @@ const firewallSchema = union([
 
 interface Protocol {
   firewall: zInfer<typeof firewallSchema>;
-  authMethods: Parameters<
-    typeof validateConnectorProtocolSemantics
-  >[0]["authMethods"];
-}
-
-function validProtocol({ firewall, authMethods }: Protocol): boolean {
-  const ids = authMethods.map((method) => {
-    return method.id;
-  });
-  if (new Set(ids).size !== ids.length) return false;
-  const checked = attempt(() => {
-    return validateConnectorProtocolSemantics({
-      authMethods,
-      hasMcp: firewall.servers !== undefined,
-    });
-  });
-  return !("error" in checked);
+  authMethods: ConnectorCatalogAuthMethod[];
 }
 
 function bindsAccessToken(
-  method: Protocol["authMethods"][number],
+  method: ConnectorCatalogAuthMethod,
   environmentName: string,
 ) {
   const { grant, access } = method;
@@ -229,7 +131,7 @@ function bindsAccessToken(
     token !== undefined &&
     token.startsWith("$secrets.") &&
     token === access.outputs.accessToken &&
-    token === grant.outputs?.accessToken &&
+    token === grant.outputs.accessToken &&
     grant.outputs.refreshToken !== undefined &&
     token !== grant.outputs.refreshToken &&
     grant.outputs.refreshToken === access.inputs.refreshToken
@@ -287,17 +189,12 @@ function validFirewall({ firewall, authMethods }: Protocol): boolean {
   return true;
 }
 
-export const connectorSourceSchema = connectorSourceFields
-  .extend({ firewall: firewallSchema })
-  .refine(validProtocol, "Invalid server or authentication")
-  .refine(validFirewall, "Invalid MCP server, credentials or permissions");
-
 export const connectorCatalogArtifactConnectorSchema = object({
   slug: connectorSlugSchema,
   label: string().min(1),
   description: string().min(1),
-  category: string().min(1),
-  generation: array(string().min(1)),
+  category: connectorCategoryIdSchema,
+  generation: array(connectorGenerationTypeSchema),
   tags: array(string().min(1)),
   authMethods: array(connectorCatalogAuthMethodSchema).min(1),
   icon: connectorCatalogIconSchema,
@@ -305,13 +202,15 @@ export const connectorCatalogArtifactConnectorSchema = object({
   firewall: firewallSchema,
 })
   .strict()
-  .refine(validProtocol, "Invalid server or authentication")
+  .refine(({ firewall, authMethods }) => {
+    return validAuthMethods(authMethods, firewall.servers !== undefined);
+  }, "Invalid server or authentication")
   .refine(validFirewall, "Invalid MCP server, credentials or permissions");
 
 export const connectorCatalogArtifactSchema = object({
   artifactSchemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
   catalogVersion: connectorCatalogVersionSchema,
-  categoryMetadata: catalogSourceSchema.shape.categoryMetadata,
+  categoryMetadata: categoryMetadataSchema,
   connectors: array(connectorCatalogArtifactConnectorSchema).min(1),
 })
   .strict()
@@ -336,7 +235,3 @@ export type ConnectorCatalogArtifact = zInfer<
 export type ConnectorCatalogArtifactConnector = zInfer<
   typeof connectorCatalogArtifactConnectorSchema
 >;
-export type ConnectorCatalogAuthMethod = zInfer<
-  typeof connectorCatalogAuthMethodSchema
->;
-export type ConnectorCatalogSkill = zInfer<typeof connectorCatalogSkillSchema>;

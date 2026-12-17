@@ -69,8 +69,8 @@ import {
   type ConnectorRuntimeMethod,
   type ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
@@ -215,7 +215,7 @@ const currentBuiltinAutomaticContract$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     const snapshot = connectorRuntimeSlugSelectionFromRows(
       plan.selection,

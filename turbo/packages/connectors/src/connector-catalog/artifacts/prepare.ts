@@ -130,6 +130,13 @@ function prepareConnector({
   return { ...connector, firewall: policy };
 }
 
-export function prepareConnectorCatalog(artifact: ConnectorCatalogArtifact) {
-  return { ...artifact, connectors: artifact.connectors.map(prepareConnector) };
+export interface PreparedConnectorCatalog {
+  readonly artifact: ConnectorCatalogArtifact;
+  readonly entries: CatalogEntry[];
+}
+
+export function prepareConnectorCatalog(
+  artifact: ConnectorCatalogArtifact,
+): PreparedConnectorCatalog {
+  return { artifact, entries: artifact.connectors.map(prepareConnector) };
 }

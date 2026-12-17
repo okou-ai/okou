@@ -18,11 +18,11 @@ import {
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import {
+  currentCatalogSchema,
   connectorCatalogRuntimeColumns,
   connectorCatalogSkillSourceVersionId,
   nullableHttpFirewallSchema,
 } from "./connector-catalog-columns";
-import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
@@ -488,7 +488,7 @@ function customRuntimeCatalogRows(
         ),
       ),
     )
-    .where(connectorCatalogCurrentWhere());
+    .where(currentCatalogSchema);
 }
 
 function customRuntimeAccountRows(

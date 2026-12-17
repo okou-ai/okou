@@ -80,8 +80,8 @@ import type {
   ConnectorRuntimeLookup,
   ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionFromRows,
   connectorRuntimeSlugSelectionReadPlan,
 } from "./connector-catalog-slug-source.service";
@@ -287,7 +287,7 @@ async function readConnectorRuntimeSlugSnapshot(
     .select(plan.columns)
     .from(connectorCatalog)
     .leftJoin(connectorCatalogEntries, plan.join)
-    .where(connectorCatalogCurrentWhere());
+    .where(currentCatalogSchema);
   return connectorRuntimeSlugSelectionFromRows(plan.selection, rows);
 }
 

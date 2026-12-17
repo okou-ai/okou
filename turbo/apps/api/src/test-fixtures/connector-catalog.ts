@@ -10,10 +10,9 @@ export const API_TEST_CONNECTOR_CATALOG = connectorCatalogArtifactSchema.parse(
   API_TEST_CONNECTOR_CATALOG_ARTIFACT,
 );
 
-export const API_TEST_CONNECTOR_ENTRIES = prepareConnectorCatalog(
-  API_TEST_CONNECTOR_CATALOG,
-);
-validateConnectorCatalogArtifact(API_TEST_CONNECTOR_ENTRIES);
+const catalog = prepareConnectorCatalog(API_TEST_CONNECTOR_CATALOG);
+validateConnectorCatalogArtifact(catalog);
+export const API_TEST_CONNECTOR_ENTRIES = catalog.entries;
 
 export const API_TEST_CONNECTOR_CATALOG_SOURCE = connectorCatalogSource();
 

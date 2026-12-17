@@ -6,7 +6,6 @@ import { describe, it, expect } from "vitest";
 import {
   connectorCatalogArtifactSchema,
   connectorCatalogArtifactConnectorSchema,
-  connectorSourceSchema,
 } from "../connector-catalog/artifacts/artifacts";
 import {
   parseConnectorCatalogActivePointer,
@@ -201,6 +200,47 @@ describe("Connector catalog firewalls", () => {
         },
       });
     }).toThrow("relationship-mismatch");
+    expect(() => {
+      return prepare({
+        ...entry,
+        firewall: {
+          ...firewall,
+          apis: [
+            {
+              base: "https://docs.plaud.ai",
+              auth: authenticated.auth,
+              permissions: [],
+            },
+          ],
+        },
+      });
+    }).toThrow(
+      expect.objectContaining({ relationshipRule: "mcp-firewall-contract" }),
+    );
+  });
+
+  it("rejects MCP routes sharing a query-free base with another service or HTTP API", () => {
+    const entry = toolEntry();
+    const docs = server("docs");
+    const first = { ...docs, endpoint: docs.endpoint + "?team=a" };
+    const second = { ...server("slides"), endpoint: docs.endpoint + "?team=b" };
+    for (const firewall of [
+      { servers: [first, second] },
+      {
+        servers: [first],
+        apis: [{ base: docs.endpoint, auth: docs.auth, permissions: [] }],
+        categories: null,
+        defaultAllowed: null,
+        defaultUnknownPolicy: "deny",
+        billable: false,
+      },
+    ]) {
+      expect(() => {
+        return prepare({ ...entry, firewall });
+      }).toThrow(
+        expect.objectContaining({ relationshipRule: "mcp-firewall-contract" }),
+      );
+    }
   });
 
   it("treats omitted and empty permission lists as unrestricted for public servers", () => {
@@ -367,27 +407,9 @@ describe("Connector catalog firewalls", () => {
     });
   });
 
-  it("uses the same inline MCP firewall for source and artifact, and rejects invalid route definitions", () => {
+  it("rejects invalid server, tool and API declarations", () => {
     const entry = toolEntry();
-    const {
-      label,
-      description,
-      category,
-      generation,
-      tags,
-      authMethods,
-      firewall,
-    } = entry;
-    const source = {
-      label,
-      description,
-      category,
-      generation,
-      tags,
-      authMethods,
-      firewall,
-    };
-    expect(connectorSourceSchema.parse(source)).toStrictEqual(source);
+    const { firewall } = entry;
     for (const change of [
       { firewall: { servers: { docs: firewall.servers[0] } } },
       { firewall: { ...firewall, tools: {} } },

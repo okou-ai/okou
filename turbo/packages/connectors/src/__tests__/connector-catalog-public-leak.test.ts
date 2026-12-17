@@ -255,7 +255,7 @@ describe("connector catalog public projection", () => {
     }).toThrow("public-leakage");
   });
 
-  it.each(["defaultValue", "value", "neither"])(
+  it.each(["defaultValue", "value", "neither", "unknown-default"])(
     "checks derived private names in device fields: %s",
     (field) => {
       const artifact = catalogArtifact("Public description");
@@ -278,7 +278,11 @@ describe("connector catalog public projection", () => {
                 label: "Environment",
                 required: true,
                 defaultValue:
-                  field === "defaultValue" ? "token-security-api-token" : null,
+                  field === "defaultValue"
+                    ? "token-security-api-token"
+                    : field === "unknown-default"
+                      ? "unavailable"
+                      : null,
                 options: [
                   {
                     // Keep the default-value case independent: missing its
@@ -296,7 +300,15 @@ describe("connector catalog public projection", () => {
           };
         }
       }
-      if (field === "neither") {
+      if (field === "unknown-default") {
+        expect(() => {
+          decodeCatalog(artifact);
+        }).toThrow(
+          expect.objectContaining({
+            relationshipRule: "device-option-default",
+          }),
+        );
+      } else if (field === "neither") {
         expect(decodeCatalog(artifact)).toEqual(artifact);
       } else {
         expect(() => {

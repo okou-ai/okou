@@ -32,11 +32,14 @@ import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { builtinConnectorAccountSlugs } from "../services/connector-account-lifecycle.service";
-import { connectorCatalogDisplayColumns } from "../services/connector-catalog-columns";
+import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
+  connectorCatalogDisplayColumns,
+} from "../services/connector-catalog-columns";
 import { connectorBriefsFromSource } from "../services/connector-catalog-external-reader.service";
 import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "../services/connector-catalog-slug-source.service";
@@ -77,15 +80,12 @@ function connectedConnectorBriefs(
     }
     const rows = await get(db$)
       .select({
-        current: {
-          schemaVersion: connectorCatalog.schemaVersion,
-          hash: connectorCatalog.hash,
-        },
+        current: catalogIdentityColumns,
         entry: connectorCatalogDisplayColumns,
       })
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return connectorBriefsFromSource({
       catalog: connectorCatalogSlugSourceFromRows(rows, slugs),
       featureStates: getAllFeatureStates(context),

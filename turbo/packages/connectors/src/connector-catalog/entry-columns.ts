@@ -1,6 +1,5 @@
 import { onlyServiceRoutes, type CatalogMcp } from "./artifacts/mcp-endpoint";
 import type {
-  ConnectorCatalogArtifact,
   ConnectorCatalogArtifactConnector,
   HttpFirewall,
 } from "./artifacts/artifacts";
@@ -15,12 +14,6 @@ export type CatalogEntry = Omit<
 > & {
   mcp: CatalogMcp | null;
   firewall: CatalogFirewall;
-};
-export type CatalogValidationView = Omit<
-  ConnectorCatalogArtifact,
-  "connectors"
-> & {
-  connectors: CatalogEntry[];
 };
 
 export interface ConnectorCatalogPermissionSummary {

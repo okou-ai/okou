@@ -445,10 +445,10 @@ export async function validateConnectorCatalogColumnContract(
   const catalog = prepareConnectorCatalog(
     connectorCatalogArtifactSchema.parse(raw),
   );
-  const nonMcp = catalog.connectors.find((connector) => {
+  const nonMcp = catalog.entries.find((connector) => {
     return connector.mcp === null;
   });
-  const mcp = catalog.connectors.find((connector) => {
+  const mcp = catalog.entries.find((connector) => {
     return connector.mcp !== null;
   });
   assert.ok(nonMcp);
@@ -627,10 +627,10 @@ export async function validatePermanentConnectorCatalogColumns(
     const catalog = prepareConnectorCatalog(
       connectorCatalogArtifactSchema.parse(raw),
     );
-    const nonMcp = catalog.connectors.find((connector) => {
+    const nonMcp = catalog.entries.find((connector) => {
       return connector.mcp === null;
     });
-    const mcp = catalog.connectors.find((connector) => {
+    const mcp = catalog.entries.find((connector) => {
       return connector.mcp !== null;
     });
     assert.ok(nonMcp);

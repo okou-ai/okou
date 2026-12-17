@@ -39,7 +39,7 @@ function officialRunnerAuthHeaders() {
 
 function expectedRunnerFirewallCatalog() {
   return createRunnerRuntimeFirewallCatalog([
-    ...API_TEST_CONNECTOR_ENTRIES.connectors.flatMap((connector) => {
+    ...API_TEST_CONNECTOR_ENTRIES.flatMap((connector) => {
       const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),

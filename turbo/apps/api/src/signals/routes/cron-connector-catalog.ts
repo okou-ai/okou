@@ -13,6 +13,10 @@ import {
   hasValidCronSecret$,
 } from "./cron-auth";
 
+const sync$ = command(({ set }, signal: AbortSignal) => {
+  return set(syncConnectorCatalog$, "sync", signal);
+});
+
 const promote$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!get(hasValidCronSecret$)) {
     return cronUnauthorized();
@@ -22,7 +26,7 @@ const promote$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const report = await set(syncConnectorCatalog$, signal, body.data);
+  const report = await set(syncConnectorCatalog$, body.data, signal);
   return report.outcome === "accepted"
     ? { status: 200 as const, body: { success: true as const } }
     : conflict("Catalog promotion prerequisites were not met");
@@ -36,8 +40,6 @@ export const cronConnectorCatalogRoutes: readonly RouteEntry[] = [
   },
   {
     route: cronConnectorCatalogContract.sync,
-    handler: cronRoute(syncConnectorCatalog$, ({ outcome, failureCode }) => {
-      return { outcome, failureCode };
-    }),
+    handler: cronRoute(sync$),
   },
 ];

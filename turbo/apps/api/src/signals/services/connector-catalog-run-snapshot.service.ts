@@ -1,9 +1,6 @@
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
@@ -22,6 +19,7 @@ import {
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
+import { readPublishedCatalogIdentity$ } from "./connector-catalog-release.service";
 import {
   checkS3ObjectExists$,
   downloadS3BufferWithMaxBytes$,
@@ -31,7 +29,6 @@ import {
 } from "../external/s3";
 import { settle, settleIncludingAbort } from "../utils";
 import {
-  acceptedCatalogIdentityReadPlan,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
   connectorCatalogSkillPublicationColumns,
@@ -265,7 +262,7 @@ async function decodeSnapshot(
 
 /** Return only newly started work. The caller owns its detached lifetime. */
 export const warmRunCatalogSnapshot$ = command(
-  ({ get, set }, capture?: CatalogCapture): Promise<void> | undefined => {
+  ({ set }, capture?: CatalogCapture): Promise<void> | undefined => {
     const cache = state();
     if (cache.pending) {
       return undefined;
@@ -295,12 +292,7 @@ export const warmRunCatalogSnapshot$ = command(
         if (identity === undefined) {
           // Only the once-per-instance post-response warmup lacks a Run capture.
           // Published objects may be staged or rolled back independently.
-          const plan = acceptedCatalogIdentityReadPlan();
-          const [active] = await get(db$)
-            .select(plan.columns)
-            .from(connectorCatalog)
-            .where(plan.condition);
-          signal.throwIfAborted();
+          const active = await set(readPublishedCatalogIdentity$, signal);
           if (!active) {
             return;
           }

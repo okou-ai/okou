@@ -46,11 +46,14 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugRuntimeFromRows,
 } from "./connector-catalog-slug-source.service";
-import { connectorCatalogRuntimeColumns } from "./connector-catalog-columns";
+import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
+  connectorCatalogRuntimeColumns,
+} from "./connector-catalog-columns";
 import {
   buildCustomConnectorRuntimeContext,
   customConnectorRuntimeExecutionState,
@@ -610,10 +613,7 @@ const loadBuiltinRuntimeCatalog$ = command(
         ? connectorCatalogSlugRuntimeFromRows(
             await db
               .select({
-                current: {
-                  schemaVersion: connectorCatalog.schemaVersion,
-                  hash: connectorCatalog.hash,
-                },
+                current: catalogIdentityColumns,
                 entry: connectorCatalogRuntimeColumns,
               })
               .from(connectorCatalog)
@@ -621,7 +621,7 @@ const loadBuiltinRuntimeCatalog$ = command(
                 connectorCatalogEntries,
                 connectorCatalogSlugJoin(builtinConnectorSlugs),
               )
-              .where(connectorCatalogCurrentWhere()),
+              .where(currentCatalogSchema),
             // A registered target without an entry becomes `absent` below.
             {
               runtimeConnectorSlugs: builtinConnectorSlugs,

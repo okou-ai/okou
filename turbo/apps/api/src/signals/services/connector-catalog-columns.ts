@@ -30,6 +30,11 @@ export const currentCatalogSchema = eq(
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 );
 
+export const catalogIdentityColumns = Object.freeze({
+  schemaVersion: connectorCatalog.schemaVersion,
+  hash: connectorCatalog.hash,
+});
+
 const { slug, authMethods, label } =
   connectorCatalogArtifactConnectorSchema.shape;
 export const runCatalogEntrySchema = object({
@@ -136,16 +141,6 @@ const catalogRuntimeColumns = Object.freeze({
   label: entry.label,
   firewall: httpFirewall,
 });
-
-export function acceptedCatalogIdentityReadPlan() {
-  return {
-    columns: {
-      schemaVersion: connectorCatalog.schemaVersion,
-      hash: connectorCatalog.hash,
-    },
-    condition: currentCatalogSchema,
-  };
-}
 
 export function acceptedCatalogEntriesReadPlan(catalogDigest: string) {
   return {

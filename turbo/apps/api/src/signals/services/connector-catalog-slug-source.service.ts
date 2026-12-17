@@ -31,6 +31,7 @@ import {
 } from "./connector-server-firewall-catalog.service";
 import {
   currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogCompatibilityColumns,
   connectorCatalogRuntimeColumns,
   nullableHttpFirewallSchema,
@@ -46,11 +47,6 @@ import {
   catalogIdentityFromCapture,
   type ExternalCatalogIdentity,
 } from "./connector-catalog-view";
-
-/** Pure predicates: the reader executes its SQL on its own connection/transaction. */
-export function connectorCatalogCurrentWhere() {
-  return currentCatalogSchema;
-}
 
 export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {
   return and(
@@ -185,10 +181,7 @@ export function connectorRuntimeAuthSelectionReadPlan(args: {
   ]);
   return {
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: {
         slug: connectorCatalogCompatibilityColumns.slug,
         authMethods: connectorCatalogCompatibilityColumns.authMethods,
@@ -275,7 +268,7 @@ export const readConnectorRuntimeAuthSelection$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return connectorRuntimeAuthSelectionFromRows(
       rows,
@@ -294,7 +287,7 @@ export function createConnectorRuntimeAuthSelection(args: {
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return connectorRuntimeAuthSelectionFromRows(
       rows,
       plan.requestedConnectorSlugs,
@@ -316,10 +309,7 @@ export function connectorRuntimeSlugSelectionReadPlan(args: {
   const metadataConnectorSlugs = args.metadataConnectorSlugs ?? [];
   return {
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: {
         slug: connectorCatalogRuntimeColumns.slug,
         label: connectorCatalogRuntimeColumns.label,

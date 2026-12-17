@@ -6,7 +6,11 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import { connectorCatalogRuntimeColumns } from "./connector-catalog-columns";
+import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
+  connectorCatalogRuntimeColumns,
+} from "./connector-catalog-columns";
 import { computed, type Computed } from "ccstate";
 import { db$ } from "../external/db";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
@@ -15,7 +19,6 @@ import {
   publicConnectorCatalogPermissionDetailFromSource,
 } from "./connector-catalog-external-reader.service";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -39,10 +42,7 @@ export function publicConnectorCatalogPermissionDetail(
     const db = get(db$);
     const rows = await db
       .select({
-        current: {
-          schemaVersion: connectorCatalog.schemaVersion,
-          hash: connectorCatalog.hash,
-        },
+        current: catalogIdentityColumns,
         entry: {
           slug: connectorCatalogRuntimeColumns.slug,
           authMethods: connectorCatalogRuntimeColumns.authMethods,
@@ -57,7 +57,7 @@ export function publicConnectorCatalogPermissionDetail(
         connectorCatalogEntries,
         connectorCatalogSlugJoin([args.connectorSlug]),
       )
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     const catalog = connectorCatalogSlugSourceFromRows(rows, [
       args.connectorSlug,
     ]);

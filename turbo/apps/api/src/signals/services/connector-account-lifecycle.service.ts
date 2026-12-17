@@ -91,12 +91,15 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogCurrentWhere,
   type CatalogCompatibilityEntry,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "./connector-catalog-slug-source.service";
-import { connectorCatalogCompatibilityColumns } from "./connector-catalog-columns";
+import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
+  connectorCatalogCompatibilityColumns,
+} from "./connector-catalog-columns";
 
 const oauthScopesSchema = array(string());
 // The cursor carries created_at at full microsecond precision. Accounts
@@ -431,10 +434,7 @@ function accountCatalogPlan(
   return {
     connectorSlugs,
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: connectorCatalogCompatibilityColumns,
     },
     join: connectorCatalogSlugJoin(connectorSlugs),
@@ -455,7 +455,7 @@ function connectorAccountAuthLookup(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return accountAuthLookupFromCatalogRows(rows, plan.connectorSlugs);
   });
 }
@@ -767,7 +767,7 @@ export const readConnectorAccountsByIds$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return projectAccounts(
       rows,
