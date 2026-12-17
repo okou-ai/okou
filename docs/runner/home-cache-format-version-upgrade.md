@@ -116,16 +116,23 @@ relocation is an explicit goal.
   `MIN_MIGRATABLE_FORMAT_VERSION = N`.
 - Update `validate_metadata_structure` in
   [`crates/runner-lifecycle/src/home_image_cache/metadata.rs`](../../crates/runner-lifecycle/src/home_image_cache/metadata.rs)
-  to accept `MIN_MIGRATABLE_FORMAT_VERSION..=CACHE_FORMAT_VERSION`.
-- Classify metadata read outcomes explicitly during checkout
-  ([`crates/runner-lifecycle/src/home_image_cache/lifecycle.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle.rs)):
+  to accept `MIN_MIGRATABLE_FORMAT_VERSION..=CACHE_FORMAT_VERSION` on read,
+  while keeping `write_metadata_bytes_with_progress` strict
+  (`metadata.format_version == CACHE_FORMAT_VERSION`) so Release 1 never writes
+  a `vN` commit.
+- Split checkout metadata error handling in
+  [`crates/runner-lifecycle/src/home_image_cache/lifecycle.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle.rs)
+  (which currently deletes the entry directory on any `read_valid_metadata`
+  error) into explicit outcomes:
   - `formatVersion == N + 1`: normal current hit (standard `Move` handoff).
   - `formatVersion == N`: migratable hit (copy-on-upgrade handoff routed to the
     Guest `N -> N + 1` migrator).
-  - Transient non-`NotFound` I/O error: treat as a checkout miss without
-    deleting the cache entry directory.
+  - Transient non-`NotFound` `LifecycleError::Io`: treat as a checkout miss
+    without deleting the cache entry directory.
   - Corrupt or structurally invalid metadata, or a `formatVersion` outside the
-    supported window: fail closed without misinterpreting the image layout.
+    supported window: fail closed without mounting or misinterpreting the image
+    layout, and purge the incompatible disposable entry so a fresh Home can be
+    built.
 - Update `metadata_is_publishable_held_home_state` in
   [`crates/runner-lifecycle/src/home_image_cache/lifecycle.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle.rs)
   to accept `MIN_MIGRATABLE_FORMAT_VERSION..=CACHE_FORMAT_VERSION`. Heartbeat
@@ -142,23 +149,36 @@ relocation is an explicit goal.
 - Record `source_format_version` on `HomeImageLease` and propagate
   `migrate_from_version: Option<u32>` through `sandbox::HomeDriveConfig`
   ([`crates/sandbox/src/config.rs`](../../crates/sandbox/src/config.rs)).
-- In
-  [`crates/runner-lifecycle/src/home_image_cache/lifecycle/handoff.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle/handoff.rs),
-  when `source_format_version < CACHE_FORMAT_VERSION`, skip revoking
-  `metadata.json` (`consumed_cache_hit = false`) while keeping `entry_lock`
-  held. This reuses the existing `HomeDriveSeedImage::Copy(source)` path in
-  [`crates/sandbox-firecracker/src/home_drive_image.rs`](../../crates/sandbox-firecracker/src/home_drive_image.rs)
-  (`cp --sparse=always` with `ensure_home_image_headroom`). Steady-state `vN+1`
-  hits continue revoking `metadata.json` and using zero-copy
-  `HomeDriveSeedImage::Move(source)`.
+- Decouple **seed handoff acceptance** from **on-disk commit revocation
+  (`consumed_cache_hit`)** on `HomeImageLease`
+  ([`crates/runner-lifecycle/src/home_image_cache/lifecycle.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle.rs),
+  [`handoff.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle/handoff.rs)):
+  - Currently `promotion_target()` rejects any hit where `!consumed_cache_hit`,
+    while `HomeImageLease::invalidate`, `HomeImagePromotionContext::abandon_unpublished`,
+    and `invalidate_current` guard entry deletion with `consumed_cache_hit`.
+  - When `source_format_version < CACHE_FORMAT_VERSION`, `home_drive_config()`
+    marks handoff accepted (so `promotion_target()` allows terminal `vN+1`
+    publication) without revoking `metadata.json` (`consumed_cache_hit = false`)
+    while keeping `entry_lock` held. This reuses the existing
+    `HomeDriveSeedImage::Copy(source)` path in
+    [`crates/sandbox-firecracker/src/home_drive_image.rs`](../../crates/sandbox-firecracker/src/home_drive_image.rs)
+    (`cp --sparse=always` with `ensure_home_image_headroom`). Steady-state
+    `vN+1` hits continue revoking `metadata.json` (`consumed_cache_hit = true`)
+    and using zero-copy `HomeDriveSeedImage::Move(source)`.
+  - Keeping `entry_lock.unused_selection = true` until publication commits lets
+    `record_selection_release`
+    ([`crates/runner-lifecycle/src/home_image_cache/watcher.rs`](../../crates/runner-lifecycle/src/home_image_cache/watcher.rs))
+    keep watcher inventory accurate if an unpromoted `vN` lease drops on
+    failure.
 - While the sandbox runs (including if parked in the owning Runner's
   process-local Exact idle pool), `HomeImageLease` retains `entry_lock` so no
   concurrent checkout or GC modifies the untouched `vN` entry on disk.
 - At terminal promotion, `promote_locked`
   ([`crates/runner-lifecycle/src/home_image_cache/lifecycle/publication.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle/publication.rs))
-  stages and syncs the upgraded `vN+1` generation image, atomically renames
-  `metadata.json` with `formatVersion = N + 1`, and calls
-  `retire_publication_sources` to delete the superseded `vN` generation image.
+  captures the unrevoked `vN` metadata in `progress.previous`, stages and syncs
+  the upgraded `vN+1` generation image, atomically renames `metadata.json` with
+  `formatVersion = N + 1`, and calls `retire_publication_sources` to delete the
+  superseded `vN` generation image.
 - If the sandbox or Runner crashes before durable publication commits, the
   original `vN` commit and generation image remain intact on disk.
 
@@ -204,30 +224,39 @@ relocation is an explicit goal.
     `/home/user` mount fd, checking `user:user` ownership and re-verifying
     `statx` `MNT_ID` afterward. Untrusted symlinks inside `/home/user` must
     never escape into Guest rootfs.
-  - Keep migrations idempotent, bounded by `HOME_DRIVE_MOUNT_TIMEOUT_MS` (or a
-    bounded operation deadline), and fail-closed on unexpected layout conflicts.
+  - Keep migrations idempotent, bounded by `HOME_DRIVE_MOUNT_TIMEOUT_MS` and
+    `HOME_DRIVE_MOUNT_REQUEST_DEADLINE`
+    ([`crates/guest-contracts/src/home_mount.rs`](../../crates/guest-contracts/src/home_mount.rs)),
+    and fail-closed on unexpected layout conflicts.
 
 ### 4. Failure Isolation, Retry Parity, and Storage Fingerprint Alignment
 
 - **Preserve `vN` on upgrade failure:** when Guest migration fails (or
   copy-on-upgrade headroom preparation fails before VM boot), destroy the dirty
   VM and its copied active image and release `entry_lock` without deleting the
-  untouched `vN` entry. Do not call `invalidate_home_cache_hit`
-  ([`crates/runner-executor/src/executor/sandbox_run.rs`](../../crates/runner-executor/src/executor/sandbox_run.rs))
-  for an unconsumed `vN` copy-on-upgrade failure.
+  untouched `vN` entry. Because `consumed_cache_hit` stays `false` for
+  copy-on-upgrade leases, `HomeImageLease::invalidate` (invoked by
+  `invalidate_home_cache_hit` in
+  [`crates/runner-executor/src/executor/sandbox_run.rs`](../../crates/runner-executor/src/executor/sandbox_run.rs)),
+  `abandon_unpublished`, and `invalidate_current` automatically leave the
+  untouched `vN` entry intact on disk.
 - **Fresh-Home fallback without clobbering `vN`:** retry the Run on a fresh
-  pristine Home (`home_image = None`, so fallback completion does not overwrite
-  the preserved `vN` entry). Emit structured failure telemetry so a systematic
-  migrator bug surfaces immediately and operators can roll back cleanly with
-  user `vN` Homes intact.
+  pristine Home (`home_image = None`, so fallback completion holds no cache
+  lease and does not overwrite the preserved `vN` entry). Emit structured
+  failure telemetry so a systematic migrator bug surfaces immediately and
+  operators can roll back cleanly with user `vN` Homes intact.
 - **Blank VM rebind retry parity:** fresh and snapshot starts already fall back
   to a pristine Home via `SandboxPrepareRetry::WithoutHomeImage` in
   [`crates/runner-executor/src/executor/sandbox_run.rs`](../../crates/runner-executor/src/executor/sandbox_run.rs),
   whereas `ReboundHomeError::Replacement` in
   [`crates/runner-executor/src/executor/reused_sandbox.rs`](../../crates/runner-executor/src/executor/reused_sandbox.rs)
   currently returns `ExecuteOutcome::reused_sandbox_failure`. Release 1 must
-  destroy the dirty blank VM and retry with a fresh pristine Home on
-  blank-rebind migration failure while preserving the untouched `vN` source.
+  destroy the dirty blank VM and retry via
+  `execute_new_sandbox_with_prepared_notifier` with `home_image = None` and
+  `previous_storage = None` (skipping `prepare_home_image`, for example via a
+  dedicated `FreshPreparation` variant rather than
+  `WithoutCodexPrefetchReplacement`) so the fallback does not re-select the
+  preserved `vN` entry and repeat the failing migration.
 - **Storage fingerprint alignment:** if the `N -> N + 1` layout migration moves
   or reshapes managed Storage or Artifact mount paths:
   - Clear affected mount keys (or reset `previous_storage` on upgraded `vN`
@@ -273,8 +302,10 @@ relocation is an explicit goal.
 - Untouched cold `vN` entries and entries that failed migration remain valid
   `vN` commits on disk and remain reusable immediately after rolling back to
   pre-Release-1 Runners.
-- Hot entries that already completed and promoted as `vN+1` are rejected cleanly
-  by pre-Release-1 Runners rather than misinterpreted under the `vN` layout.
+- Hot entries that already completed and promoted as `vN+1` fail
+  `validate_metadata_structure` on pre-Release-1 Runners, are purged as
+  incompatible disposable entries rather than misinterpreted under the `vN`
+  layout, and fall back to a fresh `vN` Home.
 
 ### Convergence and Gate Verification (Before Merging Release 2)
 
@@ -313,14 +344,18 @@ All three gates must pass before merging Release 2:
 ### Release 1
 
 - **Metadata and cache lifecycle tests:**
-  - `vN` metadata passes validation and is included in `HeldHomeState`
-    discovery; `vN+1` hits use `Move`; `vN` hits use `Copy` without revoking
-    `metadata.json`.
-  - Transient non-`NotFound` I/O errors return a miss without deleting the entry
-    directory; corrupt metadata and versions outside `N..=N+1` fail closed.
+  - `vN` metadata passes read validation and is included in `HeldHomeState`
+    discovery, while `write_metadata_bytes_with_progress` rejects non-`vN+1`
+    writes; `vN+1` hits use `Move`; `vN` hits accept handoff via `Copy` without
+    revoking `metadata.json` (`consumed_cache_hit = false`) while still passing
+    `promotion_target()`.
+  - Transient non-`NotFound` `LifecycleError::Io` errors return a miss without
+    deleting the entry directory; corrupt metadata and versions outside
+    `N..=N+1` fail closed and purge the incompatible entry.
   - Successful promotion replaces `vN` `metadata.json` with `vN+1` and retires
-    the superseded `vN` generation image; crashed or failed runs before
-    publication leave the `vN` commit intact.
+    the superseded `vN` generation image; crashed, abandoned, invalidated, or
+    failed runs before publication leave the unrevoked `vN` commit intact and
+    re-advertise via `record_selection_release`.
   - `GcMetadata` and `home-image-cache` inspection handle mixed `vN`/`vN+1`
     caches and report per-version counts accurately.
 - **Protocol and Guest helper tests:**
@@ -334,7 +369,8 @@ All three gates must pass before merging Release 2:
     operation on `vN` hits and standard `Mount` on `vN+1` hits.
   - Migration failure on fresh boot, snapshot restore, and blank VM rebind
     destroys the dirty VM, preserves the untouched `vN` cache entry, and retries
-    cleanly on a fresh pristine Home without overwriting `vN`.
+    cleanly on a fresh pristine Home (`home_image = None`, without re-selecting
+    `vN` or overwriting it on completion).
   - Managed mount paths relocated by the migration reconcile cleanly through
     `build_storage_plan`.
 - **Native and rollback verification:**
