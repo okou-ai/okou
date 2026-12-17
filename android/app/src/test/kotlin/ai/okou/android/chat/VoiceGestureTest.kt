@@ -88,7 +88,7 @@ class VoiceGestureTest {
             }
         }
 
-    private fun holdMic(accepted: Boolean = true): SemanticsNodeInteraction {
+    private fun mountMic(accepted: Boolean = true): SemanticsNodeInteraction {
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(
@@ -112,8 +112,13 @@ class VoiceGestureTest {
                 }
             }
         }
-        val mic =
-            compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
+        return compose.onNodeWithContentDescription(
+            compose.activity.getString(R.string.voice_record),
+        )
+    }
+
+    private fun holdMic(accepted: Boolean = true): SemanticsNodeInteraction {
+        val mic = mountMic(accepted)
         mic.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1000)
         compose.runOnIdle {
@@ -169,36 +174,36 @@ class VoiceGestureTest {
     }
 
     @Test
-    fun releasingDuringRevealDismissesKeyboardOnceAndFinishesTheShortExit() {
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(
-                    LocalSoftwareKeyboardController provides keyboard,
-                    LocalPlatformAnimationScale provides scale,
-                ) {
-                    val density = LocalDensity.current.density
-                    VoiceOverlay(recording, Offset(280f * density, 480f * density))
-                }
-            }
-        }
+    fun releasingDuringRevealStartsExitBeforeTheRecorderFinishes() {
+        val mic = mountMic()
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { recording = VoiceCapture(holding = true) }
+            mic.performTouchInput { down(center) }
             val hint = compose.activity.getString(R.string.voice_release_draft)
-            compose.mainClock.advanceTimeUntil(500) {
+            compose.mainClock.advanceTimeUntil(1000) {
                 compose.onAllNodesWithText(hint).fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeBy(128)
-            compose.runOnIdle {
-                assertEquals(0, hides)
-                recording = null
-            }
+            compose.runOnIdle { assertEquals(0, hides) }
+            // Leave the recording in place to simulate the audio worker still finalizing it.
+            mic.performTouchInput { up() }
             compose.mainClock.advanceTimeBy(64)
             compose.onNode(isPopup()).assertExists()
-            compose.runOnIdle { assertEquals(1, hides) }
+            compose.runOnIdle {
+                assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction)
+                assertEquals(1, hides)
+            }
             compose.mainClock.advanceTimeBy(160)
             compose.onNode(isPopup()).assertDoesNotExist()
-            compose.runOnIdle { assertEquals(1, hides) }
+            // A second long press must not resurrect the previous recording.
+            mic.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(1000)
+            compose.onNode(isPopup()).assertDoesNotExist()
+            mic.performTouchInput { up() }
+            compose.runOnIdle {
+                assertEquals(listOf(true), requests)
+                assertEquals(1, hides)
+            }
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -220,7 +225,6 @@ class VoiceGestureTest {
         val overlay = compose.onNode(isPopup())
         overlay.assertIsDisplayed()
         mic.performTouchInput { up() }
-        compose.runOnIdle { recording = null }
         overlay.assertDoesNotExist()
 
         compose.mainClock.autoAdvance = false
@@ -413,12 +417,13 @@ class VoiceGestureTest {
     @Test
     fun narrowWindowWithLargeTextKeepsBothTargetsAndStableTimer() {
         val capture = VoiceCapture(holding = true).apply { seconds = 8 }
+        val density = compose.density.density
+        val hold = VoiceHold(capture, Offset(280f * density, 480f * density), keyboard)
         compose.setContent {
             OkouTheme(true) {
-                val density = LocalDensity.current.density
                 CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
                     Box(Modifier.fillMaxSize()) {
-                        VoiceOverlay(capture, Offset(280f * density, 480f * density))
+                        VoiceOverlay(hold)
                     }
                 }
             }

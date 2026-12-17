@@ -75,6 +75,7 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -144,6 +145,18 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
     return VoiceTargets(center(reach, radius * .44f), center(radius * .44f, reach), radius)
 }
 
+// A press can end before the popup is positioned or the recorder returns its result.
+internal class VoiceHold(
+    val capture: VoiceCapture,
+    val micOnScreen: Offset,
+    private var keyboard: SoftwareKeyboardController?,
+) {
+    fun hideKeyboard() {
+        keyboard?.hide()
+        keyboard = null
+    }
+}
+
 @Composable
 internal fun ComposerActionButton(
     capture: () -> VoiceCapture?,
@@ -163,8 +176,8 @@ internal fun ComposerActionButton(
                 tween(OkouMotion.Short4, easing = OkouMotion.Standard),
                 label = "Composer microphone",
             )
-    var anchor by remember { mutableStateOf(Offset.Unspecified) }
-    VoiceOverlay(capture()?.takeIf { showMic && it.holding }, anchor, composerSize)
+    var hold by remember { mutableStateOf<VoiceHold?>(null) }
+    VoiceOverlay(hold?.takeIf { showMic && it.capture === capture() }, composerSize)
     val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
     val colors = MaterialTheme.colorScheme
     // Retire the old press and semantics immediately. Only the glyphs share the transition.
@@ -176,7 +189,7 @@ internal fun ComposerActionButton(
             modifier =
                 modifier
                     .semantics { contentDescription = label }
-                    .voiceGesture(capture, request, enabled) { anchor = it },
+                    .voiceGesture(capture, request, enabled) { hold = it },
             colors =
                 IconButtonDefaults.filledIconButtonColors(
                     containerColor = colors.primary,
@@ -212,11 +225,12 @@ private fun Modifier.voiceGesture(
     capture: () -> VoiceCapture?,
     request: ((Boolean) -> Unit)?,
     enabled: Boolean,
-    onHold: (Offset) -> Unit,
+    onHold: (VoiceHold?) -> Unit,
 ): Modifier {
     if (request == null) return this
     var corner by remember { mutableStateOf(Offset.Zero) }
     val haptic = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val latestRequest by rememberUpdatedState(request)
     val currentCapture by rememberUpdatedState(capture)
     return onGloballyPositioned { corner = it.positionOnScreen() }
@@ -228,12 +242,20 @@ private fun Modifier.voiceGesture(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val start = corner + down.position
                 awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                latestRequest(true)
-                val session = currentCapture()?.takeIf { it.holding }
-                if (session != null) {
-                    // The IME moves this button. Freeze the visual anchor, but keep
-                    // translating local pointer events with the live corner.
-                    onHold(corner + Offset(size.width / 2f, size.height / 2f))
+                // A previous capture can still be finishing when another press arrives.
+                val session =
+                    if (currentCapture() != null) null
+                    else {
+                        latestRequest(true)
+                        currentCapture()?.takeIf { it.holding }
+                    }
+                // The IME moves the button. Freeze its center, but keep translating
+                // local pointer events with the live corner.
+                val hold = session?.let {
+                    VoiceHold(it, corner + Offset(size.width / 2f, size.height / 2f), keyboard)
+                }
+                if (hold != null) {
+                    onHold(hold)
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
                 try {
@@ -261,6 +283,10 @@ private fun Modifier.voiceGesture(
                     }
                 } finally {
                     session?.finish()
+                    if (hold != null) {
+                        onHold(null)
+                        hold.hideKeyboard()
+                    }
                 }
             }
         }
@@ -306,20 +332,17 @@ internal fun Modifier.voiceReveal(origin: Offset, colors: ColorScheme, progress:
     }
 
 @Composable
-internal fun VoiceOverlay(
-    held: VoiceCapture?,
-    micOnScreen: Offset,
-    composerSize: IntSize = IntSize.Zero,
-) {
+internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero) {
     val reduced = rememberReducedMotion()
-    // Only an animated exit needs the previous recording.
-    val capture = if (reduced) held else retainLivePageContent(held != null, held)
-    if (capture == null) return
+    // Only an animated exit needs the previous recording and its frozen center.
+    val hold = if (reduced) held else retainLivePageContent(held != null, held)
+    if (hold == null) return
+    val capture = hold.capture
+    val micOnScreen = hold.micOnScreen
     val reveal = remember(capture) { Animatable(0f) }
     val opacity = remember(capture) { Animatable(1f) }
     val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
     if (held == null && !visible) return
-    val keyboard = LocalSoftwareKeyboardController.current
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -383,8 +406,8 @@ internal fun VoiceOverlay(
                     // Give the covered frame a chance to draw before the IME moves the composer.
                     withFrameNanos {}
                 } finally {
-                    // A quick release can interrupt the expansion before it covers the composer.
-                    keyboard?.hide()
+                    // The capture can also end without a pointer up (timeout or interruption).
+                    held.hideKeyboard()
                 }
             }
             // The popup can resize and shift as the keyboard closes.

@@ -175,8 +175,9 @@ the mic and recording controls in place as the circle reaches them.
 Dismiss the keyboard halfway through the expansion or once the composer
 is covered, whichever comes later. Size the surface to the full window
 from the start so the receding keyboard cannot expose the editor again.
-On early release, dismiss the keyboard and stop expanding. Fade only
-the visible area out over 150ms.
+On early release, dismiss the keyboard and stop expanding as soon as
+the finger lifts, even while the recorder finishes. Fade only the visible
+area out over 150ms.
 
 Interpolate the target colors over 150ms without moving the circles.
 Change the release action and provide haptic feedback immediately on
