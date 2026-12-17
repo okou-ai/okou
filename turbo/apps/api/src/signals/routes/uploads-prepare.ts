@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 
 import {
   artifactVisibilityUnavailable,
@@ -67,8 +71,15 @@ const allocatePreparedUpload$ = command(
       );
     }
 
+    const multipart =
+      bodyResult.data.multipart === true && size >= MULTIPART_PART_SIZE_BYTES;
     if (size > MAX_UPLOAD_SIZE_BYTES) {
       return badRequestMessage(`File too large (max ${MAX_UPLOAD_SIZE_LABEL})`);
+    }
+    if (!multipart && size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
+      return badRequestMessage(
+        `File too large for a single upload (max ${MAX_SINGLE_PUT_UPLOAD_LABEL}; use multipart for files up to ${MAX_UPLOAD_SIZE_LABEL})`,
+      );
     }
     if (auth.orgId) {
       const suspended = await set(rejectSuspendedOrg$, auth.orgId, signal);
@@ -77,8 +88,6 @@ const allocatePreparedUpload$ = command(
       }
     }
 
-    const multipart =
-      bodyResult.data.multipart === true && size >= MULTIPART_PART_SIZE_BYTES;
     const artifact = await set(
       allocateUploadedArtifact$,
       {

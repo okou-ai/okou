@@ -3,8 +3,11 @@ import {
   readArtifactDownload,
   resolveOwnedArtifactReference,
 } from "./artifact-references";
-import { isUtf8 } from "node:buffer";
-import { readFileSync, statSync } from "node:fs";
+import { openAsBlob, statSync } from "node:fs";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { downloadFileFromUrl } from "../download-file-url";
 import { basename, extname, join } from "node:path";
@@ -634,6 +637,29 @@ export async function getBuiltInGeneration(
   return result.body;
 }
 
+async function isUtf8Blob(blob: Blob): Promise<boolean> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  for await (const chunk of blob.stream()) {
+    try {
+      decoder.decode(chunk, { stream: true });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        return false;
+      }
+      throw error;
+    }
+  }
+  try {
+    decoder.decode();
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return false;
+    }
+    throw error;
+  }
+  return true;
+}
+
 /**
  * Upload a local file and receive metadata including its stable file URL.
  * Authenticates via OKOU_TOKEN (`file:write` capability) or a CLI
@@ -646,7 +672,7 @@ export async function getBuiltInGeneration(
  *      records any run-scoped upload association
  *
  * Step 2 never touches the Next.js runtime, which lifts the cap from
- * Vercel's ~4.5 MB body limit up to R2's 5 GB single-PUT limit.
+ * Vercel's ~4.5 MB body limit up to R2's 5115 MiB single-PUT limit.
  */
 export async function uploadWebFile(
   localPath: string,
@@ -660,6 +686,14 @@ export async function uploadWebFile(
   if (!stats.isFile()) {
     throw new ApiRequestError(
       `Not a regular file: ${localPath}`,
+      "BAD_REQUEST",
+      400,
+    );
+  }
+  const body = await openAsBlob(localPath);
+  if (body.size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
+    throw new ApiRequestError(
+      `File too large for a single upload (max ${MAX_SINGLE_PUT_UPLOAD_LABEL})`,
       "BAD_REQUEST",
       400,
     );
@@ -679,6 +713,14 @@ export async function uploadWebFile(
       ? textArtifactContentType(requestedContentType)
       : { contentType: requestedContentType, validateUtf8: false };
 
+  if (validateUtf8 && !(await isUtf8Blob(body))) {
+    throw new ApiRequestError(
+      "Text artifacts must use UTF-8. Save the file as UTF-8 or specify its actual charset with --content-type.",
+      "BAD_REQUEST",
+      400,
+    );
+  }
+
   const prepareHeaders: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
@@ -696,7 +738,7 @@ export async function uploadWebFile(
     body: JSON.stringify({
       filename,
       contentType,
-      size: stats.size,
+      size: body.size,
       purpose: options?.purpose,
       requirePrivateArtifact: options?.requirePrivateArtifact,
     }),
@@ -715,21 +757,13 @@ export async function uploadWebFile(
     await assertPrivateArtifactUrl(prepared.url);
   }
 
-  const bytes = readFileSync(localPath);
-  if (validateUtf8 && !isUtf8(bytes)) {
-    throw new ApiRequestError(
-      "Text artifacts must use UTF-8. Save the file as UTF-8 or specify its actual charset with --content-type.",
-      "BAD_REQUEST",
-      400,
-    );
-  }
   const putRes = await fetch(prepared.uploadUrl, {
     method: "PUT",
     headers: {
       "Content-Type": prepared.contentType,
       ...prepared.uploadHeaders,
     },
-    body: new Uint8Array(bytes),
+    body,
   });
 
   if (!putRes.ok) {

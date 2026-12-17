@@ -8,7 +8,10 @@ import {
 import { hostedDeployments, hostedSites } from "@okouai/db/schema/hosted-site";
 import { files } from "@okouai/db/schema/file";
 import type { PrepareArtifactEdit } from "@okouai/api-contracts/contracts/artifact-access";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -351,8 +354,10 @@ export const prepareArtifactContentEdit$ = command(
       };
     }
     const { size, sha256 } = input.content;
-    if (size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-      return badRequestMessage("File is too large");
+    if (size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
+      return badRequestMessage(
+        `File is too large (max ${MAX_SINGLE_PUT_UPLOAD_LABEL})`,
+      );
     }
     await set(recordArtifactEditorVisit$, artifactId, identity, signal);
     const { file } = target;

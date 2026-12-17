@@ -8,7 +8,10 @@ import {
   parseArtifactReference,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
+import {
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_LABEL,
+} from "@okouai/core/upload-limits";
 import { getPlatformOrigin } from "../../platform-url";
 import {
   ApiRequestError,
@@ -107,8 +110,8 @@ export async function replaceArtifactFile(
     );
   }
   const body = await openAsBlob(localPath);
-  if (body.size > MAX_ATTACHMENT_UPLOAD_BYTES)
-    throw new Error("File is too large.");
+  if (body.size > MAX_SINGLE_PUT_UPLOAD_BYTES)
+    throw new Error(`File is too large (max ${MAX_SINGLE_PUT_UPLOAD_LABEL}).`);
   const hash = createHash("sha256");
   for await (const chunk of body.stream()) hash.update(chunk);
   const params = { artifactId: file.artifactId };

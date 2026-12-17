@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { MAX_SINGLE_PUT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import {
@@ -1216,5 +1217,76 @@ describe("Unified artifact access API", () => {
       }),
       [404],
     );
+  });
+
+  it("enforces the R2 single-PUT size boundary when preparing file artifact content edits", async () => {
+    const artifactStorage = installArtifactStorageHttp(context);
+    const owner = await seedMember();
+    const { artifactId } = await uploadPrivateFileArtifact(owner);
+    const ownerHeaders = signIn(owner);
+    const visibility = await accept(
+      accessClient.getVisibility({
+        headers: ownerHeaders,
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const params = { artifactId: visibility.body.artifactId };
+    const opened = await accept(
+      accessClient.getEditableContent({
+        headers: ownerHeaders,
+        params,
+        query: {},
+      }),
+      [200],
+    );
+    if (opened.body.kind !== "file") {
+      throw new Error("Expected editable file artifact");
+    }
+
+    const sha256 = "a".repeat(64);
+    const exactLimit = MAX_SINGLE_PUT_UPLOAD_BYTES;
+    const accepted = await accept(
+      accessClient.prepareContentEdit({
+        headers: ownerHeaders,
+        params,
+        body: {
+          baseRevision: opened.body.revision,
+          content: {
+            kind: "file",
+            size: exactLimit,
+            sha256,
+          },
+        },
+      }),
+      [200],
+    );
+    const [upload] = accepted.body.uploads;
+    if (!upload) {
+      throw new Error("Expected a replacement upload grant");
+    }
+    const grant = artifactStorage.signedPuts.find((entry) => {
+      return entry.url === upload.url;
+    });
+    expect(grant?.contentLength).toBe(exactLimit);
+
+    const signedCountBeforeReject = artifactStorage.signedPuts.length;
+    const rejected = await accept(
+      accessClient.prepareContentEdit({
+        headers: ownerHeaders,
+        params,
+        body: {
+          baseRevision: opened.body.revision,
+          content: {
+            kind: "file",
+            size: exactLimit + 1,
+            sha256,
+          },
+        },
+      }),
+      [400],
+    );
+    expect(rejected.body.error.message).toContain("5115 MiB");
+    expect(artifactStorage.signedPuts).toHaveLength(signedCountBeforeReject);
   });
 });

@@ -9,7 +9,8 @@ import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, rmSync, truncateSync, writeFileSync } from "fs";
+import { MAX_SINGLE_PUT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { basename, join } from "path";
 import { tmpdir } from "os";
 import { http, HttpResponse } from "msw";
@@ -721,6 +722,29 @@ describe("okou web upload-file command", () => {
 
       expect(mockConsoleError).toHaveBeenCalledWith(
         expect.stringContaining("Text artifacts must use UTF-8"),
+      );
+      expect(mockConsoleLog).not.toHaveBeenCalled();
+    });
+
+    it("rejects a file above the R2 single-PUT limit before calling prepare", async () => {
+      const filePath = join(tmpDir, "oversize.bin");
+      writeFileSync(filePath, "");
+      truncateSync(filePath, MAX_SINGLE_PUT_UPLOAD_BYTES + 1);
+      let prepareCalled = false;
+      server.use(
+        http.post(PREPARE_URL, () => {
+          prepareCalled = true;
+          return HttpResponse.json({});
+        }),
+      );
+
+      await expect(
+        uploadFileCommand.parseAsync(["node", "cli", "-f", filePath]),
+      ).rejects.toThrow("process.exit called");
+
+      expect(prepareCalled).toBe(false);
+      expect(mockConsoleError).toHaveBeenCalledWith(
+        expect.stringContaining("5115 MiB"),
       );
       expect(mockConsoleLog).not.toHaveBeenCalled();
     });
