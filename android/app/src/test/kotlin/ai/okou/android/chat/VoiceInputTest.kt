@@ -1234,14 +1234,19 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         val release = service.gate()
         startDraftRecording(model, target, release)
         runCurrent()
-        if (finishFirst) {
+        suspend fun finishRecording() {
             release.complete(Unit)
-            model.uiState.first { it.attachments(target).singleOrNull()?.reference != null }
+            runCurrent()
+            // Staging the WAV runs on Dispatchers.IO outside the test scheduler.
+            model.uiState.first { state ->
+                state.attachments(target).all { it.reference != null || it.failure != null }
+            }
         }
+        if (finishFirst) finishRecording()
         val beforeRejection = service.drafts[remote]
         rejected.complete(Unit)
         runCurrent()
-        if (!finishFirst) release.complete(Unit)
+        if (!finishFirst) finishRecording()
         advanceUntilIdle()
 
         val restored = model.uiState.value.attachments(target)
