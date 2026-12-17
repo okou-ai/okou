@@ -21,6 +21,7 @@ use guest_contracts::diagnostics::{
     CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
     WorkloadResourceLimitDiagnostic,
 };
+use guest_contracts::stdout_framing::{CompletionOwner, MEMORY_PUBLISHED_MARKER};
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_error, log_info, log_warn};
 use std::path::Path;
@@ -249,7 +250,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // flush with output finalization. The EOF-consuming final flush runs below,
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
-    let (exit_code, memory_published) = execute(
+    let (exit_code, hints) = execute(
         start,
         Some(heartbeat_status_rx),
         &telemetry,
@@ -272,19 +273,26 @@ async fn run(runtime: GuestRuntime) -> i32 {
 
     if exit_code == 0 {
         log_info!(LOG_TAG, "✓ Sandbox finished successfully");
-        if memory_published {
-            // The executor reads this from the existing terminal stdout stream.
-            // A failed hint must leave the successful Run result intact.
-            use std::io::Write as _;
-            let mut stdout = std::io::stdout().lock();
-            let _ = stdout
-                .write_all(guest_contracts::stdout_framing::MEMORY_PUBLISHED_MARKER.as_bytes());
-        }
     } else {
         log_info!(LOG_TAG, "✗ Sandbox failed (exit code {exit_code})");
     }
 
+    // No result data or credentials belong in the host stream log.
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    if hints.memory_published {
+        let _ = stdout.write_all(MEMORY_PUBLISHED_MARKER.as_bytes());
+    }
+    if let Some(owner) = hints.owner {
+        let _ = stdout.write_all(owner.marker());
+    }
     exit_code
+}
+
+#[derive(Default)]
+struct TerminalHints {
+    memory_published: bool,
+    owner: Option<CompletionOwner>,
 }
 
 struct ExecutionControls {
@@ -311,7 +319,7 @@ async fn execute(
     telemetry: &Telemetry,
     controls: ExecutionControls,
     runtime: &GuestRuntime,
-) -> (i32, bool) {
+) -> (i32, TerminalHints) {
     let ExecutionControls {
         active_input,
         cli_cancellation,
@@ -342,7 +350,7 @@ async fn execute(
             ),
         );
         record_sandbox_op("working_dir_setup", wd_start.elapsed(), false, Some(&msg));
-        return (1, false);
+        return (1, TerminalHints::default());
     }
     record_sandbox_op("working_dir_setup", wd_start.elapsed(), true, None);
 
@@ -370,7 +378,7 @@ async fn execute(
                 FailureClass::CliExecutionError,
             ),
         );
-        return (1, false);
+        return (1, TerminalHints::default());
     }
 
     // Memory is mounted directly through manifest.artifacts[] at the
@@ -685,7 +693,7 @@ async fn complete_execution(
     mut state: CompletionState<'_>,
     telemetry: &Telemetry,
     runtime: &GuestRuntime,
-) -> (i32, bool) {
+) -> (i32, TerminalHints) {
     let config = &runtime.config;
     let runtime_paths = &runtime.paths;
     let http = &runtime.http;
@@ -731,7 +739,7 @@ async fn complete_execution(
     }
     if !http.has_api() {
         log_info!(LOG_TAG, "▷ Cleanup");
-        return (exit_code, false);
+        return (exit_code, TerminalHints::default());
     }
 
     let finalization_start = Instant::now();
@@ -747,35 +755,26 @@ async fn complete_execution(
     };
 
     log_info!(LOG_TAG, "▷ Cleanup");
-    let result = match prepared {
-        Ok(finalization) => {
-            let published = success && finalization.memory_published();
-            complete::report_finalization_for_run(
-                runtime,
-                exit_code,
-                state
-                    .failure_diagnostic
-                    .as_ref()
-                    .and_then(|diagnostic| diagnostic.failure_reason),
-                user_cancelled,
-                state.last_event_sequence,
-                finalization,
-            )
-            .await
-            .map(|()| published)
-        }
-        Err(error) => {
-            // Cancellation has its own metadata-free Guest report below.
-            // All other failures leave the existing Runner report in charge.
-            if !user_cancelled {
-                complete::defer_runner_completion_for_run(runtime).await;
-            }
-            Err(error)
-        }
+    let published = success && prepared.as_ref().is_ok_and(|f| f.memory_published());
+    let (owner, result) = complete::finish_run(
+        runtime,
+        exit_code,
+        state
+            .failure_diagnostic
+            .as_ref()
+            .and_then(|d| d.failure_reason),
+        user_cancelled,
+        state.last_event_sequence,
+        prepared,
+    )
+    .await;
+    let hints = TerminalHints {
+        owner,
+        memory_published: published && result.is_ok(),
     };
 
     match result {
-        Ok(published) => {
+        Ok(()) => {
             if success {
                 log_info!(
                     LOG_TAG,
@@ -785,7 +784,7 @@ async fn complete_execution(
             } else {
                 log_info!(LOG_TAG, "Recovery finalization created");
             }
-            (exit_code, published)
+            (exit_code, hints)
         }
         Err(error) if success => {
             record_persistence_failure(
@@ -799,15 +798,11 @@ async fn complete_execution(
                 runtime,
                 state.session_metadata,
             );
-            (1, false)
+            (1, hints)
         }
         Err(error) => {
             log_warn!(LOG_TAG, "Recovery finalization skipped: {error}");
-            if user_cancelled {
-                complete::report_user_cancellation_for_run(runtime, state.last_event_sequence)
-                    .await;
-            }
-            (exit_code, false)
+            (exit_code, hints)
         }
     }
 }

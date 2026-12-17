@@ -65,46 +65,6 @@ bounded RPC latency under busy control/file work. Compare paired-image
 fresh/restore/reuse behavior and measured idle and congested tail latency
 before recommending a physical-port change.
 
-## Low-space Run completion
-
-When Home falls below its byte or inode reserve, the Guest agent can send
-`run.deferCompletion` on port 52001. The Runner checks the sandbox token
-against the active assignment and accepts one request for a Run with a
-reuse key. Both sides share the [result type](../../crates/guest-contracts/src/deferred_completion.rs).
-
-- A `guest` result includes the exit code, optional failure reason, storage
-  outputs, event sequence and diagnostics. Home exhaustion can prevent the
-  Guest from writing diagnostics to disk, so the Runner preserves this result
-  through cleanup and supplies only the Run and sandbox IDs.
-- If output preparation failed, `"runner"` asks the Runner to defer its own
-  report. It preserves the original failure and omits all Guest output fields.
-  This also covers unrelated failures while Home is below reserve.
-
-The Session files stay in the Guest.
-
-Cooperative user cancellation stops ordinary RPCs and closes the browser
-endpoint. The Guest is still finishing recovery writeback. Only the authenticated
-`run.deferCompletion` handoff remains available for that assignment until hard
-stop or executor teardown. The API keeps a started Run's slot until completion,
-so this ordering also applies when cancellation has no prepared outputs.
-In that case omit `completion` from the webhook. An empty object means that
-writeback actually completed with no changes.
-
-Only a `true` result and clean EOF within 500 ms confirm the handoff.
-The Runner then reports after
-[Home finalization](home-history-restore-telemetry.md#terminal-publication).
-The Guest stops sending Run heartbeats before its final telemetry flush.
-If recovery still holds the report after five seconds, the Runner uses
-the assigned sandbox token to refresh the Run heartbeat every 30 seconds
-for up to ten attempts. This covers slow cross-device image publication.
-Finalization cancels any in-flight refresh and reports immediately. The
-refreshes never extend the ten-second Session migration deadline.
-If the RPC is unsupported, too large or unacknowledged, the ordinary reporting
-path remains in effect. The Guest sends its webhook when it has one. Otherwise
-the Runner reports on its usual schedule. A lost response can cause both sides
-to report. The API accepts a terminal transition once. The fallback preserves
-delivery but can release the thread before the new Home is available.
-
 ## Guest boundary
 
 `okou browser use`, `new`, and `restart` attach the driver through a Guest-local

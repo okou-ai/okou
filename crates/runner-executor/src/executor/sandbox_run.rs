@@ -2011,14 +2011,10 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         prepared_guest_runtime,
     } = run;
     let cleanup_cancel = inputs.controls.cancel.clone();
-    let guest_rpc = config.guest_rpc.as_ref().and_then(|runtime| {
-        runtime.install(
-            sandbox.as_ref(),
-            context,
-            &cleanup_cancel,
-            &inputs.controls.hard_cancel,
-        )
-    });
+    let guest_rpc = config
+        .guest_rpc
+        .as_ref()
+        .and_then(|runtime| runtime.install(sandbox.as_ref(), context, &cleanup_cancel));
     let _activity_reader_guard = config.active_runs.as_ref().and_then(|active_runs| {
         let run_id_str = context.run_id.to_string();
         let reader = sandbox.activity_reader(&run_id_str)?;
@@ -2043,9 +2039,6 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     )
     .await;
 
-    let deferred_completion = guest_rpc
-        .as_ref()
-        .and_then(crate::guest_rpc::Run::deferred_completion);
     let remote_cleanup = match guest_rpc {
         Some(guest_rpc) => guest_rpc.shutdown().await,
         None => Ok(()),
@@ -2138,7 +2131,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
-            deferred_completion,
+            deferred_completion: lifecycle.deferred_completion,
             failure: agent_result.failure,
             sandbox_reuse_disposition: agent_result.sandbox_reuse_disposition,
             storage_fingerprints,

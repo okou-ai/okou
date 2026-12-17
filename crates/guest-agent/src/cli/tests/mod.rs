@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestConfig {
     env::GuestConfig {
+        defer_on_home_pressure: false,
         sandbox_startup_path: None,
         run_id: "run-okou-env-test".to_string(),
         api_url: "https://runner.example".to_string(),

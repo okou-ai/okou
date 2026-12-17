@@ -3,8 +3,8 @@
 //! The guest sends its terminal result and published file versions to
 //! `/complete` after execution or recovery. The API saves those outputs and the
 //! terminal state together. Normally that happens before final telemetry.
-//! Under Home pressure, ask the assigned Runner to report after publication,
-//! even if output preparation failed.
+//! Under Home pressure only the assigned Runner reports, after publication
+//! or abandonment, even if output preparation failed.
 //!
 //! After the executor returns, the API-backed runner posts a finalization-less
 //! fallback concurrently with sandbox park-or-destroy finalization
@@ -37,11 +37,14 @@ use crate::error::AgentError;
 use crate::finalization::PreparedFinalization;
 use crate::run_context::GuestRuntime;
 use api_contracts::generated::types::webhooks::agent::complete;
-use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+use guest_contracts::deferred_completion::{
+    DeferredCompletion, GuestOutputs, RESULT_DIR, RESULT_FILE,
+};
 use guest_contracts::diagnostics::FailureReason;
+use guest_contracts::stdout_framing::CompletionOwner;
 use guest_telemetry::{log_info, log_warn};
 use serde::Serialize;
-use std::io;
+use std::io::Write;
 use std::time::Instant;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
@@ -91,58 +94,99 @@ fn as_optional(value: &str) -> Option<&str> {
     if value.is_empty() { None } else { Some(value) }
 }
 
-/// Only the terminal owner can clean private files, switch drives and
-/// publish. Probe after writeback so a full Home never depends on another
-/// write there. If the Runner cannot accept the outputs, keep the ordinary
-/// idempotent webhook as the persistence path.
-async fn defer_for_home_recovery<F: Future<Output = io::Result<tokio::net::UnixStream>>>(
-    capacity: io::Result<guest_contracts::reuse_preparation::FilesystemCapacity>,
-    token: &str,
-    payload: Option<&CompletePayload<'_>>,
-    connect: impl FnOnce() -> F,
-) -> bool {
-    if !capacity.is_ok_and(|home| home.home_rejection_reason().is_some()) {
-        return false;
+pub(crate) fn completion_dir() -> std::path::PathBuf {
+    crate::disk_cleanup::filesystem_root(
+        guest_contracts::disk_cleanup::DiskCleanupFilesystem::Rootfs,
+    )
+    .join(RESULT_DIR)
+}
+
+/// Choose once for the whole report, including a failed writeback or cancellation.
+/// A failed read of Home capacity cannot authorize an early release.
+pub async fn finish_run(
+    runtime: &GuestRuntime,
+    exit_code: i32,
+    failure_reason: Option<FailureReason>,
+    cancelled: bool,
+    last_event_sequence: Option<u32>,
+    prepared: Result<PreparedFinalization, AgentError>,
+) -> (Option<CompletionOwner>, Result<(), AgentError>) {
+    let reusable = runtime.config.defer_on_home_pressure;
+    if reusable
+        && !crate::reuse_preparation::home_capacity()
+            .is_ok_and(|home| home.home_rejection_reason().is_none())
+    {
+        let staged = stage_completion(
+            runtime,
+            exit_code,
+            failure_reason,
+            cancelled,
+            last_event_sequence,
+            prepared.as_ref().ok(),
+        )
+        .await;
+        return (Some(CompletionOwner::Runner), prepared.and(staged));
     }
-    let result = match payload {
-        Some(payload) => DeferredCompletion::Guest {
+
+    let result = match prepared {
+        Ok(finalization) => {
+            report_finalization_for_run(
+                runtime,
+                exit_code,
+                failure_reason,
+                cancelled,
+                last_event_sequence,
+                finalization,
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    if cancelled && result.is_err() {
+        report_user_cancellation_for_run(runtime, last_event_sequence).await;
+    }
+    (reusable.then_some(CompletionOwner::Guest), result)
+}
+
+/// Store the prepared result away from both full volumes. Never race the
+/// Runner with a direct webhook, even if writing this file fails.
+async fn stage_completion(
+    runtime: &GuestRuntime,
+    exit_code: i32,
+    failure_reason: Option<FailureReason>,
+    cancelled: bool,
+    last_event_sequence: Option<u32>,
+    prepared: Option<&PreparedFinalization>,
+) -> Result<(), AgentError> {
+    let result = if prepared.is_none() && !cancelled {
+        DeferredCompletion::Runner
+    } else {
+        let payload = payload_for_runtime(
+            runtime,
+            if prepared.is_none() { 1 } else { exit_code },
+            failure_reason,
+            cancelled,
+            last_event_sequence,
+            prepared.map(PreparedFinalization::request),
+        );
+        DeferredCompletion::Guest {
             exit_code: payload.exit_code,
             failure_reason: payload.failure_reason,
             outputs: Box::new(GuestOutputs {
                 completion: payload.completion.cloned(),
-                last_event_sequence: payload.last_event_sequence,
-                diagnostics: payload.diagnostics.clone(),
+                last_event_sequence,
+                diagnostics: run_diagnostics(runtime).await,
             }),
-        },
-        None => DeferredCompletion::Runner,
+        }
     };
-    let params = serde_json::json!({"token": token, "result": result});
-    let handoff = runner_rpc_client::call("run.deferCompletion", params, connect);
-    matches!(
-        tokio::time::timeout(std::time::Duration::from_millis(500), handoff).await,
-        Ok(runner_rpc_proto::Response::Result { data }) if data.get() == "true"
-    )
-}
-
-async fn defer_completion(runtime: &GuestRuntime, payload: Option<&CompletePayload<'_>>) -> bool {
-    defer_for_home_recovery(
-        crate::reuse_preparation::home_capacity(),
-        &runtime.config.api_token,
-        payload,
-        runner_rpc_client::connect_vsock,
-    )
-    .await
-}
-
-/// Output preparation failed. The Runner already owns the report. Home
-/// pressure changes its timing without changing the failure it will report.
-pub async fn defer_runner_completion_for_run(runtime: &GuestRuntime) {
-    if defer_completion(runtime, None).await {
-        log_info!(
-            LOG_TAG,
-            "Runner deferred its report pending Home finalization"
-        );
-    }
+    let config = &runtime.config;
+    let bytes = result.encode(&config.run_id, &config.api_token)?;
+    let dir = completion_dir();
+    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+    file.write_all(&bytes)?;
+    file.persist(dir.join(RESULT_FILE))
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 /// Atomically persist a prepared finalization and complete the run.
@@ -178,8 +222,7 @@ pub async fn report_finalization_for_run(
     let result = report_payload(runtime, payload, constants::HTTP_MAX_ATTEMPTS).await;
     let api_elapsed = api_started_at.elapsed();
     match result {
-        Ok(Delivery::Delegated) => Ok(()),
-        Ok(Delivery::Acknowledged) => {
+        Ok(()) => {
             finalization.acknowledge(api_elapsed);
             Ok(())
         }
@@ -239,37 +282,27 @@ fn payload_for_runtime<'a>(
     }
 }
 
-enum Delivery {
-    Delegated,
-    Acknowledged,
-}
-
-// Even a cancellation without prepared outputs releases the active thread
-// slot. Give it the same Home publication ordering as a normal writeback.
-async fn report_payload(
-    runtime: &GuestRuntime,
-    mut payload: CompletePayload<'_>,
-    max_attempts: u32,
-) -> Result<Delivery, AgentError> {
-    payload.diagnostics = final_diagnostics(
+async fn run_diagnostics(runtime: &GuestRuntime) -> Option<serde_json::Value> {
+    final_diagnostics(
         runtime
             .config
             .user_env
             .get("OKOU_LIVE_AGENT_CONTEXT")
             .is_some_and(|v| v == "1"),
     )
-    .await;
-    if defer_completion(runtime, Some(&payload)).await {
-        log_info!(
-            LOG_TAG,
-            "Runner accepted completion pending Home finalization"
-        );
-        return Ok(Delivery::Delegated);
-    }
+    .await
+}
+
+async fn report_payload(
+    runtime: &GuestRuntime,
+    mut payload: CompletePayload<'_>,
+    max_attempts: u32,
+) -> Result<(), AgentError> {
+    payload.diagnostics = run_diagnostics(runtime).await;
     let url = runtime.http.complete_url()?;
     runtime.http.post_json(url, &payload, max_attempts).await?;
     log_info!(LOG_TAG, "Complete webhook acknowledged");
-    Ok(Delivery::Acknowledged)
+    Ok(())
 }
 
 #[cfg(test)]

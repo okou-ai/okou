@@ -203,12 +203,7 @@ impl Harness {
         sandbox.bind_run_control(&run_id.to_string()).unwrap();
         let cancel = CancellationToken::new();
         let run = runtime
-            .install(
-                &sandbox,
-                &execution_context_for_test(run_id),
-                &cancel,
-                &cancel,
-            )
+            .install(&sandbox, &execution_context_for_test(run_id), &cancel)
             .unwrap();
         Self {
             api,
@@ -886,12 +881,7 @@ async fn unaffiliated_transport_is_rejected_without_an_api_request() {
     sandbox.bind_run_control(&id.to_string()).unwrap();
     let run = h
         .runtime
-        .install(
-            &sandbox,
-            &execution_context_for_test(id),
-            &h.cancel,
-            &h.cancel,
-        )
+        .install(&sandbox, &execution_context_for_test(id), &h.cancel)
         .unwrap();
     let mut stream = acceptor.connect(&output, SANDBOX).await;
     let request = serde_json::from_str(

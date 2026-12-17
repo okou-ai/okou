@@ -3,10 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::{
-    sync::{Arc, OnceLock},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use base64::Engine;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
@@ -18,11 +15,7 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use runner_types::{
-    ids::RunId,
-    types::{DeferredCompletion, ExecutionContext},
-};
-use subtle::ConstantTimeEq;
+use runner_types::{ids::RunId, types::ExecutionContext};
 
 use crate::{browser, run_usage};
 
@@ -94,9 +87,8 @@ pub(crate) struct Request {
     pub(crate) request: runner_rpc_proto::Request,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Consumers {
-    completion: Option<Arc<CompletionSlot>>,
     browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
@@ -105,60 +97,9 @@ struct Consumers {
 
 #[derive(Default)]
 struct RunServices {
-    completion: Option<Arc<CompletionSlot>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
-}
-
-/// One assignment, one completion handoff. A workload with access to the RPC
-/// socket alone must not be able to replace the agent's completion.
-struct CompletionSlot {
-    token: zeroize::Zeroizing<String>,
-    result: OnceLock<DeferredCompletion>,
-    shutdown: CancellationToken,
-}
-
-impl CompletionSlot {
-    fn for_context(
-        context: &ExecutionContext,
-        hard_cancel: &CancellationToken,
-    ) -> Option<Arc<Self>> {
-        context.reuse_key()?;
-        if context.sandbox_token.is_empty() {
-            return None;
-        }
-        Some(Arc::new(Self {
-            token: zeroize::Zeroizing::new(context.sandbox_token.clone()),
-            result: OnceLock::new(),
-            shutdown: hard_cancel.child_token(),
-        }))
-    }
-
-    fn accept(&self, params: &str) -> bool {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Params<'a> {
-            token: &'a str,
-            result: DeferredCompletion,
-        }
-        let Ok(params) = serde_json::from_str::<Params>(params) else {
-            return false;
-        };
-        // Only the Guest's explicit cancellation report can omit writeback.
-        if let DeferredCompletion::Guest {
-            exit_code,
-            failure_reason,
-            outputs,
-        } = &params.result
-            && outputs.completion.is_none()
-            && (*exit_code != 1 || failure_reason.is_some())
-        {
-            return false;
-        }
-        bool::from(self.token.as_bytes().ct_eq(params.token.as_bytes()))
-            && self.result.set(params.result).is_ok()
-    }
 }
 
 impl Runtime {
@@ -189,7 +130,6 @@ impl Runtime {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         cancel: &CancellationToken,
-        hard_cancel: &CancellationToken,
     ) -> Option<Run> {
         let run_id = context.run_id.to_string();
         let acceptor = sandbox.guest_rpc(&run_id)?;
@@ -214,7 +154,6 @@ impl Runtime {
             context.run_id,
             cancel,
             RunServices {
-                completion: CompletionSlot::for_context(context, hard_cancel),
                 usage,
                 debug_events,
                 browser_endpoint,
@@ -263,7 +202,6 @@ impl Runtime {
         services: RunServices,
     ) -> Run {
         let RunServices {
-            completion,
             usage,
             debug_events,
             browser_endpoint,
@@ -280,7 +218,6 @@ impl Runtime {
             run,
             cancel.clone(),
             Consumers {
-                completion: completion.clone(),
                 browser: browser.clone(),
                 usage,
                 debug_events,
@@ -288,7 +225,6 @@ impl Runtime {
             },
         ));
         Run {
-            completion,
             cancel,
             task: Some(task),
             browser,
@@ -300,8 +236,8 @@ async fn serve(
     acceptor: Arc<dyn GuestRpcAcceptor>,
     sandbox: String,
     run: RunId,
-    mut cancel: CancellationToken,
-    mut consumers: Consumers,
+    cancel: CancellationToken,
+    consumers: Consumers,
 ) {
     let browser = consumers.browser.clone();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
@@ -309,24 +245,7 @@ async fn serve(
     loop {
         let accepted = tokio::select! {
             biased;
-            () = cancel.cancelled() => {
-                // A cooperative stop asks the Guest to finish writeback. All
-                // ordinary requests are cancelled, but the assigned agent can
-                // still hand off its result until hard stop or Run teardown.
-                let Some(slot) = &consumers.completion else { break };
-                if slot.shutdown.is_cancelled() {
-                    break;
-                }
-                if let Some(browser) = &browser {
-                    browser.close();
-                }
-                cancel = slot.shutdown.clone();
-                consumers = Consumers {
-                    completion: consumers.completion,
-                    ..Consumers::default()
-                };
-                continue;
-            }
+            () = cancel.cancelled() => break,
             result = tasks.join_next(), if !tasks.is_empty() => {
                 if result.is_some_and(|result| result.is_err()) {
                     tracing::warn!(run_id = %run, "Guest RPC request task failed");
@@ -377,7 +296,6 @@ async fn dispatch(
     consumers: Consumers,
 ) {
     let Consumers {
-        completion,
         browser,
         usage,
         debug_events,
@@ -392,17 +310,7 @@ async fn dispatch(
             return;
         }
     };
-    if request.method == "run.deferCompletion" {
-        if completion.is_some_and(|slot| slot.accept(request.params.get())) {
-            let Ok(data) = serde_json::value::to_raw_value(&true) else {
-                return;
-            };
-            let mut writer = ResponseWriter::new(input);
-            let _ = scope.wait(writer.send(&Response::Result { data })).await;
-        } else {
-            scope.error(input, ErrorCode::Unavailable).await;
-        }
-    } else if request.method == runner_rpc_proto::debug_events::METHOD {
+    if request.method == runner_rpc_proto::debug_events::METHOD {
         if let Some(sink) = debug_events {
             sink.receive(input, &request.params, started, scope).await;
         } else {
@@ -505,23 +413,13 @@ async fn reject(accepted: AcceptedGuestRpc, cancel: &CancellationToken) {
 }
 
 pub struct Run {
-    completion: Option<Arc<CompletionSlot>>,
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
     browser: Option<Arc<browser::Run>>,
 }
 
 impl Run {
-    /// The Guest waits for the acknowledgment before exiting. Only accept
-    /// a handoff from this attempt, never from an earlier VM assignment.
-    pub fn deferred_completion(&self) -> Option<DeferredCompletion> {
-        self.completion.as_ref()?.result.get().cloned()
-    }
-
     fn close(&self) {
-        if let Some(slot) = &self.completion {
-            slot.shutdown.cancel();
-        }
         self.cancel.cancel();
         if let Some(browser) = &self.browser {
             browser.close();

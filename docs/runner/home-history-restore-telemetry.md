@@ -119,19 +119,34 @@ finalization omits the object. Preserve this distinction during
 
 ## Terminal publication
 
-The Guest checks Home capacity after attempting to prepare Run outputs.
-Under pressure, it asks the assigned Runner to delay completion via
-[`run.deferCompletion`](runner-rpc-transport.md#low-space-run-completion).
-After acknowledgement the Guest exits without calling `/complete`. The Runner
-finishes Home finalization before posting the terminal state and any prepared
-outputs. A continuation dispatched by that API transition can immediately
-select the published Home. If output preparation failed, the Runner retains
-its own failure report. An upload error can coincide with low space even
-when the failure reason says nothing about disk capacity.
-For a cooperative cancellation, the API can already show the Run as cancelled
-while it retains the thread slot. The Guest can still delegate the report
-that releases that slot, even if it could not prepare writeback.
-Normal Runs keep their existing completion order.
+For API Runs with a reuse key, the Runner enables a single Home capacity
+check after the Guest tries to prepare outputs. A healthy Guest sends its
+usual webhook. Under byte or inode pressure, or if the check fails, the
+Guest leaves the report to the Runner. This decision applies to success,
+failure and cooperative cancellation, including failed writeback. It does
+not depend on a Guest RPC connection or acknowledgement.
+
+The Guest atomically writes a [terminal result](../../crates/guest-contracts/src/deferred_completion.rs)
+to a private file in `/dev/shm`, outside both disks. It signs the Run ID and
+result with the sandbox token. The token stays out of the file and logs.
+After Guest exit the Runner reads at most 400 KiB and verifies the result
+before using it. A terminal stdout hint lets it skip the read on ordinary
+Runs. A missing or truncated hint still triggers the read. Reuse preparation
+removes the file before another assignment can use the VM.
+
+The Runner supplies the Run and sandbox IDs and sends the verified outcome
+and outputs together after Home publication or abandonment. If preparation
+failed, the Runner preserves its own failure report. A cancelled Run can
+already appear cancelled while the API holds its thread slot. Its final
+report still waits and omits `completion` if writeback failed. An empty
+object means writeback succeeded with no changes. An unavailable or invalid
+deferred result leaves the Runner's report without Guest outputs. The Guest
+never races it with an early webhook.
+
+After five seconds of delayed finalization, the Runner refreshes the Run
+heartbeat every 30 seconds for at most ten attempts. Finalization cancels
+an in-flight refresh. A continuation dispatched by completion can select a
+published Home immediately on that Runner.
 
 After private cleanup, Home needs at least 64 MiB and 128 available inodes.
 If either is low the Guest tries npm's cache and logs and the pip cache once,

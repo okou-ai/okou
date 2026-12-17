@@ -85,8 +85,10 @@ CLI
         HOME="$OKOU_HOME" SHELL=/bin/sh CLI_AGENT_TYPE=claude-code \
             USE_MOCK_CLAUDE=true OKOU_MOCK_CLAUDE_PATH="$OKOU_HOME/cli" \
             OKOU_API_TOKEN=test OKOU_SANDBOX_ID=00000000-0000-4000-8000-000000000abc \
-            OKOU_RUN_PAYLOAD_FILE="$payload" "$OKOU_HELPER" </dev/null >/dev/null
+            OKOU_RUN_PAYLOAD_FILE="$payload" "$OKOU_HELPER" </dev/null > "$OKOU_TEST_DISK_CLEANUP_ROOT/agent.log"
         test "$(stat -f -c %a "$OKOU_HOME")" -eq 0
+        test "$(stat -c %a "$OKOU_RESULT")" = 600
+        cp "$OKOU_RESULT" "$OKOU_TEST_DISK_CLEANUP_ROOT/completion"
         ;;
     runtime)
         dd if=/dev/zero of="$OKOU_HOME/.vm0/guest-agent/runs/stale/output" bs=1M count=96 2>/dev/null
@@ -111,6 +113,7 @@ esac
 if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
     cat > "$OKOU_REQUEST"
     "$OKOU_HELPER" prepare-for-reuse < "$OKOU_REQUEST" > "$OKOU_REPORT"
+    test ! -e "$OKOU_RESULT"
     test ! -e "$OKOU_HOME/.npm/_cacache/payload"
     printf second > "$OKOU_HOME/.npm/_cacache/after-idle"
     exec < "$OKOU_REQUEST"
@@ -196,7 +199,7 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .current_dir(root.path())
         .env("PATH", "/usr/bin:/bin")
         .env("OKOU_HOME", home)
-        .env(guest_contracts::env::RUN_ID_ENV, run_id)
+        .env(guest_contracts::env::RUN_ID_ENV, &run_id)
         .env(
             guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV,
             current,
@@ -245,10 +248,21 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         ]);
     let server = if pressure == "idle-then-terminal" {
         let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-        command.env(
-            guest_contracts::env::CANONICAL_API_URL_ENV,
-            &server.base_url,
-        );
+        command
+            .env(
+                guest_contracts::deferred_completion::HOME_COMPLETION_ENV,
+                "1",
+            )
+            .env(
+                "OKOU_RESULT",
+                root.path()
+                    .join(guest_contracts::deferred_completion::RESULT_DIR)
+                    .join(guest_contracts::deferred_completion::RESULT_FILE),
+            )
+            .env(
+                guest_contracts::env::CANONICAL_API_URL_ENV,
+                &server.base_url,
+            );
         Some(server)
     } else {
         None
@@ -263,16 +277,33 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
     if let Some(server) = server
         && output.status.success()
     {
+        use guest_contracts::deferred_completion::DeferredCompletion;
         use guest_contracts::home_cache_history::SessionRecoveryReport;
-        let completion = server
-            .into_requests()?
-            .into_iter()
-            .find(|r| r.path == "/api/webhooks/run/complete")
-            .ok_or("missing Run completion")?;
-        let body: serde_json::Value = serde_json::from_str(&completion.body)?;
-        assert_eq!(
-            body.get("exitCode").and_then(serde_json::Value::as_i64),
-            Some(0)
+        // This process has no Runner RPC service. It must leave completion
+        // to its supervisor instead of releasing the thread before migration.
+        assert!(
+            !server
+                .into_requests()?
+                .iter()
+                .any(|r| r.path == "/api/webhooks/run/complete")
+        );
+        let mut bytes = std::fs::read(root.path().join("completion"))?;
+        let Some(DeferredCompletion::Guest {
+            exit_code: 0,
+            outputs,
+            ..
+        }) = DeferredCompletion::decode(&bytes, &run_id, "test")
+        else {
+            return Err("missing prepared Guest completion".into());
+        };
+        assert!(outputs.completion.is_some());
+        assert!(DeferredCompletion::decode(&bytes, "previous-run", "test").is_none());
+        assert!(DeferredCompletion::decode(&bytes, &run_id, "another-token").is_none());
+        *bytes.last_mut().ok_or("missing completion MAC")? ^= 1;
+        assert!(DeferredCompletion::decode(&bytes, &run_id, "test").is_none());
+        let stdout = std::fs::read(root.path().join("agent.log"))?;
+        assert!(
+            stdout.ends_with(guest_contracts::stdout_framing::CompletionOwner::Runner.marker())
         );
         let report = std::fs::read(root.path().join("install.json"))?;
         assert!(matches!(

@@ -180,7 +180,6 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
     let h = Harness::new();
     for (method, code) in [
         ("run.usage", "unavailable"),
-        ("run.deferCompletion", "unavailable"),
         (runner_rpc_proto::debug_events::METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
         ("run.usage.extra", "unknown_method"),
@@ -197,120 +196,6 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
         assert_eq!(frames(guest).await, error(code));
     }
     h.shutdown().await;
-}
-
-fn completion_harness(cancellation: &runner_provider::RunCancellationHandle) -> Harness {
-    use runner_network::proxy::{MitmProxy, MitmUsageHandle};
-    use sandbox::Sandbox;
-    let (incoming, receiver) = mpsc::channel(16);
-    let run_id = runner_types::ids::RunId::new_v4();
-    let cancelled = cancellation.token();
-    let mut sandbox = sandbox_mock::MockSandbox::new("assigned-sandbox")
-        .with_guest_rpc(Arc::new(Acceptor(Mutex::new(receiver))));
-    sandbox.bind_run_control(&run_id.to_string()).unwrap();
-    let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
-    context.sandbox_token = "current-token".into();
-    context.reuse_key = Some("thread:assigned".into());
-    let (proxy, _crash_rx) = MitmProxy::noop();
-    let usage = crate::run_usage::Runtime::new(MitmUsageHandle::from(&proxy));
-    let run = Runtime::new(Some(usage))
-        .install(
-            &sandbox,
-            &context,
-            &cancelled,
-            &cancellation.signals().hard(),
-        )
-        .unwrap();
-    Harness {
-        run_id,
-        run: Some(run),
-        incoming,
-        cancelled,
-        lifecycle: CancellationToken::new(),
-    }
-}
-
-#[tokio::test]
-async fn cooperative_stop_keeps_only_the_assigned_completion_until_teardown() {
-    for writeback in [Some(json!({})), None] {
-        let cancellation = runner_provider::RunCancellationHandle::new();
-        let h = completion_harness(&cancellation);
-        let mut pending = h.open("assigned-sandbox").await;
-        pending.write_all(&[0, 0]).await.unwrap();
-        let usage = br#"{"version":1,"method":"run.usage","remaining_ms":60000,"params":{}}"#;
-        let mut guest = h.open("assigned-sandbox").await;
-        send(&mut guest, usage).await;
-        assert_eq!(frames(guest).await[0]["type"], "result");
-        assert!(cancellation.request_cooperative_user_cancellation().await);
-        closed(pending).await;
-
-        let mut guest = h.open("assigned-sandbox").await;
-        send(&mut guest, usage).await;
-        assert_eq!(frames(guest).await, error("unavailable"));
-        let mut result = json!({"guest":{
-            "exitCode":1, "failureReason":null, "outputs":{"lastEventSequence":12}
-        }});
-        if let Some(completion) = &writeback {
-            result["guest"]["outputs"]["completion"] = completion.clone();
-        }
-        let mut guest = h.open("assigned-sandbox").await;
-        let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
-        "params":{"token":"current-token","result":result}});
-        send(&mut guest, request.to_string().as_bytes()).await;
-        assert_eq!(
-            frames(guest).await,
-            vec![json!({"type":"result","data":true})]
-        );
-        let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
-        assert_eq!(serde_json::to_value(captured).unwrap(), result);
-        if writeback.is_none() {
-            assert!(cancellation.request_hard_cancellation().await);
-            tokio::time::timeout(Duration::from_secs(5), h.incoming.closed())
-                .await
-                .expect("hard stop must close the assignment before shutdown");
-        }
-        tokio::time::timeout(Duration::from_secs(5), h.shutdown())
-            .await
-            .expect("executor teardown must not wait for hard cancellation");
-    }
-}
-
-#[tokio::test]
-async fn deferred_completion_accepts_only_the_current_assignment_once() {
-    let result = json!({"guest":{
-        "exitCode":1, "failureReason":"provider_rate_limited",
-        "outputs":{"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7}
-    }});
-    let mut forged = result.clone();
-    forged["guest"]["runId"] = json!("other");
-    for (first, second) in [(result.clone(), json!("runner")), (json!("runner"), result)] {
-        let h = completion_harness(&runner_provider::RunCancellationHandle::new());
-        for (token, body, accepted) in [
-            ("expired-token", first.clone(), false),
-            ("current-token", forged.clone(), false),
-            (
-                "current-token",
-                json!({"guest":{"exitCode":0, "outputs":{}}}),
-                false,
-            ),
-            ("current-token", first.clone(), true),
-            ("current-token", second, false),
-        ] {
-            let mut guest = h.open("assigned-sandbox").await;
-            let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
-                "params": {"token":token,"result":body}});
-            send(&mut guest, request.to_string().as_bytes()).await;
-            let response = frames(guest).await;
-            if accepted {
-                assert_eq!(response, vec![json!({"type":"result","data":true})]);
-            } else {
-                assert_eq!(response, error("unavailable"));
-            }
-        }
-        let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
-        assert_eq!(serde_json::to_value(captured).unwrap(), first);
-        h.shutdown().await;
-    }
 }
 
 #[tokio::test]

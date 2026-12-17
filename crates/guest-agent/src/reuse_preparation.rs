@@ -20,7 +20,7 @@
 //!    recursively populated only by the helper's workload leaf.
 //! 3. Open the runtime parent and every protected runtime directory, require them to share a mount,
 //!    and record their identities before deletion.
-//! 4. Remove the managed Codex and Antigravity login files without following symlinks.
+//! 4. Remove the managed login files and the consumed Run result without following symlinks.
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
@@ -293,9 +293,14 @@ fn prepare(
     if retention == RuntimeRetention::TerminalCache {
         protected.clear();
     }
-    remove_managed_auth_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
+    remove_managed_file(
+        &crate::complete::completion_dir(),
+        guest_contracts::deferred_completion::RESULT_FILE,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
         .map_err(ReusePreparationError::Cleanup)?;
-    remove_managed_auth_file(
+    remove_managed_file(
         &antigravity_config_dir(home_path()),
         ANTIGRAVITY_CREDENTIAL_FILE,
     )
@@ -410,7 +415,7 @@ fn cache_runtime_parent() -> PathBuf {
     )
 }
 
-fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()> {
+fn remove_managed_file(parent_path: &Path, filename: &str) -> io::Result<()> {
     let parent = match Dir::open_absolute(parent_path) {
         Ok(directory) => directory,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -418,30 +423,30 @@ fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()
             return Err(io::Error::new(
                 error.kind(),
                 format!(
-                    "cannot open managed auth directory {}: {error}",
+                    "cannot open managed private directory {}: {error}",
                     parent_path.display()
                 ),
             ));
         }
     };
-    let auth_name = OsStr::new(filename);
-    let auth_file = match parent.open_child_file(auth_name) {
+    let name = OsStr::new(filename);
+    let file = match parent.open_child_file(name) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(io::Error::new(
                 error.kind(),
-                format!("cannot open managed auth file {filename}: {error}"),
+                format!("cannot open managed private file {filename}: {error}"),
             ));
         }
     };
-    if !auth_file.metadata()?.is_file() {
+    if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("managed auth entry {filename} is not a regular file"),
+            format!("managed private entry {filename} is not a regular file"),
         ));
     }
-    parent.unlink_child_file(auth_name)
+    parent.unlink_child_file(name)
 }
 
 fn managed_codex_home_path() -> PathBuf {
