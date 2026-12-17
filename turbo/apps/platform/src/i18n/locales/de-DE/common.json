@@ -982,11 +982,12 @@
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Mitgliederrollen & Nutzungspakete",
         "proDetails": "Sprache: {{requests}} Anfragen, {{minutes}} Min./Tag · E-Mail-Support",
+        "proExtraCloudComputers": "Zusätzliche Cloud-Computer (100 $/Monat pro Stück)",
         "projectContext": "Projektkontext über Chats hinweg",
         "research": "Personensuche & Recherche",
         "sharedWorkflows": "Wiederverwendbare Team-Workflows",
         "supportPriority": "Priorisierter Support",
-        "teamCloudComputers": "{{slots}} Cloud-Computer",
+        "teamCloudComputers": "{{slots}} Cloud-Computer (40 $/Stück, 60 % Rabatt auf 100 $)",
         "teamCompliance": "SOC 2 Type II in Bearbeitung · GDPR- und CCPA/CPRA-konform",
         "templates": "Fertige & eigene Vorlagen",
         "voiceInput": "Sprache: {{requests}} Anfragen, {{minutes}} Min./Tag",
@@ -1019,7 +1020,7 @@
         "choosePlan": "Plan auswählen",
         "cloudComputerAddon": {
           "addAction": "Cloud-Computer hinzufügen",
-          "description": "Fügen Sie im Team-Plan dedizierte Cloud-Computer hinzu, um mehr Aufgaben parallel auszuführen.",
+          "description": "Fügen Sie in den Plänen Pro oder Team dedizierte Cloud-Computer hinzu, um mehr Aufgaben parallel auszuführen.",
           "perComputer": "pro Cloud-Computer",
           "title": "Cloud-Computer-Add-on",
           "upgradeAction": "Auf Team upgraden"

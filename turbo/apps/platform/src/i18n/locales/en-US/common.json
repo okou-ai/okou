@@ -982,11 +982,12 @@
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Member roles & usage packages",
         "proDetails": "Voice: {{requests}} requests, {{minutes}} min/day · Email support",
+        "proExtraCloudComputers": "Additional cloud computers ($100/month each)",
         "projectContext": "Project context across chats",
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows",
         "supportPriority": "Priority support",
-        "teamCloudComputers": "{{slots}} cloud computers",
+        "teamCloudComputers": "{{slots}} cloud computers ($40/each, 60% off $100)",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
         "voiceInput": "Voice: {{requests}} requests, {{minutes}} min/day",
@@ -1019,7 +1020,7 @@
         "choosePlan": "Choose a plan",
         "cloudComputerAddon": {
           "addAction": "Add cloud computers",
-          "description": "Add dedicated cloud computers on the Team plan to run more tasks in parallel.",
+          "description": "Add dedicated cloud computers on Pro or Team plans to run more tasks in parallel.",
           "perComputer": "per cloud computer",
           "title": "Cloud computer add-on",
           "upgradeAction": "Upgrade to Team"

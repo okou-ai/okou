@@ -982,11 +982,12 @@
         "exports": "PDF, Excel, Google Docs और Sheets",
         "memberManagement": "सदस्यों की भूमिकाएँ और उपयोग पैकेज",
         "proDetails": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन · ईमेल सहायता",
+        "proExtraCloudComputers": "अतिरिक्त क्लाउड कंप्यूटर ($100/माह प्रति कंप्यूटर)",
         "projectContext": "चैट में साझा प्रोजेक्ट संदर्भ",
         "research": "लोगों की खोज और रिसर्च",
         "sharedWorkflows": "टीम के लिए दोबारा उपयोग योग्य वर्कफ़्लो",
         "supportPriority": "प्राथमिकता सहायता",
-        "teamCloudComputers": "{{slots}} क्लाउड कंप्यूटर",
+        "teamCloudComputers": "{{slots}} क्लाउड कंप्यूटर ($40 प्रति कंप्यूटर, $100 पर 60% छूट)",
         "teamCompliance": "SOC 2 Type II प्रगति में · GDPR और CCPA/CPRA का अनुपालन",
         "templates": "तैयार और अपने टेम्पलेट",
         "voiceInput": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन",
@@ -1019,7 +1020,7 @@
         "choosePlan": "प्लान चुनें",
         "cloudComputerAddon": {
           "addAction": "क्लाउड कंप्यूटर जोड़ें",
-          "description": "अधिक कार्य समानांतर में चलाने के लिए Team प्लान में समर्पित क्लाउड कंप्यूटर जोड़ें।",
+          "description": "अधिक कार्य समानांतर में चलाने के लिए Pro या Team प्लान में समर्पित क्लाउड कंप्यूटर जोड़ें।",
           "perComputer": "प्रति क्लाउड कंप्यूटर",
           "title": "क्लाउड कंप्यूटर ऐड-ऑन",
           "upgradeAction": "Team में अपग्रेड करें"

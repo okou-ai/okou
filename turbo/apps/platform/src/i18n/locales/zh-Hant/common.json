@@ -978,11 +978,12 @@
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成員角色與用量方案",
         "proDetails": "語音：每天 {{requests}} 次、{{minutes}} 分鐘 · 電子郵件支援",
+        "proExtraCloudComputers": "可加購雲端電腦（$100/月/台）",
         "projectContext": "跨對話共用專案脈絡",
         "research": "找人和研究",
         "sharedWorkflows": "團隊共用工作流程",
         "supportPriority": "優先支援",
-        "teamCloudComputers": "{{slots}} 台雲端電腦",
+        "teamCloudComputers": "{{slots}} 台雲端電腦（每台 $40，原價 $100，省 60%）",
         "teamCompliance": "SOC 2 Type II 進行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "現成與自訂範本",
         "voiceInput": "語音：每天 {{requests}} 次、{{minutes}} 分鐘",
@@ -1015,7 +1016,7 @@
         "choosePlan": "選擇套餐",
         "cloudComputerAddon": {
           "addAction": "新增雲端電腦",
-          "description": "在 Team 方案中按需加購專屬雲端電腦，平行處理更多任務。",
+          "description": "在 Pro 或 Team 方案中按需加購專屬雲端電腦，平行處理更多任務。",
           "perComputer": "每台雲端電腦",
           "title": "雲端電腦擴充方案",
           "upgradeAction": "升級至 Team"

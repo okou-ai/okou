@@ -978,11 +978,12 @@
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
         "proDetails": "Suara: {{requests}} permintaan, {{minutes}} menit/hari · Dukungan email",
+        "proExtraCloudComputers": "Komputer cloud tambahan ($100/bulan per unit)",
         "projectContext": "Konteks proyek lintas chat",
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",
         "supportPriority": "Dukungan prioritas",
-        "teamCloudComputers": "{{slots}} komputer cloud",
+        "teamCloudComputers": "{{slots}} komputer cloud ($40/unit, diskon 60% dari $100)",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
         "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari",
@@ -1015,7 +1016,7 @@
         "choosePlan": "Pilih paket",
         "cloudComputerAddon": {
           "addAction": "Tambah komputer cloud",
-          "description": "Tambahkan komputer cloud khusus di paket Team untuk menjalankan lebih banyak tugas secara paralel.",
+          "description": "Tambahkan komputer cloud khusus di paket Pro atau Team untuk menjalankan lebih banyak tugas secara paralel.",
           "perComputer": "per komputer cloud",
           "title": "Add-on komputer cloud",
           "upgradeAction": "Upgrade ke Team"

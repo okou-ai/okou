@@ -978,11 +978,12 @@
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成员角色与用量包",
         "proDetails": "语音：每天 {{requests}} 次、{{minutes}} 分钟 · 邮件支持",
+        "proExtraCloudComputers": "可加购云电脑（$100/月/台）",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流",
         "supportPriority": "优先支持",
-        "teamCloudComputers": "{{slots}} 台云电脑",
+        "teamCloudComputers": "{{slots}} 台云电脑（每台 $40，原价 $100，省 60%）",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "现成与自定义模板",
         "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟",
@@ -1015,7 +1016,7 @@
         "choosePlan": "选择套餐",
         "cloudComputerAddon": {
           "addAction": "添加云电脑",
-          "description": "在 Team 方案中按需增购专属云电脑，并行处理更多任务。",
+          "description": "在 Pro 或 Team 方案中按需增购专属云电脑，并行处理更多任务。",
           "perComputer": "每台云电脑",
           "title": "云电脑扩展包",
           "upgradeAction": "升级到 Team"

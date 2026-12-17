@@ -948,9 +948,7 @@ function planHighlights(
     return [
       i18n.t(
         ($) => {
-          return computers
-            ? $.computers.plan
-            : $.billing.plans.highlights.teamCloudComputers;
+          return $.billing.plans.highlights.teamCloudComputers;
         },
         { slots },
       ),
@@ -985,6 +983,9 @@ function planHighlights(
       },
       { slots },
     ),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.proExtraCloudComputers;
+    }),
     i18n.t(($) => {
       return $.billing.plans.highlights.create;
     }),

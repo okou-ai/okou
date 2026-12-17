@@ -69,11 +69,12 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   await action("Start with Pro", chooser);
   const team = within(chooser).getByRole("article", { name: "Team plan" });
   expect(pro).toHaveTextContent("3 cloud computers for you");
+  expect(pro).toHaveTextContent("Additional cloud computers ($100/month each)");
   expect(pro).toHaveTextContent(
     "Slides, docs, images, sites & charts · Download & export",
   );
   expect(pro).toHaveTextContent("≈ 200 everyday tasks or ≈ 80 research tasks");
-  expect(team).toHaveTextContent("10 cloud computers");
+  expect(team).toHaveTextContent("10 cloud computers ($40/each, 60% off $100)");
   expect(pro).toHaveTextContent("Scheduled & app automations");
   expect(pro).toHaveTextContent("from $20/month · 21,234 credits");
   expect(pro).toHaveTextContent("Member packages $20–$200 each");

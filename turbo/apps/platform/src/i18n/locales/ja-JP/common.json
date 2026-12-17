@@ -978,11 +978,12 @@
         "exports": "PDF、Excel、Google Docs、Sheets",
         "memberManagement": "メンバー権限と利用パッケージ",
         "proDetails": "音声：1日 {{requests}} 回、{{minutes}} 分 · メールサポート",
+        "proExtraCloudComputers": "追加クラウドコンピューター（1台あたり月額$100）",
         "projectContext": "チャット間でプロジェクトの文脈を共有",
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チームで使える再利用可能なワークフロー",
         "supportPriority": "優先サポート",
-        "teamCloudComputers": "クラウドコンピューター {{slots}} 台",
+        "teamCloudComputers": "クラウドコンピューター{{slots}}台（1台$40、$100から60%オフ）",
         "teamCompliance": "SOC 2 Type II 対応中 · GDPR・CCPA/CPRA 準拠",
         "templates": "既存・カスタムテンプレート",
         "voiceInput": "音声：1日 {{requests}} 回、{{minutes}} 分",
@@ -1015,7 +1016,7 @@
         "choosePlan": "プランを選択",
         "cloudComputerAddon": {
           "addAction": "クラウドコンピューターを追加",
-          "description": "Teamプランで専用クラウドコンピューターを追加し、より多くのタスクを並列実行できます。",
+          "description": "ProまたはTeamプランで専用クラウドコンピューターを追加し、より多くのタスクを並列実行できます。",
           "perComputer": "クラウドコンピューター1台あたり",
           "title": "クラウドコンピューターアドオン",
           "upgradeAction": "Teamにアップグレード"

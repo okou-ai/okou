@@ -993,11 +993,12 @@
         "exports": "PDF, Excel, Google Docs et Sheets",
         "memberManagement": "Rôles et forfaits d’utilisation",
         "proDetails": "Voix : {{requests}} requêtes, {{minutes}} min/jour · Assistance par e-mail",
+        "proExtraCloudComputers": "Ordinateurs cloud supplémentaires (100 $/mois chacun)",
         "projectContext": "Contexte du projet entre les chats",
         "research": "Recherche de personnes et d’informations",
         "sharedWorkflows": "Workflows d’équipe réutilisables",
         "supportPriority": "Assistance prioritaire",
-        "teamCloudComputers": "{{slots}} ordinateurs cloud",
+        "teamCloudComputers": "{{slots}} ordinateurs cloud (40 $/unité, -60 % sur 100 $)",
         "teamCompliance": "SOC 2 Type II en cours · Conforme au GDPR et au CCPA/CPRA",
         "templates": "Modèles prêts à l’emploi ou personnels",
         "voiceInput": "Voix : {{requests}} requêtes, {{minutes}} min/jour",
@@ -1030,7 +1031,7 @@
         "choosePlan": "Choisissez un forfait",
         "cloudComputerAddon": {
           "addAction": "Ajouter des ordinateurs cloud",
-          "description": "Ajoutez des ordinateurs cloud dédiés avec l’offre Team pour exécuter davantage de tâches en parallèle.",
+          "description": "Ajoutez des ordinateurs cloud dédiés avec les offres Pro ou Team pour exécuter davantage de tâches en parallèle.",
           "perComputer": "par ordinateur cloud",
           "title": "Option ordinateurs cloud",
           "upgradeAction": "Passer à Team"

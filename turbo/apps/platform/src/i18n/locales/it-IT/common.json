@@ -993,11 +993,12 @@
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Ruoli e pacchetti di utilizzo",
         "proDetails": "Voce: {{requests}} richieste, {{minutes}} min/giorno · Supporto email",
+        "proExtraCloudComputers": "Computer cloud aggiuntivi ($100/mese ciascuno)",
         "projectContext": "Contesto del progetto tra le chat",
         "research": "Ricerca di persone e informazioni",
         "sharedWorkflows": "Workflow di team riutilizzabili",
         "supportPriority": "Assistenza prioritaria",
-        "teamCloudComputers": "{{slots}} computer cloud",
+        "teamCloudComputers": "{{slots}} computer cloud ($40 ciascuno, 60% di sconto su $100)",
         "teamCompliance": "SOC 2 Type II in corso · Conforme a GDPR e CCPA/CPRA",
         "templates": "Modelli pronti o personalizzati",
         "voiceInput": "Voce: {{requests}} richieste, {{minutes}} min/giorno",
@@ -1030,7 +1031,7 @@
         "choosePlan": "Scegli un piano",
         "cloudComputerAddon": {
           "addAction": "Aggiungi computer cloud",
-          "description": "Aggiungi computer cloud dedicati con il piano Team per eseguire più attività in parallelo.",
+          "description": "Aggiungi computer cloud dedicati nei piani Pro o Team per eseguire più attività in parallelo.",
           "perComputer": "per computer cloud",
           "title": "Componente aggiuntivo computer cloud",
           "upgradeAction": "Passa a Team"
