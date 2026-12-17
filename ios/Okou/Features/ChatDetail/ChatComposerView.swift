@@ -96,6 +96,7 @@ private struct ChatComposerContent: View {
 
   @State private var isFocused = false
   @State private var showsPhotos = false
+  @State private var sharedFiles: [URL] = []
   @State private var showsFiles = false
   @State private var showsConnectors = false
   @State private var showsModels = false
@@ -241,6 +242,8 @@ private struct ChatComposerContent: View {
             isDisabled: isBusy || needsUpgrade || voiceActive,
             onRemove: { draftState.removeVoiceClips() })
         }
+        SharedAttachmentBanner(sharedFiles: $sharedFiles, attachments: attachments)
+          .disabled(isBusy || needsUpgrade || voiceActive || !current.draft.document.isSupported)
         if current.attachments.hasAttachments {
           ChatAttachmentChips(
             draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade)
@@ -392,6 +395,17 @@ private struct ChatComposerContent: View {
       mountedVoice?.suspend()
       mountedVoice = draftState.voice
       sendLockedUntil = nil
+    }
+    .task(id: scenePhase) {
+      guard scenePhase == .active else { return }
+      do {
+        let files = try await ShareInbox.pendingFiles()
+        guard !Task.isCancelled else { return }
+        sharedFiles = files
+      } catch {
+        guard !Task.isCancelled else { return }
+        attachments.error = error.localizedDescription
+      }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { mountedVoice?.suspend() }
