@@ -608,7 +608,7 @@
     "passkey": {},
     "password": {
       "actionLink": "¿Olvidaste tu contraseña? Recupérala aquí.",
-      "subtitle": "Usa tu contraseña para verificar tu identidad.",
+      "subtitle": "Introduce la contraseña de tu cuenta de Okou para continuar.",
       "title": "Verificación por contraseña"
     },
     "phoneCode": {
