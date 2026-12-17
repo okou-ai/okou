@@ -11,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -56,6 +57,7 @@ internal class OkouNavDisplayMotionTest {
     private var backStack by mutableStateOf(listOf(0))
     private var containerWidth by mutableStateOf(300.dp)
     private var layoutDirection by mutableStateOf(LayoutDirection.Ltr)
+    private var hostTick by mutableIntStateOf(0)
 
     @Test
     fun standardPushAndPopSlideFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
@@ -457,10 +459,71 @@ internal class OkouNavDisplayMotionTest {
         }
     }
 
+    @Test
+    fun standardPopKeepsSlideOverGeometryWhenHostRecomposesMidTransition() {
+        backStack = listOf(0, 1)
+        render()
+        compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
+        val settledLeft = unclippedBounds("motion-page-1").left.value
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(16)
+            // Recompose OkouNavDisplay with an unchanged back stack mid-pop; NavDisplay's own
+            // isPop flag flips to false on recomposition, so slide-over direction and z-order must
+            // stay locked to the active pop rather than inverting into a full-width enter.
+            compose.runOnIdle {
+                hostTick++
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val exitingTopOffset =
+                compose
+                    .onNodeWithTag("motion-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value - settledLeft
+            val returningUnderlayShift = settledLeft - unclippedBounds("motion-page-0").left.value
+            assertTrue(
+                "Expected exiting top page to keep sliding right past 25% after host " +
+                    "recomposition, saw ${exitingTopOffset}dp",
+                exitingTopOffset > 75f,
+            )
+            assertTrue(
+                "Expected returning underlay to stay within 25% parallax after host " +
+                    "recomposition, saw ${returningUnderlayShift}dp",
+                returningUnderlayShift in 1f..75.5f,
+            )
+            val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            val midY = frame.height / 2
+            val leftUnderlay = frame[(frame.width * 0.02f).toInt(), midY]
+            assertTrue(
+                "Expected dimmed red underlay at left edge after host recomposition, " +
+                    "saw $leftUnderlay",
+                leftUnderlay.red in 0.8f..0.99f && leftUnderlay.blue < 0.05f,
+            )
+            assertEquals(Color.Blue, frame[(frame.width * 0.95f).toInt(), midY])
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(settledLeft, unclippedBounds("motion-page-0").left.value, 0.5f)
+            val settled = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Red, settled[settled.width / 2, midY])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
         compose.setContent {
+            val tick = hostTick
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                 MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
                     Box(Modifier.size(containerWidth, 240.dp).testTag("motion-container")) {
@@ -491,7 +554,7 @@ internal class OkouNavDisplayMotionTest {
                                     .background(color)
                                     .testTag("motion-page-$page"),
                             ) {
-                                Text("Page $page")
+                                Text("Page $page #$tick")
                             }
                         }
                     }
