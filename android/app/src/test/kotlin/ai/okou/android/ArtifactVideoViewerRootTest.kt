@@ -67,6 +67,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.json.JSONObject
@@ -256,7 +257,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun presignedUrlRotationForSameCacheKeyKeepsHealthyPlayerAliveAndPreservesPosition() {
         val grant = AtomicInteger(1)
-        val (players, fixture, original) = playCatalogVideo { signedVideoUrl(grant.get()) }
+        val (players, fixture, original) = playCatalogVideo { it.signedVideoUrl(grant.get()) }
         compose.runOnIdle { original.seekTo(3_000L) }
         grant.set(2)
         resumeArtifactRoute()
@@ -271,7 +272,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun http403DuringPlaybackRenewsUrlOncePreservingPositionAndCacheKey() {
         val grant = AtomicInteger(0)
         val (players, _, player) =
-            playCatalogVideo(autoReady = false) { signedVideoUrl(grant.incrementAndGet()) }
+            playCatalogVideo(autoReady = false) { it.signedVideoUrl(grant.incrementAndGet()) }
         compose.runOnIdle {
             player.emitReady(18_000L)
             player.seekTo(5_000L)
@@ -300,13 +301,13 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val releaseRenewal = CountDownLatch(1)
         try {
             val (_, _, player) =
-                playCatalogVideo(autoReady = false) {
+                playCatalogVideo(autoReady = false) { server ->
                     val n = grant.incrementAndGet()
                     if (n == 2) {
                         renewalEntered.countDown()
                         assertTrue(releaseRenewal.await(10, TimeUnit.SECONDS))
                     }
-                    signedVideoUrl(n)
+                    server.signedVideoUrl(n)
                 }
             compose.runOnIdle {
                 player.emitReady(18_000L)
@@ -330,10 +331,10 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun http403RenewalRevocationShowsAccessDeniedAndReleasesPlayer() {
         val revoked = AtomicBoolean(false)
         val (players, _, player) =
-            playCatalogVideoRef(ref = "revoke0001.mp4") { id ->
+            playCatalogVideoRef(ref = "revoke0001.mp4") { server, id ->
                 if (revoked.get()) {
                     MockResponse().setResponseCode(403).setBody("""{"error":"forbidden"}""")
-                } else referenceJson(signedVideoUrl(1), "walkthrough.mp4", id)
+                } else referenceJson(server.signedVideoUrl(1), "walkthrough.mp4", id)
             }
         revoked.set(true)
         compose.runOnIdle { player.emitHttpError(403) }
@@ -345,6 +346,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun audioHttp403RenewsUrlOnceAndPreservesPosition() {
         val players = registerPlayers()
         val api = app.fixture
+        val server = api.server
         val fixture = ArtifactApiFixture(api).apply { install() }
         val filename = "Voice brief.mp3"
         val prompt =
@@ -364,9 +366,11 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         interceptCommands { request, respond ->
             if (request.requestUrl?.encodedPath == "/api/web/file-url") {
                 val url =
-                    serverUrl(
-                        "/artifact-bytes/brief.mp3?X-Amz-Signature=${grants.incrementAndGet()}",
-                    )
+                    server
+                        .url(
+                            "/artifact-bytes/brief.mp3?X-Amz-Signature=${grants.incrementAndGet()}",
+                        )
+                        .toString()
                 jsonResponse(
                     """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
                 )
@@ -384,7 +388,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             player.seekTo(2_500L)
             player.emitHttpError(403)
         }
-        awaitRenewed(player, serverUrl("/artifact-bytes/brief.mp3?X-Amz-Signature=2")) {
+        awaitRenewed(player, server.url("/artifact-bytes/brief.mp3?X-Amz-Signature=2").toString()) {
             assertEquals(2, grants.get())
             assertEquals(cacheKey, currentCacheKey)
             assertEquals(2_500L, currentPosition)
@@ -395,7 +399,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun staleRotatedUrlStillRenewsOnceAndCompletedPlaybackResetsSavedPosition() {
         val grant = AtomicInteger(0)
         val (players, fixture, player) =
-            playCatalogVideo { signedVideoUrl(grant.incrementAndGet()) }
+            playCatalogVideo { it.signedVideoUrl(grant.incrementAndGet()) }
         compose.runOnIdle { player.seekTo(6_000L) }
         assertEquals(1, grant.get())
         // Foreground refresh rotates content.url to sig=2 while keeping the healthy player on
@@ -424,7 +428,10 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         assertPausedAt(players, 0L)
     }
 
-    private fun signedVideoUrl(sig: Int) = serverUrl("/artifact-bytes/video?X-Amz-Signature=$sig")
+    private fun signedVideoUrl(sig: Int) = app.fixture.server.signedVideoUrl(sig)
+
+    private fun MockWebServer.signedVideoUrl(sig: Int) =
+        url("/artifact-bytes/video?X-Amz-Signature=$sig").toString()
 
     private fun countedVideoBytes(counter: AtomicInteger): MockResponse {
         counter.incrementAndGet()
@@ -440,17 +447,21 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         text("Review release copy and assets").performClick()
     }
 
-    private fun playCatalogVideo(autoReady: Boolean = true, grantUrl: () -> String) =
-        playCatalogVideoRef(autoReady = autoReady) { id ->
-            referenceJson(grantUrl(), "walkthrough.mp4", id)
+    private fun playCatalogVideo(
+        autoReady: Boolean = true,
+        grantUrl: (MockWebServer) -> String,
+    ) =
+        playCatalogVideoRef(autoReady = autoReady) { server, id ->
+            referenceJson(grantUrl(server), "walkthrough.mp4", id)
         }
 
     private fun playCatalogVideoRef(
         autoReady: Boolean = true,
         ref: String = "walk000001.mp4",
-        onReference: (String) -> MockResponse,
+        onReference: (MockWebServer, String) -> MockResponse,
     ): Triple<FakeMediaPlayerRegistry, ArtifactApiFixture, FakeMediaPlayer> {
         val players = registerPlayers(autoReady)
+        val server = app.fixture.server
         val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
@@ -459,7 +470,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                     body.getJSONObject("file").put("url", "/artifacts/$ref")
                     jsonResponse(body.toString())
                 }
-                "/api/artifact-references/$ref" -> onReference(fixture.video.id)
+                "/api/artifact-references/$ref" -> onReference(server, fixture.video.id)
                 else -> respond(request)
             }
         }
