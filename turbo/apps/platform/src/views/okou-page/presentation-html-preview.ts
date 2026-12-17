@@ -859,6 +859,53 @@ const PREVIEW_THEME_STYLE_ATTRIBUTE = "data-okou-preview-theme";
  * reloads the frame, and while it loads the static default-theme image under
  * it shows through.
  */
+function beatValueForElement(element: HTMLElement | SVGElement): number | null {
+  const raw = element.dataset?.beat;
+  if (raw === undefined) {
+    return null;
+  }
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+export function collectPresentationBeats(doc: Document): readonly number[] {
+  const beats = new Set<number>();
+  for (const element of Array.from(
+    doc.querySelectorAll<HTMLElement | SVGElement>("[data-beat]"),
+  )) {
+    const value = beatValueForElement(element);
+    if (value !== null) {
+      beats.add(value);
+    }
+  }
+  return Array.from(beats).sort((left, right) => {
+    return left - right;
+  });
+}
+
+export function applyPresentationBeatStep(
+  doc: Document,
+  step: number,
+  animate: boolean,
+): void {
+  for (const element of Array.from(
+    doc.querySelectorAll<HTMLElement | SVGElement>("[data-beat]"),
+  )) {
+    const value = beatValueForElement(element);
+    if (value === null) {
+      continue;
+    }
+    const hidden = value > step;
+    element.classList.toggle("waiting", hidden);
+    element.classList.toggle("arrived", animate && value === step);
+    if (hidden) {
+      element.setAttribute("aria-hidden", "true");
+    } else {
+      element.removeAttribute("aria-hidden");
+    }
+  }
+}
+
 export function applyPresentationPreviewThemeStyle(
   previewDoc: Document,
   styleText: string,
