@@ -4205,6 +4205,418 @@ async fn background_fill_coordinator_cancels_queued_work_during_shutdown() {
     );
 }
 
+fn telemetry_request_action_types(request: &str) -> Vec<String> {
+    let (_, body) = request
+        .split_once("\r\n\r\n")
+        .expect("telemetry HTTP request should include header/body separator");
+    let payload: serde_json::Value =
+        serde_json::from_str(body).expect("telemetry request body should be valid JSON");
+    payload["sandboxOperations"]
+        .as_array()
+        .expect("telemetry request should contain sandboxOperations array")
+        .iter()
+        .map(|op| {
+            op["action_type"]
+                .as_str()
+                .expect("sandbox operation should have string action_type")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn background_fill_start_batches_mixed_classification_fill_and_retire_reports() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let cache = decoded::DecodedCache::new(home.clone());
+    let body = tarball_bytes();
+    let (archive_url, archive_server) = raw_http_sequence_url(vec![
+        http_response("200 OK", &body),
+        http_response("200 OK", &body),
+    ])
+    .await;
+    let (telemetry_url, telemetry_server) = telemetry_capture_server(1).await;
+    let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
+
+    let mut groups = Vec::new();
+    for index in 0..2 {
+        let name = format!("batch-warm-{index}");
+        write_cached_archive(&home, &name, "v1", &body);
+        write_storage_lock(&home, &name, "v1");
+        groups.push((
+            background_fill_group(
+                "https://storage.example/unused".into(),
+                &name,
+                "v1",
+                Some(body.len() as u64),
+            ),
+            BackgroundFillAction::WarmDecoded(cache.clone()),
+        ));
+    }
+    for index in 0..2 {
+        let name = format!("batch-fill-{index}");
+        groups.push((
+            background_fill_group(archive_url.clone(), &name, "v1", Some(body.len() as u64)),
+            BackgroundFillAction::Fill(None),
+        ));
+    }
+    for index in 0..2 {
+        let name = format!("batch-retire-{index}");
+        write_cached_archive(&home, &name, "v1", &body);
+        write_storage_lock(&home, &name, "v1");
+        cache.warm_from_archive(&name, "v1").await.unwrap();
+        groups.push((
+            background_fill_group(
+                "https://storage.example/unused".into(),
+                &name,
+                "v1",
+                Some(body.len() as u64),
+            ),
+            BackgroundFillAction::RetireArchive(cache.clone()),
+        ));
+    }
+
+    let mut telemetry = new_telemetry_for_api_url(&telemetry_url);
+    DeferredBackgroundFill {
+        groups,
+        home: home.clone(),
+        selected_at: Instant::now(),
+        expand_queue: false,
+    }
+    .start(&coordinator, &mut telemetry);
+
+    await_raw_http_sequence(archive_server).await;
+    tokio::time::timeout(Duration::from_secs(5), coordinator.wait_idle_for_test())
+        .await
+        .expect("mixed background fill submission should become idle");
+    coordinator.shutdown().await;
+    cache.shutdown().await;
+
+    let requests = telemetry_server.assert_finished_with_requests().await;
+    assert_eq!(requests.len(), 1);
+    let actions = telemetry_request_action_types(&requests[0]);
+    let count = |name: &str| actions.iter().filter(|op| op.as_str() == name).count();
+    assert_eq!(count("storage_cache_background_fill_scheduled_count_2"), 1);
+    assert_eq!(count(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED), 2);
+    assert_eq!(count(STORAGE_CACHE_BACKGROUND_FILL_FILLED), 2);
+    assert_eq!(count("storage_cache_background_fill_size_lt_64_kib"), 4);
+    assert_eq!(count("storage_cache_archive_retired"), 2);
+    assert_eq!(actions.len(), 11);
+}
+
+#[tokio::test]
+async fn background_fill_start_chunks_reports_at_batch_limit() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let body = tarball_bytes();
+    let archive_count = 30;
+    let server = gated_archive_server(body.clone(), archive_count).await;
+    let (telemetry_url, telemetry_server) = telemetry_capture_server(2).await;
+    let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
+
+    let groups = (0..archive_count)
+        .map(|index| {
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    &format!("chunk-fill-{index}"),
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            )
+        })
+        .collect();
+
+    let mut telemetry = new_telemetry_for_api_url(&telemetry_url);
+    DeferredBackgroundFill {
+        groups,
+        home: home.clone(),
+        selected_at: Instant::now(),
+        expand_queue: true,
+    }
+    .start(&coordinator, &mut telemetry);
+
+    server.release.add_permits(archive_count);
+    tokio::time::timeout(Duration::from_secs(10), coordinator.wait_idle_for_test())
+        .await
+        .expect("all 30 background fills should finish");
+    coordinator.shutdown().await;
+    join_raw_http_task(server.task, "chunked background fill archive requests")
+        .await
+        .unwrap();
+
+    let requests = telemetry_server.assert_finished_with_requests().await;
+    assert_eq!(requests.len(), 2);
+    let mut chunk_sizes = Vec::new();
+    let mut all_actions = Vec::new();
+    for request in &requests {
+        let actions = telemetry_request_action_types(request);
+        assert!(
+            actions.len() <= 50,
+            "chunk exceeded batch limit: {}",
+            actions.len()
+        );
+        chunk_sizes.push(actions.len());
+        all_actions.extend(actions);
+    }
+    chunk_sizes.sort_unstable();
+    assert_eq!(chunk_sizes, vec![10, 50]);
+    assert_eq!(
+        all_actions
+            .iter()
+            .filter(|op| op.as_str() == STORAGE_CACHE_BACKGROUND_FILL_FILLED)
+            .count(),
+        archive_count
+    );
+    assert_eq!(
+        all_actions
+            .iter()
+            .filter(|op| op.as_str() == "storage_cache_background_fill_size_lt_64_kib")
+            .count(),
+        archive_count
+    );
+}
+
+#[tokio::test]
+async fn background_fill_start_isolates_deduplicated_reports_per_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let body = tarball_bytes();
+    let mut server = gated_archive_server(body.clone(), 3).await;
+    let (telemetry_url_a, telemetry_server_a) = telemetry_capture_server(1).await;
+    let (telemetry_url_b, telemetry_server_b) = telemetry_capture_server(1).await;
+    let coordinator = StorageCacheBackgroundFillCoordinator::new_with_limits(1, 8).unwrap();
+
+    let mut telemetry_a = new_telemetry_for_api_url(&telemetry_url_a);
+    DeferredBackgroundFill {
+        groups: vec![
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    "dedup-shared",
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            ),
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    "dedup-only-a",
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            ),
+        ],
+        home: home.clone(),
+        selected_at: Instant::now(),
+        expand_queue: false,
+    }
+    .start(&coordinator, &mut telemetry_a);
+
+    tokio::time::timeout(Duration::from_secs(5), server.requests.recv())
+        .await
+        .expect("first shared download should reach the archive server")
+        .expect("archive request channel should stay open");
+
+    let mut telemetry_b = new_telemetry_for_api_url(&telemetry_url_b);
+    DeferredBackgroundFill {
+        groups: vec![
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    "dedup-shared",
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            ),
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    "dedup-only-b",
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            ),
+        ],
+        home: home.clone(),
+        selected_at: Instant::now(),
+        expand_queue: false,
+    }
+    .start(&coordinator, &mut telemetry_b);
+
+    server.release.add_permits(3);
+    tokio::time::timeout(Duration::from_secs(5), coordinator.wait_idle_for_test())
+        .await
+        .expect("deduplicated runs should finish");
+    coordinator.shutdown().await;
+    join_raw_http_task(server.task, "deduplicated archive server")
+        .await
+        .unwrap();
+
+    for (label, server) in [("run-a", telemetry_server_a), ("run-b", telemetry_server_b)] {
+        let requests = server.assert_finished_with_requests().await;
+        assert_eq!(
+            requests.len(),
+            1,
+            "{label} should emit exactly one batched request"
+        );
+        let actions = telemetry_request_action_types(&requests[0]);
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|op| op.as_str() == STORAGE_CACHE_BACKGROUND_FILL_FILLED)
+                .count(),
+            2,
+            "{label} should observe both of its own items"
+        );
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|op| op.as_str() == "storage_cache_background_fill_size_lt_64_kib")
+                .count(),
+            2,
+            "{label} should observe size buckets for both of its own items"
+        );
+        assert_eq!(
+            actions.len(),
+            4,
+            "{label} should not receive records from the other run"
+        );
+    }
+}
+
+#[tokio::test]
+async fn background_fill_start_batches_active_and_shutdown_cancelled_reports() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = home_at(&temp);
+    let body = tarball_bytes();
+    let mut server = gated_archive_server(body.clone(), 1).await;
+    let (telemetry_url, telemetry_server) = telemetry_capture_server(1).await;
+    let coordinator = StorageCacheBackgroundFillCoordinator::new_with_limits(1, 8).unwrap();
+
+    let groups = (0..4)
+        .map(|index| {
+            (
+                background_fill_group(
+                    server.url.clone(),
+                    &format!("batched-shutdown-{index}"),
+                    "v1",
+                    Some(body.len() as u64),
+                ),
+                BackgroundFillAction::Fill(None),
+            )
+        })
+        .collect();
+
+    let mut telemetry = new_telemetry_for_api_url(&telemetry_url);
+    DeferredBackgroundFill {
+        groups,
+        home: home.clone(),
+        selected_at: Instant::now(),
+        expand_queue: false,
+    }
+    .start(&coordinator, &mut telemetry);
+
+    tokio::time::timeout(Duration::from_secs(5), server.requests.recv())
+        .await
+        .expect("active item should reach the archive server")
+        .expect("archive request channel should stay open");
+
+    let mut shutdown = Box::pin(coordinator.shutdown());
+    assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
+    server.release.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .expect("shutdown should drain active work and send one combined batch");
+    join_raw_http_task(server.task, "gated active archive during batched shutdown")
+        .await
+        .unwrap();
+
+    let requests = telemetry_server.assert_finished_with_requests().await;
+    assert_eq!(requests.len(), 1);
+    let actions = telemetry_request_action_types(&requests[0]);
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|op| op.as_str() == STORAGE_CACHE_BACKGROUND_FILL_FILLED)
+            .count(),
+        1
+    );
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|op| op.as_str() == "storage_cache_background_fill_size_lt_64_kib")
+            .count(),
+        1
+    );
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|op| op.as_str() == STORAGE_CACHE_BACKGROUND_FILL_SHUTDOWN_CANCELLED)
+            .count(),
+        3
+    );
+    assert_eq!(actions.len(), 5);
+}
+
+#[tokio::test]
+async fn background_fill_flush_start_reports_joins_before_shutdown_when_open_or_closing() {
+    for close_before_flush in [false, true] {
+        let (release, released) = tokio::sync::oneshot::channel();
+        let mut api = RawHttpTestServer::spawn(vec![RawHttpAction::WaitThenRespond {
+            release: released,
+            response: json_response("200 OK", r#"{"success":true}"#),
+        }])
+        .await;
+        let coordinator = StorageCacheBackgroundFillCoordinator::new_with_limits(1, 4).unwrap();
+        let reporter = new_telemetry_for_api_url(&api.url()).reporter();
+        let submission_token = coordinator.lifecycle.inner.classifiers.token();
+
+        let mut shutdown = if close_before_flush {
+            let mut shutdown = Box::pin(coordinator.shutdown());
+            assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
+            assert!(coordinator.is_closed_for_test());
+            Some(shutdown)
+        } else {
+            None
+        };
+
+        background_fill::flush_start_reports(
+            &coordinator.lifecycle.inner,
+            reporter,
+            vec![vec![SandboxOpRecord::new(
+                STORAGE_CACHE_BACKGROUND_FILL_FILLED,
+                Duration::from_millis(5),
+                true,
+                None,
+            )]],
+            submission_token,
+        );
+
+        let request = api
+            .next_request("start-flushed report should reach telemetry server")
+            .await;
+        let actions = telemetry_request_action_types(&request);
+        assert_eq!(actions, vec![STORAGE_CACHE_BACKGROUND_FILL_FILLED]);
+
+        if shutdown.is_none() {
+            let mut pending = Box::pin(coordinator.shutdown());
+            assert!(futures_util::poll!(pending.as_mut()).is_pending());
+            shutdown = Some(pending);
+        }
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), shutdown.unwrap())
+            .await
+            .expect("shutdown should join start-flushed telemetry report");
+        api.assert_finished().await;
+    }
+}
+
 #[test]
 fn background_fill_report_uses_fixed_outcome_and_size_actions() {
     let filled = BackgroundFillReport::from_outcome(
