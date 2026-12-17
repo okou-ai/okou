@@ -127,13 +127,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.PeopleCampaign]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Create people-search criteria forms, outreach campaigns, contacts, and email sequence strategies.",
-    enabled: false,
-    enabledUserHashes: ["032a75d8"],
-  },
   [FeatureSwitchKey.MailBounceStatus]: {
     maintainer: "bingjie@okou.ai",
     description: "Check emails sent through Gmail for bounced recipients.",
