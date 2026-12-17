@@ -164,8 +164,8 @@ installed—does not replace full verification or required CI
 ## Saved-State Boundaries
 
 Exercise the actual Activity save path. Debug saves use the shared
-`SavedStatePolicy` budget after Jetpack provider collection across `:app`, `:core:ui`, and
-future `:feature:*` modules, so long-editor and navigation/recreation tests exercise the same
+`SavedStatePolicy` budget after Jetpack provider collection across `:app`, `:core:media`,
+`:core:ui`, and `:feature:*` modules, so long-editor and navigation/recreation tests exercise the same
 check. Keep raw saveable APIs inside the explicit per-module boundary files listed in
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ConnectorsSavedState.kt` in
