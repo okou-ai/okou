@@ -135,6 +135,46 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
+test("Gmail attachment handoff opens only the current chat picker", async () => {
+  installCapabilityChat({
+    events: completedConversation(
+      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const input = await screen.findByLabelText("Attach", {
+    selector: 'input[type="file"]',
+  });
+  let count = 0;
+  input.addEventListener("click", () => {
+    count++;
+  });
+  click(await findButton("Choose file"));
+  expect(count).toBe(1);
+});
+test("Gmail attachment handoff stays inactive outside remediation", async () => {
+  installCapabilityChat({
+    events: completedConversation(
+      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
+  });
+  await readyChat();
+  await screen.findByText(/Save invoice.pdf/u);
+  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+});
+
 test("A delivery failure updates the single email chat card and its details", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";
   const draft = gmailDraft({
@@ -634,44 +674,4 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   );
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(location.pathname).toBe(chatPath);
-});
-
-test("Gmail attachment handoff opens only the current chat picker", async () => {
-  installCapabilityChat({
-    events: completedConversation(
-      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
-    ),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
-  });
-  await readyChat();
-  const input = await screen.findByLabelText("Attach", {
-    selector: 'input[type="file"]',
-  });
-  let count = 0;
-  input.addEventListener("click", () => {
-    count++;
-  });
-  click(await findButton("Choose file"));
-  expect(count).toBe(1);
-});
-test("Gmail attachment handoff stays inactive outside remediation", async () => {
-  installCapabilityChat({
-    events: completedConversation(
-      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
-    ),
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
-  });
-  await readyChat();
-  await screen.findByText(/Save invoice.pdf/u);
-  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
 });
