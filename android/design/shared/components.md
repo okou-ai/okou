@@ -601,13 +601,14 @@ transitions with a 250ms (`Medium1`) full-width opaque horizontal slide-over
 shadow (peaking at 14% black and clearing cleanly at rest), while parallaxing
 the departing underlay 25% toward start under a subtle darkening scrim (0% to
 12% black). On standard pop (including toolbar Back, programmatic pop, and
-edge-free 3-button Back), keep the underlay stationary in place as the 12%
-darkening scrim lifts (or applies on a non-prefix pop), while sliding only the
-opaque top page across 100% of the viewport width toward end (or from start on
-a non-prefix pop) with its 16dp leading-edge shadow fading cleanly at rest.
-Mirror start and end in RTL. When a pop interrupts an in-flight push, the
-already-parallaxed underlay returns smoothly from its current visible offset to
-rest without snapping.
+edge-free 3-button Back), slide the opaque top page across 100% of the viewport
+width toward end (or from start on a non-prefix pop) with its 16dp leading-edge
+shadow fading cleanly at rest, while parallaxing the underlay across 10% of the
+viewport width (returning from 10% toward start to rest as the 12% darkening
+scrim lifts, or departing 10% toward end under the 12% darkening scrim on a
+non-prefix pop). Mirror start and end in RTL. When a pop interrupts an
+in-flight push, the already-parallaxed underlay returns smoothly from its
+current visible offset to rest without snapping.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
@@ -624,8 +625,10 @@ only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
 source: track the opaque current page linearly 1:1 with the gesture progress
 across 100% of the viewport width away from the physical swipe edge (`EDGE_LEFT`
 slides right, `EDGE_RIGHT` slides left) with its 16dp leading-edge shadow
-fading cleanly as it exits, while keeping the live underlay stationary in place
-as its 12% darkening scrim lifts.
+fading cleanly as it exits, while parallaxing the live underlay linearly across
+10% of the viewport width in the matching swipe direction (`EDGE_LEFT` returns
+from 10% left to rest moving right, `EDGE_RIGHT` returns from 10% right to rest
+moving left) as its 12% darkening scrim lifts.
 Finish the predictive slide-over from the current progress on completion.
 Clip the page and underlay inside the owning viewport, and skip drawing the
 underlay and scrim at zero gesture progress until dragged. Edge-free Back
@@ -633,8 +636,9 @@ underlay and scrim at zero gesture progress until dragged. Edge-free Back
 never enters predictive seek or mounts the underlay and always runs the
 standard 250ms full-width opaque slide-over pop on release. When a Back
 gesture starts while a previous page transition is still settling, skip the
-preview drag and complete Back directly on release. On cancel, rewind the top
-page and restore the underlay scrim cleanly back to the original state.
+preview drag and complete Back directly on release. On cancel, rewind both the
+top page and the parallaxed underlay and restore the underlay scrim cleanly
+back to the original state.
 Workspace Search uses its fade-through and toolbar geometry along the gesture,
 revealing live Home content. In-conversation Find results stay at a fixed
 horizontal position at 100% scale, fading linearly as the gesture progresses,

@@ -178,8 +178,17 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
             }
             code.assertDoesNotExist()
-            // The list is already live and stationary beneath the finishing exit and lifting scrim.
-            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+            // The list is already live and parallaxing back to rest beneath the finishing exit.
+            val finishingBounds = list.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning list underlay to parallax from left of $listBounds within " +
+                    "10%, saw $finishingBounds",
+                (listBounds.left - finishingBounds.left).value in
+                    1f..(expanded.width.value * 0.105f),
+            )
+            assertEquals(listBounds.width.value, finishingBounds.width.value, 0.5f)
+            assertEquals(listBounds.top, finishingBounds.top)
+            assertEquals(listBounds.bottom, finishingBounds.bottom)
             val exitingCode =
                 compose
                     .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
@@ -370,7 +379,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(settings)
         val revealed = compose.onNodeWithTag(tag, useUnmergedTree = true)
         val revealedBounds = revealed.getUnclippedBoundsInRoot()
-        assertEquals(bounds, revealedBounds)
+        assertTrue(
+            "Expected underlay pane to parallax left of $bounds, saw $revealedBounds",
+            revealedBounds.left < bounds.left,
+        )
+        assertEquals(bounds.width.value, revealedBounds.width.value, 0.5f)
+        assertEquals(bounds.top, revealedBounds.top)
+        assertEquals(bounds.bottom, revealedBounds.bottom)
         pane.assertDoesNotExist()
 
         back.commit()
@@ -397,7 +412,15 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 .performClick()
             compose.mainClock.advanceTimeBy(128)
             code.assertDoesNotExist()
-            assertEquals(original, list.getUnclippedBoundsInRoot())
+            val returningList = list.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning list underlay to parallax from left of $original, " +
+                    "saw $returningList",
+                returningList.left < original.left,
+            )
+            assertEquals(original.width.value, returningList.width.value, 0.5f)
+            assertEquals(original.top, returningList.top)
+            assertEquals(original.bottom, returningList.bottom)
             val exitingCode =
                 compose
                     .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
@@ -622,7 +645,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(settings)
         val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
         val revealedBounds = revealedList.getUnclippedBoundsInRoot()
-        assertEquals(listBounds, revealedBounds)
+        assertTrue(
+            "Expected chat list underlay to parallax left of $listBounds, saw $revealedBounds",
+            revealedBounds.left < listBounds.left,
+        )
+        assertEquals(listBounds.width.value, revealedBounds.width.value, 0.5f)
+        assertEquals(listBounds.top, revealedBounds.top)
+        assertEquals(listBounds.bottom, revealedBounds.bottom)
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
         back.commit()

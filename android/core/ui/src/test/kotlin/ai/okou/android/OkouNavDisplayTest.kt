@@ -722,14 +722,17 @@ internal class OkouNavDisplayTest {
                 Snapshot.sendApplyNotifications()
             }
             compose.mainClock.advanceTimeBy(32)
-            assertEquals(
-                unclippedPageBounds("nav-container").left.value,
+            val rewindContainerLeft = unclippedPageBounds("nav-container").left.value
+            val rewindPage0Left =
                 compose
                     .onNodeWithTag("nav-page-0", useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
                     .left
-                    .value,
-                0.5f,
+                    .value
+            assertTrue(
+                "Expected rewinding underlay to remain parallaxed left of $rewindContainerLeft " +
+                    "within 10%, saw $rewindPage0Left",
+                (rewindContainerLeft - rewindPage0Left) in 1f..30.5f,
             )
 
             // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
@@ -782,11 +785,9 @@ internal class OkouNavDisplayTest {
                     "saw ${page1Left - containerLeft}",
                 (page1Left - containerLeft) > containerWidth * 0.25f,
             )
-            // Page 0 remained mounted during the mid-rewind push (1 -> 2), so AnimatedContent's
-            // push exit parallaxed it left; popping back to page 0 reverses smoothly to rest.
             val page0Left = unclippedPageBounds("nav-page-0").left
             assertTrue(
-                "Expected mid-push parallaxed page 0 to return from left of $containerLeft, " +
+                "Expected returning underlay page 0 to parallax from left of $containerLeft, " +
                     "saw $page0Left",
                 page0Left < containerLeft,
             )
@@ -874,8 +875,8 @@ internal class OkouNavDisplayTest {
             return frame[(frame.width * xFraction).toInt(), frame.height / 2]
         }
 
-        // During the edge drag, the foreground remains opaque while the stationary red underlay
-        // appears under a subtle darkening scrim on the left.
+        // During the edge drag, the foreground remains opaque while the 10%-parallaxed red
+        // underlay appears under a subtle darkening scrim on the left.
         drag(progress = 0.5f)
         val draggedLeft = unclippedPageBounds("nav-page-1").left
         val draggedUnderlayLeft =
@@ -885,10 +886,10 @@ internal class OkouNavDisplayTest {
                 .left
         assertEquals(initial.left.value + containerWidth.value * 0.5f, draggedLeft.value, 2f)
         assertEquals(
-            "Expected underlay to stay stationary at ${initial.left}",
-            initial.left.value,
+            "Expected underlay to parallax left by 5% at 0.5 progress",
+            initial.left.value - containerWidth.value * 0.05f,
             draggedUnderlayLeft.value,
-            0.5f,
+            2f,
         )
         val revealedLeft = pixelAt(0.02f)
         assertTrue(
@@ -898,7 +899,7 @@ internal class OkouNavDisplayTest {
         assertEquals(Color.Blue, pixelAt(0.75f))
 
         // On commit, the opaque top page continues sliding right from its release offset while the
-        // stationary underlay lifts its scrim.
+        // underlay finishes parallaxing back to rest and lifts its scrim.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
