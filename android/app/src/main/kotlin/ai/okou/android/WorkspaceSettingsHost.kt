@@ -45,6 +45,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -221,7 +222,7 @@ internal fun WorkspaceTwoPaneHost(
     listPane: @Composable (Modifier) -> Unit,
     hubDetail: @Composable (HubDetailKind, Boolean) -> Unit,
     subpageDetail: @Composable (WorkspaceDetailPage, Boolean) -> Unit,
-    mainDetail: @Composable (WorkspaceDetailPage.Main) -> Unit,
+    mainDetail: @Composable ColumnScope.(WorkspaceDetailPage.Main) -> Unit,
 ) {
     val showingWorkspaceChatList = showList && !workspaceSearchOpen
     Column(Modifier.fillMaxSize()) {

@@ -71,6 +71,7 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
@@ -1142,7 +1143,7 @@ internal fun OkouApp(
             actions = actions,
         )
     }
-    val mainDetail: @Composable (WorkspaceDetailPage.Main) -> Unit = { page ->
+    val mainDetail: @Composable ColumnScope.(WorkspaceDetailPage.Main) -> Unit = { page ->
         WorkspaceMainDetailHost(
             page = page,
             target = target,

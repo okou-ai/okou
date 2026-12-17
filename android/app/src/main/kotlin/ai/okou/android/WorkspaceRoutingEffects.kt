@@ -9,7 +9,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
@@ -23,6 +22,7 @@ import ai.okou.android.chat.ConversationRunControlVerification
 import ai.okou.android.chat.ConversationRunControls
 import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
+import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.NewProjectChild
@@ -113,7 +113,7 @@ internal data class WorkspaceConversationSession(
     val findHistory: State<HistoryConversationUiState>?,
     val conversationReadVisit: State<ConversationReadSession?>?,
     val copyFeedbackThreadId: String?,
-    val selectedDestination: ComposerDestination?,
+    val selectedDestination: DraftSendDestination?,
     val awaitingProjectChildren: Map<String, NewProjectChild>,
 )
 

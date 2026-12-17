@@ -76,6 +76,7 @@ import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -506,7 +507,7 @@ internal fun WorkspaceDetailBarHost(
             noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
             actions =
                 if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
-                else detailActions,
+                else ({ detailActions() }),
         )
     }
     LaunchedWhenInteractive(shareVisit) {
@@ -677,7 +678,7 @@ internal fun WorkspaceConversationSubpageHost(
 }
 
 @Composable
-internal fun WorkspaceMainDetailHost(
+internal fun ColumnScope.WorkspaceMainDetailHost(
     page: WorkspaceDetailPage.Main,
     target: WorkspaceTarget,
     thread: ConfirmedChat?,
