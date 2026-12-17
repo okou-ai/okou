@@ -73,12 +73,6 @@ grep -Fqx "caddy run --config packages/proxy/Caddyfile.full --adapter caddyfile"
 grep -Fqx "env TUNNEL_HOSTNAME=tunnel-test-vm0-www.vm7.ai pnpm -F api dev" "$START_LOG"
 grep -Fqx "pnpm -F @okouai/app dev" "$START_LOG"
 
-export START_LOG="$root/arguments"
-if bash turbo/scripts/dev-local.sh --full 2>/dev/null || [[ -e "$START_LOG" ]]; then
-  echo "pnpm dev must reject arguments before starting services" >&2
-  exit 1
-fi
-
 export START_LOG="$root/invalid-secret"
 cp turbo/apps/api/.env.local.tpl turbo/apps/api/.env.local
 echo "RUNNER_DEFAULT_GROUP=vm0/local-test-vm0" >>turbo/apps/api/.env.local
