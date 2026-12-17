@@ -89,6 +89,7 @@ import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
 import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
 import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
 import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
+import { validatePhoneUseRetirement } from "./test-phone-use-retirement";
 import {
   validateLegacyRemoteAuthRetirement,
   validateRetiredRemoteAuthSchema,
@@ -2773,6 +2774,10 @@ async function main(): Promise<void> {
     await validateLegacyRemoteAuthRetirement(
       dbUrl1,
       await migrationTimestamp("1755_drop_legacy_remote_authorization_tables"),
+    );
+    await validatePhoneUseRetirement(
+      dbUrl1,
+      await migrationTimestamp("1789_retire_phone_use"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

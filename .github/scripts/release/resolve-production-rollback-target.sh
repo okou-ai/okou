@@ -1948,6 +1948,20 @@ if ! git merge-base --is-ancestor "$campaign_tables_dropped_floor" "$TARGET_COMM
   fail "Rollback API target predates the campaign table retirement: ${campaign_tables_dropped_floor}."
 fi
 
+# API 3.70.1 removed the last readers and writers of both Phone Use tables.
+if ! phone_use_independent_floor=$(git show origin/main:.github/rollback-floors/phone-use-independent-api); then
+  fail "Cannot read the Phone Use API rollback floor from main."
+fi
+if [[ ! "$phone_use_independent_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Phone Use API rollback floor."
+fi
+if ! git merge-base --is-ancestor "$phone_use_independent_floor" origin/main; then
+  fail "Phone Use API rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \

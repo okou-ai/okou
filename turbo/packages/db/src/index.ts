@@ -1,11 +1,9 @@
-import * as phoneUseRuntime from "./runtime/phone-use";
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import { phoneUseOperations } from "./schema/phone-use";
 import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
@@ -173,8 +171,6 @@ import * as userTemplateSchema from "./schema/user-template";
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  phoneUseOperations,
-  ...phoneUseRuntime,
   ...marketingContentGrantSchema,
   ...projectSchema,
   ...projectEventSchema,

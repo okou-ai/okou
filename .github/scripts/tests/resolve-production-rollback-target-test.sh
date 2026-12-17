@@ -75,6 +75,7 @@ optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optio
 feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
 artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
 campaign_tables_dropped_floor=$(<"${repo_root}/.github/rollback-floors/campaign-tables-dropped-api")
+phone_use_independent_floor=$(<"${repo_root}/.github/rollback-floors/phone-use-independent-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -645,6 +646,13 @@ case "${1:-}" in
           *) exit 1 ;;
         esac
         ;;
+      "$MOCK_PHONE_USE_INDEPENDENT_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_PHONE_USE_INDEPENDENT_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_PHONE_USE_INDEPENDENT_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
@@ -1094,6 +1102,10 @@ case "${1:-}" in
         [ "${MOCK_CAMPAIGN_TABLES_DROPPED_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CAMPAIGN_TABLES_DROPPED_COMMIT-$MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/phone-use-independent-api")
+        [ "${MOCK_PHONE_USE_INDEPENDENT_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_PHONE_USE_INDEPENDENT_COMMIT-$MOCK_PHONE_USE_INDEPENDENT_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1364,6 +1376,7 @@ run_resolver() {
     MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
     MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
     MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR="$campaign_tables_dropped_floor" \
+    MOCK_PHONE_USE_INDEPENDENT_FLOOR="$phone_use_independent_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1491,6 +1504,14 @@ for campaign_case in \
   "MOCK_CAMPAIGN_TABLES_DROPPED_COMMIT=invalid|Missing or invalid campaign tables dropped rollback floor" \
   "MOCK_CAMPAIGN_TABLES_DROPPED_ON_MAIN=0|Campaign tables dropped rollback floor is not on main"; do
   queue_rejection "${campaign_case#*|}" '^(curl|ssh) ' '' '' "${campaign_case%%|*}"
+done
+
+for phone_use_case in \
+  "MOCK_PHONE_USE_INDEPENDENT_TARGET_VALID=0|Rollback API target predates Phone Use retirement" \
+  "MOCK_PHONE_USE_INDEPENDENT_AVAILABLE=0|Cannot read the Phone Use API rollback floor from main" \
+  "MOCK_PHONE_USE_INDEPENDENT_COMMIT=invalid|Missing or invalid Phone Use API rollback floor" \
+  "MOCK_PHONE_USE_INDEPENDENT_ON_MAIN=0|Phone Use API rollback floor is not on main"; do
+  queue_rejection "${phone_use_case#*|}" '^(curl|ssh) ' '' '' "${phone_use_case%%|*}"
 done
 
 # Identity constraints require the prepared writer, including during rollback.
