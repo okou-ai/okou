@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename
+import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.isZipMimeType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
@@ -158,6 +161,8 @@ internal fun String?.toSpecificMimeType(): String? =
 
 internal fun mimeTypeFromFilename(filename: String?): String? {
     val name = filename?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val known = artifactFileTypeForFilename(FallbackAttachmentMimeType, name).toSpecificMimeType()
+    if (known != null) return known
     val dot = name.lastIndexOf('.')
     if (dot < 0 || dot == name.lastIndex) return null
     val ext = name.substring(dot + 1).lowercase(Locale.US)
@@ -179,14 +184,19 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         rawName?.trim()?.takeIf { it.isNotEmpty() }?.take(MaxAttachmentFilenameLength)
             ?: "attachment"
     val derivedExt = extensionForMimeType(resolvedMime) ?: return base
+    val resolvedDocumentFormat = artifactDocumentFormat(resolvedMime, base)
+    if (
+        resolvedDocumentFormat != ArtifactDocumentFormat.PlainText &&
+            resolvedDocumentFormat == artifactDocumentFormat(FallbackAttachmentMimeType, base)
+    ) {
+        return base
+    }
     val dot = base.lastIndexOf('.')
     val currentExt =
         if (dot > 0 && dot < base.lastIndex) base.substring(dot + 1).lowercase(Locale.US) else null
     if (currentExt != null) {
         if (currentExt == derivedExt) return base
-        val currentMime =
-            MimeTypeMap.getSingleton().getMimeTypeFromExtension(currentExt).toSpecificMimeType()
-                ?: SupplementalExtensionMimes[currentExt]
+        val currentMime = mimeTypeFromFilename(base)
         if (currentMime.equals(resolvedMime, ignoreCase = true)) return base
         if (
             resolvedMime.equals("text/plain", ignoreCase = true) &&
@@ -195,6 +205,11 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         ) {
             return base
         }
+    } else if (
+        resolvedMime.equals("text/plain", ignoreCase = true) &&
+            isPreviewableDocument(FallbackAttachmentMimeType, base)
+    ) {
+        return base
     }
     val suffix = ".$derivedExt"
     val stemMax = (MaxAttachmentFilenameLength - suffix.length).coerceAtLeast(1)
