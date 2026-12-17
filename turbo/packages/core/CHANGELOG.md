@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.987.0](https://github.com/okou-ai/okou/compare/core-v8.986.4...core-v8.987.0) (2026-12-17)
+
+
+### Features
+
+* **app:** add enterprise sales card to the plan chooser ([#57071](https://github.com/okou-ai/okou/issues/57071)) ([25c17c1](https://github.com/okou-ai/okou/commit/25c17c1071f73e56b9f1e703e0fdd4d109e7c359))
+
 ## [8.986.4](https://github.com/okou-ai/okou/compare/core-v8.986.3...core-v8.986.4) (2026-12-17)
 
 
