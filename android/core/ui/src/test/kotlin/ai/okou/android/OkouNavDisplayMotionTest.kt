@@ -700,6 +700,63 @@ internal class OkouNavDisplayMotionTest {
         }
     }
 
+    @Test
+    fun reducedMotionDuringPredictiveDragClearsStaleSlideOffset() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
+        val initial = unclippedBounds("motion-page-1")
+
+        val dragEdges = listOf(NavigationEvent.EDGE_LEFT to 1f, NavigationEvent.EDGE_RIGHT to -1f)
+        for ((edge, expectedSign) in dragEdges) {
+            drag(progress = 0.6f, edge = edge)
+            assertEquals(
+                initial.left.value + containerWidth.value * 0.6f * expectedSign,
+                unclippedBounds("motion-page-1").left.value,
+                2f,
+            )
+
+            compose.runOnIdle {
+                scale.floatValue = 0f
+                Snapshot.sendApplyNotifications()
+            }
+            compose.waitForIdle()
+
+            val page1 = compose.onNodeWithTag("motion-page-1")
+            val resetUnclippedLeft = page1.getUnclippedBoundsInRoot().left
+            val resetBoundsLeft =
+                with(compose.density) { page1.fetchSemanticsNode().boundsInRoot.left.toDp() }
+            assertEquals(
+                "Expected unclipped left to return to ${initial.left} after edge=$edge reduced " +
+                    "motion",
+                initial.left.value,
+                resetUnclippedLeft.value,
+                0.5f,
+            )
+            assertEquals(
+                "Expected unclipped left to match boundsInRoot left after edge=$edge reduced " +
+                    "motion",
+                resetBoundsLeft.value,
+                resetUnclippedLeft.value,
+                0.5f,
+            )
+            val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Blue, frame[(frame.width * 0.1f).toInt(), frame.height / 2])
+            assertEquals(Color.Blue, frame[frame.width / 2, frame.height / 2])
+
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                scale.floatValue = 1f
+                Snapshot.sendApplyNotifications()
+            }
+            compose.waitForIdle()
+        }
+    }
+
     private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
