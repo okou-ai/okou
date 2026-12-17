@@ -552,16 +552,30 @@ class ArtifactCatalogKeyedObservationTest {
         val checklistId = "art-checklist"
         val summaryId = "art-summary"
         val checklistBody = "# Release checklist\n- Verify tests\n"
+        val checklistRef = "checklist1.md"
         withKeyedCatalog(
             routes = { _, path ->
+                val checklistBytesUrl = server.url("/artifact-bytes/$checklistId").toString()
                 when (path) {
                     "/api/artifacts/catalog" -> artifactJsonResponse(singleCatalog(checklistId))
                     "/api/artifacts/catalog/$checklistId" ->
-                        fileDetailResponse(
-                            checklistId,
-                            "Release checklist",
-                            null,
-                            "/artifact-bytes/$checklistId",
+                        artifactJsonResponse(
+                            fileDetail(
+                                id = checklistId,
+                                title = "Release checklist",
+                                sourceChatId = null,
+                                fileUrl = "/artifacts/$checklistRef",
+                                filename = "checklist.md",
+                                contentType = "text/markdown",
+                            ),
+                        )
+                    "/api/artifact-references/$checklistRef" ->
+                        artifactJsonResponse(
+                            """{"artifactId":"$checklistId","url":"$checklistBytesUrl","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$checklistBytesUrl","downloadAllowed":true,"filename":"checklist.md","contentType":"text/markdown","target":{"kind":"file","id":"$checklistId"}}""",
+                        )
+                    "/api/artifact-references/$checklistRef/download" ->
+                        artifactJsonResponse(
+                            """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"$checklistBytesUrl"}""",
                         )
                     "/api/artifacts/catalog/$summaryId" ->
                         fileDetailResponse(

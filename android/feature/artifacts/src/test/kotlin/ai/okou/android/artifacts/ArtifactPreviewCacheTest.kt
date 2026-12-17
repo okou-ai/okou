@@ -38,16 +38,11 @@ class ArtifactPreviewCacheTest {
                 val png = samplePng()
                 val requestedSiteCovers = AtomicInteger()
                 val coverUrl = api.server.url("/artifact-bytes/site-cover").toString()
-                val siteGrant = api.server.url("/artifact-bytes/site").toString()
                 api.commandResponse = { request ->
                     when (request.requestUrl?.encodedPath) {
                         "/api/artifacts/catalog/$siteId" ->
                             artifactJsonResponse(
-                                """{"id":"$siteId","title":"Launch site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$siteId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-                            )
-                        "/api/host/sites/fixture/preview" ->
-                            artifactJsonResponse(
-                                """{"url":"$siteGrant","expiresAt":null,"previewImageUrl":"$coverUrl"}""",
+                                """{"id":"$siteId","title":"Launch site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$coverUrl"},"sourceChatThreadId":null,"site":{"id":"$siteId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
                             )
                         "/artifact-bytes/site-cover" -> {
                             requestedSiteCovers.incrementAndGet()
