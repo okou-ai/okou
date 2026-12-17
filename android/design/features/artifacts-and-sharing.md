@@ -126,7 +126,8 @@ through background refresh.
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
 Opening any of these reply items starts at its page. Repeated links and
-cards for the same artifact share its first position. Preserve intentional
+cards for the same artifact share its first position. Use the label of
+the tapped occurrence for the preview description. Preserve intentional
 repeated inline media tiles in reading order with their own descriptions.
 Back returns to the control that opened the preview.
 Expanded earlier messages each have their own sequence. Ordinary links

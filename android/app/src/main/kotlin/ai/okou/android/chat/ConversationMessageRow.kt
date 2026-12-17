@@ -635,10 +635,13 @@ private fun MessageBody(
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
+        val timeFormat = LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
         LaunchedEffect(
             message,
             artifactTurnKey,
             group.cards,
+            earlierReply,
+            timeFormat,
             imageRequest,
             images,
             threadId,
@@ -651,7 +654,13 @@ private fun MessageBody(
             val candidates =
                 withContext(Dispatchers.Default) {
                     val body =
-                        message.replyPreviewPages(interactiveLinks, showCode, actionContext) {
+                        message.replyPreviewPages(
+                            interactiveLinks,
+                            showCode,
+                            actionContext,
+                            showCards = !earlierReply,
+                            timeFormat = timeFormat,
+                        ) {
                             links?.canOpen(it) == true
                         }
                     val appended =
@@ -1046,9 +1055,8 @@ private data class ReplyMediaOpen(val source: String, val focusKey: String, val 
                 continue
             }
             // Keep the first position, but use the tapped destination and return control.
-            if (pages[identity]?.first == focusKey) continue
-            if (page.source == source && (focus == focusKey || focusKey.startsWith("link/"))) {
-                pages[identity] = focusKey to page
+            if (focus == focusKey && page.source == source) {
+                pages[identity] = focus to page
             } else {
                 pages.putIfAbsent(identity, focus to page)
             }

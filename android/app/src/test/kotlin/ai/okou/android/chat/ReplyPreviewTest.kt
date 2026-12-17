@@ -71,6 +71,35 @@ internal class ReplyPreviewTest {
     }
 
     @Test
+    fun repeatedTableLinksUseTheTappedDescriptionAndShareOnePage() {
+        val clip = "/artifacts/recording1.mp4"
+        val chart = "/artifacts/frames0001.png"
+        val latest =
+            """
+            | Original | Alternate |
+            | --- | --- |
+            | [Original clip]($clip) | [Info](https://example.org) · [Replay]($clip) |
+
+            At <time datetime="2026-02-02T18:30:00Z">start</time> [Frames]($chart) [Clip]($clip) [Again]($clip)
+            """
+                .trimIndent()
+        ChatListApiFixture().use { api ->
+            showReply(api, "Checking playback", latest)
+            compose.onNodeWithText("Info · Replay").performFirstLinkClick { it.start > 0 }
+            val (replay, replayKey) = awaitVisit(listOf(clip, chart), 0)
+            assertEquals("Replay", replay.entries.first().description)
+            compose.onNodeWithText("Original clip").performFirstLinkClick()
+            val (original, originalKey) = awaitVisit(listOf(clip, chart), 0)
+            assertEquals("Original clip", original.entries.first().description)
+            assertTrue(originalKey != replayKey)
+
+            compose.onNodeWithText("Again", substring = true).performFirstLinkClick()
+            val (afterCard, _) = awaitVisit(listOf(clip, chart), 0)
+            assertEquals("Again", afterCard.entries.first().description)
+        }
+    }
+
+    @Test
     fun uniqueFooterFollowsBodyWhileExpandedEarlierReplyKeepsItsOwnTable() {
         val earlierClip = "/artifacts/hidden0001.mp4"
         val footer = "/artifacts/detail0001.pdf"

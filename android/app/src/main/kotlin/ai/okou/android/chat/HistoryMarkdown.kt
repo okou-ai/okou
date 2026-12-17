@@ -174,6 +174,8 @@ internal fun HistoryMessage.replyPreviewPages(
     interactiveLinks: Boolean,
     showCode: Boolean,
     actionContext: ConversationActionContext? = null,
+    showCards: Boolean = true,
+    timeFormat: MarkdownTimeFormat? = null,
     canOpenLink: (ConversationLink) -> Boolean = { interactiveLinks },
 ): List<Pair<String, ArtifactPreviewEntry>> = blocks.flatMapIndexed { index, block ->
     block
@@ -182,36 +184,34 @@ internal fun HistoryMessage.replyPreviewPages(
             showCode,
             requireUrlTerminator = streaming,
             actionContext = actionContext,
+            timeFormat = timeFormat,
         )
-        .previewPages("$id/$index", includeArtifactLinks = true, canOpenLink)
+        .galleryInserts { it.artifactLinks(showCards, canOpenLink) }
+        .previewPages("$id/$index", canOpenLink)
 }
 
-private fun List<HistoryMarkdownBlock>.previewPages(
+private fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
     messageBlock: String,
-    includeArtifactLinks: Boolean = false,
     canOpenLink: (ConversationLink) -> Boolean,
-): List<Pair<String, ArtifactPreviewEntry>> =
-    galleryInserts(canOpenLink.takeIf { includeArtifactLinks })
-        .mapNotNull { (path, insert) ->
-            when (insert) {
-                is MarkdownCard ->
-                    insert.viewerFocusKey(messageBlock, path) to
-                        ReplyArtifact(insert.link, insert.title).previewEntry()
-                is MarkdownImage -> {
-                    val source = insert.source ?: return@mapNotNull null
-                    val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
-                    if (
-                        insert.outerLink?.let(::conversationLink)?.let(canOpenLink) == true ||
-                            outerArtifact
-                    )
-                        return@mapNotNull null
-                    insert.viewerFocusKey(messageBlock, path) to
-                        ArtifactPreviewEntry(source, insert.description)
-                }
-                is MarkdownAction -> null
-            }
+): List<Pair<String, ArtifactPreviewEntry>> = mapNotNull { (path, insert) ->
+    when (insert) {
+        is MarkdownCard ->
+            insert.viewerFocusKey(messageBlock, path) to
+                ReplyArtifact(insert.link, insert.title).previewEntry()
+        is MarkdownImage -> {
+            val source = insert.source ?: return@mapNotNull null
+            val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
+            if (
+                insert.outerLink?.let(::conversationLink)?.let(canOpenLink) == true || outerArtifact
+            )
+                return@mapNotNull null
+            insert.viewerFocusKey(messageBlock, path) to
+                ArtifactPreviewEntry(source, insert.description)
         }
-        .toList()
+        is MarkdownAction -> null
+    }
+}
+    .toList()
 
 private data class HistoryMarkdownLayoutInput(
     val source: String,
@@ -1070,6 +1070,7 @@ private data class MarkdownCard(
     override val end: Int,
     val link: String,
     val title: String,
+    val inlineKey: String? = null,
 ) : MarkdownInsert
 
 private data class MarkdownAction(
@@ -1195,18 +1196,19 @@ private fun List<HistoryMarkdownBlock>.indexedImages(prefix: String = "") =
 
 private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
     when (this) {
-        is MarkdownCard -> imageFocusKey(messageBlock, "$path/card/$start", link)
+        is MarkdownCard ->
+            if (inlineKey != null) "link/$messageBlock/$path/$inlineKey"
+            else imageFocusKey(messageBlock, "$path/card/$start", link)
         is MarkdownImage -> imageFocusKey(messageBlock, "$path/$ordinal", source)
         is MarkdownAction -> imageFocusKey(messageBlock, "$path/action/$start", block.originalUrl)
     }
 
 private fun List<HistoryMarkdownBlock>.galleryInserts(
-    canOpenLink: ((ConversationLink) -> Boolean)? = null,
+    links: (HistoryMarkdownContent) -> List<MarkdownCard> = { emptyList() },
 ): Sequence<Pair<String, MarkdownInsert>> =
     asSequence().flatMapIndexed { index, block ->
         block.indexedContents(index.toString()).flatMap { (path, content) ->
-            val links = if (canOpenLink == null) emptyList() else content.artifactLinks(canOpenLink)
-            (content.images + content.cards + links)
+            (content.images + content.cards + links(content))
                 .sortedBy { it.start }
                 .asSequence()
                 .map { path to it }
@@ -1219,19 +1221,29 @@ internal fun ConversationLink.replyArtifact(): MessageArtifact? =
 
 // Table cells and repeated mentions can render an artifact as a text link instead of a card.
 private fun HistoryMarkdownContent.artifactLinks(
+    showCards: Boolean,
     canOpenLink: (ConversationLink) -> Boolean,
-): List<MarkdownCard> =
-    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).mapNotNull { range ->
-        val link = conversationLink(range.item) ?: return@mapNotNull null
-        val artifact = link.replyArtifact() ?: return@mapNotNull null
-        if (!canOpenLink(link)) return@mapNotNull null
-        MarkdownCard(
-            range.start,
-            range.end,
-            artifact.previewLink,
-            text.text.substring(range.start, range.end),
-        )
-    }
+): List<MarkdownCard> {
+    if (!text.hasStringAnnotations(ConversationLinkAnnotation, 0, text.length)) return emptyList()
+    return renderedTextSegments(showImages = true, showCards)
+        .flatMap { (offset, segment) ->
+            segment
+                .getStringAnnotations(ConversationLinkAnnotation, 0, segment.length)
+                .mapIndexedNotNull { index, range ->
+                    val link = conversationLink(range.item) ?: return@mapIndexedNotNull null
+                    val artifact = link.replyArtifact() ?: return@mapIndexedNotNull null
+                    if (!canOpenLink(link)) return@mapIndexedNotNull null
+                    MarkdownCard(
+                        offset + range.start,
+                        offset + range.end,
+                        artifact.previewLink,
+                        segment.text.substring(range.start, range.end),
+                        inlineLinkFocusKey(offset.toString(), index),
+                    )
+                }
+        }
+        .toList()
+}
 
 private fun messageArtifactKind(link: String): ArtifactKind =
     parseMessageArtifact(link)?.kind ?: ArtifactKind.File
@@ -1339,6 +1351,16 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
             )
         }
     }
+    for ((offset, segment) in renderedTextSegments(showImages, showCards)) {
+        yieldAll(segment.inlineLinkKeys("$focusPrefix/$offset"))
+    }
+}
+
+// Each text segment starts a new link index after an image, card or action.
+private fun HistoryMarkdownContent.renderedTextSegments(
+    showImages: Boolean,
+    showCards: Boolean,
+): Sequence<Pair<Int, AnnotatedString>> = sequence {
     val visibleImages = images.takeIf { showImages }.orEmpty()
     val visibleCards = cards.takeIf { showCards }.orEmpty()
     val inserts =
@@ -1346,7 +1368,7 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
             compareBy<MarkdownInsert>({ it.start }, { it.end }),
         )
     if (inserts.isEmpty()) {
-        yieldAll(text.inlineLinkKeys("$focusPrefix/0"))
+        yield(0 to text)
         return@sequence
     }
     val omitStandaloneWrappers =
@@ -1362,11 +1384,11 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
         val beforeEnd =
             if (insert is MarkdownAction && insert.retainsLabel) insert.end else insert.start
         val before = text.subSequence(start, beforeEnd)
-        if (before.isNotBlank()) yieldAll(before.inlineLinkKeys("$focusPrefix/$start"))
+        if (before.isNotBlank()) yield(start to before)
         start = insert.end
     }
     val after = text.subSequence(start, text.length)
-    if (after.isNotBlank()) yieldAll(after.inlineLinkKeys("$focusPrefix/$start"))
+    if (after.isNotBlank()) yield(start to after)
 }
 
 private fun HistoryMarkdownBlock.findText(): String =
@@ -1880,6 +1902,7 @@ private fun HistoryBlock.artifactMarkdownBlocks(
     showCode: Boolean = false,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext? = null,
+    timeFormat: MarkdownTimeFormat? = null,
 ): List<HistoryMarkdownBlock> =
     if (
         kind == HistoryBlockKind.Text &&
@@ -1894,6 +1917,7 @@ private fun HistoryBlock.artifactMarkdownBlocks(
             showCode = showCode,
             requireUrlTerminator = requireUrlTerminator,
             actionContext = actionContext,
+            timeFormat = timeFormat,
         )
     else emptyList()
 
@@ -2263,7 +2287,7 @@ internal class ArtifactMarkdownDocument(
     // A return path can outlive the loaded file. Keep only its revision in navigation.
     val revision = source.encodeUtf8().sha256()
     private val blocks = parse(initialFormat)
-    val images = blocks.previewPages(DocumentBlock) { true }
+    val images = blocks.galleryInserts().previewPages(DocumentBlock) { true }
     // A linked image is still loaded inline even though it has no gallery entry.
     val hasInlineMedia =
         images.isNotEmpty() || blocks.galleryInserts().any { it.second is MarkdownImage }
