@@ -89,43 +89,47 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         note?.let { ConversationActionNote(it) }
         directoryFailureNote?.let { ConversationActionNote(it) }
 
-        if (
+        val showAllowActions =
             (status.canRequestGrant && cardState.hasLoadedDirectory) || status == Status.Approving
-        ) {
-            val allowLabel = stringResource(R.string.conversation_action_allow_hour)
-            val approvingLabel = stringResource(R.string.chat_remote_approving)
-            val approving = status == Status.Approving
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = if (approving) approvingLabel else allowLabel,
-                    onClick = { model.allow(request) },
-                    enabled = cardState.canAllow,
-                    layoutLabels = listOf(allowLabel, approvingLabel),
-                    retainDisabledFocus = approving,
-                )
-                OutlinedButton(
-                    onClick = { model.cancel(request) },
-                    enabled = cardState.canCancel,
-                ) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
-            }
-        } else if (
+        val showContinueAction =
             status == Status.Allowed &&
                 !cardState.followup.isReceipt &&
                 request.callbackPrompt != null
-        ) {
+        if (showAllowActions || showContinueAction) {
+            val allowLabel = stringResource(R.string.conversation_action_allow_hour)
+            val approvingLabel = stringResource(R.string.chat_remote_approving)
             val continueLabel = stringResource(R.string.conversation_action_continue)
             val sendingLabel = stringResource(R.string.composer_sending)
+            val approving = status == Status.Approving
             val sending = cardState.followup == FollowupState.Sending
+            val primaryLabel =
+                when {
+                    showContinueAction -> if (sending) sendingLabel else continueLabel
+                    approving -> approvingLabel
+                    else -> allowLabel
+                }
+            val layoutLabels =
+                if (showContinueAction) listOf(continueLabel, sendingLabel)
+                else listOf(allowLabel, approvingLabel)
             ConversationActionButtons {
                 OkouActionButton(
-                    label = if (sending) sendingLabel else continueLabel,
-                    onClick = { model.continueAccess(request) },
-                    enabled = cardState.canContinue,
-                    layoutLabels = listOf(continueLabel, sendingLabel),
-                    retainDisabledFocus = sending,
+                    label = primaryLabel,
+                    onClick = {
+                        if (showContinueAction) model.continueAccess(request)
+                        else model.allow(request)
+                    },
+                    enabled = if (showContinueAction) cardState.canContinue else cardState.canAllow,
+                    layoutLabels = layoutLabels,
+                    retainDisabledFocus = approving || sending,
                 )
+                if (showAllowActions) {
+                    OutlinedButton(
+                        onClick = { model.cancel(request) },
+                        enabled = cardState.canCancel,
+                    ) {
+                        Text(stringResource(UiR.string.settings_cancel))
+                    }
+                }
             }
         }
     }

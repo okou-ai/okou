@@ -747,7 +747,8 @@ class RemoteDeviceActionLayoutTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         val releaseApprove = CompletableDeferred<Unit>()
-        val releaseSend = CompletableDeferred<Unit>()
+        val releaseFirstSend = CompletableDeferred<Unit>()
+        val releaseRetrySend = CompletableDeferred<Unit>()
         try {
             compose.activityRule.scenario.recreate()
             val service =
@@ -767,9 +768,10 @@ class RemoteDeviceActionLayoutTest {
                     override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
                         if (failFirstSend) {
                             failFirstSend = false
+                            releaseFirstSend.await()
                             throw ApiFailure.Network(ConnectException("Offline"))
                         }
-                        releaseSend.await()
+                        releaseRetrySend.await()
                         return AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
                     }
                 }
@@ -780,24 +782,29 @@ class RemoteDeviceActionLayoutTest {
             compose.onNodeWithText("Allowing access…").assertIsNotEnabled().assertIsFocused()
 
             releaseApprove.complete(Unit)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+            compose.onNodeWithText("Access allowed").assertIsDisplayed()
+
+            releaseFirstSend.complete(Unit)
             val continueButton = compose.onNodeWithText("Continue")
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty()
             }
-            continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertTrue(it())
-            }
-            continueButton.assertIsFocused().performClick()
+            continueButton.assertIsEnabled().assertIsFocused().performClick()
             compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
             compose.onNodeWithText("Access allowed").assertIsDisplayed()
 
-            releaseSend.complete(Unit)
+            releaseRetrySend.complete(Unit)
             val followupSent =
                 compose.activity.getString(R.string.conversation_action_followup_sent)
             compose.onNodeWithText(followupSent).assertIsDisplayed()
         } finally {
             releaseApprove.complete(Unit)
-            releaseSend.complete(Unit)
+            releaseFirstSend.complete(Unit)
+            releaseRetrySend.complete(Unit)
             instrumentation.resetInTouchMode()
         }
     }
