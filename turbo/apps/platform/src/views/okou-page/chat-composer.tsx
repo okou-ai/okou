@@ -1103,6 +1103,7 @@ function PresentationTemplateHtmlFrame({
   className,
   loading,
   frameRef,
+  slideIndex,
 }: {
   readonly html: string | null;
   readonly title: string;
@@ -1110,6 +1111,7 @@ function PresentationTemplateHtmlFrame({
   readonly className?: string;
   readonly loading?: "eager" | "lazy";
   readonly frameRef?: RefCallback<HTMLIFrameElement>;
+  readonly slideIndex?: number;
 }) {
   if (html === null) {
     return null;
@@ -1120,6 +1122,7 @@ function PresentationTemplateHtmlFrame({
       ref={frameRef}
       title={title}
       data-testid={dataTestId}
+      data-slide-index={slideIndex}
       srcDoc={html}
       sandbox="allow-same-origin"
       tabIndex={-1}
@@ -1162,6 +1165,13 @@ function TemplatePreviewPage({
     signals.template.openedTemplateSlideDocuments$,
   );
   const setThemedFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
+  const setStageFrameRef = useSet(
+    signals.template.setOpenedTemplateStageFrameRef$,
+  );
+  const activeSlideHasBeats = useGet(
+    signals.template.openedTemplateActiveSlideHasBeats$,
+  );
+  const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
   const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
@@ -1265,12 +1275,16 @@ function TemplatePreviewPage({
             title={item.title}
             singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setThemedFrameRef}
+            frameRef={setStageFrameRef}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
             highResolutionImage={detailHighResolutionImage}
             documents={documents}
+            hasBeats={activeSlideHasBeats}
+            onAdvanceBeat={(delta) => {
+              advanceBeat({ delta, slideCount: detailSlideCount });
+            }}
             onChange={selectDetailSlide}
             onKeyDown={handleDetailSlideKeyDown}
           />
@@ -1368,6 +1382,8 @@ function TemplateDetailStage({
   lowResolutionImage,
   highResolutionImage,
   documents,
+  hasBeats = false,
+  onAdvanceBeat,
   onChange,
   onKeyDown,
 }: {
@@ -1381,6 +1397,8 @@ function TemplateDetailStage({
   readonly highResolutionImage: string;
   readonly documents:
     readonly { readonly id: string; readonly html: string }[] | null;
+  readonly hasBeats?: boolean;
+  readonly onAdvanceBeat?: (delta: 1 | -1) => void;
   readonly onChange: (index: number) => void;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
@@ -1397,11 +1415,27 @@ function TemplateDetailStage({
       )}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={
+      onClick={(event) => {
+        if (
+          !hasBeats ||
+          onAdvanceBeat === undefined ||
+          event.defaultPrevented ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          (event.target instanceof Element &&
+            event.target.closest("button,a,input,select,textarea") !== null)
+        ) {
+          return;
+        }
+        onAdvanceBeat(event.shiftKey ? -1 : 1);
+      }}
+      className={cn(
         singleColumn
           ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
-          : TEMPLATE_DETAIL_STAGE
-      }
+          : TEMPLATE_DETAIL_STAGE,
+        hasBeats && "cursor-pointer",
+      )}
     >
       <ProgressiveTemplatePreviewImage
         dataTestId={`${title} detail image preview`}
@@ -1417,6 +1451,7 @@ function TemplateDetailStage({
           <PresentationTemplateHtmlFrame
             key={slideDocument.id}
             html={slideDocument.html}
+            slideIndex={slideIndex}
             frameRef={frameRef}
             title={
               active
@@ -1437,7 +1472,10 @@ function TemplateDetailStage({
                   )
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
-            className={cn("z-40", !active && "invisible")}
+            className={cn(
+              "z-40 transition-opacity duration-200 motion-reduce:transition-none",
+              !active && "invisible",
+            )}
           />
         );
       })}

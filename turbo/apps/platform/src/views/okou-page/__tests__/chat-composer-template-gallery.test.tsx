@@ -837,3 +837,121 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template pres
     },
   });
 });
+
+test("Chalkboard template preview steps through data-beat elements on stage click while keeping filmstrip thumbnails in final state", async () => {
+  const chalkboard = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
+    return item.slug === "chalkboard";
+  });
+  if (!chalkboard) {
+    throw new Error("Missing chalkboard presentation template");
+  }
+  context.mocks.http.get(chalkboard.embedUrl, () => {
+    return HttpResponse.html(
+      `<!doctype html><html lang="en"><body>
+        <div class="slide"><section class="mural">
+          <p>Opening question</p>
+          <p data-beat="1">First reveal</p>
+          <p data-beat="2">Second reveal</p>
+          <p data-beat="0">Zero beat ignored</p>
+          <p data-beat="invalid">Invalid beat ignored</p>
+        </section></div>
+        <div class="slide"><section class="mural">
+          <p>Slide two opening</p>
+          <p data-beat="1">Slide two reveal</p>
+        </section></div>
+      </body></html>`,
+    );
+  });
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Preview template " + chalkboard.title));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByText("1 / 2");
+
+  const stage = await within(modal).findByRole("group", {
+    name: `${chalkboard.title} slide preview`,
+  });
+  const stageFrames = Array.from(
+    stage.querySelectorAll<HTMLIFrameElement>("iframe[data-slide-index]"),
+  );
+  expect(stageFrames).toHaveLength(2);
+  const [slideOneFrame, slideTwoFrame] = stageFrames;
+  expect(slideOneFrame).toHaveAttribute("sandbox", "allow-same-origin");
+
+  // Wait for both stage iframes and filmstrip thumbnails to finish loading.
+  await waitFor(() => {
+    expect(
+      slideOneFrame?.contentDocument?.querySelector('[data-beat="1"]'),
+    ).toHaveClass("waiting");
+    expect(
+      slideTwoFrame?.contentDocument?.querySelector('[data-beat="1"]'),
+    ).toHaveClass("waiting");
+  });
+
+  const slideOneDoc = slideOneFrame!.contentDocument!;
+  const slideTwoDoc = slideTwoFrame!.contentDocument!;
+  const beatOne = slideOneDoc.querySelector('[data-beat="1"]')!;
+  const beatTwo = slideOneDoc.querySelector('[data-beat="2"]')!;
+  const zeroBeat = slideOneDoc.querySelector('[data-beat="0"]')!;
+  const invalidBeat = slideOneDoc.querySelector('[data-beat="invalid"]')!;
+
+  expect(stage).toHaveClass("cursor-pointer");
+  expect(beatOne).toHaveClass("waiting");
+  expect(beatOne).toHaveAttribute("aria-hidden", "true");
+  expect(beatTwo).toHaveClass("waiting");
+  expect(zeroBeat).not.toHaveClass("waiting");
+  expect(invalidBeat).not.toHaveClass("waiting");
+
+  // Filmstrip thumbnails stay in final state (no waiting class).
+  const thumbnailFrames = Array.from(
+    modal.querySelectorAll<HTMLIFrameElement>("iframe:not([data-slide-index])"),
+  );
+  expect(thumbnailFrames.length).toBeGreaterThan(0);
+  await waitFor(() => {
+    expect(
+      thumbnailFrames[0]?.contentDocument?.querySelector('[data-beat="1"]'),
+    ).not.toBeNull();
+  });
+  expect(
+    thumbnailFrames[0]?.contentDocument?.querySelector('[data-beat="1"]'),
+  ).not.toHaveClass("waiting");
+
+  // First click reveals beat 1 with animation class.
+  const user = userEvent.setup();
+  await user.click(stage);
+  expect(beatOne).not.toHaveClass("waiting");
+  expect(beatOne).toHaveClass("arrived");
+  expect(beatOne).not.toHaveAttribute("aria-hidden");
+  expect(beatTwo).toHaveClass("waiting");
+
+  // Second click reveals beat 2.
+  await user.click(stage);
+  expect(beatOne).not.toHaveClass("waiting");
+  expect(beatOne).not.toHaveClass("arrived");
+  expect(beatTwo).not.toHaveClass("waiting");
+  expect(beatTwo).toHaveClass("arrived");
+
+  // Third click advances to slide 2 at beat 0.
+  await user.click(stage);
+  await within(modal).findByText("2 / 2");
+  expect(slideTwoDoc.querySelector('[data-beat="1"]')).toHaveClass("waiting");
+
+  // Shift+Click at slide 2 beat 0 returns to slide 1 final beat without arrived animation.
+  await user.keyboard("{Shift>}");
+  await user.click(stage);
+  await user.keyboard("{/Shift}");
+  await within(modal).findByText("1 / 2");
+  expect(beatOne).not.toHaveClass("waiting");
+  expect(beatTwo).not.toHaveClass("waiting");
+  expect(beatTwo).not.toHaveClass("arrived");
+
+  // Clicking the next-slide arrow jumps directly to slide 2 at beat 0.
+  await user.click(await findAction("button", "Preview next slide", modal));
+  await within(modal).findByText("2 / 2");
+  expect(slideTwoDoc.querySelector('[data-beat="1"]')).toHaveClass("waiting");
+});
