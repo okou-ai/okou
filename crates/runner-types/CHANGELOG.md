@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/okou-ai/okou/compare/runner-types-v0.25.16...runner-types-v0.26.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
 ## [0.25.16](https://github.com/okou-ai/okou/compare/runner-types-v0.25.15...runner-types-v0.25.16) (2026-12-16)
 
 
