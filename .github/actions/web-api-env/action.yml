@@ -509,6 +509,7 @@ runs:
           PRICE_PRO
           PRICE_TEAM
           PRICE_USAGE_PACK_PLAN_PRO
+          PRICE_USAGE_PACK_PLAN_PRO_V2
           PRICE_USAGE_PACK_PLAN_TEAM
           PRICE_CUSTOM
           PRICE_USAGE_PACK_20

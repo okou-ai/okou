@@ -1572,6 +1572,28 @@ async function legacyMigrationWorkspace(sourceTier: "pro" | "team" = "pro") {
 }
 
 describe("legacy subscription migration", () => {
+  it("keeps legacy Pro on the three-computer Price when converting to packs", async () => {
+    const legacy = await legacyMigrationWorkspace();
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2", "price_new");
+    mockEnv(
+      "OKOU_PRICE_USAGE_PACK_PLAN_PRO",
+      "price_new,price_public_usage_plan",
+    );
+    const { migrationId } = await legacy.preview();
+    await legacy.confirm(migrationId);
+    expect(
+      context.mocks.stripe.subscriptionSchedules.update.mock.calls[0]?.[1],
+    ).toMatchObject({
+      phases: expect.arrayContaining([
+        expect.objectContaining({
+          items: expect.arrayContaining([
+            expect.objectContaining({ price: "price_public_usage_plan" }),
+          ]),
+        }),
+      ]),
+    });
+  });
+
   it("pf-293 (1/2) rejects a Team-to-Pro conversion with no paid package", async () => {
     const legacy = await legacyMigrationWorkspace("team");
     const client = legacy.migration();
