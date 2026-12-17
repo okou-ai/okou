@@ -121,8 +121,9 @@ finalization omits the object. Preserve this distinction during
 
 After private cleanup, Home needs at least 64 MiB and 128 available inodes.
 If either is low the Guest tries npm's cache and logs and the pip cache once,
-then checks both reserves again. A Run marker on the root volume prevents a
-second pass when idle admission fails. A recovered Home stays intact.
+then checks both reserves again. A private Run marker on the Guest's devtmpfs
+prevents a second pass when idle admission fails, even if the root volume is
+also full. A recovered Home stays intact.
 
 Only the exclusive terminal owner can replace an exhausted Home.
 

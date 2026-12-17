@@ -369,10 +369,11 @@ fn prepare_home_capacity(
     if home.home_rejection_reason().is_none() {
         return Ok((home, false));
     }
-    // Idle rejection and terminal cleanup run in different processes. Keep a
-    // single Run marker outside Home so a full Home cannot force a second pass.
+    // Idle and terminal helpers share one Run marker. Guest boot mounts
+    // devtmpfs at /dev. Its root is private to privileged writers and needs
+    // no free blocks or inodes on either rootfs or Home.
     let marker = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs)
-        .join("run/okou-home-cleanup/attempt");
+        .join("dev/.okou-home-cleanup/attempt");
     if read_private_bounded(&marker, 255)
         .map_err(ReusePreparationError::Inspection)?
         .as_deref()

@@ -21,7 +21,7 @@ umask 077
 /usr/bin/mount --bind /home/user "$OKOU_ORIGINAL_HOME"
 /usr/bin/mount -t tmpfs -o size=128m,nr_inodes=512 tmpfs "$OKOU_FIXTURE_HOME"
 /usr/bin/mount --bind "$OKOU_FIXTURE_HOME" "$OKOU_HOME"
-mkdir -p "$OKOU_HOME/.vm0/guest-agent/runs/current" \
+mkdir -p "$OKOU_GUEST_RUNTIME_DIR" \
     "$OKOU_HOME/.vm0/guest-agent/runs/retained" \
     "$OKOU_HOME/.vm0/guest-agent/runs/stale" \
     "$OKOU_HOME/.vm0/home-cache" "$OKOU_HOME/.codex/sessions" \
@@ -29,9 +29,11 @@ mkdir -p "$OKOU_HOME/.vm0/guest-agent/runs/current" \
     "$OKOU_HOME/.npm/_cacache" "$OKOU_HOME/.npm/_logs" \
     "$OKOU_HOME/.npm/_npx/tool" "$OKOU_HOME/.cache/ms-playwright" \
     "$OKOU_HOME/.cache/uv/archive-v0/package" "$OKOU_HOME/workspace"
-printf '%s' "$OKOU_METADATA" > "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json"
+printf '%s' "$OKOU_METADATA" > "$OKOU_GUEST_RUNTIME_DIR/run-context.json"
 printf reader > "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader"
-printf history > "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl"
+history=.claude/projects/-home-user-workspace/session-1.jsonl
+content='{"sessionId":"session-1","body":"intact"}'
+printf '%s' "$content" > "$OKOU_HOME/$history"
 printf session > "$OKOU_HOME/.codex/sessions/keep.jsonl"
 printf auth > "$OKOU_HOME/.codex/auth.json"
 printf keep > "$OKOU_HOME/workspace/keep"
@@ -40,12 +42,18 @@ printf browser > "$OKOU_HOME/.cache/ms-playwright/browser"
 printf package > "$OKOU_HOME/.cache/uv/archive-v0/package/module.py"
 ln -s "$OKOU_HOME/.cache/uv/archive-v0/package" "$OKOU_HOME/workspace/installed"
 printf cache > "$OKOU_HOME/.npm/_cacache/payload"
-test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json")" = "$OKOU_METADATA"
-test "$(cat "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl")" = history
+test "$(cat "$OKOU_GUEST_RUNTIME_DIR/run-context.json")" = "$OKOU_METADATA"
 if [ "$OKOU_PRESSURE" = unsafe ]; then
     ln -s "$OKOU_HOME/workspace" "$OKOU_HOME/.cache/pip"
 else
     mkdir -p "$OKOU_HOME/.cache/pip"
+fi
+mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/run" "$OKOU_TEST_DISK_CLEANUP_ROOT/dev"
+/usr/bin/mount -t tmpfs tmpfs "$OKOU_TEST_DISK_CLEANUP_ROOT/dev"
+if [ "$OKOU_PRESSURE" = both ]; then
+    # Reclaimable Home caches must remain usable when /run has no free inode.
+    /usr/bin/mount -t tmpfs -o nr_inodes=1 tmpfs "$OKOU_TEST_DISK_CLEANUP_ROOT/run"
+    test "$(stat -f -c %d "$OKOU_TEST_DISK_CLEANUP_ROOT/run")" -eq 0
 fi
 case "$OKOU_PRESSURE" in
     bytes|both)
@@ -57,9 +65,28 @@ case "$OKOU_PRESSURE" in
     unsafe)
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=96 2>/dev/null
         ;;
-    insufficient|idle-then-terminal)
+    insufficient)
         dd if=/dev/zero of="$OKOU_HOME/workspace/large-output" bs=1M count=96 2>/dev/null
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=4 2>/dev/null
+        ;;
+    idle-then-terminal)
+        # Let the real agent hand off the observed ID after the CLI fills Home.
+        mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm" "$OKOU_GUEST_RUNTIME_DIR/run-payload"
+        payload="$OKOU_GUEST_RUNTIME_DIR/run-payload/payload.json"
+        printf '%s' '{"prompt":"fill Home"}' > "$payload"
+        cat > "$OKOU_HOME/cli" <<'CLI'
+#!/bin/sh
+read -r input
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"session-1"}'
+dd if=/dev/zero of=/home/user/workspace/large-output bs=1M count=128 2>/dev/null
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
+CLI
+        chmod 700 "$OKOU_HOME/cli"
+        HOME="$OKOU_HOME" SHELL=/bin/sh CLI_AGENT_TYPE=claude-code \
+            USE_MOCK_CLAUDE=true OKOU_MOCK_CLAUDE_PATH="$OKOU_HOME/cli" \
+            OKOU_API_TOKEN=test OKOU_SANDBOX_ID=00000000-0000-4000-8000-000000000abc \
+            OKOU_RUN_PAYLOAD_FILE="$payload" "$OKOU_HELPER" </dev/null >/dev/null
+        test "$(stat -f -c %a "$OKOU_HOME")" -eq 0
         ;;
     runtime)
         dd if=/dev/zero of="$OKOU_HOME/.vm0/guest-agent/runs/stale/output" bs=1M count=96 2>/dev/null
@@ -94,7 +121,7 @@ status=$?
 set -e
 test "$(cat "$OKOU_HOME/workspace/keep")" = keep
 test "$(cat "$OKOU_HOME/.codex/sessions/keep.jsonl")" = session
-test "$(cat "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl")" = history
+test "$(cat "$OKOU_HOME/$history")" = "$content"
 test "$(cat "$OKOU_HOME/.npm/_npx/tool/index.js")" = installed
 test "$(cat "$OKOU_HOME/.cache/ms-playwright/browser")" = browser
 test "$(cat "$OKOU_HOME/workspace/installed/module.py")" = package
@@ -111,10 +138,10 @@ if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
     test "$(cat "$OKOU_HOME/.npm/_cacache/after-idle")" = second
 fi
 if [ "$OKOU_PREPARATION" = prepare-for-reuse ]; then
-    test -f "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json"
+    test -f "$OKOU_GUEST_RUNTIME_DIR/run-context.json"
     test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader")" = reader
 else
-    test ! -e "$OKOU_HOME/.vm0/guest-agent/runs/current"
+    test ! -e "$OKOU_GUEST_RUNTIME_DIR"
     test ! -e "$OKOU_HOME/.vm0/guest-agent/runs/retained"
 fi
 test ! -e "$OKOU_HOME/.codex/auth.json"
@@ -122,36 +149,32 @@ if [ "$OKOU_PRESSURE" = insufficient ]; then
     test "$(stat -c %s "$OKOU_HOME/workspace/large-output")" -eq 100663296
 fi
 if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
-    run_id=15b3b232-9719-4a87-86b1-1397c81d63ec
-    history=.claude/projects/-home-user-workspace/session-1.jsonl
-    mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm"
-    printf '["%s",{"ClaudeCode":"session-1"}]' "$run_id" > "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm/.okou-current-session"
-    printf '%s' '{"sessionId":"session-1","body":"intact"}' > "$OKOU_HOME/$history"
-    stage=$(printf %s "$run_id" | "$OKOU_HELPER" stage-home-session)
+    stage=$(printf %s "$OKOU_RUN_ID" | "$OKOU_HELPER" stage-home-session)
     test "$stage" = '"staged"'
     /usr/bin/mount -t tmpfs -o size=128m,nr_inodes=512 tmpfs "$OKOU_HOME"
-    printf %s "$run_id" | "$OKOU_HELPER" install-home-session > "$OKOU_INSTALL_REPORT"
-    test "$(cat "$OKOU_HOME/$history")" = '{"sessionId":"session-1","body":"intact"}'
+    printf %s "$OKOU_RUN_ID" | "$OKOU_HELPER" install-home-session > "$OKOU_INSTALL_REPORT"
+    test "$(cat "$OKOU_HOME/$history")" = "$content"
     test ! -e "$OKOU_HOME/workspace/keep"
 fi
 cat "$OKOU_REPORT"
 "#;
 
 async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
-    let root = tempfile::tempdir()?;
+    // Keep the bind mount and request files visible when TMPDIR is on Home.
+    let root = tempfile::tempdir_in("/tmp")?;
     let home = Path::new("/home/user");
     std::fs::create_dir_all(home)?;
     let mounted_home = root.path().join("home/user");
     let original_home = root.path().join("original-home");
     std::fs::create_dir_all(&mounted_home)?;
     std::fs::create_dir_all(&original_home)?;
-    let binary = Path::new(env!("CARGO_BIN_EXE_guest-agent"));
-    let helper = match binary.strip_prefix(home) {
+    let in_namespace = |path: &Path| match path.strip_prefix(home) {
         Ok(relative) => original_home.join(relative),
-        Err(_) => binary.to_owned(),
+        Err(_) => path.to_owned(),
     };
     let containment = ContainmentFixture::new()?;
-    let current = home.join(".vm0/guest-agent/runs/current");
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let current = guest_contracts::runtime_paths::run_dir_for_home(home, &run_id)?;
     let retained = home.join(".vm0/guest-agent/runs/retained");
     let request = ReusePreparationRequest {
         current_runtime_dir: current.to_string_lossy().into_owned(),
@@ -173,6 +196,11 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .current_dir(root.path())
         .env("PATH", "/usr/bin:/bin")
         .env("OKOU_HOME", home)
+        .env(guest_contracts::env::RUN_ID_ENV, run_id)
+        .env(
+            guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV,
+            current,
+        )
         .env("OKOU_FIXTURE_HOME", &mounted_home)
         .env("OKOU_ORIGINAL_HOME", &original_home)
         .env("OKOU_METADATA", "private metadata")
@@ -180,7 +208,10 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .env("OKOU_REPORT", root.path().join("report.json"))
         .env("OKOU_INSTALL_REPORT", root.path().join("install.json"))
         .env("OKOU_REQUEST", root.path().join("request.json"))
-        .env("OKOU_HELPER", helper)
+        .env(
+            "OKOU_HELPER",
+            in_namespace(Path::new(env!("CARGO_BIN_EXE_guest-agent"))),
+        )
         .env(
             "OKOU_PREPARATION",
             if terminal {
@@ -189,7 +220,10 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
                 "prepare-for-reuse"
             },
         )
-        .env("OKOU_TEST_PROCESS_CONTAINMENT_ROOT", &containment.root)
+        .env(
+            "OKOU_TEST_PROCESS_CONTAINMENT_ROOT",
+            in_namespace(&containment.root),
+        )
         .env(
             "OKOU_TEST_PROCESS_CONTAINMENT_CURRENT_GROUP",
             "/vm0-exec/exec-current/workload",
@@ -209,6 +243,16 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
             "-c",
             PREPARE_ON_TMPFS,
         ]);
+    let server = if pressure == "idle-then-terminal" {
+        let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+        command.env(
+            guest_contracts::env::CANONICAL_API_URL_ENV,
+            &server.base_url,
+        );
+        Some(server)
+    } else {
+        None
+    };
     let output = common::command_output_with_stdin_timeout(
         &mut command,
         &request,
@@ -216,8 +260,20 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         "constrained-home preparation exceeded its test budget",
     )
     .await?;
-    if pressure == "idle-then-terminal" && output.status.success() {
+    if let Some(server) = server
+        && output.status.success()
+    {
         use guest_contracts::home_cache_history::SessionRecoveryReport;
+        let completion = server
+            .into_requests()?
+            .into_iter()
+            .find(|r| r.path == "/api/webhooks/run/complete")
+            .ok_or("missing Run completion")?;
+        let body: serde_json::Value = serde_json::from_str(&completion.body)?;
+        assert_eq!(
+            body.get("exitCode").and_then(serde_json::Value::as_i64),
+            Some(0)
+        );
         let report = std::fs::read(root.path().join("install.json"))?;
         assert!(matches!(
             serde_json::from_slice::<SessionRecoveryReport>(&report)?,
