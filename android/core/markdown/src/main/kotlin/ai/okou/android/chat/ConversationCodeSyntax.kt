@@ -368,7 +368,8 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                                     text[index] == '_' ||
                                     text[index] == '$' ||
                                     grammar.keyed && text[index] == '-' ||
-                                    (grammar == CodeGrammar.Ini && text[index] == '.'))
+                                    ((grammar == CodeGrammar.Ini ||
+                                        grammar == CodeGrammar.Makefile) && text[index] == '.'))
                         ) index++
                         val word = text.substring(start, index)
                         val separator =

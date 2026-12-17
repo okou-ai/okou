@@ -569,8 +569,9 @@ class ArtifactStructuredTextPreviewTest {
             )
                 as ArtifactStructuredText.Code
         val activeStructured = mutableStateOf<ArtifactStructuredText>(yaml)
+        val darkTheme = mutableStateOf(false)
         compose.setContent {
-            OkouTheme(dark = false) {
+            OkouTheme(dark = darkTheme.value) {
                 ArtifactTextPreviewBody(
                     text = yaml.copyText,
                     markdown = null,
@@ -589,6 +590,16 @@ class ArtifactStructuredTextPreviewTest {
         updated.assertIsDisplayed()
         compose.onNodeWithText("enabled: true", substring = true).assertDoesNotExist()
         waitForSyntaxHighlight(updated)
+        val lightColors =
+            textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+
+        // Toggling light -> dark re-highlights with dark-mode palette colors.
+        compose.runOnIdle { darkTheme.value = true }
+        compose.waitUntil(5_000) {
+            val currentColors =
+                textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+            currentColors.size >= 3 && currentColors != lightColors
+        }
     }
 
     @Test

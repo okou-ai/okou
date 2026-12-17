@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -165,7 +167,12 @@ private fun ArtifactTablePreview(
     }
 }
 
-private data class HighlightedCode(val language: String, val text: AnnotatedString)
+private data class HighlightedCode(
+    val language: String,
+    val colors: ColorScheme,
+    val background: Color,
+    val text: AnnotatedString,
+)
 
 @Composable
 private fun ArtifactCodePreview(
@@ -190,7 +197,8 @@ private fun ArtifactCodePreview(
     val horizontalScroll = rememberScrollState()
     val highlighted by
         produceState(
-            initialValue = HighlightedCode(language, AnnotatedString(displayText)),
+            initialValue =
+                HighlightedCode(language, colors, background, AnnotatedString(displayText)),
             displayText,
             language,
             colors,
@@ -199,6 +207,8 @@ private fun ArtifactCodePreview(
             value =
                 HighlightedCode(
                     language = language,
+                    colors = colors,
+                    background = background,
                     text =
                         withContext(Dispatchers.Default) {
                             codeHighlight(displayText, language, colors, background)
@@ -206,7 +216,12 @@ private fun ArtifactCodePreview(
                 )
         }
     val shownText =
-        if (highlighted.language == language && highlighted.text.text == displayText) {
+        if (
+            highlighted.language == language &&
+                highlighted.colors == colors &&
+                highlighted.background == background &&
+                highlighted.text.text == displayText
+        ) {
             highlighted.text
         } else {
             AnnotatedString(displayText)

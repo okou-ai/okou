@@ -266,10 +266,10 @@ class ConversationCodeSourceTest {
             docker.spanStyles.map { docker.text.substring(it.start, it.end) },
         )
 
-        val makeSample = ".PHONY: build\nCC := clang\n\t\$CC main.c # build"
+        val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
         val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
         assertEquals(
-            listOf(".PHONY", "CC", "\$CC", "# build"),
+            listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
             make.spanStyles.map { make.text.substring(it.start, it.end) },
         )
 
