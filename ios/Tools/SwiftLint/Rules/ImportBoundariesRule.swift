@@ -61,6 +61,7 @@ struct ImportBoundariesRule: NativeRule {
       ],
       "ClerkKit": [
         "Okou/Services/AuthenticationService.swift",
+        "Okou/Services/SessionReverification.swift",
         "Okou/Features/SignIn/NativeAuthFlow.swift",
         "Okou/Features/SignIn/AuthProviderMark.swift",
         "Okou/Features/SignIn/NativeAuthView.swift",
@@ -73,7 +74,8 @@ struct ImportBoundariesRule: NativeRule {
       ],
       "ClerkKitUI": [
         "Okou/DesignSystem/Foundations/OkouAuthTheme.swift",
-        "Okou/Features/SignIn/NativeAuthView.swift"
+        "Okou/Features/SignIn/NativeAuthView.swift",
+        "Okou/Services/SessionReverification.swift"
       ]
     ]
 

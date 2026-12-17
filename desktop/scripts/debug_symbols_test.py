@@ -286,10 +286,10 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
         with patch("subprocess.check_output", return_value=plistlib.dumps(profile)):
             return build.embed_passkey_profile(self.app, encoded)
 
-    def test_passkey_profile_limits_the_grant_to_the_clerk_domain(self):
+    def test_passkey_profile_limits_the_grant_to_the_okou_domain(self):
         grants = self.embed_profile()
         self.assertEqual(
-            grants["com.apple.developer.associated-domains"], ["webcredentials:clerk.okou.ai"]
+            grants["com.apple.developer.associated-domains"], ["webcredentials:okou.ai"]
         )
         self.assertEqual((self.app / "Contents/embedded.provisionprofile").read_bytes(), b"fixture")
 
