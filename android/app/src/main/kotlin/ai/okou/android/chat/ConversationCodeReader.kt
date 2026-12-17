@@ -3,12 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
@@ -16,7 +17,6 @@ import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,6 +81,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -288,11 +290,10 @@ internal fun ConversationCodeCard(
             Column(
                 // Start measuring the animation with the diagram's source padding. Even
                 // snap() otherwise reuses the unpadded loading height for one frame.
-                if (diagram != null)
-                    Modifier.animateContentSize(
-                        animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
-                    )
-                else Modifier,
+                Modifier.okouAnimateContentSize(
+                    enabled = diagram != null,
+                    animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
+                ),
             ) {
                 if (result != null && diagram == null) {
                     Text(
@@ -605,21 +606,23 @@ internal fun FullCodePage(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (source != null) {
                     Box(
-                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(state.vertical),
+                        Modifier.fillMaxSize().verticalScroll(state.vertical),
                     ) {
                         val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
-                            Modifier.fillMaxWidth().horizontalScroll(state.horizontal),
+                            Modifier.fillMaxWidth()
+                                .horizontalScroll(state.horizontal)
+                                .padding(16.dp),
                             state.vertical,
                             retainedField = state.fieldFor(display),
                             onFocus = { expansionFocused = false },
                         )
                     }
                 } else {
-                    OkouCircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp))
+                    FullCodeLoadingSkeleton()
                 }
                 WorkspaceFeedbackHost(
                     feedback,
@@ -629,6 +632,30 @@ internal fun FullCodePage(
         }
     }
 }
+
+@Composable
+private fun FullCodeLoadingSkeleton() {
+    val visible = rememberPreparationSkeleton(preparing = true)
+    if (!visible) return
+    val interactive = LocalDestinationInteractive.current
+    val loadingLabel = stringResource(R.string.conversation_code_loading)
+    Column(
+        Modifier.fillMaxSize()
+            .padding(16.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = loadingLabel
+                if (interactive) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("conversation_full_code_loading"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (width in FullCodeSkeletonLineWidths) {
+            ChatSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+        }
+    }
+}
+
+private val FullCodeSkeletonLineWidths = listOf(0.42f, 0.86f, 0.72f, 0.92f, 0.58f, 0.78f)
 
 @Composable
 private fun CodeText(

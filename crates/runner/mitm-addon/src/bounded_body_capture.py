@@ -1,4 +1,4 @@
-"""Bounded streaming and buffered response-body capture shared by MITM hooks."""
+"""Bounded streaming and buffered response-body capture for MITM hooks."""
 
 from __future__ import annotations
 
@@ -15,24 +15,19 @@ import content_length
 def _exceeds_declared_content_length(
     headers: http.Headers,
     *,
-    is_identity: bool,
-    max_raw_bytes: int,
-    max_decoded_bytes: int,
+    max_bytes: int,
 ) -> bool:
     if headers.get_all("transfer-encoding"):
         return False
-    parsed = content_length.parse(headers.get_all("content-length"), max_value=max_raw_bytes)
-    if parsed.kind == "over_limit":
-        return True
-    return parsed.kind == "valid" and is_identity and parsed.value > max_decoded_bytes
+    parsed = content_length.parse(headers.get_all("content-length"), max_value=max_bytes)
+    return parsed.kind == "over_limit"
 
 
 @dataclass(slots=True)
 class BoundedBodyCapture:
     """Bounded response-body capture supporting streaming, zstd, and buffered modes."""
 
-    max_raw_bytes: int
-    max_decoded_bytes: int
+    max_bytes: int
     stream_started: bool = False
     eof_complete: bool = False
     failed: bool = False
@@ -61,12 +56,9 @@ class BoundedBodyCapture:
             self.mark_failed()
             return None
 
-        is_identity = not encoding or encoding == "identity"
         if _exceeds_declared_content_length(
             response.headers,
-            is_identity=is_identity,
-            max_raw_bytes=self.max_raw_bytes,
-            max_decoded_bytes=self.max_decoded_bytes,
+            max_bytes=self.max_bytes,
         ):
             self.mark_failed()
             return None
@@ -80,9 +72,9 @@ class BoundedBodyCapture:
                         decoded, error = body_decoding.decompress_json_usage_body(
                             bytes(self.buf),
                             response.headers,
-                            max_output=self.max_decoded_bytes,
+                            max_output=self.max_bytes,
                         )
-                        if error is not None or len(decoded) > self.max_decoded_bytes:
+                        if error is not None or len(decoded) > self.max_bytes:
                             self.mark_failed()
                         else:
                             self.captured_bytes = decoded
@@ -92,7 +84,7 @@ class BoundedBodyCapture:
 
                 if not self.failed:
                     self.raw_bytes_seen += len(chunk)
-                    if self.raw_bytes_seen > self.max_raw_bytes:
+                    if self.raw_bytes_seen > self.max_bytes:
                         self.mark_failed()
                     else:
                         self.buf.extend(chunk)
@@ -102,7 +94,7 @@ class BoundedBodyCapture:
         def _feed_decoded(decoded: bytes) -> None:
             if self.failed:
                 return
-            if len(self.buf) + len(decoded) > self.max_decoded_bytes:
+            if len(self.buf) + len(decoded) > self.max_bytes:
                 self.mark_failed()
                 return
             self.buf.extend(decoded)
@@ -134,7 +126,7 @@ class BoundedBodyCapture:
             active_decoder = self.decoder
             if not self.failed and active_decoder is not None:
                 self.raw_bytes_seen += len(chunk)
-                if self.raw_bytes_seen > self.max_raw_bytes:
+                if self.raw_bytes_seen > self.max_bytes:
                     self.mark_failed()
                 else:
                     active_decoder.feed(chunk)
@@ -143,28 +135,28 @@ class BoundedBodyCapture:
 
     def _decode_buffered(self, response: http.Response) -> bytes | None:
         raw = response.raw_content
-        if raw is None or len(raw) > self.max_raw_bytes:
+        if raw is None or len(raw) > self.max_bytes:
             return None
         encoding = content_encoding.read_folded(response.headers)
         if encoding is None:
             return None
         if not encoding or encoding == "identity":
-            return raw if len(raw) <= self.max_decoded_bytes else None
+            return raw
         decoded, error = body_decoding.decompress_json_usage_body(
             raw,
             response.headers,
-            max_output=self.max_decoded_bytes,
+            max_output=self.max_bytes,
         )
-        if error is not None or len(decoded) > self.max_decoded_bytes:
+        if error is not None or len(decoded) > self.max_bytes:
             return None
         return decoded
 
-    def finish_bytes(self, response: http.Response, *, completed: bool) -> bytes | None:
+    def finish_bytes(self, response: http.Response) -> bytes | None:
         """Finalize capture and clear retained buffers, returning decoded bytes or ``None``."""
         try:
             if self.eof_complete:
                 return None if self.failed else self.captured_bytes
-            if self.stream_started or self.failed or not completed:
+            if self.stream_started or self.failed:
                 self.mark_failed()
                 return None
             decoded = self._decode_buffered(response)

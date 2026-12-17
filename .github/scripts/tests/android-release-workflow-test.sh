@@ -93,9 +93,9 @@ assert shlex.split(smoke_opts) == [
     *shlex.split(publisher['env']['GRADLE_OPTS']),
     '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
 ]
-screenshot_workflow = json.loads(subprocess.check_output(
-    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
-screenshots = screenshot_workflow['jobs']['capture']
+capture_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
+capture_job = capture_workflow['jobs']['capture']
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
@@ -167,7 +167,7 @@ with tempfile.TemporaryDirectory() as temp:
                     assert args[:2] == ['s3api', 'put-object']
                     assert args[args.index('--key') + 1] == key
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
-                 android['release-smoke'], screenshots, job, manual_job):
+                 android['release-smoke'], capture_job, job, manual_job):
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
@@ -206,22 +206,12 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert pr_head_expr == '${{ github.event.pull_request.head.sha }}'
     assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
     assert 'dependabot[bot]' in reader['if']
-    if consumer is screenshots:
-        screenshot_restore = reader['run']
+    if consumer is capture_job:
+        capture_restore = reader['run']
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
-    build_writers = [s for s in steps if s.get('id') == 'publish-build-cache']
-    if consumer is screenshots:
-        assert not build_writers
-    else:
-        build_writer, = build_writers
-        assert build_writer['if'] == (
-            "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-            "(github.job == 'build' || github.job == 'release-smoke' || env.SHARD_INDEX == '0')"
-        )
-        assert build_writer['env'] == credentials
-        assert consumer['outputs']['build-cache-sha256'] == '${{ steps.publish-build-cache.outputs.sha256 }}'
+    assert not any('publish-build' in s.get('run', '') for s in steps)
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
@@ -240,57 +230,100 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         assert not saves and not writers
     for step in steps:
-        if step is not reader and step is not authorize and step not in writers + build_writers:
+        if step is not reader and step is not authorize and step not in writers:
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
 ci_restore, = ci_restores
-assert screenshot_restore.endswith(ci_restore)
+assert capture_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
 
-# Only trust a complete set from a successful main validation, after device coverage.
+# Compilation is the only producer of task outputs. The CI gate still checks device coverage.
 gate_steps = android['ci-gate-android']['steps']
-prepare, = (s for s in gate_steps if s.get('id') == 'build-checksums')
-save, = (s for s in gate_steps if s.get('uses', '').startswith('actions/cache/save@'))
-coverage, = (s for s in gate_steps if 'check-native-results.py' in s.get('run', ''))
-assert gate_steps.index(coverage) < gate_steps.index(prepare) < gate_steps.index(save)
-assert "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'" in prepare['if']
+assert any('check-native-results.py' in s.get('run', '') for s in gate_steps)
+assert not any(s.get('uses', '').startswith('actions/cache/save@') for s in gate_steps)
+cache = json.loads(subprocess.check_output(
+    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android-build-cache.yml')], text=True))
+assert set(cache['on']) == {'push'} and cache['on']['push']['branches'] == ['main']
+assert cache['on']['push']['paths']
+assert cache['concurrency']['group'] != android_workflow['concurrency']['group']
+assert cache['concurrency']['cancel-in-progress'] is False
+assert cache['env']['GRADLE_OPTS'] == android_workflow['env']['GRADLE_OPTS']
+assert cache['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
+publish = cache['jobs']['publish']
+assert set(publish['needs']) == {'warm-debug', 'warm-release'} and 'if' not in publish
+for name in publish['needs']:
+    producer = cache['jobs'][name]
+    steps = producer['steps']
+    deps, = (s for s in steps if s.get('id') == 'gradle-checksum')
+    restore, = (s for s in steps if 'gradle-cache.py restore' in s.get('run', ''))
+    compile_step, = (s for s in steps if './gradlew' in s.get('run', ''))
+    upload, = (s for s in steps if 'gradle-cache.py publish-build' in s.get('run', ''))
+    assert steps.index(deps) < steps.index(restore) < steps.index(compile_step) < steps.index(upload)
+    assert (deps['uses'], deps['with'], restore['env']['GRADLE_INPUTS']) == checksums[0]
+    assert credentials.items() <= restore['env'].items() and upload['env'] == credentials
+    assert all('secrets.' not in str(s) for s in steps if s not in (restore, upload))
+    assert not compile_step.get('continue-on-error') and 'if' not in upload
+    assert producer['outputs']['sha256'] == '${{ steps.upload.outputs.sha256 }}'
+    tasks = {arg for arg in shlex.split(compile_step['run']) if arg.startswith(':')}
+    if name == 'warm-debug':
+        assert tasks == {':app:compileDebugKotlin', ':app:compileDebugUnitTestKotlin',
+                         ':app:compileDebugAndroidTestKotlin'}
+    else:
+        assert tasks == {':app:compileReleaseKotlin'}
+        assert compile_step['env']['SENTRY_DSN_ANDROID'] == smoke['env']['SENTRY_DSN_ANDROID']
+
+lookup, prepare, save, verify, require_hit = publish['steps']
+assert lookup['with']['lookup-only'] and lookup['with']['key'].endswith('-${{ github.run_number }}')
 assert prepare['env'] == {
-    'DEBUG_SHA': '${{ needs.build.outputs.build-cache-sha256 }}',
-    'UNIT_TEST_SHA': '${{ needs.build-test.outputs.build-cache-sha256 }}',
-    'ANDROID_TEST_SHA': '${{ needs.instrumentation.outputs.build-cache-sha256 }}',
-    'RELEASE_SHA': '${{ needs.release-smoke.outputs.build-cache-sha256 }}',
+    'LATEST_KEY': '${{ steps.latest.outputs.cache-matched-key }}',
+    'DEBUG_SHA': '${{ needs.warm-debug.outputs.sha256 }}',
+    'RELEASE_SHA': '${{ needs.warm-release.outputs.sha256 }}',
 }
-assert save['if'] == "steps.build-checksums.outputs.ready == 'true'"
+assert save['if'] == "steps.checksums.outputs.ready == 'true'"
+assert save['uses'].startswith('actions/cache/save@')
+assert save['with']['key'] == '${{ steps.latest.outputs.cache-primary-key }}'
+# A cache save can warn without failing. An older entry must not satisfy this attempt.
+assert verify['if'] == require_hit['if'] == save['if']
+assert verify['uses'] == lookup['uses'] and verify['with'] == {
+    **save['with'], 'lookup-only': True, 'fail-on-cache-miss': True,
+}
+assert require_hit['env'] == {'CACHE_HIT': '${{ steps.' + verify['id'] + '.outputs.cache-hit }}'}
+for hit in ('true', 'false', ''):
+    result = subprocess.run(['bash', '-e', '-c', require_hit['run']], env={'CACHE_HIT': hit})
+    assert (result.returncode == 0) == (hit == 'true')
+
 for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
     steps = android[name]['steps']
     pointer, = (s for s in steps if s.get('id') == 'build-checksums')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
-    assert pointer['if'] == "github.event_name != 'push' || (env.SHARD_INDEX != '' && env.SHARD_INDEX != '0')"
-    assert steps.index(pointer) < steps.index(reader)
-    assert pointer['with']['path'] == save['with']['path']
-    assert pointer['with']['key'] == save['with']['key']
-    assert save['with']['key'].startswith(pointer['with']['restore-keys'])
+    assert 'if' not in pointer and steps.index(pointer) < steps.index(reader)
+    assert pointer['with']['path'] == lookup['with']['path'] == save['with']['path']
+    assert pointer['with']['restore-keys'] == lookup['with']['restore-keys']
+    assert lookup['with']['key'].startswith(pointer['with']['restore-keys'])
     assert 'steps.build-checksums.outputs.cache-matched-key' in reader['if']
 
-digests = dict(DEBUG_SHA='a' * 64, UNIT_TEST_SHA='b' * 64, ANDROID_TEST_SHA='c' * 64, RELEASE_SHA='d' * 64)
-for invalid in [{}, *({name: ''} for name in digests), {'RELEASE_SHA': 'd' * 64 + '\nready=true'}]:
+# Missing uploads, malformed outputs and older reruns cannot replace a usable pair.
+digests = dict(DEBUG_SHA='a' * 64, RELEASE_SHA='d' * 64)
+for previous, invalid in [('', {}), ('9', {}), ('11', {}), ('9', {'DEBUG_SHA': ''}),
+                          ('9', {'RELEASE_SHA': ''}), ('9', {'RELEASE_SHA': 'd' * 64 + '\nready=true'})]:
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / 'output'
         output.touch()
-        subprocess.run(['bash', '-e', '-c', prepare['run']], check=True,
-                       env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output)) | digests | invalid)
-        assert output.read_text() == ('' if invalid else 'ready=true\n')
+        key = lookup['with']['key'].replace('${{ github.run_number }}', previous) if previous else ''
+        result = subprocess.run(['bash', '-e', '-c', prepare['run']], capture_output=True, text=True,
+                                env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output), LATEST_KEY=key,
+                                         GITHUB_RUN_NUMBER='10') | digests | invalid)
+        assert result.returncode == (1 if invalid else 0), result.stderr
         saved = Path(save['with']['path'].replace('~', tmp))
-        if invalid:
-            assert not saved.exists()
+        if invalid or previous == '11':
+            assert not output.read_text() and not saved.exists()
         else:
+            assert output.read_text() == 'ready=true\n'
             assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
-            assert (saved / 'unit-test.sha256').read_text().strip() == digests['UNIT_TEST_SHA']
-            assert (saved / 'android-test.sha256').read_text().strip() == digests['ANDROID_TEST_SHA']
             assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
 
-# A PR or screenshot target can contain its own helper and merge history.
+# A PR or capture target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,
 # push/merge_group/dispatch events, and safe online resolution failures.
 with tempfile.TemporaryDirectory() as tmp:
@@ -331,21 +364,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
     assert git_fixture(shallow_pr, 'rev-parse', 'HEAD') == merge_sha
 
-    # Screenshot capture checks out inputs.commit_sha, which can be a different
+    # The capture job checks out inputs.commit_sha, which can be a different
     # merge commit with untrusted parents and its own gradle-cache.py.
-    screenshot_checkout = work / 'screenshot-target'
-    screenshot_checkout.mkdir()
-    git_fixture(screenshot_checkout, 'init', '-q', '--initial-branch=attacker-base')
-    (screenshot_checkout / 'android/scripts').mkdir(parents=True)
-    (screenshot_checkout / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
-    git_fixture(screenshot_checkout, 'add', 'android/scripts/gradle-cache.py')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '-m', 'untrusted base')
-    git_fixture(screenshot_checkout, 'checkout', '-q', '-b', 'attacker-side')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted side')
-    git_fixture(screenshot_checkout, 'checkout', '-q', 'attacker-base')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted base tip')
-    git_fixture(screenshot_checkout, *git_author, 'merge', '-q', '--no-ff', 'attacker-side', '-m', 'untrusted target merge')
-    assert git_fixture(screenshot_checkout, 'rev-parse', 'HEAD') != merge_sha
+    capture_checkout = work / 'capture-target'
+    capture_checkout.mkdir()
+    git_fixture(capture_checkout, 'init', '-q', '--initial-branch=attacker-base')
+    (capture_checkout / 'android/scripts').mkdir(parents=True)
+    (capture_checkout / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
+    git_fixture(capture_checkout, 'add', 'android/scripts/gradle-cache.py')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '-m', 'untrusted base')
+    git_fixture(capture_checkout, 'checkout', '-q', '-b', 'attacker-side')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted side')
+    git_fixture(capture_checkout, 'checkout', '-q', 'attacker-base')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted base tip')
+    git_fixture(capture_checkout, *git_author, 'merge', '-q', '--no-ff', 'attacker-side', '-m', 'untrusted target merge')
+    assert git_fixture(capture_checkout, 'rev-parse', 'HEAD') != merge_sha
 
     gh = bin_dir / 'gh'
     gh.write_text("""#!/usr/bin/env python3
@@ -410,7 +443,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         CACHE_DRIVER=stale_base,
         PULL_REQUEST_HEAD_SHA=pr_head,
     )
-    screenshot_caller_env = dict(
+    capture_caller_env = dict(
         GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android.yml@refs/pull/56143/merge',
         AWS_ACCESS_KEY_ID='key',
         AWS_SECRET_ACCESS_KEY='secret',
@@ -426,7 +459,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     ], calls
     assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
 
-    out, calls = run_restore(screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env,
+    out, calls = run_restore(capture_restore, capture_checkout, pr_env | capture_caller_env,
                              {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
     assert out == f'trusted restore:{tested_base}', out
     assert calls == [
@@ -438,10 +471,10 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     main_sha = '1' * 40
     queue_base = '2' * 40
     queue_sha = '3' * 40
-    for ref, sha, driver_sha, screenshot_env in [
+    for ref, sha, driver_sha, capture_env in [
         (
             'refs/heads/main', main_sha, main_sha,
-            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-screenshots.yml@refs/heads/main',
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-capture.yml@refs/heads/main',
                  AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY=''),
         ),
         (
@@ -455,27 +488,27 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         assert out == f'trusted restore:{driver_sha}', out
         assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
         out, calls = run_restore(
-            screenshot_restore, screenshot_checkout,
-            event_env | screenshot_env,
+            capture_restore, capture_checkout,
+            event_env | capture_env,
             {'expected_ref': driver_sha},
         )
         assert out == f'trusted restore:{driver_sha}', out
         assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
 
-    # A reusable caller can run with only the two screenshot inputs. Direct
+    # A reusable caller can run with only the two capture inputs. Direct
     # dispatch and partial grants must still reach the CLI's configuration checks.
-    grants = screenshot_workflow['on']['workflow_call']['secrets']
+    grants = capture_workflow['on']['workflow_call']['secrets']
     for key in ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'):
         assert not grants[key]['required']
     for workflow_name, access, secret, selected in [
-        ('android-screenshots', '', '', True),
+        ('android-capture', '', '', True),
         ('android', '', '', False),
         ('android', 'key', '', True),
         ('android', 'key', 'secret', True),
     ]:
         caller = f'owner/repo/.github/workflows/{workflow_name}.yml@refs/heads/main'
         out, calls = run_restore(
-            screenshot_restore, screenshot_checkout,
+            capture_restore, capture_checkout,
             pr_env | dict(GITHUB_WORKFLOW_REF=caller, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret),
             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base},
         )
@@ -486,7 +519,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     # Missing helper at the resolved trusted base exits 0 with warning and leaves Gradle online.
     for script, cwd, extra in [
         (ci_restore, shallow_pr, pr_env),
-        (screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env),
+        (capture_restore, capture_checkout, pr_env | capture_caller_env),
     ]:
         out, calls = run_restore(script, cwd, extra,
                                  {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1})
@@ -516,7 +549,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     for extra, config in bad_pr_cases:
         for script, cwd, caller_extra in [
             (ci_restore, shallow_pr, {}),
-            (screenshot_restore, screenshot_checkout, screenshot_caller_env),
+            (capture_restore, capture_checkout, capture_caller_env),
         ]:
             out, calls = run_restore(script, cwd, extra | caller_extra, config)
             assert '::warning::Unable to resolve the trusted Android cache helper revision' in out, (extra, config, out)
@@ -560,12 +593,15 @@ assert 'continue-on-error' not in jvm_step
 assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
 assert 'continue-on-error' not in build_step
-core_count_step, = (step for step in build_steps if step.get('name') == 'Check core JVM test class size')
+core_count_step, = (step for step in build_steps if step.get('name') == 'Check core and feature JVM test class size')
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
-    'android/core/ui/build/test-results/testDebugUnitTest'
+    'android/core/markdown/build/test-results/testDebugUnitTest '
+    'android/core/push/build/test-results/testDebugUnitTest '
+    'android/core/ui/build/test-results/testDebugUnitTest '
+    'android/feature/connectors/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
@@ -720,10 +756,12 @@ fi
     assert result.stdout.splitlines() == [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
-        '--no-daemon',
+        ':app:lintDebug', 'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug', ':app:assembleDebug',
+        '--no-daemon', '--parallel',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
@@ -737,8 +775,11 @@ fi
     }, local
     assert local[3:] == [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug',
+        ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

@@ -5,8 +5,6 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use tokio::fs;
 
-use chrono::SecondsFormat;
-
 use crate::error::{LifecycleError, LifecycleResult};
 use runner_host::bounded_command::{
     BoundedCommandError, BoundedCommandOutcome, CommandOutputPolicy, run_output_bounded,
@@ -487,10 +485,6 @@ pub(super) async fn measured_entry_bytes(path: &Path) -> LifecycleResult<u64> {
     Ok(home_cache_existing_path_allocated_bytes(path)
         .await?
         .unwrap_or(0))
-}
-
-pub(super) fn local_timestamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 #[cfg(test)]

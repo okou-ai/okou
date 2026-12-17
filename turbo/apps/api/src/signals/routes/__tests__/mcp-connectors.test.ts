@@ -382,24 +382,13 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
         [200],
       );
     }
-    const cliAgentType =
-      started.execution.cliAgentType === "pi" ||
-      started.execution.cliAgentType === "codex" ||
-      started.execution.cliAgentType === "claude-code"
-        ? started.execution.cliAgentType
-        : "claude-code";
     await accept(
       runAgentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId:
-              started.execution.piSessionId ?? `mcp-sel-${started.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

@@ -5,6 +5,7 @@ import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.imageToolOptions
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -148,7 +149,7 @@ private fun modelUsageLabel(
             return CreditUsageLabel.Resource(R.string.conversation_usage_image_recognition)
     }
     if (kind == "model") {
-        return if (auto) CreditUsageLabel.Resource(R.string.app_name)
+        return if (auto) CreditUsageLabel.Resource(UiR.string.app_name)
         else CreditUsageLabel.Name(displayName ?: provider)
     }
     val stripped = stripUsageProviderPrefix(provider)

@@ -1,3 +1,9 @@
+import {
+  publishReflections,
+  reflectionEnabled,
+  reflectionOwners,
+} from "./proactive-reflection";
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -34,7 +40,7 @@ import { recordApiOperationTimings } from "../external/sandbox-op-log";
 import { nowDate, monotonicNow } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+
 import { createUserMessageDocument } from "./chat-user-message.service";
 import {
   platformScheduleOwnerActiveSince$,
@@ -52,6 +58,7 @@ const titles = {
   "morning-brief": "Morning Brief",
   suggestions: "Proactive Suggestions",
   learning: "Proactive Learning",
+  reflection: "How Okou sees you",
 } satisfies Record<ProactiveTask, string>;
 type Schedule = typeof proactiveSchedules.$inferSelect;
 interface DueSchedule {
@@ -62,6 +69,7 @@ interface DueSchedule {
   } | null;
 }
 const currentMember = sql`EXISTS (SELECT 1 FROM org_members_cache m WHERE m.org_id=${proactiveSchedules.orgId} AND m.user_id=${proactiveSchedules.userId})`;
+const optedIn = sql`(${proactiveSchedules.task}<>'reflection' OR ${reflectionEnabled(proactiveSchedules.orgId, proactiveSchedules.userId)})`;
 const noOutstanding = sql`NOT EXISTS (SELECT 1 FROM proactive_occurrences o
   WHERE (o.org_id,o.user_id,o.task)=(${proactiveSchedules.orgId},${proactiveSchedules.userId},${proactiveSchedules.task}) AND o.settled_at IS NULL)`;
 
@@ -73,6 +81,7 @@ function observedSlot(row: Schedule, anchor: Date) {
     eq(proactiveSchedules.enabled, true),
     eq(proactiveSchedules.intendedEnabled, true),
     eq(proactiveSchedules.nextRunAt, anchor),
+    optedIn,
     noOutstanding,
   );
 }
@@ -83,13 +92,13 @@ const DAY_MS = 24 * 60 * 60_000;
 const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
 
 /**
- * Suggestions are hourly while the owner has used Okou in the past day. A
+ * Suggestions and reflections are hourly while the owner has used Okou in the past day. A
  * quieter owner, still inside the platform activity window, receives at most
- * one Suggestions occurrence a day; the next manual Run restores the hourly cadence.
+ * one occurrence of each per day; the next manual Run restores the hourly cadence.
  */
 const proactiveOwnerServed$ = command(
   async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
-    if (row.task === "suggestions") {
+    if (row.task === "suggestions" || row.task === "reflection") {
       const recent = await set(
         platformScheduleOwnerActiveSince$,
         row,
@@ -122,34 +131,27 @@ const proactiveThread$ = command(
     if (row.chatThreadId) {
       if (visibleThread) {
         // An older installation can still have a visible conversation. Keep its history and publish the visibility change.
-        const changed = db
-          .update(chatThreads)
-          .set({ hidden: true, updatedAt: nowDate() })
-          .where(
-            and(
-              eq(chatThreads.id, visibleThread.id),
-              eq(chatThreads.orgId, row.orgId),
-              eq(chatThreads.userId, row.userId),
-              eq(chatThreads.hidden, false),
-              sql`EXISTS (SELECT 1 FROM proactive_schedules WHERE ${observedSlot(row, anchor)} AND chat_thread_id=${visibleThread.id}::uuid)`,
-            ),
-          )
-          .returning({ id: chatThreads.id });
-        await db.execute(
-          chatThreadEventInsertSql(
+        const mutation = chatThreadMutation({
+          kind: "update",
+          name: "changed",
+          set: { hidden: true, updatedAt: nowDate() },
+          where: sql`${and(
+            eq(chatThreads.id, visibleThread.id),
+            eq(chatThreads.orgId, row.orgId),
+            eq(chatThreads.userId, row.userId),
+            eq(chatThreads.hidden, false),
+            sql`EXISTS (SELECT 1 FROM proactive_schedules WHERE ${observedSlot(row, anchor)} AND chat_thread_id=${visibleThread.id}::uuid)`,
+          )}`,
+          events: [
             {
               kind: "sort_touched",
               hidden: true,
-              orgId: row.orgId,
-              userId: row.userId,
-              chatThreadId: visibleThread.id,
-              createdAt: visibleThread.lastMessageAt,
+              createdAt: sql`t.last_message_at`,
             },
-            {
-              cte: sql`changed AS (${changed.getSQL()})`,
-              gate: sql`EXISTS (SELECT 1 FROM changed)`,
-            },
-          ),
+          ],
+        });
+        await db.execute(
+          sql`WITH ${mutation.sql} SELECT id FROM thread_published`,
         );
         signal.throwIfAborted();
       }
@@ -163,28 +165,23 @@ const proactiveThread$ = command(
         and(observedSlot(row, anchor), isNull(proactiveSchedules.chatThreadId)),
       )
       .returning({ id: proactiveSchedules.chatThreadId });
+    const mutation = chatThreadMutation({
+      kind: "insert",
+      name: "created_thread",
+      values: {
+        id: sql`bound.chat_thread_id`,
+        orgId: row.orgId,
+        userId: row.userId,
+        title: titles[row.task],
+        hidden: true,
+      },
+      source: sql`FROM bound`,
+      events: [{ kind: "created", hidden: true, createdAt: nowDate() }],
+    });
     const result = parseRawRows(
       insertedId,
       await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "created",
-            hidden: true,
-            orgId: row.orgId,
-            userId: row.userId,
-            chatThreadId: threadId,
-            title: titles[row.task],
-            selectedModel: "auto",
-            modelSettings: {},
-            createdAt: nowDate(),
-          },
-          {
-            cte: sql`bound AS (${binding.getSQL()}), created_thread AS (
-      INSERT INTO chat_threads (id,org_id,user_id,title,hidden) SELECT chat_thread_id,${row.orgId},${row.userId},${titles[row.task]},true FROM bound RETURNING id)`,
-            gate: sql`EXISTS (SELECT 1 FROM created_thread)`,
-            result: sql`SELECT id FROM created_thread`,
-          },
-        ),
+        sql`WITH bound AS (${binding.getSQL()}), ${mutation.sql} SELECT id FROM created_thread`,
       ),
     );
     signal.throwIfAborted();
@@ -400,7 +397,8 @@ const settleProactiveOccurrences$ = command(
     await db.execute(sql`WITH terminal(id,run_id,status,next_run_at) AS (VALUES ${sql.join(results, sql`,`)}),
       settled AS (UPDATE proactive_occurrences o SET settled_at=${at.toISOString()}::timestamp FROM terminal t
         WHERE o.id=t.id AND o.settled_at IS NULL AND o.run_id IS NOT DISTINCT FROM t.run_id
-        RETURNING o.*, t.status,t.next_run_at)
+        RETURNING o.*, t.status,t.next_run_at),
+      published AS (${publishReflections})
       UPDATE proactive_schedules s SET last_run_id=coalesce(t.run_id,s.last_run_id),
         next_run_at=CASE WHEN s.preference_revision=t.preference_revision AND s.next_run_at<t.next_run_at THEN t.next_run_at ELSE s.next_run_at END,
         consecutive_failures=CASE WHEN s.preference_revision<>t.preference_revision THEN s.consecutive_failures
@@ -431,6 +429,8 @@ const recoverProactiveSchedules$ = command(
         SELECT m.org_id,m.user_id,t.task,m.timezone FROM org_members_metadata m
         CROSS JOIN (VALUES ('suggestions'),('learning')) t(task)
         WHERE m.proactive_suggestions_enabled AND (t.task='suggestions' OR m.timezone IS NOT NULL)
+        UNION ALL
+        SELECT org_id,user_id,'reflection',timezone FROM (${reflectionOwners}) opted_in
       )
       SELECT i.org_id AS "orgId",i.user_id AS "userId",i.task,i.timezone
       FROM intended i JOIN org_members_cache member USING (org_id,user_id)
@@ -528,6 +528,7 @@ export const dispatchProactiveSchedules$ = command(
           eq(proactiveSchedules.intendedEnabled, true),
           eq(proactiveSchedules.reconciliationStatus, "current"),
           lte(proactiveSchedules.nextRunAt, at),
+          optedIn,
           noOutstanding,
           currentMember,
           sql`(deferred_anchor_at IS DISTINCT FROM next_run_at OR deferred_until IS NULL OR deferred_until<=${at.toISOString()}::timestamp)`,

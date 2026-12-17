@@ -72,6 +72,8 @@ dependencies {
     api(libs.navigation3.ui)
     api(libs.coroutines.core)
     implementation(libs.activity.compose)
+    implementation(libs.browser)
+    implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)

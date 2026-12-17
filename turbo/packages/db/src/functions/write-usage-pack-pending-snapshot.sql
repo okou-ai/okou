@@ -329,6 +329,7 @@ BEGIN
           workflow_webhook_trigger_allowed = EXCLUDED.workflow_webhook_trigger_allowed,
           computer_limit = EXCLUDED.computer_limit,
           reverification_allowed = EXCLUDED.reverification_allowed,
+          computer_access_limit_allowed = EXCLUDED.computer_access_limit_allowed,
           audio_lifetime_limit = EXCLUDED.audio_lifetime_limit,
           audio_daily_rate_limit = EXCLUDED.audio_daily_rate_limit,
           audio_daily_duration_seconds = EXCLUDED.audio_daily_duration_seconds,

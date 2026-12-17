@@ -16,10 +16,6 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import {
-  chatThreadEventInsertPlan,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
 
 interface NewChatThreadArgs {
   readonly orgId: string;
@@ -96,38 +92,6 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
       workspaceId: args.workspaceId ?? null,
     },
   };
-}
-
-/** Pure list-event statement; execution stays with the creation owner. */
-function createdThreadEventArgs(args: {
-  readonly orgId: string;
-  readonly eventId?: string;
-  readonly thread: CreatedThread;
-}) {
-  const { thread } = args;
-  return {
-    kind: "created" as const,
-    userId: thread.userId,
-    orgId: args.orgId,
-    chatThreadId: thread.id,
-    eventId: args.eventId,
-    title: thread.title,
-    projectId: thread.projectId,
-    selectedModel: thread.selectedModel,
-    hidden: thread.hidden,
-    modelSettings: thread.modelSettings,
-    serviceTier: chatThreadServiceTierFromCodex(thread.codexServiceTier),
-    workspace: thread.workspace,
-    createdAt: thread.createdAt,
-  };
-}
-
-/** Compound initialization uses the same ordered list-event writes. */
-export function chatThreadCreatedEventPlan(
-  args: Parameters<typeof createdThreadEventArgs>[0],
-  source: Parameters<typeof chatThreadEventInsertPlan>[1],
-) {
-  return chatThreadEventInsertPlan(createdThreadEventArgs(args), source);
 }
 
 /** Validate the stored preferences before the creation owner may commit. */

@@ -15,7 +15,11 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
+import {
+  STAFF_ORG_ID_FINGERPRINTS,
+  STAFF_ORG_ID_HASHES,
+  fnv1a,
+} from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -44,23 +48,19 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ComposerImageToggle]: {
+  [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Turn image generation on or off from the composer image model picker.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ComposerTrayCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
-    enabled: true,
+      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
+      "Browse posters, illustrations and custom image templates by category in the composer.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
@@ -72,7 +72,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
+      "Browse website examples by purpose and search them in the composer tray.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -83,6 +83,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteComputerUpdates]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let agents update your own Desktop and Node installations through okou remote update.",
+    enabled: true,
+  },
   [FeatureSwitchKey.PiDelegation]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -92,14 +98,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show live tasks and resources beside active conversations on wide screens.",
+      "Show live plans and subagent progress in the thinking popover, plus tasks and resources beside wide chats.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.AgentLiveProgress]: {
-    maintainer: "ethan@okou.ai",
-    description: "Receive live subagent and plan snapshots in Run diagnostics.",
-    enabled: false,
   },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
@@ -217,6 +218,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Test-only feature switch for flag system validation",
     enabled: true,
   },
+  [FeatureSwitchKey.ComputerAccessLimit]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let Team admins limit how long members can grant computer access.",
+    enabled: true,
+  },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the DocuSign e-signature connector",
@@ -285,12 +292,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Allow adding a personal Google AI subscription.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
-    enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
@@ -414,6 +415,16 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
+}
+
+/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
+export function staffRolloutFingerprints(key: FeatureSwitchKey) {
+  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
+  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
+    return hashes?.includes(hash);
+  }).map(({ sha256 }) => {
+    return sha256;
+  });
 }
 
 /**

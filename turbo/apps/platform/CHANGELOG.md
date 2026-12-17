@@ -14,6 +14,159 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1313.1](https://github.com/okou-ai/okou/compare/app-v0.1313.0...app-v0.1313.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/ui bumped to 1.31.9
+
+## [0.1313.0](https://github.com/okou-ai/okou/compare/app-v0.1312.0...app-v0.1313.0) (2026-12-17)
+
+
+### Features
+
+* gate workspace security controls on team entitlements and highlight team on upgrade ([#57160](https://github.com/okou-ai/okou/issues/57160)) ([6a7506a](https://github.com/okou-ai/okou/commit/6a7506a2496792fcd2515de230cc80e2fec1b489))
+
+
+### Bug Fixes
+
+* **app:** hide the run activity panel with a container query ([#57176](https://github.com/okou-ai/okou/issues/57176)) ([72a31d7](https://github.com/okou-ai/okou/commit/72a31d70d692282cfc99dc79945ae8d1f92421ae))
+
+
+### Refactoring
+
+* **platform:** share one computer identity row across computer lists ([#57177](https://github.com/okou-ai/okou/issues/57177)) ([2890a0b](https://github.com/okou-ai/okou/commit/2890a0ba27c9aa6fc2a0710b76968827933c0cb4))
+* remove expired image catalog compatibility ([#57203](https://github.com/okou-ai/okou/issues/57203)) ([20f06ba](https://github.com/okou-ai/okou/commit/20f06ba2cfa991f59aacb833f00cf635bbd5bea4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.1
+    * @okouai/core bumped to 8.986.1
+    * @okouai/ui bumped to 1.31.8
+
+## [0.1312.0](https://github.com/okou-ai/okou/compare/app-v0.1311.1...app-v0.1312.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+* show a private memory reflection after finishing for you ([#57163](https://github.com/okou-ai/okou/issues/57163)) ([6fd36da](https://github.com/okou-ai/okou/commit/6fd36dac204a37809f3ccb34f0e53b1912b2da2a))
+
+
+### Bug Fixes
+
+* **app:** simplify remote device approval cards ([#57150](https://github.com/okou-ai/okou/issues/57150)) ([dc7d1c3](https://github.com/okou-ai/okou/commit/dc7d1c34fdc5b7605a107823c85002af73f920ad))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.0
+    * @okouai/core bumped to 8.986.0
+    * @okouai/ui bumped to 1.31.7
+
+## [0.1311.1](https://github.com/okou-ai/okou/compare/app-v0.1311.0...app-v0.1311.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy local development entry points ([#57126](https://github.com/okou-ai/okou/issues/57126)) ([555e71d](https://github.com/okou-ai/okou/commit/555e71dee598801802e72f57b74953a84e41f9cd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.1
+    * @okouai/core bumped to 8.985.1
+    * @okouai/ui bumped to 1.31.6
+
+## [0.1311.0](https://github.com/okou-ai/okou/compare/app-v0.1310.1...app-v0.1311.0) (2026-12-16)
+
+
+### Features
+
+* graduate composer image controls and align chat activity and pi delegation betas ([#57123](https://github.com/okou-ai/okou/issues/57123)) ([c7cdcf4](https://github.com/okou-ai/okou/commit/c7cdcf46d85acfac3608c264f67c1154b873185d))
+
+
+### Bug Fixes
+
+* **app:** accept remote approval links missing the thread id query parameter ([#57128](https://github.com/okou-ai/okou/issues/57128)) ([d0070ef](https://github.com/okou-ai/okou/commit/d0070efb422df0ceb91bd1f60ed16e67e77cf371))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.0
+    * @okouai/core bumped to 8.985.0
+    * @okouai/ui bumped to 1.31.5
+
+## [0.1310.1](https://github.com/okou-ai/okou/compare/app-v0.1310.0...app-v0.1310.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **app:** remove counts from presentation template tabs ([#57127](https://github.com/okou-ai/okou/issues/57127)) ([6351f59](https://github.com/okou-ai/okou/commit/6351f594721b3bf6e224fd27c8c2043533fa321e))
+
+## [0.1310.0](https://github.com/okou-ai/okou/compare/app-v0.1309.0...app-v0.1310.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add five styles to the 3d & technical image category ([#57087](https://github.com/okou-ai/okou/issues/57087)) ([60c9d1c](https://github.com/okou-ai/okou/commit/60c9d1ca830647cec017a1d520b5134608e8a072))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Bug Fixes
+
+* **app:** keep thinking summaries independent of the activity panel ([#57115](https://github.com/okou-ai/okou/issues/57115)) ([14820f0](https://github.com/okou-ai/okou/commit/14820f0ee424b3305e763e085fd05d29a570cf2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.59.0
+    * @okouai/core bumped to 8.984.0
+    * @okouai/ui bumped to 1.31.4
+
+## [0.1309.0](https://github.com/okou-ai/okou/compare/app-v0.1308.0...app-v0.1309.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **app:** keep Teams status on return and unify Works channel skeletons ([#57091](https://github.com/okou-ai/okou/issues/57091)) ([855f88f](https://github.com/okou-ai/okou/commit/855f88f4a72eb030eacf1420b1ebcf4b274ba849))
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/ui bumped to 1.31.3
+
 ## [0.1308.0](https://github.com/okou-ai/okou/compare/app-v0.1307.0...app-v0.1308.0) (2026-12-16)
 
 

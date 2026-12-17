@@ -24,7 +24,10 @@ export function captureTemplateSubmission(
   });
   return sent;
 }
-export const deck = PRESENTATION_TEMPLATE_PICKER_ITEMS[0];
+export const deck =
+  PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
+    return item.slug === "data-report-presentation";
+  }) ?? PRESENTATION_TEMPLATE_PICKER_ITEMS[0];
 export function presentationPart(colorSystemId = deck.colorSystemId) {
   return {
     type: "template" as const,

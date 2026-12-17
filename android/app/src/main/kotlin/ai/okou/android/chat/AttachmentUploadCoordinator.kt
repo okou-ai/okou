@@ -68,7 +68,7 @@ internal class AttachmentUploadCoordinator(
     fun retry(connection: ChatComposerOwner.Connection, attachment: DraftChatAttachment) {
         val key = attachment.key
         if (!connection.canUseRemote() || key in jobs) return
-        if (attachment.failure != AttachmentFailure.UploadFailed) return
+        if (!attachment.canRetryUpload) return
         val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
         start(connection, reset)
     }
@@ -95,6 +95,19 @@ internal class AttachmentUploadCoordinator(
         source: Uri,
         permissionRetainer: Any? = null,
         sniffStagedImage: Boolean = false,
+    ) =
+        stage(attachment, permissionRetainer, sniffStagedImage) { file ->
+            store.contentResolver.stageChatAttachment(source, file)
+        }
+
+    fun stageVoice(attachment: DraftChatAttachment, wav: ByteArray) =
+        stage(attachment, null, false) { file -> stageChatAttachment(file) { wav.inputStream() } }
+
+    private fun stage(
+        attachment: DraftChatAttachment,
+        permissionRetainer: Any?,
+        sniffStagedImage: Boolean,
+        copy: suspend (File) -> Long,
     ) {
         val key = attachment.key
         if (attachment.reference != null || attachment.failure != null || key in jobs) return
@@ -112,7 +125,7 @@ internal class AttachmentUploadCoordinator(
                         if (!active()) return@launch
                         val size =
                             try {
-                                store.contentResolver.stageChatAttachment(source, file)
+                                copy(file)
                             } finally {
                                 activeRetainers.remove(key)
                             }
@@ -232,7 +245,11 @@ internal class AttachmentUploadCoordinator(
                                 if (current()) {
                                     val _ =
                                         updateAttachment(connection, key) {
-                                            it.copy(reference = reference)
+                                            it.copy(
+                                                reference =
+                                                    if (staged.voice) voiceReference(reference.id)
+                                                    else reference,
+                                            )
                                         }
                                 }
                                 break

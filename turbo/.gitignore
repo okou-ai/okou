@@ -51,11 +51,10 @@ yarn-error.log*
 *.pem
 .env*.local
 
-# Dev server files (written by /dev-start, read by /dev-logs)
-.dev-task-id
-.dev-process-pid
-.dev-server.log
+# Development stack state
 .dev-tunnel-url
+.dev-services.json
+.dev-services.json.tmp
 .dev-clerk-webhook-token
 .dev-clerk-webhook-url
 

@@ -25,7 +25,6 @@
     "source=cache,target=/home/vscode/.cache",
     "source=vercel,target=/home/vscode/.local/share/com.vercel.cli",
     "source=pnpm,target=/home/vscode/.local/share/pnpm",
-    "source=certs,target=/home/vscode/.local/certs",
     "source=cloudflared,target=/home/vscode/.cloudflared"
   ],
   "postCreateCommand": "bash .devcontainer/setup.sh",

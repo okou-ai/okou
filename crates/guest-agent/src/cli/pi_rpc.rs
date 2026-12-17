@@ -215,6 +215,7 @@ use tokio_util::sync::CancellationToken;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
 use crate::error::AgentError;
+use crate::session_metadata::SessionMetadataStore;
 use crate::upstream_error_text::project_model_error_text;
 
 const PI_RPC_ABORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -463,6 +464,7 @@ pub(super) fn oversized_record_is_discardable(event_type: &str) -> bool {
 pub(super) struct PiRpcProjection {
     run_id: String,
     session_id: String,
+    session_metadata: SessionMetadataStore,
     started_at: Instant,
     emitted_session_init: bool,
     assistant_terminal: Option<PiAssistantTerminal>,
@@ -479,6 +481,7 @@ impl PiRpcProjection {
         Self {
             run_id: run_id.to_string(),
             session_id: session_id.to_string(),
+            session_metadata: SessionMetadataStore::default(),
             started_at: Instant::now(),
             emitted_session_init: false,
             assistant_terminal: None,
@@ -489,6 +492,11 @@ impl PiRpcProjection {
             terminal_error: false,
             active_input: None,
         }
+    }
+
+    pub(super) fn with_session_metadata(mut self, metadata: SessionMetadataStore) -> Self {
+        self.session_metadata = metadata;
+        self
     }
 
     pub(super) fn with_active_input(mut self, controller: ActiveInputController) -> Self {
@@ -567,7 +575,7 @@ impl PiRpcProjection {
             && response.get("success").and_then(Value::as_bool) == Some(true)
             && !self.emitted_session_init
         {
-            // The projection keeps the legacy API correlation ID independent
+            // The projection keeps the API correlation ID independent
             // of the SDK's private session identifier.
             let session_file = response
                 .pointer("/data/sessionFile")
@@ -575,6 +583,10 @@ impl PiRpcProjection {
                 .ok_or_else(|| {
                     protocol_error("Pi RPC get_state response omitted the session file")
                 })?;
+            if let Some(id) = response.pointer("/data/sessionId").and_then(Value::as_str) {
+                self.session_metadata
+                    .capture_pi(&self.session_id, id, session_file);
+            }
             self.emitted_session_init = true;
             Some(json!({
                 "type": "system",

@@ -80,11 +80,7 @@
       ]
     }
   },
-  "nativeContinuation": {
-    "sessionId": null,
-    "generationRunId": null,
-    "recoveryPrompt": null
-  },
+  "continueSession": false,
   "startupInputs": {
     "memory": {
       "storageId": "fixture-storage-id",

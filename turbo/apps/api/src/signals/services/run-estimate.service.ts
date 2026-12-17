@@ -3,6 +3,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   isImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import {
@@ -290,8 +291,8 @@ async function classifyPrompt(
 }
 
 /**
- * Best-effort estimate for a newly launched built-in Run. Failures leave the
- * Run without an estimate and never affect its execution.
+ * Collect Auto estimates for calibration independently of the display rollout.
+ * Failures leave the Run without an estimate and never affect its execution.
  */
 export const estimateLaunchedRun$ = command(
   async (
@@ -311,25 +312,20 @@ export const estimateLaunchedRun$ = command(
     }
     await tapError(
       (async () => {
-        const features = await set(
-          loadUserFeatureSwitchContext$,
-          args.orgId,
-          args.userId,
-          signal,
-        );
-        if (!isFeatureEnabled(FeatureSwitchKey.RunEstimate, features)) {
-          return;
-        }
         const [run] = await get(db$)
           .select({
             modelProvider: activeAgentRuns.modelProvider,
+            selectedModel: activeAgentRuns.selectedModel,
             selectedImageModel: activeAgentRuns.selectedImageModel,
           })
           .from(activeAgentRuns)
           .where(eq(activeAgentRuns.runId, args.runId))
           .limit(1);
         signal.throwIfAborted();
-        if (run?.modelProvider !== "built-in") {
+        if (
+          run?.modelProvider !== "built-in" ||
+          !isAutoSelectedModel(run.selectedModel)
+        ) {
           return;
         }
         const classification = await generateAuxiliary(
@@ -447,8 +443,22 @@ export const readChatThreadRunEstimates$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (rows.length === 0) {
+    const [first] = rows;
+    if (!first) {
       return null;
+    }
+    // An owned thread with no matching estimates has one empty left-join row.
+    if (!first.run) {
+      return { runs: [] };
+    }
+    const features = await set(
+      loadUserFeatureSwitchContext$,
+      args.orgId,
+      args.userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.RunEstimate, features)) {
+      return { runs: [] };
     }
     return {
       runs: rows.flatMap(({ run }) => {

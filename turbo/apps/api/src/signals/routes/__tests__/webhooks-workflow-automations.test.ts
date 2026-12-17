@@ -532,9 +532,6 @@ describe("POST /api/webhooks/workflow-automations/:token", () => {
                   runId,
                   exitCode: 0,
                   completion: {
-                    cliAgentType: "claude-code",
-                    cliAgentSessionId: `complete-${runId}`,
-                    cliAgentSessionHistoryDisposition: "native_only",
                     storageOutputs: [],
                   },
                 },

@@ -3,10 +3,8 @@
     <string name="chat_search_workspace">搜尋工作區</string>
     <string name="chat_search_chats">搜尋聊天</string>
     <string name="chat_search_messages_hint">搜尋訊息</string>
-    <string name="chat_search_clear">清除搜尋</string>
     <string name="chat_search_recent">最近聊天</string>
     <string name="chat_search_empty">沒有相符的聊天</string>
-    <string name="chat_search_all">全部</string>
     <string name="chat_search_messages">訊息</string>
     <string name="chat_search_workflows">工作流程</string>
     <string name="chat_search_artifacts">成果</string>
@@ -15,7 +13,6 @@
     <string name="chat_search_view_all">查看全部</string>
     <string name="chat_search_view_type">查看全部%1$s</string>
     <string name="chat_search_all_types">搜尋所有類型</string>
-    <string name="chat_search_no_results">沒有符合的結果</string>
     <string name="chat_search_no_messages">沒有符合的訊息</string>
     <string name="chat_search_unavailable">部分搜尋結果暫時無法使用</string>
     <string name="chat_search_message_unavailable">此訊息已無法查看</string>
@@ -40,4 +37,5 @@
     <string name="chat_search_connector_match">連接器</string>
     <string name="chat_search_count">%1$s 筆結果</string>
     <string name="chat_search_count_at_least">至少 %1$s 筆結果</string>
+    <string name="connector_search">搜尋連接器</string>
 </resources>

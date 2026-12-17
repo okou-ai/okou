@@ -37,7 +37,7 @@ data class PendingText(
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             attachmentReferences.ifEmpty {
-                firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                firstInput?.draft?.attachments?.filterNot { it.voice }?.mapNotNull { it.reference }
                     ?: send.userMessage.parts
                         .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                         .map {
@@ -293,6 +293,7 @@ internal constructor(
     val checking: Set<String> = emptySet(),
     val recovering: Map<RecoverySelection, RecoveryOperationPhase> = emptyMap(),
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
+    val recoveryResetNewerMessage: Map<String, RecoverySelection> = emptyMap(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),

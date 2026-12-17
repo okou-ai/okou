@@ -41,14 +41,11 @@ import org.robolectric.annotation.Config
 internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun reopeningAfterAWarmCommitUsesTheNewTailEvenWhenOffline() = runTest {
-        val lease = cache().open(identity) { true }
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession { lease, service, model ->
             model.open(thread())
-            val initial = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val initial = model.awaitPhase(HistoryPhase.Ready)
             model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
             val reply = row(id = "new-reply", seq = 38)
             lease.appendWarmedHistories(
                 lease.historyBaselines(listOf(CHAT_PERSONAL)),
@@ -57,18 +54,15 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             ) {
                 model.uiState.value.thread?.id
             }
-            service.rowsRead = { _, _ -> throw IOException("offline") }
+            service.failOffline()
             model.open(thread())
             assertSame(initial.transcript, model.uiState.value.transcript)
-            val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+            val failed = model.awaitPhase(HistoryPhase.Failed)
             assertEquals(reply.id, failed.transcript!!.messages.last().id)
             assertEquals(HistoryCursor(reply.id, reply.seqId), service.requested.last())
             assertEquals(ChatListSource.Cache, failed.source)
             assertNull(failed.confirmation)
             assertEquals(0, service.markCount)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -83,9 +77,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     }
 
     private suspend fun TestScope.openDuringAppend(offline: Boolean) {
-        val lease = cache().open(identity) { true }
         val initial = checkpoint()
-        lease.saveHistory(initial, 1234)
         val reply = row(id = "new-reply", seq = 38)
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
@@ -101,52 +93,53 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                     HistoryPage(listOf(later), HistoryCursor(later.id, later.seqId), false)
                 }
             }
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        val writer = async {
-            lease.appendWarmedHistories(
-                lease.historyBaselines(listOf(CHAT_PERSONAL)),
-                mapOf(CHAT_PERSONAL to listOf(reply)),
-                2345,
-            ) {
-                val selected = model.uiState.value.thread?.id
-                entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
-                selected
+        withHistorySession(service = service) { lease, _, model ->
+            lease.saveHistory(initial, 1234)
+            val writer = async {
+                lease.appendWarmedHistories(
+                    lease.historyBaselines(listOf(CHAT_PERSONAL)),
+                    mapOf(CHAT_PERSONAL to listOf(reply)),
+                    2345,
+                ) {
+                    val selected = model.uiState.value.thread?.id
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    selected
+                }
             }
-        }
-        try {
-            entered.await()
-            model.open(thread())
-            assertEquals(initial.cursor, requested.await())
-            assertEquals(
-                initial.cursor.eventId,
-                model.uiState.value.transcript!!.messages.last().id,
-            )
-            release.countDown()
-            writer.await()
-            val cached = model.uiState.first { it.cachedConfirmation?.cursor?.seqId == reply.seqId }
-            assertEquals(HistoryPhase.Loading, cached.phase)
-            assertEquals(reply.id, cached.transcript!!.messages.last().id)
-            respond.complete(Unit)
-            if (offline) {
-                val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
-                assertSame(cached.transcript, failed.transcript)
-                assertEquals(ChatListSource.Cache, failed.source)
-                assertNull(failed.confirmation)
-            } else {
-                val ready = model.uiState.first { it.phase == HistoryPhase.Ready }
+            try {
+                entered.await()
+                model.open(thread())
+                assertEquals(initial.cursor, requested.await())
                 assertEquals(
-                    listOf(initial.cursor.eventId, reply.id, later.id),
-                    ready.transcript!!.messages.map { it.id },
+                    initial.cursor.eventId,
+                    model.uiState.value.transcript!!.messages.last().id,
                 )
-                assertEquals(later.seqId, ready.confirmation?.cursor?.seqId)
+                release.countDown()
+                writer.await()
+                val cached =
+                    model.uiState.first { it.cachedConfirmation?.cursor?.seqId == reply.seqId }
+                assertEquals(HistoryPhase.Loading, cached.phase)
+                assertEquals(reply.id, cached.transcript!!.messages.last().id)
+                respond.complete(Unit)
+                if (offline) {
+                    val failed = model.awaitPhase(HistoryPhase.Failed)
+                    assertSame(cached.transcript, failed.transcript)
+                    assertEquals(ChatListSource.Cache, failed.source)
+                    assertNull(failed.confirmation)
+                } else {
+                    val ready = model.awaitPhase(HistoryPhase.Ready)
+                    assertEquals(
+                        listOf(initial.cursor.eventId, reply.id, later.id),
+                        ready.transcript!!.messages.map { it.id },
+                    )
+                    assertEquals(later.seqId, ready.confirmation?.cursor?.seqId)
+                }
+                assertEquals(0, service.markCount)
+            } finally {
+                release.countDown()
+                respond.complete(Unit)
             }
-            assertEquals(0, service.markCount)
-        } finally {
-            release.countDown()
-            respond.complete(Unit)
-            model.close()
-            lease.close()
         }
     }
 
@@ -169,20 +162,17 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         error: Exception,
         phase: HistoryPhase,
         previouslyDenied: Boolean = false,
-    ) {
-        val lease = cache().open(identity) { true }
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+    ) = withHistorySession { lease, service, model ->
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         val snapshot = checkpoint().copy(replaced = true)
         try {
             if (previouslyDenied) {
                 model.open(thread())
-                model.uiState.first { it.phase == HistoryPhase.Ready }
+                model.awaitPhase(HistoryPhase.Ready)
                 model.denyWarmRead(lease.warmBaselineFor(CHAT_PERSONAL))
                 model.open(thread(CHAT_IN_PROJECT))
-                model.uiState.first { it.phase == HistoryPhase.Ready }
+                model.awaitPhase(HistoryPhase.Ready)
             }
             service.rowsRead = { _, _ -> throw error }
             val writer = async {
@@ -219,86 +209,74 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             assertEquals(0, service.markCount)
         } finally {
             release.countDown()
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun exactNetworkCommitPublishesWithoutAnotherScopeRead() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession(driver = driver) { _, _, model ->
             model.open(thread())
-            val published = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val published = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(checkpoint().cursor, published.confirmation?.cursor)
             // One scope check inside the write. The cold open has no database yet.
             assertEquals(1, driver.scopeQueries.get())
             assertEquals(ReadWork(0, 0), driver.reads())
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun openingADeniedChatDuringWarmingEvictionCannotRedisplayItsCachedHistory() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val denied = history(CHAT_PERSONAL, 1..2)
-        lease.saveHistory(denied, 1234)
-        val other = checkpoint(CHAT_IN_PROJECT)
-        lease.saveHistory(other, 1234)
-        val baselines = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
-        val deleting = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        driver.beforeDelete = {
-            deleting.complete(Unit)
-            check(release.await(5, TimeUnit.SECONDS))
-        }
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        val requested = CompletableDeferred<HistoryCursor>()
-        val resume = CompletableDeferred<Unit>()
-        try {
-            val eviction = async {
-                model.denyWarmRead(baselines.getValue(CHAT_PERSONAL))
+        withHistorySession(driver = driver) { lease, service, model ->
+            val denied = history(CHAT_PERSONAL, 1..2)
+            lease.saveHistory(denied, 1234)
+            val other = checkpoint(CHAT_IN_PROJECT)
+            lease.saveHistory(other, 1234)
+            val baselines = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
+            val deleting = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            driver.beforeDelete = {
+                deleting.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
             }
-            deleting.await()
-            val fresh = checkpoint()
-            service.rowsRead = { _, cursor ->
-                requested.complete(cursor)
-                resume.await()
-                HistoryPage(
-                    if (cursor == HistoryCursor()) fresh.rows else emptyList(),
-                    fresh.cursor,
-                    false,
-                )
-            }
-            model.open(thread())
-            val cursor = requested.await()
-            assertNull(model.uiState.value.transcript)
-            assertEquals(HistoryCursor(), cursor)
-            assertEquals(other, lease.loadHistory(CHAT_IN_PROJECT)?.checkpoint)
-            // A second denial must take effect even while waiting for the first writer.
-            val queued =
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    model.denyWarmRead(baselines.getValue(CHAT_IN_PROJECT))
+            val requested = CompletableDeferred<HistoryCursor>()
+            val resume = CompletableDeferred<Unit>()
+            try {
+                val eviction = async { model.denyWarmRead(baselines.getValue(CHAT_PERSONAL)) }
+                deleting.await()
+                val fresh = checkpoint()
+                service.rowsRead = { _, cursor ->
+                    requested.complete(cursor)
+                    resume.await()
+                    HistoryPage(
+                        if (cursor == HistoryCursor()) fresh.rows else emptyList(),
+                        fresh.cursor,
+                        false,
+                    )
                 }
-            assertNull(lease.loadHistory(CHAT_IN_PROJECT))
-            release.countDown()
-            eviction.await()
-            queued.await()
-            resume.complete(Unit)
-            val restored = model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(fresh.cursor, restored.confirmation?.cursor)
-            assertEquals(fresh, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
-        } finally {
-            release.countDown()
-            resume.complete(Unit)
-            model.close()
-            lease.close()
+                model.open(thread())
+                val cursor = requested.await()
+                assertNull(model.uiState.value.transcript)
+                assertEquals(HistoryCursor(), cursor)
+                assertEquals(other, lease.loadHistory(CHAT_IN_PROJECT)?.checkpoint)
+                // A second denial must take effect even while waiting for the first writer.
+                val queued =
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        model.denyWarmRead(baselines.getValue(CHAT_IN_PROJECT))
+                    }
+                assertNull(lease.loadHistory(CHAT_IN_PROJECT))
+                release.countDown()
+                eviction.await()
+                queued.await()
+                resume.complete(Unit)
+                val restored = model.awaitPhase(HistoryPhase.Ready)
+                assertEquals(fresh.cursor, restored.confirmation?.cursor)
+                assertEquals(fresh, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
+            } finally {
+                release.countDown()
+                resume.complete(Unit)
+            }
         }
     }
 
@@ -314,99 +292,88 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
     private suspend fun TestScope.checkQueuedDenial(stopWarming: Boolean) {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val denied = checkpoint()
-        lease.saveHistory(denied, 1234)
-        lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor(denied.rows.single().id, 28f))
-        val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
-        val deleted = CompletableDeferred<Unit>()
-        driver.beforeDelete = { deleted.complete(Unit) }
-        val writing = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        val writer = async {
-            lease.saveWarmedHistory(
-                checkpoint(CHAT_IN_PROJECT),
-                1234,
-                lease.warmBaselineFor(CHAT_IN_PROJECT),
-            ) {
-                writing.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
-                null
-            }
-        }
         val service = Service()
         val read = service.rowsRead
-        service.rowsRead = { _, _ -> throw IOException("offline") }
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
-            writing.await()
-            val eviction =
-                async(start = CoroutineStart.UNDISPATCHED) {
-                    model.denyWarmRead(baseline)
+        service.failOffline()
+        withHistorySession(driver = driver, service = service) { lease, _, model ->
+            val denied = checkpoint()
+            lease.saveHistory(denied, 1234)
+            lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor(denied.rows.single().id, 28f))
+            val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
+            val deleted = CompletableDeferred<Unit>()
+            driver.beforeDelete = { deleted.complete(Unit) }
+            val writing = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val writer = async {
+                lease.saveWarmedHistory(
+                    checkpoint(CHAT_IN_PROJECT),
+                    1234,
+                    lease.warmBaselineFor(CHAT_IN_PROJECT),
+                ) {
+                    writing.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    null
                 }
-            if (stopWarming) eviction.cancelAndJoin()
-            model.open(thread())
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
-            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
-            release.countDown()
-            writer.await()
-            if (!stopWarming) eviction.await()
+            }
+            try {
+                writing.await()
+                val eviction =
+                    async(start = CoroutineStart.UNDISPATCHED) { model.denyWarmRead(baseline) }
+                if (stopWarming) eviction.cancelAndJoin()
+                model.open(thread())
+                assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
+                assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+                release.countDown()
+                writer.await()
+                if (!stopWarming) eviction.await()
 
-            model.refresh()
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
-            assertEquals(listOf(HistoryCursor(), HistoryCursor()), service.requested)
-            assertNull(lease.loadHistory(CHAT_PERSONAL))
+                model.refresh()
+                assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
+                assertEquals(listOf(HistoryCursor(), HistoryCursor()), service.requested)
+                assertNull(lease.loadHistory(CHAT_PERSONAL))
 
-            // The same cursor can become authorized again. Its commit must outlive the delete.
-            service.rowsRead = read
-            model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertTrue(deleted.isCompleted)
-            val stored = checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint
-            assertEquals(denied.cursor, stored.cursor)
-            assertEquals(read(CHAT_PERSONAL, HistoryCursor()).rows, stored.rows)
-            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
-        } finally {
-            release.countDown()
-            model.close()
-            lease.close()
+                // The same cursor can become authorized again. Its commit must outlive the delete.
+                service.rowsRead = read
+                model.refresh()
+                model.awaitPhase(HistoryPhase.Ready)
+                assertTrue(deleted.isCompleted)
+                val stored = checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint
+                assertEquals(denied.cursor, stored.cursor)
+                assertEquals(read(CHAT_PERSONAL, HistoryCursor()).rows, stored.rows)
+                assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+            } finally {
+                release.countDown()
+            }
         }
     }
 
     @Test
     fun warmDenialStillClearsTheSameHistoryAfterAForegroundReadFailure() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val denied = checkpoint()
-        lease.saveHistory(denied, 1234)
-        lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor(denied.rows.single().id, 28f))
-        val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
-        val service = Service().apply { rowsRead = { _, _ -> throw IOException("offline") } }
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        val service = Service().apply { failOffline() }
+        withHistorySession(driver = driver, service = service) { lease, _, model ->
+            val denied = checkpoint()
+            lease.saveHistory(denied, 1234)
+            lease.saveReadingAnchor(CHAT_PERSONAL, ConversationAnchor(denied.rows.single().id, 28f))
+            val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
             driver.failRead.set(true)
             model.open(thread())
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
+            assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
             assertFalse(driver.failRead.get())
             model.open(thread(CHAT_IN_PROJECT))
             model.denyWarmRead(baseline)
 
             model.open(thread())
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
+            assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
             assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
             assertNull(lease.loadHistory(CHAT_PERSONAL))
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun aLateWarmBatchCannotRestoreDeniedHistoryFromAnEmptyBaseline() = runTest {
-        val lease = cache().open(identity) { true }
-        val service = Service().apply { rowsRead = { _, _ -> throw IOException("offline") } }
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        val service = Service().apply { failOffline() }
+        withHistorySession(service = service) { lease, _, model ->
             val before = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
             val denied = lease.historyBaselines(listOf(CHAT_PERSONAL))
             model.denyWarmRead(denied.getValue(CHAT_PERSONAL))
@@ -419,77 +386,57 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 null
             }
             model.open(thread())
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
+            assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
             assertEquals(other, lease.loadHistory(CHAT_IN_PROJECT)?.checkpoint)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun oldWarmDenialCannotDiscardANetworkReadThatFailedToPersist() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val original = checkpoint()
-        lease.saveHistory(original, 1234)
-        val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
         val newer = row(id = "newer-event", seq = 38)
-        val service = Service()
-        service.rowsRead = { _, _ ->
-            HistoryPage(listOf(newer), HistoryCursor(newer.id, newer.seqId), false)
-        }
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        val service =
+            Service().apply {
+                rowsRead = { _, _ ->
+                    HistoryPage(listOf(newer), HistoryCursor(newer.id, newer.seqId), false)
+                }
+            }
+        withHistorySession(driver = driver, service = service) { lease, _, model ->
+            val original = checkpoint()
+            lease.saveHistory(original, 1234)
+            val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
             driver.insertFailure.set(IOException("write failed"))
             model.open(thread())
-            val fresh = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val fresh = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(newer.seqId, fresh.confirmation?.cursor?.seqId)
             assertNull(driver.insertFailure.get())
-            service.rowsRead = { _, _ -> throw IOException("offline") }
+            service.failOffline()
             model.open(thread(CHAT_IN_PROJECT))
             model.denyWarmRead(baseline)
             driver.resetCounts()
             model.open(thread())
-            assertSame(
-                fresh.transcript,
-                model.uiState.first { it.phase == HistoryPhase.Failed }.transcript,
-            )
+            assertSame(fresh.transcript, model.awaitPhase(HistoryPhase.Failed).transcript)
             assertEquals(fresh.confirmation?.cursor, service.requested.last())
             assertEquals(ReadWork(0, 0), driver.reads())
             service.rowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
             model.refresh()
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
             assertEquals(
                 fresh.confirmation?.cursor,
                 lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,
             )
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun staleWarmDenialPreservesAReconfirmedHistoryAtTheSameCursor() = runTest {
-        val lease = cache().open(identity) { true }
-        val original = checkpoint()
-        lease.saveHistory(original, 1234)
-        val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
-        val anchor = ConversationAnchor(original.rows.single().id, 28f)
-        val model =
-            ConversationHistoryModel(
-                Service(),
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                wallMillis = { 1234 },
-            )
-        try {
+        withHistorySession(wallMillis = { 1234 }) { lease, _, model ->
+            val original = checkpoint()
+            lease.saveHistory(original, 1234)
+            val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
+            val anchor = ConversationAnchor(original.rows.single().id, 28f)
             model.open(thread())
-            val fresh = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val fresh = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(original.cursor, fresh.confirmation?.cursor)
             model.rememberReadingAnchor(CHAT_PERSONAL, anchor)
             model.open(thread(CHAT_IN_PROJECT))
@@ -498,40 +445,35 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             assertEquals(original, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
             model.open(thread())
             assertSame(fresh.transcript, model.uiState.value.transcript)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun anOlderWarmingCommitCannotDismissADenialFromANewerRequest() = runTest {
-        val lease = cache().open(identity) { true }
-        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        try {
-            val original = checkpoint()
-            lease.saveHistory(original, 1234)
-            val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
-            val writer = async {
-                lease.saveWarmedHistory(original.copy(replaced = true), 2345, earlier) {
-                    entered.complete(Unit)
-                    check(release.await(5, TimeUnit.SECONDS))
-                    null
+        withHistorySession { lease, _, model ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            try {
+                val original = checkpoint()
+                lease.saveHistory(original, 1234)
+                val earlier = lease.warmBaselineFor(CHAT_PERSONAL)
+                val writer = async {
+                    lease.saveWarmedHistory(original.copy(replaced = true), 2345, earlier) {
+                        entered.complete(Unit)
+                        check(release.await(5, TimeUnit.SECONDS))
+                        null
+                    }
                 }
+                entered.await()
+                val later = lease.warmBaselineFor(CHAT_PERSONAL)
+                release.countDown()
+                writer.await()
+                assertEquals(2345L, lease.loadHistory(CHAT_PERSONAL)?.confirmedAt)
+                model.denyWarmRead(later)
+                assertNull(lease.loadHistory(CHAT_PERSONAL))
+            } finally {
+                release.countDown()
             }
-            entered.await()
-            val later = lease.warmBaselineFor(CHAT_PERSONAL)
-            release.countDown()
-            writer.await()
-            assertEquals(2345L, lease.loadHistory(CHAT_PERSONAL)?.confirmedAt)
-            model.denyWarmRead(later)
-            assertNull(lease.loadHistory(CHAT_PERSONAL))
-        } finally {
-            release.countDown()
-            model.close()
-            lease.close()
         }
     }
 
@@ -550,9 +492,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
     @Test
     fun aNewerCatchUpWithNoChangesProtectsThePositionFromAnOlderDenial() = runTest {
-        val lease = cache().open(identity) { true }
-        val model = ConversationHistoryModel(Service(), lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession { lease, _, model ->
             val original = checkpoint()
             val anchor = ConversationAnchor(original.rows.single().id, 28f)
             lease.saveHistory(original, 1234)
@@ -563,9 +503,6 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             model.denyWarmRead(earlier)
             assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
             assertEquals(original, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
@@ -602,69 +539,72 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         val driver = HistoryDriver()
         val directory = temporary.newFolder()
         val store = cache(driver, directory)
-        val lease = store.open(identity) { true }
-        val denied = history(CHAT_PERSONAL, 1..2)
-        lease.saveHistory(denied, 1234)
-        val anchor = ConversationAnchor(denied.rows.last().id, 28f)
-        lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
         val service = Service()
         val read = service.rowsRead
         val request = CompletableDeferred<HistoryCursor>()
         val resume = CompletableDeferred<Unit>()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
         try {
-            assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
-            driver.beforeDelete = {
-                throw SQLException("Error code: 13, message: database is full")
+            withHistorySession(store = store, service = service) { lease, _, model ->
+                val denied = history(CHAT_PERSONAL, 1..2)
+                lease.saveHistory(denied, 1234)
+                val anchor = ConversationAnchor(denied.rows.last().id, 28f)
+                lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+                try {
+                    assertEquals(anchor, model.restoreReadingAnchor(CHAT_PERSONAL))
+                    driver.beforeDelete = {
+                        throw SQLException("Error code: 13, message: database is full")
+                    }
+                    val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
+                    assertTrue(
+                        runCatching { model.denyWarmRead(baseline) }.exceptionOrNull()
+                            is SQLException,
+                    )
+                    driver.beforeDelete = {}
+                    assertNull(lease.loadHistory(CHAT_PERSONAL))
+                    service.rowsRead = { id, cursor ->
+                        request.complete(cursor)
+                        resume.await()
+                        read(id, cursor)
+                    }
+                    model.open(thread())
+                    val cursor = request.await()
+                    assertNull(model.uiState.value.transcript)
+                    assertEquals(HistoryCursor(), cursor)
+                    resume.complete(Unit)
+                    val fresh = model.awaitPhase(HistoryPhase.Ready)
+                    assertEquals(checkpoint().cursor, fresh.confirmation?.cursor)
+                    assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
+                    assertEquals(
+                        read(CHAT_PERSONAL, HistoryCursor()).rows,
+                        lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.rows,
+                    )
+                    // Lose access again and restart with the failed transaction still on disk.
+                    model.open(thread(CHAT_IN_PROJECT))
+                    driver.beforeDelete = { throw SQLException("delete rolled back") }
+                    val current = lease.warmBaselineFor(CHAT_PERSONAL)
+                    assertTrue(
+                        runCatching { model.denyWarmRead(current) }.exceptionOrNull()
+                            is SQLException,
+                    )
+                } finally {
+                    resume.complete(Unit)
+                }
             }
-            val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
-            val failed = runCatching { model.denyWarmRead(baseline) }
-            assertTrue(failed.exceptionOrNull() is SQLException)
-            driver.beforeDelete = {}
-            assertNull(lease.loadHistory(CHAT_PERSONAL))
-            service.rowsRead = { id, cursor ->
-                request.complete(cursor)
-                resume.await()
-                read(id, cursor)
-            }
-            model.open(thread())
-            val cursor = request.await()
-            assertNull(model.uiState.value.transcript)
-            assertEquals(HistoryCursor(), cursor)
-            resume.complete(Unit)
-            val fresh = model.uiState.first { it.phase == HistoryPhase.Ready }
-            assertEquals(checkpoint().cursor, fresh.confirmation?.cursor)
-            assertNull(model.restoreReadingAnchor(CHAT_PERSONAL))
-            assertEquals(
-                read(CHAT_PERSONAL, HistoryCursor()).rows,
-                lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.rows,
-            )
-            // Lose access again and restart with the failed transaction still on disk.
-            model.open(thread(CHAT_IN_PROJECT))
-            driver.beforeDelete = { throw SQLException("delete rolled back") }
-            val current = lease.warmBaselineFor(CHAT_PERSONAL)
-            val retry = runCatching { model.denyWarmRead(current) }
-            assertTrue(retry.exceptionOrNull() is SQLException)
         } finally {
-            resume.complete(Unit)
-            model.close()
-            lease.close()
             store.close()
         }
         val reopened = cache(directory)
-        val next = reopened.open(identity) { true }
-        val offline = ConversationHistoryModel(service, next, backgroundScope, { true }, {}, {})
         try {
-            service.rowsRead = { _, _ -> throw IOException("offline") }
-            offline.open(thread())
-            assertNull(offline.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
-            assertNull(next.warmBaselineFor(CHAT_PERSONAL).cursor)
-            service.rowsRead = read
-            offline.refresh()
-            offline.uiState.first { it.phase == HistoryPhase.Ready }
+            withHistorySession(store = reopened, service = service) { next, _, offline ->
+                service.failOffline()
+                offline.open(thread())
+                assertNull(offline.awaitPhase(HistoryPhase.Failed).transcript)
+                assertNull(next.warmBaselineFor(CHAT_PERSONAL).cursor)
+                service.rowsRead = read
+                offline.refresh()
+                offline.awaitPhase(HistoryPhase.Ready)
+            }
         } finally {
-            offline.close()
-            next.close()
             reopened.close()
         }
         val restored = cache(directory).open(identity) { true }
@@ -674,14 +614,11 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun rebuildingTheDatabaseCannotOverrideADenialOfARetainedConversation() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession(driver = driver) { lease, service, model ->
             model.open(thread())
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
             model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Ready }
+            model.awaitPhase(HistoryPhase.Ready)
             val baseline = lease.warmBaselineFor(CHAT_PERSONAL)
             driver.beforePayload = {
                 throw SQLException("Error code: 11, message: corrupt database")
@@ -690,12 +627,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             driver.beforePayload = {}
             model.denyWarmRead(baseline)
 
-            service.rowsRead = { _, _ -> throw IOException("offline") }
+            service.failOffline()
             model.open(thread())
-            assertNull(model.uiState.first { it.phase == HistoryPhase.Failed }.transcript)
-        } finally {
-            model.close()
-            lease.close()
+            assertNull(model.awaitPhase(HistoryPhase.Failed).transcript)
         }
     }
 }
@@ -760,18 +694,13 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         }
         store.close()
 
-        val reopened = cache(root).open(identity) { true }
-        val service = Service().apply { rowsRead = { _, _ -> throw IOException("offline") } }
-        val model = ConversationHistoryModel(service, reopened, backgroundScope, { true }, {}, {})
-        try {
+        val service = Service().apply { failOffline() }
+        withHistorySession(store = cache(root), service = service) { _, _, model ->
             model.open(thread())
-            val failed = model.uiState.first { it.phase == HistoryPhase.Failed }
+            val failed = model.awaitPhase(HistoryPhase.Failed)
             assertEquals(latest.rows.map { it.id }, failed.transcript!!.messages.map { it.id })
             assertEquals(latest.cursor, service.requested.single())
             assertNull(failed.confirmation)
-        } finally {
-            model.close()
-            reopened.close()
         }
     }
 
@@ -838,25 +767,22 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 
     private suspend fun TestScope.reopenAfterFailedAppend(warmed: IntRange, expected: IntRange) {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
         val initial = history(CHAT_PERSONAL, 37..37)
         val unsaved = history(CHAT_PERSONAL, 37..39)
         val background = history(CHAT_PERSONAL, warmed)
         val latest = history(CHAT_PERSONAL, expected)
-        lease.saveHistory(initial, 100)
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession(driver = driver) { lease, service, model ->
+            lease.saveHistory(initial, 100)
             service.rowsRead = { _, _ -> HistoryPage(unsaved.rows.drop(1), unsaved.cursor, false) }
             driver.insertFailure.set(IOException("write failed"))
             model.open(thread())
-            val ready = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val ready = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(unsaved.cursor, ready.confirmation?.cursor)
             assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
 
-            service.rowsRead = { _, _ -> throw IOException("offline") }
+            service.failOffline()
             model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Failed }
+            model.awaitPhase(HistoryPhase.Failed)
             val selected = { model.uiState.value.thread?.id }
             if (warmed.first < initial.cursor.seqId) {
                 lease.saveWarmedHistory(
@@ -877,7 +803,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             driver.resetCounts()
             model.open(thread())
             assertSame(ready.transcript, model.uiState.value.transcript)
-            val reopened = model.uiState.first { it.phase == HistoryPhase.Failed }
+            val reopened = model.awaitPhase(HistoryPhase.Failed)
             assertEquals(latest.rows.map { it.id }, reopened.transcript!!.messages.map { it.id })
             assertEquals(latest.cursor, service.requested.last())
             assertNull(reopened.confirmation)
@@ -886,26 +812,20 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             driver.resetCounts()
             service.rowsRead = { _, from -> HistoryPage(emptyList(), from, false) }
             model.refresh()
-            val refreshed = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val refreshed = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(latest.cursor, refreshed.confirmation?.cursor)
             if (warmed == expected) assertEquals(ReadWork(0, 0), driver.reads())
             assertEquals(latest, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
-        } finally {
-            model.close()
-            lease.close()
         }
     }
 
     @Test
     fun anOldDiskPrefixCannotReplaceAnUnsavedSnapshotAtTheSameCursor() = runTest {
         val driver = HistoryDriver()
-        val lease = cache(driver).open(identity) { true }
-        val initial = checkpoint()
-        lease.saveHistory(initial, 100)
-        val rebuilt = listOf(row(id = "archived", seq = 36)) + initial.rows
-        val service = Service()
-        val model = ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
-        try {
+        withHistorySession(driver = driver) { lease, service, model ->
+            val initial = checkpoint()
+            lease.saveHistory(initial, 100)
+            val rebuilt = listOf(row(id = "archived", seq = 36)) + initial.rows
             var expired = true
             service.rowsRead = { _, cursor ->
                 if (expired) {
@@ -916,20 +836,14 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             }
             driver.insertFailure.set(IOException("write failed"))
             model.open(thread())
-            val fresh = model.uiState.first { it.phase == HistoryPhase.Ready }
+            val fresh = model.awaitPhase(HistoryPhase.Ready)
             assertEquals(rebuilt.map { it.id }, fresh.transcript!!.messages.map { it.id })
             assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
-            service.rowsRead = { _, _ -> throw IOException("offline") }
+            service.failOffline()
             model.open(thread(CHAT_IN_PROJECT))
-            model.uiState.first { it.phase == HistoryPhase.Failed }
+            model.awaitPhase(HistoryPhase.Failed)
             model.open(thread())
-            assertSame(
-                fresh.transcript,
-                model.uiState.first { it.phase == HistoryPhase.Failed }.transcript,
-            )
-        } finally {
-            model.close()
-            lease.close()
+            assertSame(fresh.transcript, model.awaitPhase(HistoryPhase.Failed).transcript)
         }
     }
 
@@ -1056,115 +970,99 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 
     @Test
     fun warmingRepairPreservesOtherChatsAndReloadsTheRepairedPrefix() = runTest {
-        val driver = HistoryDriver()
-        cache(driver)
-            .open(identity) { true }
-            .use { lease ->
-                val selected = history(CHAT_PERSONAL, 1..257)
-                val selectedReceipt = checkNotNull(lease.saveHistory(selected, 1234))
-                val original = history(CHAT_IN_PROJECT, 2..2)
-                val oldReceipt = checkNotNull(lease.saveHistory(original, 1234))
-                driver.failRead.set(true)
-                assertTrue(runCatching { lease.loadHistory(CHAT_IN_PROJECT) }.isFailure)
-                assertFalse(driver.failRead.get())
-                val repaired = history(CHAT_IN_PROJECT, 1..2)
-                val baselines = lease.historyBaselines(listOf(CHAT_IN_PROJECT))
-                assertNull(baselines.getValue(CHAT_IN_PROJECT).cursor)
-                lease.appendWarmedHistories(
-                    baselines,
-                    mapOf(CHAT_IN_PROJECT to repaired.rows),
-                    2345,
-                ) {
-                    CHAT_PERSONAL
-                }
-
-                driver.resetCounts()
-                val selectedRead = checkNotNull(lease.saveHistory(selected, 3456, selectedReceipt))
-                val selectedReads = driver.reads()
-                driver.resetCounts()
-                assertNull(lease.saveHistory(original, 3456, oldReceipt))
-                val repairedRead = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
-
-                assertEquals(selected.rows, selectedRead.checkpoint.rows)
-                assertEquals(repaired.rows, repairedRead.checkpoint.rows)
-                assertEquals(ReadWork(1, 2), driver.reads())
-                assertEquals(
-                    "selected chat after warming repair: $selectedReads",
-                    ReadWork(0, 0),
-                    selectedReads,
-                )
+        withDriverLease { driver, lease ->
+            val selected = history(CHAT_PERSONAL, 1..257)
+            val selectedReceipt = checkNotNull(lease.saveHistory(selected, 1234))
+            val original = history(CHAT_IN_PROJECT, 2..2)
+            val oldReceipt = checkNotNull(lease.saveHistory(original, 1234))
+            driver.failRead.set(true)
+            assertTrue(runCatching { lease.loadHistory(CHAT_IN_PROJECT) }.isFailure)
+            assertFalse(driver.failRead.get())
+            val repaired = history(CHAT_IN_PROJECT, 1..2)
+            val baselines = lease.historyBaselines(listOf(CHAT_IN_PROJECT))
+            assertNull(baselines.getValue(CHAT_IN_PROJECT).cursor)
+            lease.appendWarmedHistories(baselines, mapOf(CHAT_IN_PROJECT to repaired.rows), 2345) {
+                CHAT_PERSONAL
             }
+
+            driver.resetCounts()
+            val selectedRead = checkNotNull(lease.saveHistory(selected, 3456, selectedReceipt))
+            val selectedReads = driver.reads()
+            driver.resetCounts()
+            assertNull(lease.saveHistory(original, 3456, oldReceipt))
+            val repairedRead = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
+
+            assertEquals(selected.rows, selectedRead.checkpoint.rows)
+            assertEquals(repaired.rows, repairedRead.checkpoint.rows)
+            assertEquals(ReadWork(1, 2), driver.reads())
+            assertEquals(
+                "selected chat after warming repair: $selectedReads",
+                ReadWork(0, 0),
+                selectedReads,
+            )
+        }
     }
 
     @Test
     fun deleteAndRecreateAtTheSameCursorReloadsTheNewPrefix() = runTest {
-        val driver = HistoryDriver()
-        cache(driver)
-            .open(identity) { true }
-            .use { lease ->
-                val original = history(CHAT_PERSONAL, 2..2)
-                val oldReceipt = checkNotNull(lease.saveHistory(original, 1234))
-                lease.deleteHistory(CHAT_PERSONAL)
-                val recreated = history(CHAT_PERSONAL, 1..2)
-                lease.saveHistory(recreated, 2345)
+        withDriverLease { driver, lease ->
+            val original = history(CHAT_PERSONAL, 2..2)
+            val oldReceipt = checkNotNull(lease.saveHistory(original, 1234))
+            lease.deleteHistory(CHAT_PERSONAL)
+            val recreated = history(CHAT_PERSONAL, 1..2)
+            lease.saveHistory(recreated, 2345)
 
-                driver.resetCounts()
-                assertNull(lease.saveHistory(original, 3456, oldReceipt))
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
+            driver.resetCounts()
+            assertNull(lease.saveHistory(original, 3456, oldReceipt))
+            val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
-                assertEquals(original.cursor, recreated.cursor)
-                assertEquals(recreated.rows, readback.checkpoint.rows)
-                assertEquals(ReadWork(1, 2), driver.reads())
-            }
+            assertEquals(original.cursor, recreated.cursor)
+            assertEquals(recreated.rows, readback.checkpoint.rows)
+            assertEquals(ReadWork(1, 2), driver.reads())
+        }
     }
 
     @Test
     fun failedReplacementRollsBackAndPreservesTheCommittedReceipt() = runTest {
-        val driver = HistoryDriver()
-        cache(driver)
-            .open(identity) { true }
-            .use { lease ->
-                val original = history(CHAT_PERSONAL, 2..2)
-                val receipt = checkNotNull(lease.saveHistory(original, 1234))
-                driver.insertFailure.set(SQLException("Error code: 13, message: database is full"))
-                val failure = runCatching {
-                    lease.saveHistory(history(CHAT_PERSONAL, 1..2).copy(replaced = true), 2345)
-                }
-                assertTrue(failure.isFailure)
-                assertNull(driver.insertFailure.get())
-
-                val stored = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
-                driver.resetCounts()
-                val reused = checkNotNull(lease.saveHistory(original, 1234, receipt))
-                val reuseReads = driver.reads()
-
-                assertEquals(original.rows, reused.checkpoint.rows)
-                assertEquals(original.rows, stored.checkpoint.rows)
-                assertEquals(1234L, stored.confirmedAt)
-                assertEquals(ReadWork(0, 0), reuseReads)
+        withDriverLease { driver, lease ->
+            val original = history(CHAT_PERSONAL, 2..2)
+            val receipt = checkNotNull(lease.saveHistory(original, 1234))
+            driver.insertFailure.set(SQLException("Error code: 13, message: database is full"))
+            val failure = runCatching {
+                lease.saveHistory(history(CHAT_PERSONAL, 1..2).copy(replaced = true), 2345)
             }
+            assertTrue(failure.isFailure)
+            assertNull(driver.insertFailure.get())
+
+            val stored = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
+            driver.resetCounts()
+            val reused = checkNotNull(lease.saveHistory(original, 1234, receipt))
+            val reuseReads = driver.reads()
+
+            assertEquals(original.rows, reused.checkpoint.rows)
+            assertEquals(original.rows, stored.checkpoint.rows)
+            assertEquals(1234L, stored.confirmedAt)
+            assertEquals(ReadWork(0, 0), reuseReads)
+        }
     }
 
     @Test
     fun corruptWriteRetriesAndInvalidatesEarlierReceiptsAtTheSameCursor() = runTest {
-        val driver = HistoryDriver()
-        cache(driver)
-            .open(identity) { true }
-            .use { lease ->
-                val original = history(CHAT_PERSONAL, 2..2)
-                val receipt = checkNotNull(lease.saveHistory(original, 1234))
-                val rebuilt = history(CHAT_PERSONAL, 1..2).copy(replaced = true)
-                // SQLITE_CORRUPT_INDEX uses SQLITE_CORRUPT as its primary result code.
-                driver.insertFailure.set(SQLException("Error code: 779, message: malformed index"))
+        withDriverLease { driver, lease ->
+            val original = history(CHAT_PERSONAL, 2..2)
+            val receipt = checkNotNull(lease.saveHistory(original, 1234))
+            val rebuilt = history(CHAT_PERSONAL, 1..2).copy(replaced = true)
+            // SQLITE_CORRUPT_INDEX uses SQLITE_CORRUPT as its primary result code.
+            driver.insertFailure.set(SQLException("Error code: 779, message: malformed index"))
 
-                assertNotNull(lease.saveHistory(rebuilt, 2345))
-                assertNull(lease.saveHistory(original, 2345, receipt))
-                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
+            assertNotNull(lease.saveHistory(rebuilt, 2345))
+            assertNull(lease.saveHistory(original, 2345, receipt))
+            val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
-                assertEquals(original.cursor, readback.checkpoint.cursor)
-                assertEquals(rebuilt.rows, readback.checkpoint.rows)
-                assertEquals(2345L, readback.confirmedAt)
-            }
+            assertEquals(original.cursor, readback.checkpoint.cursor)
+            assertEquals(rebuilt.rows, readback.checkpoint.rows)
+            assertEquals(2345L, readback.confirmedAt)
+        }
     }
 
     @Test
@@ -1189,39 +1087,33 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     private suspend fun assertUnrelatedMutationPreservesReuse(
         mutation: String,
         mutate: suspend (ChatCacheStore.Lease) -> Unit,
-    ) {
-        val driver = HistoryDriver()
-        cache(driver)
-            .open(identity) { true }
-            .use { lease ->
-                val original = history(CHAT_PERSONAL, 1..256)
-                val baseline = checkNotNull(lease.saveHistory(original, 1234))
-                lease.saveHistory(history(CHAT_IN_PROJECT, 2..2), 1234)
-                mutate(lease)
+    ) = withDriverLease { driver, lease ->
+        val original = history(CHAT_PERSONAL, 1..256)
+        val baseline = checkNotNull(lease.saveHistory(original, 1234))
+        lease.saveHistory(history(CHAT_IN_PROJECT, 2..2), 1234)
+        mutate(lease)
 
-                val appended = history(CHAT_PERSONAL, 1..257)
-                driver.resetCounts()
-                val readback = checkNotNull(lease.saveHistory(appended, 3456, baseline))
-                val beforeSave = driver.reads()
+        val appended = history(CHAT_PERSONAL, 1..257)
+        driver.resetCounts()
+        val readback = checkNotNull(lease.saveHistory(appended, 3456, baseline))
+        val beforeSave = driver.reads()
 
-                val nextCommit = lease.saveHistory(appended, 4567, readback)
-                mutate(lease)
-                driver.resetCounts()
-                val nextReadback = checkNotNull(lease.saveHistory(appended, 4567, nextCommit))
-                val afterCommit = driver.reads()
-                val measurement =
-                    "$mutation, 257 rows: before save=$beforeSave; after commit=$afterCommit"
-                println(measurement)
+        val nextCommit = lease.saveHistory(appended, 4567, readback)
+        mutate(lease)
+        driver.resetCounts()
+        val nextReadback = checkNotNull(lease.saveHistory(appended, 4567, nextCommit))
+        val afterCommit = driver.reads()
+        val measurement = "$mutation, 257 rows: before save=$beforeSave; after commit=$afterCommit"
+        println(measurement)
 
-                assertEquals(appended.rows, readback.checkpoint.rows)
-                assertEquals(appended.rows, nextReadback.checkpoint.rows)
-                assertEquals(4567L, nextReadback.confirmedAt)
-                assertEquals(
-                    measurement,
-                    listOf(ReadWork(0, 0), ReadWork(0, 0)),
-                    listOf(beforeSave, afterCommit),
-                )
-            }
+        assertEquals(appended.rows, readback.checkpoint.rows)
+        assertEquals(appended.rows, nextReadback.checkpoint.rows)
+        assertEquals(4567L, nextReadback.confirmedAt)
+        assertEquals(
+            measurement,
+            listOf(ReadWork(0, 0), ReadWork(0, 0)),
+            listOf(beforeSave, afterCommit),
+        )
     }
 }
 
@@ -1277,6 +1169,51 @@ internal class HistoryBaselineTest : HistoryCacheTestFixture() {
 }
 
 internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture() {
+    protected suspend fun TestScope.withHistorySession(
+        driver: SQLiteDriver? = null,
+        store: ChatCacheStore = if (driver != null) cache(driver) else cache(),
+        service: Service = Service(),
+        wallMillis: (() -> Long)? = null,
+        block: suspend (ChatCacheStore.Lease, Service, ConversationHistoryModel) -> Unit,
+    ) {
+        val lease = store.open(identity) { true }
+        val model =
+            if (wallMillis != null) {
+                ConversationHistoryModel(
+                    service,
+                    lease,
+                    backgroundScope,
+                    { true },
+                    {},
+                    {},
+                    wallMillis = wallMillis,
+                )
+            } else {
+                ConversationHistoryModel(service, lease, backgroundScope, { true }, {}, {})
+            }
+        try {
+            block(lease, service, model)
+        } finally {
+            model.close()
+            lease.close()
+        }
+    }
+
+    protected suspend fun withDriverLease(
+        block: suspend (HistoryDriver, ChatCacheStore.Lease) -> Unit,
+    ) {
+        val driver = HistoryDriver()
+        cache(driver).open(identity) { true }.use { lease -> block(driver, lease) }
+    }
+
+    protected suspend fun ConversationHistoryModel.awaitPhase(
+        phase: HistoryPhase,
+    ): ConversationUiState = uiState.first { it.phase == phase }
+
+    protected fun Service.failOffline() {
+        rowsRead = { _, _ -> throw IOException("offline") }
+    }
+
     protected fun cache(driver: SQLiteDriver, root: File = temporary.newFolder()): ChatCacheStore =
         ChatCacheStore(root, Dispatchers.IO) { file ->
                 Room.databaseBuilder(

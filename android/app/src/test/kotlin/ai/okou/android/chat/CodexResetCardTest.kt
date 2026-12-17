@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -36,15 +38,18 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -55,6 +60,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -67,10 +73,11 @@ class CodexResetCardTest {
     private val resetKey = "33333333-3333-4333-8333-333333333333"
     private val identity = "codex-team-account@example.test"
     private val resetLink = "/subscriptions/$accountId/reset?idempotencyKey=$resetKey"
+    private val activeCardsJob = AtomicReference<Job?>(null)
 
     @Test
     fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val writes = CopyOnWriteArrayList<Pair<String, String>>()
             val credits = AtomicInteger(1)
             val releaseRetry = CountDownLatch(1)
@@ -128,6 +135,7 @@ class CodexResetCardTest {
             try {
                 tap("Check original reset")
                 compose.waitUntil(5_000) { writes.size == 2 }
+                waitFor("Checking the original request…")
                 compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             } finally {
                 releaseRetry.countDown()
@@ -146,7 +154,7 @@ class CodexResetCardTest {
 
     @Test
     fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val reads = AtomicInteger()
             val releaseRefresh = CountDownLatch(1)
             val replacement = "updated@example.test"
@@ -178,7 +186,7 @@ class CodexResetCardTest {
                 reset.assertIsNotEnabled()
 
                 releaseRefresh.countDown()
-                waitFor("Recovery options are unavailable.")
+                waitFor("Couldn’t check this request.")
                 account.assertIsDisplayed()
                 reset.assertIsNotEnabled()
                 compose.onNodeWithText("Try again").assertDoesNotExist()
@@ -195,7 +203,7 @@ class CodexResetCardTest {
 
     @Test
     fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val email = AtomicReference(identity)
             val writes = AtomicInteger()
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -240,7 +248,7 @@ class CodexResetCardTest {
 
     @Test
     fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val credits = AtomicInteger(1)
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
@@ -262,7 +270,7 @@ class CodexResetCardTest {
 
     @Test
     fun completedResetRefreshesQuotaAndCreditsWithoutLosingTheOutcome() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val writes = AtomicInteger()
             val credits = AtomicInteger(1)
             val remaining = AtomicInteger(62)
@@ -301,7 +309,7 @@ class CodexResetCardTest {
 
     @Test
     fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             fixture.commandResponse = { request ->
                 if (request.path == "/api/me/subscriptions/$accountId")
                     subscriptionResponse(
@@ -320,7 +328,7 @@ class CodexResetCardTest {
 
     @Test
     fun refreshPreservesWarningNoticesAndApplyingKeepsDisabledButton() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val credits = AtomicInteger(0)
             val reads = AtomicInteger()
             val refreshEntered = CountDownLatch(1)
@@ -367,18 +375,89 @@ class CodexResetCardTest {
                 tap("Reset usage")
                 tap("Reset usage", fromDialog = true)
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
-                waitFor("Checking the original request…")
+                waitFor("Resetting Codex usage…")
                 compose.onNode(resetButton).assertIsDisplayed().assertIsNotEnabled()
             } finally {
                 releaseRefresh.countDown()
                 releaseApply.countDown()
             }
             waitFor("Codex usage reset")
+            waitFor("0")
+        }
+    }
+
+    @Test
+    fun retryResetRetainsKeyboardFocusWhileApplying() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            withFixture { fixture ->
+                val writes = AtomicInteger()
+                val retryEntered = CountDownLatch(1)
+                val releaseRetry = CountDownLatch(1)
+                fixture.commandResponse = { request ->
+                    when (request.path) {
+                        "/api/me/subscriptions/$accountId" -> subscriptionResponse(1)
+                        "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                            if (writes.incrementAndGet() == 1) MockResponse().setResponseCode(503)
+                            else {
+                                retryEntered.countDown()
+                                check(releaseRetry.await(5, TimeUnit.SECONDS))
+                                jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                            }
+                        }
+                        else -> null
+                    }
+                }
+                try {
+                    render(fixture, "[Reset usage]($resetLink)")
+                    tap("Reset usage")
+                    tap("Reset usage", fromDialog = true)
+                    waitFor("The original reset is still unconfirmed.")
+                    val retryButton = hasText("Check original reset") and hasClickAction()
+                    compose.onNode(retryButton).performSemanticsAction(
+                        SemanticsActions.RequestFocus,
+                    ) {
+                        assertTrue(it())
+                    }
+                    compose.onNode(retryButton).assertIsFocused().performClick()
+                    assertTrue(retryEntered.await(5, TimeUnit.SECONDS))
+                    waitFor("Checking the original request…")
+                    compose.onNode(retryButton).assertIsNotEnabled().assertIsFocused()
+                } finally {
+                    releaseRetry.countDown()
+                }
+                waitFor("This reset request has already been redeemed.")
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 
     private fun assertStatusColor(text: String, expected: Color) {
         compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
+    }
+
+    private fun withFixture(block: (ChatListApiFixture) -> Unit) {
+        ChatListApiFixture().use { fixture ->
+            activeCardsJob.set(null)
+            try {
+                block(fixture)
+            } finally {
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    activeCardsJob.getAndSet(null)?.let { job ->
+                        compose.runOnUiThread { job.cancel() }
+                        compose.waitUntil("codex reset cards cancellation to complete", 10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            job.isCompleted
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun render(
@@ -393,6 +472,7 @@ class CodexResetCardTest {
                 ConversationActionCards.forTesting(
                     invalidations.map { ChatChanges(runModels = true) },
                 ) { scope ->
+                    activeCardsJob.set(scope.coroutineContext.job)
                     ConversationActionCardStores(
                         codexResets =
                             CodexResetModel(fixture.service.conversationActions, {}, scope),

@@ -567,6 +567,7 @@
       "accountReconnectRequired": "需要重新連接",
       "accountRenamed": "已重新命名帳號",
       "accountSelected": "已切換對話帳號",
+      "computerLimitChanged": "已變更電腦授權時間上限",
       "connectionAccessChanged": "已更新連線存取權限",
       "connectionAccessed": "已解析連線存取",
       "connectionCreated": "已新增連線",
@@ -974,6 +975,7 @@
           "customScale": "自訂點數額度與雲端電腦數量",
           "dedicatedSupport": "專屬支援與 SLA",
           "frontierModelManagement": "前沿 AI 模型統一管理（Claude、ChatGPT）",
+          "granularAccessControl": "細粒度存取權限控制",
           "privateHosting": "私有化部署（VPC 與地端部署）",
           "ssoRbacMfa": "企業級 SSO、RBAC 權限與進階 MFA"
         },
@@ -1164,7 +1166,8 @@
         "credits": "積分",
         "date": "日期",
         "expires": "到期日期",
-        "left": "剩餘"
+        "left": "剩餘",
+        "overdraft": "其中 {{amount}} 點數用於抵扣先前的透支。"
       },
       "member": "成員",
       "neverExpires": "永不過期",
@@ -1349,7 +1352,8 @@
       "homeCard": {
         "completeDescription": "有值得你花時間的事時，Okou 會把下一件帶到這裡。",
         "completeTitle": "全部處理完了",
-        "feedback": "建議操作"
+        "feedback": "建議操作",
+        "reflection": "看看 Okou 眼中的你"
       },
       "label": "建議",
       "later": "晚點再看",
@@ -2635,6 +2639,7 @@
         "illustration": "插畫",
         "poster": "海報",
         "presentation": "簡報",
+        "technical": "3D 與技術",
         "video": "影片",
         "website": "網站",
         "workflow": "工作流"
@@ -5165,7 +5170,6 @@
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
-    "approvalReasonFull": "全文",
     "approvalTitle": "允許存取 {{device}} 嗎？",
     "approved": "已授權",
     "ask": "每次先詢問我",
@@ -5185,12 +5189,9 @@
     "devicePermissions": "裝置權限",
     "empty": "目前沒有遠端裝置。",
     "extendAccess": "延長授權",
-    "fair": "普通",
-    "fast": "順暢",
     "find": "搜尋裝置",
     "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
-    "latencyHelp": "這台電腦與 Okou 訊息服務之間的往返時間，數值越小越快。",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
@@ -5229,7 +5230,6 @@
     "shareDevice": "分享電腦",
     "sharedWithMe": "分享給我的",
     "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
-    "slow": "延遲高",
     "specificMembers": "指定成員",
     "stopAndAsk": "停止存取，之後每次先詢問我",
     "stopForwarding": "撤銷連接埠轉送權限",
@@ -5978,11 +5978,17 @@
         "sectionTitle": "基本資訊"
       },
       "security": {
+        "computerDays": "{{days}} 天",
+        "computerDescription": "適用於工作區內的所有電腦，包括共用電腦。縮短上限後，現有授權的剩餘時間也會受限。",
+        "computerLimit": "電腦最長授權時間",
+        "computerUpgradeDescription": "統一設定工作區內所有電腦的授權時間上限，包括共用電腦。",
         "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "limitFailed": "無法儲存電腦授權時間上限。",
+        "noLimit": "不限制",
         "sectionTitle": "安全性",
         "title": "敏感操作二次驗證",
         "upgrade": "升級至 Team",
-        "upgradeDescription": "升級至 Team 後，可要求成員在執行敏感操作前再次驗證身分。"
+        "upgradeDescription": "可要求成員在授權、開啟終端機或遠端桌面前再次驗證身分。"
       },
       "toasts": {
         "deleted": "工作區已刪除",

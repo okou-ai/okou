@@ -6,7 +6,6 @@ mod blank_status_publication;
 mod committed_memory;
 mod direct_dispatch;
 mod drain_resume;
-mod ephemeral_tasks;
 mod heartbeat;
 mod host_memory;
 mod idle_pressure;

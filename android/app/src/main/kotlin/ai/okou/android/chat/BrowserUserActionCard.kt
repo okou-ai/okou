@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,10 +59,8 @@ internal fun BrowserUserActionCard(
         } else {
             val loaded = checkNotNull(entry)
             BrowserActionStatus(loaded)
-            if (loaded.editor == null) {
-                BrowserActionButtons(loaded, model, focus.requester) {
-                    focus.open(ConversationCardOverlay.Browser(request))
-                }
+            BrowserActionButtons(loaded, model, focus.requester) {
+                focus.open(ConversationCardOverlay.Browser(request))
             }
         }
     }
@@ -126,38 +126,49 @@ private fun BrowserActionButtons(
 ) {
     if (entry.terminalProblem) return
     val request = entry.request
+    val interactive = entry.editor == null
+    val canStart = interactive && entry.canStart
     when {
-        entry.showsCheck ->
+        entry.showsCheck -> {
+            val checkLabel = stringResource(R.string.conversation_action_check_status)
+            val checkingLabel = stringResource(R.string.chat_project_checking)
+            val checking = entry.operation == BrowserActionOperation.Reading
             ConversationActionButtons {
-                Button(
-                    { model.check(request) },
-                    Modifier.focusRequester(focus),
-                    enabled = entry.operation == null,
-                ) {
-                    Text(stringResource(R.string.conversation_action_check_status))
-                }
+                OkouActionButton(
+                    label = if (checking) checkingLabel else checkLabel,
+                    onClick = { model.check(request) },
+                    modifier = Modifier.focusRequester(focus),
+                    enabled = interactive && entry.operation == null,
+                    layoutLabels = listOf(checkLabel, checkingLabel),
+                    retainDisabledFocus = checking,
+                )
             }
+        }
         entry.pending ->
             ConversationActionButtons {
-                Button(open, Modifier.focusRequester(focus), enabled = entry.canStart) {
+                Button(open, Modifier.focusRequester(focus), enabled = canStart) {
                     Text(stringResource(R.string.browser_input_enter))
                 }
-                OutlinedButton({ model.cancel(request) }, enabled = entry.canStart) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
+                OkouActionButton(
+                    label = stringResource(UiR.string.settings_cancel),
+                    onClick = { model.cancel(request) },
+                    enabled = canStart,
+                    treatment = OkouActionTreatment.Outline,
+                    retainDisabledFocus = entry.operation == BrowserActionOperation.Cancelling,
+                )
             }
         entry.canContinue ||
             (entry.followup == FollowupState.Sending &&
                 (entry.action?.state == ActionState.SUCCEEDED ||
                     entry.action?.state == ActionState.CANCELLED)) ->
             ConversationActionButtons {
-                Button(
-                    { model.continueRequest(request) },
-                    Modifier.focusRequester(focus),
-                    enabled = entry.canContinue && entry.operation == null,
-                ) {
-                    Text(stringResource(R.string.conversation_action_continue))
-                }
+                OkouActionButton(
+                    label = stringResource(R.string.conversation_action_continue),
+                    onClick = { model.continueRequest(request) },
+                    modifier = Modifier.focusRequester(focus),
+                    enabled = interactive && entry.canContinue && entry.operation == null,
+                    retainDisabledFocus = entry.followup == FollowupState.Sending,
+                )
             }
     }
 }

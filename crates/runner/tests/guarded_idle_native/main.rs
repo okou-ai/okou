@@ -153,7 +153,7 @@ fn native_continuation_report_consumer_validates_complete_session_receipts() {
 }
 
 #[tokio::test]
-async fn native_continuation_peer_keeps_complete_history_across_both_listeners() -> TestResult<()> {
+async fn native_continuation_peer_records_completion_by_run() -> TestResult<()> {
     let api = continuation_api::Api::bind(std::net::Ipv4Addr::new(127, 0, 0, 2)).await?;
     let client_config = |url| runner_provider::http::HttpClientConfig {
         api_url: url,
@@ -168,16 +168,13 @@ async fn native_continuation_peer_keeps_complete_history_across_both_listeners()
     );
     let http = reqwest::Client::new();
     let run = RunId::new_v4().to_string();
-    let thread = uuid::Uuid::new_v4().to_string();
     http.post(format!("{}/api/webhooks/run/complete", api.host_url))
         .bearer_auth(continuation_api::TOKEN)
-        .json(&serde_json::json!({"runId":run,"exitCode":0,"completion":{
-            "cliAgentSessionId":thread,"cliAgentSessionHistoryDisposition":"native_only"
-        }}))
+        .json(&serde_json::json!({"runId":run,"exitCode":0,"completion":{}}))
         .send()
         .await?
         .error_for_status()?;
-    assert_eq!(api.session(Some(&run))?, (thread, run));
+    api.verify_completion(&run, 0)?;
     api.finish().await
 }
 
@@ -969,11 +966,11 @@ async fn exercise_retirement(
         continuation.record_original(run_id, &prepared)?;
         if let Corpus::GuestPreparation(selected) = corpus {
             selected.witness(proof, "original_session", serde_json::json!({
-                "history_run_id":run_id,"thread_id":continuation.session()?.0,
+                "history_run_id":run_id,"thread_id":prepared.thread.to_string(),
                 "history_hex":hex::encode(&prepared.history),
                 "history_sha256":continuation::digest(&prepared.history),
                 "history_bytes":prepared.history.len(),"history_read":!prepared.history.is_empty(),
-                "physical_history":guest_preparation::session_file(&*prepared.sandbox,&continuation.session()?.0).await?,
+                "physical_history":guest_preparation::session_file(&*prepared.sandbox,&prepared.thread.to_string()).await?,
                 "executor_completed":true,"exit_code":prepared.exit_code,
             }))?;
         }

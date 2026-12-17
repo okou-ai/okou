@@ -1,4 +1,9 @@
-import { safeJsonParse, settle } from "../utils";
+import {
+  onRejection,
+  safeJsonParse,
+  settle,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   boolean,
@@ -20,6 +25,11 @@ import type {
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 import {
+  CODEX_RESET_CREDITS_CONSUME_URL,
+  CODEX_USAGE_URL,
+  codexCliHeaders,
+} from "./subscription-usage-cli-requests";
+import {
   codexResetWindow,
   codexWindowPeriod,
   FIVE_HOUR_SECONDS,
@@ -28,11 +38,6 @@ import {
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
-const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
-const CHATGPT_RESET_CREDITS_CONSUME_URL =
-  "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
-const CODEX_ORIGINATOR = "codex_cli_rs";
-const CODEX_USER_AGENT = "codex_cli_rs/0.0.0";
 const MAX_EPOCH_SECONDS = 253_402_300_799;
 const MAX_PLAN_TYPE_BYTES = 64;
 const rateLimitWindowSchema = object({
@@ -100,7 +105,7 @@ type RateLimitWindow = zInfer<typeof rateLimitWindowSchema>;
 type CodexNamedMetadata = zInfer<typeof namedMetadataSchema>;
 type CodexUsageResponse = zInfer<typeof codexUsageResponseSchema>;
 
-export interface CodexUsageMetadata {
+interface CodexUsageMetadata {
   readonly accountEmail: string | null;
   readonly planType: string | null;
   readonly workspaceName: string | null;
@@ -141,14 +146,16 @@ function subscriptionCreditsFromUsage(
 interface CodexUsageRequestError extends Error {
   readonly name: "CodexUsageRequestError";
   readonly status: number;
+  readonly retryAfter: string | null;
 }
 
-export function createCodexUsageRequestError(
+function createCodexUsageRequestError(
   status: number,
+  retryAfter: string | null,
 ): CodexUsageRequestError {
   const err = new Error(`Codex usage request failed with status ${status}`);
   err.name = "CodexUsageRequestError";
-  return Object.assign(err, { status }) as CodexUsageRequestError;
+  return Object.assign(err, { status, retryAfter }) as CodexUsageRequestError;
 }
 
 export function isCodexUsageRequestError(
@@ -255,7 +262,7 @@ function parseCodexWindow(
   });
 }
 
-export interface ParsedCodexUsageResponse {
+interface ParsedCodexUsageResponse {
   readonly planType: string | null;
   readonly workspaceName: string | null;
   readonly subscriptionResetPeriod: string | null;
@@ -371,23 +378,26 @@ export async function fetchCodexUsageMetadata(
     (async () => {
       const acceptedResponse = await settle(
         accept(
-          fetch(CHATGPT_USAGE_URL, {
+          fetch(CODEX_USAGE_URL, {
             method: "GET",
             signal,
-            headers: {
-              authorization: `Bearer ${args.accessToken}`,
-              "chatgpt-account-id": args.accountId,
-              originator: CODEX_ORIGINATOR,
-              "user-agent": CODEX_USER_AGENT,
-            },
+            headers: codexCliHeaders({
+              accessToken: args.accessToken,
+              accountId: args.accountId,
+            }),
           }),
           [200],
         ),
+        signal,
       );
       if (!acceptedResponse.ok) {
         const error = acceptedResponse.error;
         if (error instanceof HttpStatusError) {
-          throw createCodexUsageRequestError(error.status);
+          const retryAfter = error.response.headers.get("retry-after");
+          if (error.response.body) {
+            startUntrackedBestEffortCleanup(error.response.body.cancel());
+          }
+          throw createCodexUsageRequestError(error.status, retryAfter);
         }
         throw error;
       }
@@ -447,21 +457,26 @@ export async function consumeCodexRateLimitResetCredit(
 ): Promise<{
   readonly outcome: CodexRateLimitResetCreditOutcome;
 }> {
-  const response = await accept(
-    fetch(CHATGPT_RESET_CREDITS_CONSUME_URL, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${args.accessToken}`,
-        "chatgpt-account-id": args.accountId,
-        "content-type": "application/json",
-        originator: CODEX_ORIGINATOR,
-        "user-agent": CODEX_USER_AGENT,
-      },
-      body: JSON.stringify({
-        redeem_request_id: args.idempotencyKey,
+  const response = await onRejection(
+    accept(
+      fetch(CODEX_RESET_CREDITS_CONSUME_URL, {
+        method: "POST",
+        headers: codexCliHeaders({
+          accessToken: args.accessToken,
+          accountId: args.accountId,
+          jsonBody: true,
+        }),
+        body: JSON.stringify({
+          redeem_request_id: args.idempotencyKey,
+        }),
       }),
-    }),
-    [200],
+      [200],
+    ),
+    (error) => {
+      if (error instanceof HttpStatusError && error.response.body) {
+        startUntrackedBestEffortCleanup(error.response.body.cancel());
+      }
+    },
   );
 
   const parsed = codexRateLimitResetCreditConsumeResponseSchema.safeParse(

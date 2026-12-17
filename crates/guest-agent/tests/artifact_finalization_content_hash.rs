@@ -27,9 +27,6 @@ fn finalization_request_has_storage_outputs(req: &HttpMockRequest, expected_vers
     };
     body.get("completion")
         == Some(&json!({
-            "cliAgentType": "claude-code",
-            "cliAgentSessionId": "session-abc",
-            "cliAgentSessionHistoryDisposition": "native_only",
             "storageOutputs": [
                 {
                     "name": "workspace",
@@ -133,8 +130,6 @@ async fn unchanged_artifact_finalization_records_content_hash_timing()
         .join(format!("{session_id}.jsonl"));
     std::fs::create_dir_all(history_path.parent().unwrap())?;
     std::fs::write(&history_path, r#"{"type":"system"}"#)?;
-    let session_metadata =
-        guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
 
     let storage_prepare = server.mock(|when, then| {
         when.method(POST).path("/api/webhooks/run/storages/prepare");
@@ -155,8 +150,7 @@ async fn unchanged_artifact_finalization_records_content_hash_timing()
     });
 
     let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &session_metadata)
-            .await?;
+        guest_agent::finalization::prepare_finalization_for_runtime(&runtime).await?;
     guest_agent::complete::report_finalization_for_run(
         &runtime,
         0,

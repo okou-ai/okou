@@ -8,6 +8,7 @@ import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
+  supportsServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
   NODE_RENDEZVOUS_CAPABILITY,
@@ -16,7 +17,10 @@ import {
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type {
+  ComputerService,
+  RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
   serviceDeadline$,
@@ -931,6 +935,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   );
   return {
     ownerId: host.userId,
+    serviceSessions: supportsServiceSessions(host.supportedCapabilities),
     managed,
     rendezvous: host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY),
     trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
@@ -993,6 +998,7 @@ const availableCommandHosts$ = command(
 );
 
 interface NodeAccessParams {
+  readonly service?: ComputerService;
   readonly terminal?: boolean;
   readonly orgId: string;
   readonly userId: string;
@@ -1072,6 +1078,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly managed: boolean;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
+        readonly serviceSessions: boolean;
         readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1099,7 +1106,10 @@ export const resolveGrantedNodeAccess$ = command(
     };
     const device = await set(
       serviceDeadline$,
-      { ...params, runId: params.runId ?? undefined },
+      {
+        ...params,
+        runId: params.runId ?? undefined,
+      },
       host.connectionGeneration,
       signal,
     );
@@ -1139,6 +1149,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
+        readonly serviceSessions: boolean;
         readonly trickle: boolean;
       }
     | { readonly status: "not_found" }

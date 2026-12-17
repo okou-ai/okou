@@ -1,12 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -42,23 +43,22 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         return
     }
     val note =
-        if (cardState.directoryFailed) {
-            ActionStatusNote(R.string.conversation_action_check_failed)
-        } else {
-            followupStatusCopy(
-                cardState.followup,
-                sendingRes = R.string.conversation_action_access_sending_followup,
-                failedRes = R.string.conversation_action_access_followup_failed,
-            )
-                ?: when (status) {
-                    Status.ApprovalFailed ->
-                        ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
-                    Status.Approving -> ActionStatusNote(R.string.chat_remote_approving)
-                    Status.Allowed -> ActionStatusNote(R.string.chat_remote_allowed)
-                    Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
-                    else -> null
-                }
-        }
+        followupStatusCopy(
+            cardState.followup,
+            sendingRes = R.string.conversation_action_access_sending_followup,
+            failedRes = R.string.conversation_action_access_followup_failed,
+        )
+            ?: when (status) {
+                Status.ApprovalFailed ->
+                    ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
+                Status.Approving -> ActionStatusNote(R.string.chat_remote_approving)
+                Status.Allowed -> ActionStatusNote(R.string.chat_remote_allowed)
+                Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
+                else -> null
+            }
+    val directoryFailureNote =
+        if (cardState.directoryFailed) ActionStatusNote(R.string.conversation_action_check_failed)
+        else null
 
     val initialLoad =
         cardState.deviceName == null &&
@@ -89,19 +89,23 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
         ConversationActionText(request.reason)
         note?.let { ConversationActionNote(it) }
+        directoryFailureNote?.let { ConversationActionNote(it) }
 
         if (
             (status.canRequestGrant && cardState.hasLoadedDirectory) || status == Status.Approving
         ) {
             ConversationActionButtons {
-                Button(onClick = { model.allow(request) }, enabled = cardState.canAllow) {
-                    Text(stringResource(R.string.conversation_action_allow_hour))
-                }
+                OkouActionButton(
+                    label = stringResource(R.string.conversation_action_allow_hour),
+                    onClick = { model.allow(request) },
+                    enabled = cardState.canAllow,
+                    retainDisabledFocus = status == Status.Approving,
+                )
                 OutlinedButton(
                     onClick = { model.cancel(request) },
                     enabled = cardState.canCancel,
                 ) {
-                    Text(stringResource(R.string.settings_cancel))
+                    Text(stringResource(UiR.string.settings_cancel))
                 }
             }
         } else if (
@@ -110,12 +114,12 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 request.callbackPrompt != null
         ) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(R.string.conversation_action_continue),
                     onClick = { model.continueAccess(request) },
                     enabled = cardState.canContinue,
-                ) {
-                    Text(stringResource(R.string.conversation_action_continue))
-                }
+                    retainDisabledFocus = cardState.followup == FollowupState.Sending,
+                )
             }
         }
     }
@@ -124,6 +128,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 @StringRes
 private fun RemoteDeviceService.labelRes(): Int =
     when (this) {
+        RemoteDeviceService.CONTROL -> R.string.chat_remote_service_control
+        RemoteDeviceService.NETWORK -> R.string.chat_remote_service_forward
         RemoteDeviceService.EXEC -> R.string.chat_remote_service_exec
         RemoteDeviceService.FS -> R.string.chat_remote_service_fs
         RemoteDeviceService.FORWARD -> R.string.chat_remote_service_forward

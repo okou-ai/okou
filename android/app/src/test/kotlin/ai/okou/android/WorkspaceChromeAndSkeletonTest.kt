@@ -38,6 +38,7 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchSettings
 import ai.okou.android.settings.FeatureSwitchState
@@ -159,7 +160,7 @@ class WorkspaceChromeAndSkeletonTest {
                     showDivider = showDivider,
                     actions = {
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(R.drawable.ic_search), "Action one")
+                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
                             Icon(painterResource(R.drawable.ic_more_vert), "Action two")
@@ -1078,7 +1079,7 @@ class WorkspaceChromeAndSkeletonTest {
                 val toolbarUnfocused = toolbarHost.captureToImage().toPixelMap()
                 val more =
                     compose.onNodeWithContentDescription(
-                        compose.activity.getString(R.string.chat_more_actions),
+                        compose.activity.getString(UiR.string.chat_more_actions),
                     )
                 more.performSemanticsAction(SemanticsActions.RequestFocus)
                 more.assertIsFocused()

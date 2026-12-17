@@ -38,8 +38,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "fun LegacyBoundary() { BackHandler {} }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/SettingsModal.kt",
+                "fun LegacyModal() { BackHandler {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(3, len(findings))
+            self.assertEqual(4, len(findings))
             self.assertTrue(all("LiveDestinationBackHandler" in item for item in findings))
 
     def test_allows_raw_back_handler_in_boundary_files_and_named_wrappers(self) -> None:
@@ -50,6 +55,12 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "import androidx.activity.compose.BackHandler\n"
                 "fun LiveDestinationBackHandler() { BackHandler {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt",
+                "import androidx.activity.compose.BackHandler\n"
+                "fun Modal() { BackHandler {} }\n",
             )
             self.write_source(
                 root,
@@ -69,12 +80,23 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
+                "core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolbarChrome.kt",
+                "import androidx.navigationevent.compose.NavigationBackHandler\n"
+                "fun Menu() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceToolbar.kt",
+                "fun LegacyMenu() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            )
+            self.write_source(
+                root,
                 "app/src/main/kotlin/ai/okou/android/ExampleNavBack.kt",
                 "import androidx.navigationevent.compose.*\n"
                 "fun Screen() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(2, len(findings))
+            self.assertEqual(3, len(findings))
             self.assertTrue(all("NavigationBackHandler" in item for item in findings))
 
     def test_rejects_started_lifecycle_apis_outside_allowlist(self) -> None:
@@ -92,8 +114,23 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "    l.repeatOnLifecycle(state = Lifecycle.State.STARTED) {}\n"
                 "}\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun LegacyTime() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
+                "fun LegacyDates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "fun LegacyPolicy() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertEqual(7, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -103,6 +140,26 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt",
                 "fun Wave() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun Time() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
+                "fun Dates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "suspend fun Policy(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
+                "suspend fun Perms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 
@@ -129,8 +186,23 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "fun P() { rememberAsyncImagePainter(null) }\n"
                 "fun S() { SubcomposeAsyncImage(model = null, contentDescription = null) }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt",
+                "fun LegacyIcon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt",
+                "fun Icon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt",
+                "fun CustomIcon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertEqual(5, len(findings))
 
     def test_ignores_comments_strings_and_tests_but_strips_backticks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -158,6 +230,62 @@ class CheckComposeEffectsTest(unittest.TestCase):
             findings = MODULE.violations(root)
             self.assertEqual(1, len(findings))
             self.assertIn("Backtick.kt:2", findings[0])
+
+    def test_rejects_raw_animate_content_size_outside_okou_motion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadMotion.kt",
+                "import androidx.compose.animation.animateContentSize as rawSize\n"
+                "fun BoxA() { Modifier.animateContentSize() }\n"
+                "fun BoxB() { Modifier.`animateContentSize`() }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/Other.kt",
+                "fun BoxC() { Modifier.animateContentSize() }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("okouAnimateContentSize" in item for item in findings))
+
+    def test_allows_animate_content_size_in_okou_motion_and_wrapper_callers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt",
+                "import androidx.compose.animation.animateContentSize\n"
+                "fun Modifier.okouAnimateContentSize() = animateContentSize()\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Feature.kt",
+                "fun Feature() { Modifier.okouAnimateContentSize() }\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+    def test_rejects_raw_alert_dialog_and_allows_okou_confirmation_dialog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadDialog.kt",
+                "import androidx.compose.material3.AlertDialog as RawDialog\n"
+                "fun A() { AlertDialog(onDismissRequest = {}, confirmButton = {}) }\n"
+                "fun B() { BasicAlertDialog(onDismissRequest = {}) {} }\n"
+                "fun C() { `AlertDialog`(onDismissRequest = {}, confirmButton = {}) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodDialog.kt",
+                "fun D() { OkouConfirmationDialog(\"Title\", \"OK\", {}, {}) {} }\n"
+                "fun E() { DatePickerDialog(onDismissRequest = {}, confirmButton = {}) {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("OkouConfirmationDialog" in item for item in findings))
 
 
 if __name__ == "__main__":

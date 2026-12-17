@@ -47,7 +47,7 @@ pub(crate) fn should_deliver_event_over_http(event: &serde_json::Value) -> bool 
     match event_type {
         "thread.started" => true,
         "system" => event.get("subtype").and_then(serde_json::Value::as_str) == Some("init"),
-        // A background agent's answer belongs to its parent, just like its streaming deltas.
+        // A subagent's answer belongs to its parent, just like its streaming deltas.
         "assistant" if super::claude::is_subagent_event(event) => false,
         "assistant" => event
             .get("message")

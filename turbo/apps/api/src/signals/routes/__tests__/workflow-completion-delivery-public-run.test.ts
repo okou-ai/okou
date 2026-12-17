@@ -216,11 +216,7 @@ test(
       {
         runId: chatRun.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `ordinary-chat-${chatRun.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${chatExecution.sandboxToken}` },
       [200],

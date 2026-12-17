@@ -23,6 +23,7 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -62,9 +63,20 @@ internal fun ChatArtifactLinkPreview(
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
+    scopeTitle: String? = null,
     handleSystemBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
 ) {
+    val resolvedScopeTitle =
+        scopeTitle
+            ?: stringResource(
+                when {
+                    parsePreviewTarget(link) is PreviewTarget.ChatAttachment ->
+                        R.string.chat_attachments
+                    threadId != null -> R.string.artifact_scope_reply_content
+                    else -> R.string.artifact_title
+                },
+            )
     val initialMode =
         remember(model, link, threadId) {
             model.knownArtifactKind(link, threadId)?.previewMode() ?: ArtifactPreviewMode.Standard
@@ -89,9 +101,10 @@ internal fun ChatArtifactLinkPreview(
             wide = wide,
             saveLauncher = saveLauncher,
             onBack = onClose,
-            backLabel = R.string.back,
+            backLabel = UiR.string.back,
             threads = threads,
             onSource = onSource,
+            scopeTitle = resolvedScopeTitle,
             openingMode = initialMode,
             chatReturn = chatReturn,
         )
@@ -318,7 +331,7 @@ private fun UnavailableResources(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(R.string.back),
+            backLabel = stringResource(UiR.string.back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
@@ -546,7 +559,7 @@ private fun ChatResourcesList(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(R.string.back),
+            backLabel = stringResource(UiR.string.back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
@@ -650,7 +663,7 @@ private fun ChatResourcesList(
                     ChatResourceRow(
                         item.title,
                         stringResource(
-                            R.string.artifact_metadata,
+                            UiR.string.artifact_metadata,
                             stringResource(item.kind.label()),
                             dates.timestamp(checkNotNull(item.createdAt)),
                         ),
@@ -906,7 +919,7 @@ private fun ChatResourceRow(
     @androidx.annotation.DrawableRes icon: Int,
     position: SegmentedRowPosition,
     modifier: Modifier,
-    @androidx.annotation.DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
+    @androidx.annotation.DrawableRes trailingIcon: Int = UiR.drawable.okou_ic_chevron_right,
     onClick: (() -> Unit)?,
 ) {
     WorkspaceToolDirectoryRow(

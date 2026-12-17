@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -23,13 +24,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -41,7 +47,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -52,6 +60,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -73,6 +82,60 @@ import org.robolectric.annotation.GraphicsMode
 class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun browserBlock(url: String = "/browsers/$CHAT_PERSONAL") =
+        ConversationActionBlock.BrowserSession(url, CHAT_PERSONAL)
+
+    private fun assertOpenedBrowser() {
+        assertEquals(
+            "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+            shadowOf(compose.activity).nextStartedActivity.dataString,
+        )
+    }
+
+    private fun withBrowserCard(
+        api: ChatListApiFixture,
+        dark: Boolean = false,
+        changes: MutableSharedFlow<ChatChanges>? = null,
+        images: ArtifactImageFiles? = null,
+        onCleanup: () -> Unit = {},
+        content: @Composable (ConversationActionCards) -> Unit = { cards ->
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                Box(Modifier.fillMaxWidth()) { BrowserSessionCard(browserBlock()) }
+            }
+        },
+        body: () -> Unit,
+    ) {
+        val store = ViewModelStore()
+        val owner =
+            object : ViewModelStoreOwner {
+                override val viewModelStore = store
+            }
+        try {
+            compose.setContent {
+                val cards =
+                    androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
+                        val flow = changes ?: emptyFlow()
+                        ConversationActionCards.forTesting(changes = flow) { scope ->
+                            val service = checkNotNull(api.service.browserSessions)
+                            ConversationActionCardStores(
+                                browserSessions =
+                                    if (images == null) {
+                                        BrowserSessionModel(service, { throw it }, scope)
+                                    } else {
+                                        BrowserSessionModel(service, { throw it }, scope, images)
+                                    },
+                            )
+                        }
+                    }
+                OkouTheme(dark = dark) { content(cards) }
+            }
+            body()
+        } finally {
+            onCleanup()
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -93,41 +156,7 @@ class BrowserSessionCardTest {
                     )
                 } else null
             }
-            val store = ViewModelStore()
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore = store
-                }
-            try {
-                compose.setContent {
-                    val cards =
-                        androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = owner,
-                        ) {
-                            ConversationActionCards.forTesting { scope ->
-                                ConversationActionCardStores(
-                                    browserSessions =
-                                        BrowserSessionModel(
-                                            checkNotNull(api.service.browserSessions),
-                                            { throw it },
-                                            scope,
-                                        ),
-                                )
-                            }
-                        }
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                            Box(Modifier.fillMaxWidth()) {
-                                BrowserSessionCard(
-                                    ConversationActionBlock.BrowserSession(
-                                        "/browsers/$CHAT_PERSONAL",
-                                        CHAT_PERSONAL,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
+            withBrowserCard(api, onCleanup = release::countDown) {
                 compose.waitUntil(5_000) { entered.count == 0L }
                 compose.onNodeWithTag("browser-session-card").assertIsDisplayed()
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
@@ -153,9 +182,6 @@ class BrowserSessionCardTest {
                     .assertWidthIsEqualTo(480.dp)
                     .assertHeightIsEqualTo(360.dp)
                 compose.onNodeWithText("Old browser").assertDoesNotExist()
-            } finally {
-                release.countDown()
-                compose.runOnIdle { store.clear() }
             }
         }
     }
@@ -168,61 +194,38 @@ class BrowserSessionCardTest {
                     jsonResponse(browserSessionWire())
                 else null
             }
-            val store = ViewModelStore()
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore = store
-                }
             val source = mutableStateOf("/browsers/$CHAT_PERSONAL")
             val streaming = mutableStateOf(true)
-            try {
-                compose.setContent {
-                    val cards =
-                        androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = owner,
-                        ) {
-                            ConversationActionCards.forTesting { scope ->
-                                ConversationActionCardStores(
-                                    browserSessions =
-                                        BrowserSessionModel(
-                                            checkNotNull(api.service.browserSessions),
-                                            { throw it },
-                                            scope,
-                                        ),
-                                )
-                            }
-                        }
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                            Column {
-                                HistoryMarkdown(
-                                    source.value,
-                                    MaterialTheme.typography.bodyLarge,
-                                    artifacts = null,
-                                    messageId = "browser",
-                                    artifactTurnKey = "browser",
-                                    requireUrlTerminator = streaming.value,
-                                    links =
-                                        ConversationLinkActions(
-                                            open = { _, _ -> },
-                                            restoreKey = null,
-                                            restored = {},
-                                        ),
-                                    actionContext = ConversationActionContext(CHAT_PERSONAL),
-                                )
-                            }
+            withBrowserCard(
+                api,
+                content = { cards ->
+                    CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                        Column {
+                            HistoryMarkdown(
+                                source.value,
+                                MaterialTheme.typography.bodyLarge,
+                                artifacts = null,
+                                messageId = "browser",
+                                artifactTurnKey = "browser",
+                                requireUrlTerminator = streaming.value,
+                                links =
+                                    ConversationLinkActions(
+                                        open = { _, _ -> },
+                                        restoreKey = null,
+                                        restored = {},
+                                    ),
+                                actionContext = ConversationActionContext(CHAT_PERSONAL),
+                            )
                         }
                     }
-                }
+                },
+            ) {
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(0)
                 compose.runOnIdle { source.value += " " }
                 compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
                 compose.onNodeWithText("Research browser").assertIsDisplayed()
                 compose.onNodeWithTag("browser-session-card").performClick()
-                assertEquals(
-                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                assertOpenedBrowser()
                 compose.runOnIdle {
                     streaming.value = false
                     source.value = "| Browser |\n| --- |\n| [Open](/browsers/$CHAT_PERSONAL) |"
@@ -231,8 +234,6 @@ class BrowserSessionCardTest {
                 compose.runOnIdle { source.value = "[Open](/browsers/$CHAT_PERSONAL)" }
                 compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
-            } finally {
-                compose.runOnIdle { store.clear() }
             }
         }
     }
@@ -246,42 +247,10 @@ class BrowserSessionCardTest {
             ChatListApiFixture().use { api ->
                 api.commandResponse = { request ->
                     if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
-                        okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                        MockResponse().setResponseCode(404)
                     else null
                 }
-                val store = ViewModelStore()
-                val owner =
-                    object : ViewModelStoreOwner {
-                        override val viewModelStore = store
-                    }
-                try {
-                    compose.setContent {
-                        val cards =
-                            androidx.lifecycle.viewmodel.compose.viewModel(
-                                viewModelStoreOwner = owner,
-                            ) {
-                                ConversationActionCards.forTesting { scope ->
-                                    ConversationActionCardStores(
-                                        browserSessions =
-                                            BrowserSessionModel(
-                                                checkNotNull(api.service.browserSessions),
-                                                { throw it },
-                                                scope,
-                                            ),
-                                    )
-                                }
-                            }
-                        OkouTheme(dark = true) {
-                            CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                                BrowserSessionCard(
-                                    ConversationActionBlock.BrowserSession(
-                                        "/browsers/$CHAT_PERSONAL",
-                                        CHAT_PERSONAL,
-                                    ),
-                                )
-                            }
-                        }
-                    }
+                withBrowserCard(api, dark = true) {
                     compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
                     assertStatusColor(
                         "Stopped",
@@ -297,12 +266,7 @@ class BrowserSessionCardTest {
                         .onNodeWithTag("browser-session-card")
                         .assertIsFocused()
                         .performKeyInput { pressKey(Key.Enter) }
-                    assertEquals(
-                        "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                        shadowOf(compose.activity).nextStartedActivity.dataString,
-                    )
-                } finally {
-                    compose.runOnIdle { store.clear() }
+                    assertOpenedBrowser()
                 }
             }
         } finally {
@@ -364,69 +328,33 @@ class BrowserSessionCardTest {
                     else null
                 }
                 val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-                val store = ViewModelStore()
-                val owner =
-                    object : ViewModelStoreOwner {
-                        override val viewModelStore = store
-                    }
+                fun screenshotNodes() =
+                    compose.onAllNodesWithTag("browser-session-screenshot", useUnmergedTree = true)
+                fun screenshotNode() =
+                    compose.onNodeWithTag("browser-session-screenshot", useUnmergedTree = true)
+                fun emitShot(name: String, url: String?) {
+                    currentName.set(name)
+                    currentShot.set(url)
+                    assertTrue(
+                        changes.tryEmit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL))),
+                    )
+                    compose.waitUntilAtLeastOneExists(hasText(name), 5_000)
+                }
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                     ArtifactImageFiles(::testImageContext, transfers).use { images ->
-                        try {
-                            compose.setContent {
-                                val cards =
-                                    androidx.lifecycle.viewmodel.compose.viewModel(
-                                        viewModelStoreOwner = owner,
-                                    ) {
-                                        ConversationActionCards.forTesting(changes) { scope ->
-                                            ConversationActionCardStores(
-                                                browserSessions =
-                                                    BrowserSessionModel(
-                                                        checkNotNull(api.service.browserSessions),
-                                                        { throw it },
-                                                        scope,
-                                                        images,
-                                                    ),
-                                            )
-                                        }
-                                    }
-                                OkouTheme(dark = false) {
-                                    CompositionLocalProvider(
-                                        LocalConversationActionCards provides cards,
-                                    ) {
-                                        BrowserSessionCard(
-                                            ConversationActionBlock.BrowserSession(
-                                                "/browsers/$CHAT_PERSONAL",
-                                                CHAT_PERSONAL,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
+                        withBrowserCard(
+                            api,
+                            changes = changes,
+                            images = images,
+                            onCleanup = secondResumeRelease::countDown,
+                        ) {
                             compose.waitUntilAtLeastOneExists(hasText("Unsafe shot"), 5_000)
-                            compose
-                                .onAllNodesWithTag(
-                                    "browser-session-screenshot",
-                                    useUnmergedTree = true,
-                                )
-                                .assertCountEquals(0)
+                            screenshotNodes().assertCountEquals(0)
                             assertEquals(0, recordedImages.size)
 
-                            currentName.set("First shot")
-                            currentShot.set(signedFirst)
-                            assertTrue(
-                                changes.tryEmit(
-                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
-                                ),
-                            )
-                            compose.waitUntilAtLeastOneExists(hasText("First shot"), 5_000)
+                            emitShot("First shot", signedFirst)
                             compose.waitUntil(5_000) {
-                                compose
-                                    .onAllNodesWithTag(
-                                        "browser-session-screenshot",
-                                        useUnmergedTree = true,
-                                    )
-                                    .fetchSemanticsNodes()
-                                    .isNotEmpty()
+                                screenshotNodes().fetchSemanticsNodes().isNotEmpty()
                             }
                             assertEquals(1, recordedImages.size)
                             assertNull(recordedImages[0].getHeader("Authorization"))
@@ -437,78 +365,34 @@ class BrowserSessionCardTest {
                             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                             compose.waitUntilAtLeastOneExists(hasText("Rotated shot"), 5_000)
-                            compose
-                                .onNodeWithTag(
-                                    "browser-session-screenshot",
-                                    useUnmergedTree = true,
-                                )
-                                .assertIsDisplayed()
+                            screenshotNode().assertIsDisplayed()
                             assertEquals(1, recordedImages.size)
 
-                            currentName.set("Second shot")
-                            currentShot.set(signedSecond)
-                            assertTrue(
-                                changes.tryEmit(
-                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
-                                ),
-                            )
-                            compose.waitUntilAtLeastOneExists(hasText("Second shot"), 5_000)
+                            emitShot("Second shot", signedSecond)
                             compose.waitUntil(5_000) { secondAttemptEntered.count == 0L }
                             // Canceling a transient screenshot retry must retain the prior bitmap.
                             compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
                             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                             compose.waitUntil(5_000) { secondResumeEntered.count == 0L }
-                            compose
-                                .onNodeWithTag(
-                                    "browser-session-screenshot",
-                                    useUnmergedTree = true,
-                                )
-                                .assertIsDisplayed()
+                            screenshotNode().assertIsDisplayed()
                             secondResumeRelease.countDown()
                             compose.waitUntil(5_000) {
                                 recordedImages.size == 3 &&
-                                    compose
-                                        .onAllNodesWithTag(
-                                            "browser-session-screenshot",
-                                            useUnmergedTree = true,
-                                        )
-                                        .fetchSemanticsNodes()
-                                        .isNotEmpty()
+                                    screenshotNodes().fetchSemanticsNodes().isNotEmpty()
                             }
                             assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[2].path)
 
-                            currentName.set("Cleared shot")
-                            currentShot.set(null)
-                            assertTrue(
-                                changes.tryEmit(
-                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
-                                ),
-                            )
-                            compose.waitUntilAtLeastOneExists(hasText("Cleared shot"), 5_000)
-                            compose
-                                .onAllNodesWithTag(
-                                    "browser-session-screenshot",
-                                    useUnmergedTree = true,
-                                )
-                                .assertCountEquals(0)
+                            emitShot("Cleared shot", null)
+                            screenshotNodes().assertCountEquals(0)
 
                             // Closing workspace image/transfer owners during retirement must cancel
                             // cleanly.
                             images.close()
                             transfers.close()
-                            currentName.set("Third shot")
-                            currentShot.set(
+                            emitShot(
+                                "Third shot",
                                 imageServer.url("/shot-3.png?X-Amz-Signature=sig4").toString(),
                             )
-                            assertTrue(
-                                changes.tryEmit(
-                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
-                                ),
-                            )
-                            compose.waitUntilAtLeastOneExists(hasText("Third shot"), 5_000)
-                        } finally {
-                            secondResumeRelease.countDown()
-                            compose.runOnIdle { store.clear() }
                         }
                     }
                 }
@@ -540,60 +424,31 @@ class BrowserSessionCardTest {
                 } else null
             }
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-            val store = ViewModelStore()
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore = store
-                }
             val unavailableCount = AtomicInteger()
             val provideModel = mutableStateOf(false)
-            val block =
-                mutableStateOf(
-                    ConversationActionBlock.BrowserSession(
-                        "/browsers/$CHAT_PERSONAL",
-                        CHAT_PERSONAL,
-                    ),
-                )
-            try {
-                compose.setContent {
-                    val cards =
-                        androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = owner,
-                        ) {
-                            ConversationActionCards.forTesting(changes) { scope ->
-                                ConversationActionCardStores(
-                                    browserSessions =
-                                        BrowserSessionModel(
-                                            checkNotNull(api.service.browserSessions),
-                                            { throw it },
-                                            scope,
-                                        ),
-                                )
-                            }
-                        }
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(
-                            LocalConversationActionCards provides
-                                cards.takeIf { provideModel.value },
-                            LocalConversationBrowserUnavailable provides
-                                {
-                                    unavailableCount.incrementAndGet()
-                                },
-                        ) {
-                            BrowserSessionCard(block.value)
-                        }
+            val block = mutableStateOf(browserBlock())
+            withBrowserCard(
+                api,
+                changes = changes,
+                content = { cards ->
+                    CompositionLocalProvider(
+                        LocalConversationActionCards provides cards.takeIf { provideModel.value },
+                        LocalConversationBrowserUnavailable provides
+                            {
+                                unavailableCount.incrementAndGet()
+                            },
+                    ) {
+                        BrowserSessionCard(block.value)
                     }
-                }
+                },
+            ) {
                 assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose
                     .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
                     .assertCountEquals(0)
                 compose.onNodeWithTag("browser-session-card").performClick()
-                assertEquals(
-                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                assertOpenedBrowser()
 
                 compose.runOnIdle { provideModel.value = true }
                 compose.waitForIdle()
@@ -607,10 +462,7 @@ class BrowserSessionCardTest {
                 assertStatusColor("Couldn’t load browser details.", colors.onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose.onNodeWithTag("browser-session-card").performClick()
-                assertEquals(
-                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                assertOpenedBrowser()
 
                 phase.set(1)
                 assertTrue(
@@ -619,23 +471,74 @@ class BrowserSessionCardTest {
                 compose.waitUntilAtLeastOneExists(hasText("Authorization required"), 5_000)
                 assertStatusColor("Authorization required", colors.error)
                 compose.onNodeWithTag("browser-session-card").performClick()
-                assertEquals(
-                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                assertOpenedBrowser()
 
                 // If the link cannot be resolved/opened, notify the conversation Snackbar host.
                 compose.runOnIdle {
-                    block.value =
-                        ConversationActionBlock.BrowserSession(
-                            "https://untrusted.example/browsers/$CHAT_PERSONAL",
-                            CHAT_PERSONAL,
-                        )
+                    block.value = browserBlock("https://untrusted.example/browsers/$CHAT_PERSONAL")
                 }
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(1, unavailableCount.get())
-            } finally {
-                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun headerHeightStaysStableAtDoubleFontScaleBetweenSkeletonAndLoadedStatus() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        ChatListApiFixture().use { api ->
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    entered.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                    jsonResponse(browserSessionWire(name = "Cloud Browser"))
+                } else null
+            }
+            withBrowserCard(
+                api,
+                onCleanup = release::countDown,
+                content = { cards ->
+                    val baseDensity = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalConversationActionCards provides cards,
+                        LocalDensity provides Density(baseDensity.density, fontScale = 2f),
+                    ) {
+                        Box(Modifier.fillMaxWidth()) { BrowserSessionCard(browserBlock()) }
+                    }
+                },
+            ) {
+                compose.waitUntil(5_000) { entered.count == 0L }
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose
+                    .onNodeWithTag("browser-session-skeleton", useUnmergedTree = true)
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.ContentDescription,
+                            listOf("Loading browser details…"),
+                        ),
+                    )
+                val skeletonHeight =
+                    compose
+                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .height
+
+                release.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                val loadedHeight =
+                    compose
+                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .height
+                assertEquals(skeletonHeight, loadedHeight)
             }
         }
     }

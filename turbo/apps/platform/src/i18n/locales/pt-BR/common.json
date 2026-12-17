@@ -572,6 +572,7 @@
       "accountReconnectRequired": "Reconexão necessária",
       "accountRenamed": "Conta renomeada",
       "accountSelected": "Conta selecionada",
+      "computerLimitChanged": "Limite de acesso a computadores alterado",
       "connectionAccessChanged": "Acesso da conexão atualizado",
       "connectionAccessed": "Conexão acessada",
       "connectionCreated": "Conexão adicionada",
@@ -989,6 +990,7 @@
           "customScale": "Volume de créditos e computadores na nuvem personalizados",
           "dedicatedSupport": "Suporte dedicado e SLA",
           "frontierModelManagement": "Gestão de modelos de IA de ponta (Claude, ChatGPT)",
+          "granularAccessControl": "Controle de acesso granular",
           "privateHosting": "Hospedagem privada (VPC e on-premise)",
           "ssoRbacMfa": "SSO corporativo, RBAC e MFA avançado"
         },
@@ -1179,7 +1181,8 @@
         "credits": "Créditos",
         "date": "Data",
         "expires": "Validade",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "{{amount}} créditos cobriram um saldo negativo anterior."
       },
       "member": "Membro",
       "neverExpires": "Nunca expira",
@@ -1365,7 +1368,8 @@
       "homeCard": {
         "completeDescription": "O Okou vai trazer a próxima coisa para cá quando houver algo que valha o seu tempo.",
         "completeTitle": "Tudo em dia",
-        "feedback": "Ações da sugestão"
+        "feedback": "Ações da sugestão",
+        "reflection": "Veja como o Okou vê você"
       },
       "label": "Sugestões",
       "later": "Mais tarde",
@@ -2702,6 +2706,7 @@
         "illustration": "Ilustração",
         "poster": "Pôster",
         "presentation": "Apresentação",
+        "technical": "3D e técnica",
         "video": "Vídeo",
         "website": "Site",
         "workflow": "Fluxo de trabalho"
@@ -5256,7 +5261,6 @@
     "alwaysAllowed": "Sempre permitido",
     "approval": "Acesso a dispositivo remoto",
     "approvalReason": "Motivo do acesso",
-    "approvalReasonFull": "Ver tudo",
     "approvalTitle": "Permitir acesso a {{device}}?",
     "approved": "Acesso ao dispositivo concedido",
     "ask": "Perguntar sempre",
@@ -5276,12 +5280,9 @@
     "devicePermissions": "Permissões do dispositivo",
     "empty": "Ainda não há dispositivos remotos.",
     "extendAccess": "Estender acesso",
-    "fair": "Regular",
-    "fast": "Boa",
     "find": "Pesquisar dispositivos",
     "ios": "iOS",
     "lastSeen": "Última conexão {{time}}",
-    "latencyHelp": "Tempo de ida e volta entre este computador e o serviço de mensagens do Okou. Quanto menor, melhor.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
@@ -5320,7 +5321,6 @@
     "shareDevice": "Compartilhar computador",
     "sharedWithMe": "Compartilhado comigo",
     "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
-    "slow": "Latência alta",
     "specificMembers": "Membros específicos",
     "stopAndAsk": "Parar e perguntar da próxima vez",
     "stopForwarding": "Revogar permissão de encaminhamento",
@@ -6074,11 +6074,17 @@
         "sectionTitle": "Perfil"
       },
       "security": {
+        "computerDays": "{{days}} dias",
+        "computerDescription": "Vale para todos os computadores, inclusive os compartilhados. Reduzir o limite também encurta os acessos em vigor.",
+        "computerLimit": "Duração máxima do acesso a computadores",
+        "computerUpgradeDescription": "Limite o tempo de acesso a todos os computadores, inclusive os compartilhados.",
         "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "limitFailed": "Não foi possível salvar o limite de acesso.",
+        "noLimit": "Sem limite",
         "sectionTitle": "Segurança",
         "title": "Verificação para ações sensíveis",
         "upgrade": "Fazer upgrade para o Team",
-        "upgradeDescription": "Faça upgrade para o Team para exigir verificação de identidade em ações sensíveis."
+        "upgradeDescription": "Peça aos membros que confirmem a identidade antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota."
       },
       "toasts": {
         "deleted": "Espaço de trabalho excluído",

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -11,9 +12,15 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
+import ai.okou.android.chat.LocalHtmlViewport
+import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -71,6 +78,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -117,15 +125,27 @@ internal fun ArtifactReadingPreviewFrame(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
     scrollEnabled: Boolean = true,
+    htmlViewport: ConversationHtmlViewport? = null,
     headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
     afterHeader: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide) 32.dp else 20.dp
-    val feedback = saveResult?.toMessageRes()
-    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val feedback = resolveViewerActionFeedback(sharing = sharing, saveResult = saveResult)
+    CompositionLocalProvider(
+        LocalContentColor provides colors.onSurface,
+        LocalHtmlViewport provides htmlViewport,
+    ) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .then(
+                    if (htmlViewport == null) Modifier
+                    else Modifier.layoutBounds(htmlViewport.bounds),
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Column(
                 Modifier.widthIn(max = 768.dp)
                     .fillMaxWidth()
@@ -165,14 +185,14 @@ internal fun ArtifactReadingPreviewFrame(
                     }
                 }
                 afterHeader?.invoke(this)
-                if (sharing) PreviewFeedback(R.string.artifact_share_preparing)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    content()
-                    if (feedback != null) PreviewFeedback(feedback)
-                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
             }
-            if (shareSnackbar != null) {
-                ArtifactActionFeedback(shareSnackbar, Modifier.align(Alignment.BottomCenter))
+            if (feedback != null || shareSnackbar != null) {
+                ViewerActionFeedbackOverlay(
+                    feedback = feedback,
+                    snackbar = shareSnackbar,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }
@@ -225,17 +245,31 @@ internal fun ArtifactPreview(
     // Keep a saved offset until the page has a reading range again.
     val atTop by remember(position) { derivedStateOf { position.value == 0 } }
     val scrollEnabled = preview?.content != null || preview?.problem != null || atTop
+    val htmlPreviewHost = LocalMarkdownHtmlPreview.current
+    val latestPaging = rememberUpdatedState(paging)
+    val hasHtmlPreviews =
+        (preview?.content as? ArtifactContent.Text)?.markdown?.hasHtmlPreviews == true
+    val htmlViewport =
+        if (htmlPreviewHost != null && hasHtmlPreviews) {
+            remember(htmlPreviewHost, position) {
+                ConversationHtmlViewport(
+                    isScrolling = { position.isScrollInProgress || latestPaging.value },
+                    heights = htmlPreviewHost.heights,
+                    start = htmlPreviewHost::start,
+                )
+            }
+        } else null
     val header =
         preview?.item?.let { item ->
             val kind = stringResource(item.kind.label())
             val baseMetadata =
                 item.createdAt?.let {
-                    stringResource(R.string.artifact_metadata, kind, dates.timestamp(it))
+                    stringResource(UiR.string.artifact_metadata, kind, dates.timestamp(it))
                 } ?: kind
             val metadata =
                 if (preview.access?.previewOnly == true) {
                     stringResource(
-                        R.string.artifact_metadata,
+                        UiR.string.artifact_metadata,
                         baseMetadata,
                         stringResource(R.string.artifact_preview_only),
                     )
@@ -268,6 +302,7 @@ internal fun ArtifactPreview(
                 .focusGroup(),
         scrollState = position,
         scrollEnabled = scrollEnabled,
+        htmlViewport = htmlViewport,
         headerExtra =
             sourceChat?.let { chat ->
                 {
@@ -326,6 +361,7 @@ internal fun ArtifactPreview(
                 ),
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
+            onCopyFeedback = chrome.onFeedback,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -342,7 +378,7 @@ private fun ArtifactSourceAction(
 ) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val label = stringResource(R.string.artifact_view_source)
-    val description = stringResource(R.string.artifact_metadata, label, name)
+    val description = stringResource(UiR.string.artifact_metadata, label, name)
     val accessibility =
         if (active) Modifier.semantics { contentDescription = description }
         else Modifier.clearAndSetSemantics { hideFromAccessibility() }
@@ -381,11 +417,13 @@ internal fun ArtifactExportFeedback(
     failure: FeedbackReceipt<Int>?,
     dismissFailure: (FeedbackReceipt<Int>) -> Unit,
     saveResult: Pair<String, ArtifactSaveResult>?,
-    dismissSaved: (Pair<String, ArtifactSaveResult>) -> Unit,
+    dismissSaveResult: (Pair<String, ArtifactSaveResult>) -> Unit,
     copyResult: FeedbackReceipt<Int>? = null,
     dismissCopied: (FeedbackReceipt<Int>) -> Unit = {},
 ) {
     if (!LocalDestinationInteractive.current) return
+    val saveFailureMessage = saveResult?.second?.toSaveFailureMessageRes()
+    val saveFailureOrder = remember(saveResult) { nextPaneFeedbackOrder() }
     PaneFeedback(
         listOf(
             failure?.let {
@@ -395,11 +433,18 @@ internal fun ArtifactExportFeedback(
                     }
                 }
             },
+            if (saveResult != null && saveFailureMessage != null) {
+                PaneFeedbackError(saveFailureOrder) {
+                    PaneFeedbackFailure(snackbar, saveResult, stringResource(saveFailureMessage)) {
+                        dismissSaveResult(saveResult)
+                    }
+                }
+            } else null,
         ),
     ) {
         if (saveResult?.second == ArtifactSaveResult.Saved) {
             PaneFeedbackResult(snackbar, saveResult, stringResource(R.string.artifact_saved)) {
-                dismissSaved(saveResult)
+                dismissSaveResult(saveResult)
             }
         } else if (copyResult != null) {
             PaneFeedbackResult(snackbar, copyResult, stringResource(copyResult.value)) {
@@ -450,6 +495,7 @@ private fun PreviewContent(
     documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -464,9 +510,10 @@ private fun PreviewContent(
     val readableLocalAudio = localAudioState is LocalFileState.Ready && !problem.isImageUnavailable
     val checkingLocalAudio =
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
-    val waiting = problem == null && content == null && !readableLocalAudio
+    val waiting = (problem == null && content == null && !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
-    val waited = startupLoading ?: rememberContentReadSkeleton(readStartedAt)
+    val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
+    val waited = (startupLoading ?: rememberContentReadSkeleton(readStartedAt)) || localAudioLoading
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
@@ -495,7 +542,9 @@ private fun PreviewContent(
                 interactiveActive = interactiveActive,
                 documentActions = documentActions,
                 modifier = surface,
-                wrapMarkdown = { body -> documentState.SaveableStateProvider("markdown", body) },
+                structured = content.structured,
+                onCopyFeedback = onCopyFeedback,
+                wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
             )
         content is ArtifactContent.Image ->
             Image(
@@ -504,8 +553,8 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
-        checkingLocalAudio -> Unit
-        (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
+        !checkingLocalAudio &&
+            ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
             key(preview?.id) {
                 val audioSource =
                     if (
@@ -524,7 +573,7 @@ private fun PreviewContent(
                     modifier = surface,
                 )
             }
-        problem != null || content == ArtifactContent.Unsupported ->
+        !checkingLocalAudio && (problem != null || content == ArtifactContent.Unsupported) ->
             Box(surface) {
                 PreviewStatus(
                     problem?.previewLabel() ?: R.string.artifact_preview_unsupported,
@@ -536,8 +585,7 @@ private fun PreviewContent(
                 PreviewLoading(
                     Modifier.fillMaxWidth()
                         .then(
-                            if (preview?.item?.kind == ArtifactKind.Audio)
-                                Modifier.height(AudioPreviewHeight)
+                            if (isAudioCandidate) Modifier.height(AudioPreviewHeight)
                             else Modifier.aspectRatio(PreviewAspectRatio),
                         ),
                     announce = interactiveActive && waited,
@@ -553,18 +601,33 @@ internal fun ArtifactTextPreviewBody(
     interactiveActive: Boolean,
     documentActions: ArtifactDocumentActions?,
     modifier: Modifier = Modifier,
-    wrapMarkdown: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    structured: ArtifactStructuredText? = null,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     SelectionContainer(modifier) {
         val style = MaterialTheme.typography.bodyLarge
-        if (markdown != null) {
-            wrapMarkdown {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactiveActive) {
-                    markdown.Content(style, documentActions)
+        when {
+            markdown != null ->
+                wrapDocument {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactiveActive,
+                    ) {
+                        markdown.Content(style, documentActions)
+                    }
                 }
-            }
-        } else {
-            Text(text, Modifier.fillMaxWidth(), style = style)
+            structured != null ->
+                wrapDocument {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactiveActive,
+                    ) {
+                        ArtifactStructuredTextPreview(
+                            structured = structured,
+                            onCopyFeedback = onCopyFeedback,
+                        )
+                    }
+                }
+            else -> Text(text, Modifier.fillMaxWidth(), style = style)
         }
     }
 }
@@ -630,7 +693,9 @@ internal fun AudioMediaPreview(
     modifier: Modifier,
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
-    val localFile = (source as? ViewerMediaSource.Local)?.file
+    val localFile: Any? =
+        (source as? ViewerMediaSource.Local)?.file
+            ?: (source as? ViewerMediaSource.Artifact)?.localFile
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
     val position = mediaState?.position ?: rememberArtifactMediaPosition()
     val currentRead by rememberUpdatedState(content)

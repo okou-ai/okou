@@ -20,10 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var orangeTrayImage: NSImage?
   private var updater: SPUUpdater?
   private var updateDriver: DesktopUpdateDriver?
-  private var updateInstalling = false
   private var requiredCheckPending = false
-  private var pendingUpdate: (() -> Void)?
-  private var automaticUpdateVersion: String?
   private var terminating = false
   private var menuRefreshPending = false
   private var lockDescriptor: Int32 = -1
@@ -100,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       window.minSize = NSSize(width: 840, height: 580)
       window.titlebarSeparatorStyle = .none
       window.center()
+      // Older releases leave this one-shot flag when replacing the app in the background.
       let backgroundUpdateVersion = UserDefaults.standard.string(
         forKey: Self.backgroundUpdateVersionKey)
       UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
@@ -120,7 +118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       updateStatusButton()
       model.didChange = { [weak self] in
         self?.scheduleMenus()
-        self?.installPendingUpdateWhenIdle()
       }
       // Unsigned CI artifacts exercise startup without attempting a
       // production update; distribution artifacts use Developer ID trust.
@@ -131,15 +128,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           hostBundle: .main, applicationBundle: .main,
           userDriver: driver, delegate: self)
         self.updater = updater
+        // A saved Sparkle preference takes precedence over the bundle default.
+        updater.automaticallyChecksForUpdates = false
         try updater.start()
         model.requestRemoteUpdate = { [weak self] in
-          guard let self, !terminating, !updateInstalling, !model.compatibility.required,
+          guard let self, !terminating, !model.compatibility.required,
             let updater = self.updater, let driver = updateDriver, updater.canCheckForUpdates
           else { return }
           driver.beginRemoteUpdate()
           updater.checkForUpdates()
         }
       }
+      // Clerk presents a sheet, including for grants initiated from the menu bar.
+      model.showAccessWindow = { [weak self] in self?.showWindow() }
       model.requestRequiredUpdate = { [weak self] in
         self?.showWindow()
         self?.checkRequiredUpdate()
@@ -271,14 +272,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
   func applicationDidBecomeActive(_ notification: Notification) {
-    guard model != nil, !terminating, !updateInstalling else { return }
+    guard model != nil, !terminating else { return }
     Task {
       await model.checkCompatibility()
       await model.synchronizeSession()
     }
   }
   @objc private func workspaceDidWake(_ notification: Notification) {
-    guard model != nil, !terminating, !updateInstalling else { return }
+    guard model != nil, !terminating else { return }
     Task { await model.synchronizeSession() }
   }
   private func checkRequiredUpdate() {
@@ -292,8 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       requiredCheckPending = false
       updater.checkForUpdates()
     } else {
-      // A scheduled check may already own Sparkle at launch. Resume the
-      // required foreground cycle when it finishes rather than losing it.
+      // A local or remote check may already own Sparkle.
       requiredCheckPending = true
     }
   }
@@ -422,7 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           choices.addItem(item("Includes network access on this older Mac", enabled: false))
           choices.addItem(.separator())
         }
-        for option in ServiceAccessOption.allCases {
+        for option in access.serviceOptions {
           let title = option.title(currentlyOpen: model.accessPhase.isOpen)
           let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
           choice.representedObject = HostRuntime.AccessChange.service(target, option)
@@ -507,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
-    // Permission polls and heartbeats only need to update the existing menu items.
+    // Permission changes only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
       NSApplication.shared.mainMenu = main
     }
@@ -605,66 +605,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     error: Error?
   ) {
     updateDriver?.finishCycle(failed: error != nil)
-    automaticUpdateVersion = nil
     if let error, model.compatibility.required, !model.upgradePhase.failed {
       model.upgradePhase = .failed(DesktopUpdateDriver.failureMessage(error))
     }
-    if error != nil {
-      updateInstalling = false
-      UserDefaults.standard.removeObject(forKey: Self.backgroundUpdateVersionKey)
-    }
-    if requiredCheckPending, model.compatibility.required, pendingUpdate == nil, !updateInstalling {
+    if requiredCheckPending, model.compatibility.required {
       requiredCheckPending = false
       DispatchQueue.main.async { [weak self] in self?.checkRequiredUpdate() }
     }
     scheduleMenus()
-  }
-  func updater(
-    _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
-    immediateInstallationBlock: @escaping () -> Void
-  ) -> Bool {
-    automaticUpdateVersion = item.versionString
-    pendingUpdate = immediateInstallationBlock
-    installPendingUpdateWhenIdle()
-    return true
-  }
-  func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-    guard let automaticUpdateVersion, !model.compatibility.required,
-      !NSApplication.shared.isActive
-    else { return }
-    // Sparkle reopens the bundle through Launch Services. Keep only this
-    // background update's next launch in the menu bar, including across replacement.
-    UserDefaults.standard.set(automaticUpdateVersion, forKey: Self.backgroundUpdateVersionKey)
-  }
-  private func installPendingUpdateWhenIdle() {
-    guard !terminating, !updateInstalling, !model.busy,
-      let install = pendingUpdate
-    else { return }
-    pendingUpdate = nil
-    Task {
-      if !model.compatibility.required {
-        let ready = await model.waitForUpdateWindow()
-        if !ready && !model.compatibility.required {
-          pendingUpdate = install
-          return
-        }
-      }
-      guard !terminating else { return }
-      if model.compatibility.required {
-        guard let automaticUpdateVersion, model.compatibility.permitsUpdate(automaticUpdateVersion)
-        else {
-          model.upgradePhase = .failed("No update meeting the minimum version is available")
-          return
-        }
-      }
-      updateInstalling = true
-      if model.compatibility.required {
-        await model.drainForUpgrade()
-        model.upgradePhase = .installing
-      }
-      await model.stopForUpdate()
-      install()
-    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ProactiveScheduleOwner } from "./proactive-member-preferences.service";
 
-/** All three platform schedules retain their original per-member minute. */
+/** Stable per-member distribution across platform schedules. */
 export function proactiveScheduleOwnerHash(owner: ProactiveScheduleOwner) {
   return Number.parseInt(
     createHash("sha256")
@@ -26,4 +26,9 @@ export function morningBriefCronExpression(owner: ProactiveScheduleOwner) {
 /** Suggestions is sharded by owner in UTC, including owners without a timezone. */
 export function hourlySuggestionsCron(owner: ProactiveScheduleOwner) {
   return `${proactiveScheduleOwnerHash(owner) % 60} * * * *`;
+}
+
+// Offset the personal note from this member's Suggestions run.
+export function hourlyReflectionCron(owner: ProactiveScheduleOwner) {
+  return `${(proactiveScheduleOwnerHash(owner) + 30) % 60} * * * *`;
 }

@@ -86,14 +86,7 @@ async function complete(
       ...(reason
         ? { failureReason: reason }
         : {
-            completion: {
-              cliAgentType,
-              cliAgentSessionId:
-                cliAgentType === "pi"
-                  ? threadOf(execution)
-                  : `recovery-${execution.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           }),
     },
     { authorization: `Bearer ${execution.sandboxToken}` },

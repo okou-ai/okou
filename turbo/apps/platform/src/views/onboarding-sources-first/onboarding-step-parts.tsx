@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Radio, surfaceVariants, cn } from "@okouai/ui";
-import { settingsIconAssetUrl } from "../okou-page/components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import {
+  settingsIcon,
+  type SettingsIconKey,
+} from "../okou-page/components/settings/settings-icon-assets.ts";
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 
 /** Okou's own onboarding illustrations. */
@@ -31,23 +35,14 @@ const PRODUCT_MARK_SIZES = {
 export function ProductMark({
   name,
   size = "header",
-  invertInDarkMode = false,
 }: {
-  readonly name: Parameters<typeof settingsIconAssetUrl>[0];
+  readonly name: SettingsIconKey;
   readonly size?: keyof typeof PRODUCT_MARK_SIZES;
-  readonly invertInDarkMode?: boolean;
 }) {
   return (
-    <img
-      src={settingsIconAssetUrl(name)}
-      alt=""
-      className={cn(
-        "shrink-0 object-contain",
-        PRODUCT_MARK_SIZES[size],
-        // Match the sidebar's compensation for the Slack artwork's padding.
-        name === "slack" && "scale-[2.2]",
-        invertInDarkMode && "dark:invert",
-      )}
+    <ConnectorIcon
+      icon={settingsIcon(name)}
+      className={PRODUCT_MARK_SIZES[size]}
     />
   );
 }

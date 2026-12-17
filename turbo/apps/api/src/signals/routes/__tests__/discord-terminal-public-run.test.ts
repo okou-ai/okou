@@ -117,11 +117,7 @@ async function complete(run: DiscordRun, hasAnswer = true) {
       runId: run.execution.runId,
       exitCode: 0,
       ...(hasAnswer ? { lastEventSequence: 1 } : {}),
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `discord-reply-${run.execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     run.headers,
     [200],

@@ -3,18 +3,15 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -35,8 +32,8 @@ internal fun BrowserUserActionSheet(
         remember(request, fields) {
             fields.orEmpty().associate { it.key to BringIntoViewRequester() }
         }
-    var invalidFields by remember(request, fields) { mutableStateOf(emptySet<String>()) }
-    var validationAttempt by remember(request, fields) { mutableIntStateOf(0) }
+    val invalidFields = editor.invalidFields
+    val validationAttempt = editor.validationAttempt
     val locked =
         entry.operation == BrowserActionOperation.Uploading ||
             entry.operation == BrowserActionOperation.Applying
@@ -95,20 +92,10 @@ internal fun BrowserUserActionSheet(
                 status = { status?.let { ConversationActionNote(it) } },
             ) {
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = stringResource(confirmLabel),
                     cancel = onDismiss,
                     confirm = {
-                        val effectiveForm = form?.withTextEdits(inputs)
-                        if (preflightNeeded) {
-                            invalidFields = emptySet()
-                        } else if (effectiveForm != null) {
-                            invalidFields = effectiveForm.submission().invalid
-                            if (invalidFields.isNotEmpty()) {
-                                validationAttempt++
-                                return@OkouFormActions
-                            }
-                        }
                         if (preflightNeeded) model.preflight(request) else model.submit(request)
                     },
                     confirmEnabled = entry.operation == null && (preflightNeeded || form != null),
@@ -123,7 +110,16 @@ internal fun BrowserUserActionSheet(
         entry.action?.siteOrigin?.let { ConversationActionText(it) }
         if (form != null) {
             LaunchedEffect(validationAttempt) {
-                fieldPositions[invalidFields.firstOrNull()]?.bringIntoView()
+                if (validationAttempt == 0) return@LaunchedEffect
+                val firstInvalid =
+                    form.action.fields
+                        .firstOrNull { field ->
+                            val edit = form.edits[field.key]
+                            val effectiveEdit = inputs[field.key]?.currentEdit(edit) ?: edit
+                            field.key in invalidFields && field.isInvalidBrowserEdit(effectiveEdit)
+                        }
+                        ?.key ?: return@LaunchedEffect
+                fieldPositions[firstInvalid]?.bringIntoView()
             }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (field in form.action.fields) key(field.key) {

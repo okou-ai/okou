@@ -39,7 +39,7 @@ import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 
 /**
  * Mixed image shelves use 4:5 tiles for portrait, square and landscape art.
- * The poster category keeps the original 3:4 frame so text stays in view.
+ * Dedicated poster and technical shelves keep the full portrait or landscape frame.
  */
 const TASK_TEMPLATE_SHELF = {
   image: {
@@ -163,7 +163,13 @@ function ComposerTemplateShelf({
   );
 }
 
-type ImageCategory = "all" | "custom" | "poster" | "illustration";
+type ImageCategory = "all" | "custom" | "poster" | "illustration" | "technical";
+
+const TECHNICAL_IMAGE_SHELF = {
+  width: 200,
+  ratio: "aspect-[4/3]",
+  columns: 4,
+} as const;
 
 function ComposerTemplateRail({
   signals,
@@ -180,9 +186,12 @@ function ComposerTemplateRail({
   readonly previews: readonly ComposerTemplatePreview[];
   readonly isLoading?: boolean;
 }) {
-  const { width, columns } = TASK_TEMPLATE_SHELF[task];
-  const ratio =
-    category === "poster" ? "aspect-[3/4]" : TASK_TEMPLATE_SHELF[task].ratio;
+  const shelf =
+    category === "technical"
+      ? TECHNICAL_IMAGE_SHELF
+      : TASK_TEMPLATE_SHELF[task];
+  const { width, columns } = shelf;
+  const ratio = category === "poster" ? "aspect-[3/4]" : shelf.ratio;
   const showImport = task === "image" && category === "all";
   const leadingCount = templates.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
@@ -280,11 +289,12 @@ export function ComposerImageTemplateCategories({
   });
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
+  const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
   const panels = [
     {
       category: "all" as const,
       templates,
-      previews: [...posters, ...illustrations],
+      previews: [...posters, ...illustrations, ...technical],
       isLoading,
     },
     ...(owned.length > 0
@@ -302,6 +312,9 @@ export function ComposerImageTemplateCategories({
           },
         ]
       : []),
+    ...(technical.length > 0
+      ? [{ category: "technical" as const, templates: [], previews: technical }]
+      : []),
   ];
   const labels = {
     all: t(($) => {
@@ -315,6 +328,9 @@ export function ComposerImageTemplateCategories({
     }),
     illustration: t(($) => {
       return $.chat.templates.categories.illustration;
+    }),
+    technical: t(($) => {
+      return $.chat.templates.categories.technical;
     }),
   };
   return (
@@ -471,35 +487,6 @@ function ComposerDocumentTemplateRail({
   );
 }
 
-function ComposerDocumentRecommendations({
-  signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "document");
-  const { catalog: builtinCatalog, isLoading: builtinLoading } =
-    useBuiltinTemplateCatalog();
-  const label = t(($) => {
-    return $.chat.taskChips.shelf.document;
-  });
-  return (
-    <div
-      className="flex min-w-0 flex-col gap-3"
-      role="group"
-      aria-label={label}
-      aria-busy={builtinLoading || undefined}
-    >
-      <ComposerDocumentTemplateRail
-        signals={signals}
-        templates={custom}
-        items={builtinCatalog?.documents ?? []}
-        isLoading={builtinLoading}
-      />
-    </div>
-  );
-}
-
 /**
  * Document's covers sorted into the catalog's categories, with Custom for the
  * member's own uploads when there are any. The categories narrow the covers
@@ -592,11 +579,11 @@ export function ComposerTaskTemplates({
   selected,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<ComposerTask, "workflow" | "presentation">;
+  readonly selected: Exclude<
+    ComposerTask,
+    "workflow" | "presentation" | "document"
+  >;
 }) {
-  if (selected === "document") {
-    return <ComposerDocumentRecommendations signals={signals} />;
-  }
   if (selected === "visualization") {
     return <ComposerVisualizationOptions signals={signals} />;
   }

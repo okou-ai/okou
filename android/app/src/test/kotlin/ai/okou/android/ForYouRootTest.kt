@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouService
 import android.graphics.Insets
@@ -228,8 +229,8 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
         val systemUpdates = compose.onNodeWithText(label(R.string.settings_system_updates))
         compose.waitUntil(10_000) { systemUpdates.fetchSemanticsNodeOrNull() != null }
         systemUpdates.performScrollTo().performClick()
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         awaitUnread("2 unread cards")
 
         openFeed()
@@ -372,7 +373,7 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         compose.waitUntil(10_000) {
             compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
                 SemanticsProperties.StateDescription,
@@ -482,7 +483,7 @@ class ForYouRootTest : ForYouRootFixture() {
                 val state = checkNotNull(session.uiState.value.ready?.forYou).state.value
                 checkNotNull(state.initialReadStartedAt)
             }
-            compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+            compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
             entry.assertIsDisplayed()
             skeleton.assertDoesNotExist()
 
@@ -634,13 +635,13 @@ class ForYouRootTest : ForYouRootFixture() {
         val feedback = compose.onNodeWithText(label(R.string.for_you_feedback))
         feedback.performScrollTo().pressEnter()
         awaitText(label(R.string.for_you_feedback_title))
-        compose.onNodeWithText(label(R.string.settings_cancel)).assertIsDisplayed().pressEnter()
+        compose.onNodeWithText(label(UiR.string.settings_cancel)).assertIsDisplayed().pressEnter()
         feedback.assertIsFocused()
         // The title can remain above the viewport when the trigger was scrolled into view.
         compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
         feedback.performKeyInput { pressKey(Key.Enter) }
-        val cancelButton = compose.onNodeWithText(label(R.string.settings_cancel))
+        val cancelButton = compose.onNodeWithText(label(UiR.string.settings_cancel))
         val cancelBounds = cancelButton.assertIsDisplayed().getUnclippedBoundsInRoot()
         compose
             .onNodeWithText(label(R.string.for_you_feedback_done))
@@ -723,7 +724,7 @@ class ForYouRootTest : ForYouRootFixture() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
-        val toolbar = compose.onNodeWithContentDescription(label(R.string.back))
+        val toolbar = compose.onNodeWithContentDescription(label(UiR.string.back))
         val input = compose.onNodeWithTag("message_input")
         val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
         toolbar.assertIsDisplayed()
@@ -900,7 +901,7 @@ class ForYouRootTest : ForYouRootFixture() {
 
         fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         openFeed()
         compose.waitUntil(10_000) {
             compose.runOnIdle {
@@ -963,7 +964,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.firstSuggestionTitle = "Updated interview follow-up"
         fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         openFeed("Updated interview follow-up")
         compose.waitUntil(10_000) {
             compose.runOnIdle {

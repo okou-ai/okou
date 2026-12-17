@@ -48,10 +48,6 @@ async fn immutable_generation_replaces_metadata_then_retires_superseded_image() 
     let bytes = tokio::fs::read(f.image("thread", &new)).await.unwrap();
     assert_eq!(&bytes[4096..4104], b"new-home");
     assert_eq!(new.current_image.len, SIZE);
-    assert_eq!(
-        new.allocated_bytes,
-        std::fs::metadata(f.image("thread", &new)).unwrap().blocks() * 512
-    );
 }
 
 #[tokio::test]

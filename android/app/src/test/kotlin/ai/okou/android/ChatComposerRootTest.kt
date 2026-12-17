@@ -57,6 +57,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -908,7 +909,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         compose.onNodeWithText("No messages yet").assertExists()
         val input = compose.onNodeWithTag("message_input").assertIsEnabled()
-        val send = compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        val mic = compose.onNodeWithContentDescription(app.getString(R.string.voice_record))
+        mic.assertIsDisplayed().assertIsEnabled()
+        val emptyWidth = input.getUnclippedBoundsInRoot().width
+        val send = compose.onNodeWithContentDescription("Send")
+        send.assertDoesNotExist()
 
         // Block AtomicFile from creating either a journal or its temporary file.
         val directory = app.journalDirectory
@@ -919,6 +924,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Sent with failed local draft storage"
             input.performTextInput(prompt)
             input.assertTextContains(prompt)
+            mic.assertDoesNotExist()
+            assertEquals(emptyWidth, input.getUnclippedBoundsInRoot().width)
             compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }

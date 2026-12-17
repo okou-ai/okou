@@ -203,6 +203,7 @@ import {
   ambientShowcase,
   defaultPresentationTemplateThemeId,
   hasPresentationTemplateThemes,
+  lightPresentationCovers,
   presentationTemplateColorSystemId,
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
@@ -275,6 +276,8 @@ const PRESENTATION_GALLERY_PREVIEW_BASE_URL =
 const PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES: Readonly<
   Record<string, string | undefined>
 > = {
+  chalkboard:
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
   "precision-minimal":
     "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
   "bold-signal":
@@ -1721,19 +1724,23 @@ export function TemplateImportCard({
 
 function ComposerPresentationSuggestion({
   title,
-  caption,
+  previewTone,
   children,
   onSelect,
   onPreview,
 }: {
-  readonly caption?: string | undefined;
+  readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview: () => void;
 }) {
   return (
-    <ComposerTemplateSuggestion title={title} onPreview={onPreview}>
+    <ComposerTemplateSuggestion
+      title={title}
+      onPreview={onPreview}
+      previewTone={previewTone}
+    >
       <TemplateCard
         title={title}
         label={title}
@@ -1742,11 +1749,6 @@ function ComposerPresentationSuggestion({
       >
         {children}
       </TemplateCard>
-      {caption && (
-        <div className="-mt-1 truncate px-2 pb-1 text-xs text-muted-foreground">
-          {caption}
-        </div>
-      )}
     </ComposerTemplateSuggestion>
   );
 }
@@ -1772,6 +1774,7 @@ export function ComposerPresentationRecommendations({
       return (
         !item.slug.startsWith("ambient-") &&
         ![
+          "chalkboard",
           "mediterranean",
           "precision-minimal",
           "bold-signal",
@@ -1849,14 +1852,7 @@ export function ComposerPresentationRecommendations({
           return $.ideation.categoryFilter;
         })}
         defaultValue="all"
-        categories={panels.map((panel) => {
-          return {
-            value: panel.value,
-            label: panel.label,
-            count:
-              panel.items.length + (panel.value === "all" ? custom.length : 0),
-          };
-        })}
+        categories={panels}
       >
         {panels.map((panel) => {
           const all = panel.value === "all";
@@ -1970,7 +1966,9 @@ function PresentationRail({
                 <ComposerPresentationSuggestion
                   key={item.slug}
                   title={item.title}
-                  caption={!all ? showcase?.title : undefined}
+                  previewTone={
+                    lightPresentationCovers.has(item.slug) ? "light" : "dark"
+                  }
                   onPreview={() => {
                     previewRecommendation({
                       type: "presentation",
@@ -4052,9 +4050,7 @@ function ComposerIdleControls({
   connectorActions: ComposerConnectorActions;
 }) {
   const picker = useLastResolved(computersEnabled$) === true;
-  const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
-  const showImageModel =
-    imageModelPicker.state === "hasData" && imageModelPicker.data;
+  const imageMode = useGet(signals.create.mode$) === "image";
   return (
     <>
       {/* A narrow composer lays these out as the footer's own items, at the
@@ -4064,16 +4060,12 @@ function ComposerIdleControls({
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         {!picker && <ComposerProjectControl signals={signals} />}
-        <ComposerTaskControls
-          projectPicker={picker}
-          signals={signals}
-          showImageModel={showImageModel}
-        >
+        <ComposerTaskControls projectPicker={picker} signals={signals}>
           <ComposerTools signals={signals} />
         </ComposerTaskControls>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
-        <ComposerModelPickerSlot signals={signals} iconOnly={showImageModel} />
+        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
         <MicButton signals={signals} />
         <ComposerSendControl signals={signals} actions={actions} />
       </div>

@@ -99,11 +99,7 @@ async function queuedDiscordScene(
       {
         runId: running.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `discord-steer-${running.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${running.sandboxToken}` },
       [200],
@@ -277,11 +273,7 @@ test(
       {
         runId: execution.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
@@ -573,11 +565,7 @@ test(
       {
         runId: running.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: firstThreadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${running.sandboxToken}` },
       [200],

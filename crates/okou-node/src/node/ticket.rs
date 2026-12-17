@@ -22,8 +22,37 @@ pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
 pub const SCOPE_TCP: &str = "tcp";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Control,
+    Network,
+}
+
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Control => "svc:control",
+            Self::Network => "svc:network",
+        }
+    }
+
+    pub fn operation(self, value: &str) -> Option<&'static str> {
+        match (self, value) {
+            (Self::Control, "meta") => Some(SCOPE_META),
+            (Self::Control, "exec") => Some(SCOPE_EXEC),
+            (Self::Control, "fs") => Some(SCOPE_FS),
+            (Self::Control, "resources") => Some(SCOPE_RESOURCES),
+            (Self::Control, "desktop") => Some(SCOPE_SCREEN),
+            (Self::Control, "terminal") => Some(SCOPE_TERMINAL),
+            (Self::Network, "tcp") => Some(SCOPE_TCP),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
     pub scope: Vec<String>,
@@ -82,6 +111,7 @@ struct Payload {
     aud: String,
     sub: String,
     scope: Vec<String>,
+    operations: Option<Vec<String>>,
     exp: u64,
     access_exp: Option<u64>,
     jti: String,
@@ -173,10 +203,41 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         Some(link) if super::policy::is_relay_link(link) => false,
         Some(_) => return Err(TicketError::Invalid),
     };
+    let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
+        ([name], Some(operations)) if !operations.is_empty() => {
+            let group = match name.as_str() {
+                "svc:control" => Service::Control,
+                "svc:network" if !payload.owner => Service::Network,
+                _ => return Err(TicketError::Invalid),
+            };
+            let mut scopes = Vec::new();
+            for operation in operations {
+                let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
+                if scopes.iter().any(|scope| scope == target)
+                    || (target == SCOPE_EXEC && payload.owner)
+                    || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
+                {
+                    return Err(TicketError::Invalid);
+                }
+                scopes.push(target.to_owned());
+            }
+            (Some(group), scopes)
+        }
+        (_, None)
+            if !payload
+                .scope
+                .iter()
+                .any(|s| matches!(s.as_str(), "svc:control" | "svc:network")) =>
+        {
+            (None, payload.scope)
+        }
+        _ => return Err(TicketError::Invalid),
+    };
     Ok(TicketClaims {
+        service,
         owner: payload.owner,
         sub: payload.sub,
-        scope: payload.scope,
+        scope,
         exp: payload.exp,
         access_exp: payload.access_exp,
         jti: payload.jti,

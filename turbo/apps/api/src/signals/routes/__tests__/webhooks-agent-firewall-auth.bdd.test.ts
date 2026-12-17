@@ -2502,9 +2502,6 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
             runId: launched.runId,
             exitCode: 0,
             completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `completed-session-${launched.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },

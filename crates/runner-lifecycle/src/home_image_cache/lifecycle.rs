@@ -20,13 +20,10 @@ use runner_types::types::{
 
 use super::entry::is_cache_key_name;
 use super::fs::{
-    allocated_bytes, has_copy_headroom, local_timestamp, remove_home_cache_path_if_exists,
+    allocated_bytes, has_copy_headroom, remove_home_cache_path_if_exists,
     remove_non_directory_home_cache_entry,
 };
-use super::metadata::{
-    HomeCacheMetadata, HomeCacheScopeClassification, HomeCacheState as HomeCacheEntryState,
-    HomeTrust,
-};
+use super::metadata::{HomeCacheMetadata, HomeCacheScopeClassification};
 use super::path_safety::{
     filter_storage_fingerprints_for_home, is_safe_guest_working_dir,
     normalize_safe_guest_working_dir,
@@ -39,8 +36,8 @@ use super::types::{
     HomeImagePromotionIdentityRequest, HomeImagePromotionRequest, HomeImageSourceIdentity,
 };
 use super::{
-    CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeCacheInventory, HomeCacheLockRegistration,
-    HomeImageCache, HomeImageCacheInner, ReclamationWaitState,
+    CACHE_FORMAT_VERSION, HomeCacheInventory, HomeCacheLockRegistration, HomeImageCache,
+    HomeImageCacheInner, ReclamationWaitState,
 };
 use runner_host::home_observation::{HomeObservation, HomeObservationKind, HomeObservationOutcome};
 use runner_host::lock::TryLock;
@@ -115,12 +112,9 @@ struct HomeImagePromotionInput<'a> {
     run_id: RunId,
     cache_key: &'a str,
     profile_name: &'a str,
-    rootfs_hash: &'a str,
     reuse_key: &'a str,
-    working_dir: &'a str,
     active_image: &'a Path,
     image_size_bytes: u64,
-    terminal_status: HomeCacheTerminalStatus,
     completed_at: &'a str,
     storage_fingerprints: &'a StorageFingerprints,
 }
@@ -844,7 +838,7 @@ impl HomeImageCache {
                 None,
             );
         }
-        let Some(working_dir) = common.safe_working_dir() else {
+        let Some(_) = common.safe_working_dir() else {
             warn!(
                 run_id = %common.run_id,
                 working_dir = %common.raw_working_dir,
@@ -983,7 +977,6 @@ impl HomeImageCache {
                 &metadata_path,
                 common.profile_name,
                 reuse_key,
-                working_dir,
                 common.image_size_bytes,
             )
             .await
@@ -1404,14 +1397,10 @@ impl HomeImageCache {
     ) -> bool {
         metadata.format_version == CACHE_FORMAT_VERSION
             && metadata.cache_scope == self.inner.cache_scope
-            && metadata.drive_layout == HOME_DRIVE_LAYOUT
-            && metadata.state == HomeCacheEntryState::Current
-            && metadata.home_trust == HomeTrust::Clean
-            && is_safe_guest_working_dir(&metadata.working_dir)
             && profile_image_sizes_bytes.is_none_or(|profile_image_sizes_bytes| {
                 profile_image_sizes_bytes
                     .get(metadata.profile_name.as_str())
-                    .is_some_and(|size| *size == metadata.logical_image_size_bytes)
+                    .is_some_and(|size| *size == metadata.current_image.len)
             })
             && self.metadata_matches_cache_key(cache_key, metadata)
             && self

@@ -84,16 +84,6 @@ fn helper_exit_code_from_args() -> Option<i32> {
     let _program = args.next()?;
     let command = args.next()?;
     match command.to_str()? {
-        #[cfg(target_os = "linux")]
-        guest_contracts::ephemeral_exec::EPHEMERAL_EXEC_COMMAND => {
-            if args.next().is_some() {
-                return Some(2);
-            }
-            Some(guest_agent::ephemeral_exec::run_from_stdio())
-        }
-        guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_COMMAND => {
-            Some(guest_agent::subscription_usage::run_from_args(args))
-        }
         "recover-disk-space" => {
             let filesystem = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                 Some("home") => guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home,
@@ -718,12 +708,7 @@ async fn complete_execution(
 
         log_info!(LOG_TAG, "▷ Finalization");
         let finalization_start = Instant::now();
-        let finalization = async {
-            let session_metadata = state.session_metadata.ok_or_else(|| {
-                AgentError::Finalization("No valid CLI session ID was captured".to_string())
-            })?;
-            finalization::prepare_finalization_for_runtime(runtime, session_metadata).await
-        };
+        let finalization = finalization::prepare_finalization_for_runtime(runtime);
         let (finalization_result, _) =
             tokio::join!(finalization, telemetry.flush(UploadMode::Live),);
         match finalization_result {
@@ -800,44 +785,32 @@ async fn complete_execution(
         }
 
         if http.has_api() {
-            if let Some(session_metadata) = state.session_metadata {
-                log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
-                match finalization::prepare_recovery_finalization_for_runtime(
-                    runtime,
-                    session_metadata,
-                )
-                .await
-                {
-                    Ok(finalization) => {
-                        match complete::report_finalization_for_run(
-                            runtime,
-                            exit_code,
-                            state
-                                .failure_diagnostic
-                                .as_ref()
-                                .and_then(|diagnostic| diagnostic.failure_reason),
-                            user_cancelled,
-                            state.last_event_sequence,
-                            finalization,
-                        )
-                        .await
-                        {
-                            Ok(()) => {
-                                guest_completion_reported = true;
-                                log_info!(LOG_TAG, "Recovery finalization created");
-                            }
-                            Err(e) => {
-                                log_warn!(LOG_TAG, "Recovery finalization skipped: {e}");
-                            }
+            log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
+            match finalization::prepare_recovery_finalization_for_runtime(runtime).await {
+                Ok(finalization) => {
+                    match complete::report_finalization_for_run(
+                        runtime,
+                        exit_code,
+                        state
+                            .failure_diagnostic
+                            .as_ref()
+                            .and_then(|diagnostic| diagnostic.failure_reason),
+                        user_cancelled,
+                        state.last_event_sequence,
+                        finalization,
+                    )
+                    .await
+                    {
+                        Ok(()) => {
+                            guest_completion_reported = true;
+                            log_info!(LOG_TAG, "Recovery finalization created");
+                        }
+                        Err(e) => {
+                            log_warn!(LOG_TAG, "Recovery finalization skipped: {e}");
                         }
                     }
-                    Err(e) => log_warn!(LOG_TAG, "Recovery finalization skipped: {e}"),
                 }
-            } else {
-                log_warn!(
-                    LOG_TAG,
-                    "Recovery finalization skipped because no valid CLI session ID was captured"
-                );
+                Err(e) => log_warn!(LOG_TAG, "Recovery finalization skipped: {e}"),
             }
         }
 

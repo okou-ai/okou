@@ -550,7 +550,25 @@ private fun DirectoryDevice.policyStatus(service: RemoteDeviceService?): PolicyS
             ?: return if (service == null) {
                 PolicyStatus(accessAllowed, parseExpiry(accessExpiresAt))
             } else null
-    if (unifiedAccess == true) {
+    if (service == RemoteDeviceService.CONTROL || (service == null && batchAccess == true)) {
+        val control = list.filter { it.service != WireService.FORWARD }
+        if (
+            control.isEmpty() ||
+                control.any { it.action == ServiceAction.DENY } ||
+                resourcePolicy?.action == ResourceAction.DENY
+        )
+            return null
+        val resources = resourcePolicy
+        val allowed =
+            control.all { it.action == ServiceAction.ALLOW } &&
+                (resources == null || resources.action == ResourceAction.ALLOW)
+        val deadline =
+            (control.mapNotNull { parseExpiry(it.expiresAt) } +
+                    listOfNotNull(parseExpiry(resources?.expiresAt)))
+                .minOrNull()
+        return PolicyStatus(allowed, if (allowed) deadline else null)
+    }
+    if (unifiedAccess == true && batchAccess != true && service != RemoteDeviceService.NETWORK) {
         if (service != null || list.isEmpty()) return null
         val resources = resourcePolicy
         if (
@@ -577,7 +595,9 @@ private fun DirectoryDevice.policyStatus(service: RemoteDeviceService?): PolicyS
             when (target) {
                 RemoteDeviceService.EXEC -> WireService.EXEC
                 RemoteDeviceService.FS -> WireService.FS
+                RemoteDeviceService.NETWORK,
                 RemoteDeviceService.FORWARD -> WireService.FORWARD
+                RemoteDeviceService.CONTROL -> return null
                 RemoteDeviceService.DESKTOP -> WireService.DESKTOP
                 RemoteDeviceService.RESOURCES -> return null
             }
@@ -596,7 +616,10 @@ private fun DirectoryDevice.approvalTarget(
 ): RemoteDeviceAccessTarget? =
     when {
         services == null -> null
-        isUnifiedAccess() -> RemoteDeviceAccessTarget.MAC
+        service == RemoteDeviceService.NETWORK -> RemoteDeviceAccessTarget.FORWARD
+        service == RemoteDeviceService.CONTROL || (service == null && batchAccess == true) ->
+            RemoteDeviceAccessTarget.CONTROL
+        isUnifiedAccess() && batchAccess != true -> RemoteDeviceAccessTarget.MAC
         else -> service?.toAccessTarget()
     }
 

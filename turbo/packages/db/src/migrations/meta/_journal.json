@@ -4894,6 +4894,62 @@
       "when": 1797413294366,
       "tag": "1777_invitation_observer_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 1778,
+      "version": "7",
+      "when": 1797414924477,
+      "tag": "1778_computer_access_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 1779,
+      "version": "7",
+      "when": 1797416592542,
+      "tag": "1779_strict_thread_deletion_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 1780,
+      "version": "7",
+      "when": 1797418168974,
+      "tag": "1780_remote_computer_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 1781,
+      "version": "7",
+      "when": 1797420743713,
+      "tag": "1781_retire_thread_framework_session",
+      "breakpoints": true
+    },
+    {
+      "idx": 1782,
+      "version": "7",
+      "when": 1797431561918,
+      "tag": "1782_for_you_reflection",
+      "breakpoints": true
+    },
+    {
+      "idx": 1783,
+      "version": "7",
+      "when": 1797431600941,
+      "tag": "1783_validate_reflection_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 1784,
+      "version": "7",
+      "when": 1797433921323,
+      "tag": "1784_computer_access_limit_entitlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 1785,
+      "version": "7",
+      "when": 1797476574114,
+      "tag": "1785_credit_grant_overdraft",
+      "breakpoints": true
     }
   ]
 }

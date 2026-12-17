@@ -3,7 +3,6 @@ import type {
   ExecutionContext,
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
@@ -91,7 +90,6 @@ export function buildExecutionContext(args: {
   readonly subscriptionAccount?: {
     readonly providerType: string;
     readonly accountId: string;
-    readonly usageDue?: boolean;
   };
 }) {
   const refreshes = args.networkPolicyInputs
@@ -102,24 +100,10 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const sandboxSubscriptionUsage =
-    Boolean(preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage]) &&
-    (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
-      args.subscriptionAccount?.providerType === "antigravity" ||
-      args.subscriptionAccount?.providerType === "claude-code-oauth-token") &&
-    args.subscriptionAccount.usageDue === true;
-  const runnerFeatureFlags = {
-    ...(sandboxSubscriptionUsage
-      ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
-      : {}),
-    ...(preparedFeatureFlags[FeatureSwitchKey.AgentLiveProgress]
-      ? { [FeatureSwitchKey.AgentLiveProgress]: true }
-      : {}),
-  };
   return {
     ...runnerContext,
-    ...(Object.keys(runnerFeatureFlags).length
-      ? { featureFlags: runnerFeatureFlags }
+    ...(preparedFeatureFlags.agentLiveProgress
+      ? { featureFlags: { agentLiveProgress: true } }
       : {}),
     startupInputs: {
       memory,

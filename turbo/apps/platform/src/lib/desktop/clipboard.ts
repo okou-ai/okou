@@ -27,6 +27,7 @@ export interface ClipboardEvents {
 
 interface Options extends ClipboardEvents {
   session: NodeTunnelSession;
+  ensureFresh?: (() => Promise<void>) | undefined;
   pairingKey: string;
   canvas: HTMLCanvasElement;
   input: {
@@ -552,6 +553,8 @@ class Transfer {
 
 async function connect(options: Options, signal: AbortSignal) {
   const { session, pairingKey } = options;
+  await options.ensureFresh?.();
+  signal.throwIfAborted();
   const stream = await session.openStream("svc:screen", { signal });
   const channel = await secureDesktopStream(
     stream,

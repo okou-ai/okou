@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.resolvePalette
 import ai.okou.android.state.ChatSearchState
@@ -11,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,6 +56,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -81,23 +84,96 @@ class WorkspaceSearchScreenTest {
         }
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
+    private fun confirmedChat(
+        id: String = "chat",
+        title: String = "Launch plan",
+        date: String = "2026-11-30T00:00:00Z",
+    ) =
+        ConfirmedChat(
+            id = id,
+            title = title,
+            sortAt = date,
+            createdAt = date,
+            updatedAt = date,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+
+    private fun setSearchContent(
+        search: ChatSearchState,
+        state: () -> ChatListUiState = { ChatListUiState(confirmedAt = 1) },
+        focusOnEntry: Boolean = false,
+        onClose: () -> Unit = {},
+        resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
+        remote: () -> WorkspaceSearchResults? = { null },
+        workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
+        connectorResults: SearchRead<SearchConnectorHit>? = null,
+        restoreResultFocus: () -> Boolean = { true },
+        onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
+        onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
+        onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
+        visible: () -> Boolean = { true },
+        width: () -> Dp? = { null },
+        height: () -> Dp? = { null },
+        fontScale: () -> Float? = { null },
+        dark: () -> Boolean = { false },
+        palette: () -> UserPreferencesColorTheme = { UserPreferencesColorTheme.DEFAULT },
+    ) {
+        compose.setContent {
+            val render: @Composable () -> Unit = {
+                OkouTheme(dark = dark(), palette = palette()) {
+                    if (visible()) {
+                        val screen: @Composable () -> Unit = {
+                            WorkspaceSearchScreen(
+                                state = state(),
+                                search = search,
+                                focusOnEntry = focusOnEntry,
+                                onFocused = {},
+                                onClose = onClose,
+                                onOpen = {},
+                                resolveMessageChats = resolveMessageChats,
+                                remote = remote(),
+                                workflowResults = workflowResults(),
+                                connectorResults = connectorResults,
+                                restoreResultFocus = restoreResultFocus(),
+                                onOpenWorkflow = onOpenWorkflow,
+                                onOpenArtifact = onOpenArtifact,
+                                onOpenConnector = onOpenConnector,
+                            )
+                        }
+                        val w = width()
+                        val h = height()
+                        if (w != null || h != null) {
+                            var modifier: Modifier = Modifier
+                            if (w != null) modifier = modifier.width(w)
+                            if (h != null) modifier = modifier.height(h)
+                            Box(modifier) { screen() }
+                        } else {
+                            screen()
+                        }
+                    }
+                }
+            }
+            val scale = fontScale()
+            if (scale != null) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, scale),
+                ) {
+                    render()
+                }
+            } else {
+                render()
+            }
+        }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun focusedSearchUsesTheSameMaterialSurfaceAndBounds() {
         val search = ChatSearchState("Launch")
         var closed = false
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = { closed = true },
-                    onOpen = {},
-                )
-            }
-        }
+        setSearchContent(search, onClose = { closed = true })
 
         val bar = compose.onNodeWithTag("chat_search_bar")
         val barBounds = bar.getUnclippedBoundsInRoot()
@@ -138,37 +214,14 @@ class WorkspaceSearchScreenTest {
         val start = content.indexOf(keyword)
         val hit = SearchMessageHit("chat", 23L, content, listOf(start until start + keyword.length))
         val search = ChatSearchState(keyword, type = WorkspaceSearchType.Messages)
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Release checklist",
-                sortAt = "2026-11-26T00:00:00Z",
-                createdAt = "2026-11-26T00:00:00Z",
-                updatedAt = "2026-11-26T00:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
-                OkouTheme(false) {
-                    Box(Modifier.width(288.dp)) {
-                        WorkspaceSearchScreen(
-                            state =
-                                ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
-                            search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
-                            onOpen = {},
-                            remote = WorkspaceSearchResults(keyword, SearchRead.Ready(listOf(hit))),
-                        )
-                    }
-                }
-            }
-        }
+        val chat = confirmedChat(title = "Release checklist", date = "2026-11-26T00:00:00Z")
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
+            remote = { WorkspaceSearchResults(keyword, SearchRead.Ready(listOf(hit))) },
+            width = { 288.dp },
+            fontScale = { 2f },
+        )
 
         assertVisibleExcerptMatch(keyword)
     }
@@ -195,26 +248,13 @@ class WorkspaceSearchScreenTest {
                 description = ordinaryPurpose,
                 canUse = true,
             )
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
-                OkouTheme(false) {
-                    Box(Modifier.width(288.dp)) {
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(confirmedAt = 1),
-                            search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
-                            onOpen = {},
-                            workflowResults = SearchRead.Ready(listOf(lateMatch, titleMatch)),
-                            onOpenWorkflow = {},
-                        )
-                    }
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            workflowResults = { SearchRead.Ready(listOf(lateMatch, titleMatch)) },
+            onOpenWorkflow = {},
+            width = { 288.dp },
+            fontScale = { 2f },
+        )
 
         assertVisibleExcerptMatch(keyword, contains = "已更新")
         compose.onNodeWithText(ordinaryPurpose, useUnmergedTree = true).assertIsDisplayed()
@@ -259,20 +299,11 @@ class WorkspaceSearchScreenTest {
         val hit = SearchArtifactHit("report", "Release report", ArtifactKind.File)
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
         search.returnToResult("artifact:report", InputMode.Touch)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = WorkspaceSearchResults("Release", artifacts = artifacts),
-                    onOpenArtifact = { _, _ -> },
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            remote = { WorkspaceSearchResults("Release", artifacts = artifacts) },
+            onOpenArtifact = { _, _ -> },
+        )
 
         val input = compose.onNodeWithTag("chat_search_query")
         compose.runOnIdle { checkNotNull(search.returnFocus.pending) }
@@ -287,20 +318,7 @@ class WorkspaceSearchScreenTest {
     @Config(qualifiers = "en-rUS-w400dp-h360dp")
     fun returningToADelayedArtifactRestoresItsFocusAndOffset() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
-        val date = "2026-11-30T00:00:00Z"
-        val chats =
-            (1..3).map {
-                ConfirmedChat(
-                    id = "chat-$it",
-                    title = "Release chat $it",
-                    sortAt = date,
-                    createdAt = date,
-                    updatedAt = date,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
-            }
+        val chats = (1..3).map { confirmedChat("chat-$it", "Release chat $it") }
         val messages =
             (1..3).map {
                 SearchMessageHit("chat-$it", it.toLong(), "Release note $it", listOf(0..6))
@@ -329,31 +347,23 @@ class WorkspaceSearchScreenTest {
         val opened = hits[1]
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Ready(hits))
         var previewOpen by mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                if (!previewOpen) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        remote =
-                            WorkspaceSearchResults(
-                                "Release",
-                                messages = SearchRead.Ready(messages),
-                                artifacts = artifacts,
-                            ),
-                        workflowResults = SearchRead.Ready(workflows),
-                        connectorResults = SearchRead.Ready(connectors),
-                        onOpenWorkflow = {},
-                        onOpenArtifact = { _, _ -> previewOpen = true },
-                        onOpenConnector = {},
-                    )
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            remote = {
+                WorkspaceSearchResults(
+                    "Release",
+                    messages = SearchRead.Ready(messages),
+                    artifacts = artifacts,
+                )
+            },
+            workflowResults = { SearchRead.Ready(workflows) },
+            connectorResults = SearchRead.Ready(connectors),
+            onOpenWorkflow = {},
+            onOpenArtifact = { _, _ -> previewOpen = true },
+            onOpenConnector = {},
+            visible = { !previewOpen },
+        )
 
         compose.runOnIdle { search.position.requestScrollToItem(12, scrollOffset = 16) }
         val row = compose.onNodeWithText(opened.title).assertIsDisplayed()
@@ -378,22 +388,14 @@ class WorkspaceSearchScreenTest {
         val next = SearchArtifactHit("website", "Release website", ArtifactKind.Website)
         var artifacts by mutableStateOf(listOf(first, opened, next))
         var previewOpen by mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults("Release", artifacts = SearchRead.Ready(artifacts)),
-                    restoreResultFocus = !previewOpen,
-                    onOpenArtifact = { _, _ -> previewOpen = true },
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            remote = {
+                WorkspaceSearchResults("Release", artifacts = SearchRead.Ready(artifacts))
+            },
+            restoreResultFocus = { !previewOpen },
+            onOpenArtifact = { _, _ -> previewOpen = true },
+        )
 
         compose.onNodeWithText(opened.title).performClick()
         compose.runOnIdle {
@@ -422,48 +424,39 @@ class WorkspaceSearchScreenTest {
                         icon = null,
                     ),
             )
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults(
-                            "Git",
-                            messages = SearchRead.Failed,
-                            artifacts =
-                                SearchRead.Ready(
-                                    listOf(
-                                        SearchArtifactHit("file", "Git notes", ArtifactKind.File),
-                                    ),
-                                    nextCursor = "next",
-                                ),
-                        ),
-                    workflowResults =
+        setSearchContent(
+            search,
+            remote = {
+                WorkspaceSearchResults(
+                    "Git",
+                    messages = SearchRead.Failed,
+                    artifacts =
                         SearchRead.Ready(
-                            listOf(
-                                SearchWorkflowHit("shared", "git-sync", "Git sync", null, true),
-                                SearchWorkflowHit(
-                                    "personal",
-                                    "git",
-                                    "Personal Git",
-                                    null,
-                                    true,
-                                    personal = true,
-                                ),
-                            ),
+                            listOf(SearchArtifactHit("file", "Git notes", ArtifactKind.File)),
+                            nextCursor = "next",
                         ),
-                    connectorResults = SearchRead.Ready(listOf(connector)),
-                    onOpenArtifact = { _, _ -> },
-                    onOpenWorkflow = {},
-                    onOpenConnector = { openedConnector = it },
                 )
-            }
-        }
+            },
+            workflowResults = {
+                SearchRead.Ready(
+                    listOf(
+                        SearchWorkflowHit("shared", "git-sync", "Git sync", null, true),
+                        SearchWorkflowHit(
+                            "personal",
+                            "git",
+                            "Personal Git",
+                            null,
+                            true,
+                            personal = true,
+                        ),
+                    ),
+                )
+            },
+            connectorResults = SearchRead.Ready(listOf(connector)),
+            onOpenArtifact = { _, _ -> },
+            onOpenWorkflow = {},
+            onOpenConnector = { openedConnector = it },
+        )
 
         compose
             .onNode(
@@ -514,33 +507,14 @@ class WorkspaceSearchScreenTest {
     @Test
     fun blankMessagesFocusesSearchWhileOtherChipsAndUserScrollDismissFocus() {
         val search = ChatSearchState()
-        val chats =
-            List(12) { index ->
-                ConfirmedChat(
-                    id = "chat-$index",
-                    title = "Thread $index",
-                    sortAt = "2026-11-30T00:00:00Z",
-                    createdAt = "2026-11-30T00:00:00Z",
-                    updatedAt = "2026-11-30T00:00:00Z",
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
-            }
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.width(400.dp).height(320.dp)) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                        search = search,
-                        focusOnEntry = true,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                    )
-                }
-            }
-        }
+        val chats = List(12) { index -> confirmedChat("chat-$index", "Thread $index") }
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            focusOnEntry = true,
+            width = { 400.dp },
+            height = { 320.dp },
+        )
 
         val query = compose.onNodeWithTag("chat_search_query")
         query.assertIsFocused()
@@ -564,54 +538,27 @@ class WorkspaceSearchScreenTest {
     @Test
     fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() {
         val search = ChatSearchState("Launch")
-        val date = "2026-11-30T00:00:00Z"
-        val chats =
-            List(5) {
-                ConfirmedChat(
-                    id = "chat-$it",
-                    title = "Archive note $it",
-                    sortAt = date,
-                    createdAt = date,
-                    updatedAt = date,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
-            }
+        val chats = List(5) { confirmedChat("chat-$it", "Archive note $it") }
         val messages =
             List(5) {
                 SearchMessageHit("chat-$it", it.toLong(), "Launch message $it", listOf(0..5))
             }
         val artifacts =
             List(5) { SearchArtifactHit("file-$it", "Launch file $it", ArtifactKind.File) }
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.width(240.dp)) {
-                    val keyword = search.keyword
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        remote =
-                            WorkspaceSearchResults(
-                                keyword,
-                                messages =
-                                    SearchRead.Ready(
-                                        messages.filter { it.content.contains(keyword) },
-                                    ),
-                                artifacts =
-                                    SearchRead.Ready(
-                                        artifacts.filter { it.title.contains(keyword) },
-                                    ),
-                            ),
-                        onOpenArtifact = { _, _ -> },
-                    )
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            remote = {
+                val keyword = search.keyword
+                WorkspaceSearchResults(
+                    keyword,
+                    messages = SearchRead.Ready(messages.filter { it.content.contains(keyword) }),
+                    artifacts = SearchRead.Ready(artifacts.filter { it.title.contains(keyword) }),
+                )
+            },
+            onOpenArtifact = { _, _ -> },
+            width = { 240.dp },
+        )
 
         val all = compose.onNodeWithTag("search_type_All")
         val messagesTab = compose.onNodeWithTag("search_type_Messages")
@@ -688,20 +635,7 @@ class WorkspaceSearchScreenTest {
     fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() {
         val search = ChatSearchState()
         var width by mutableStateOf(280.dp)
-        compose.setContent {
-            OkouTheme(false) {
-                Box(Modifier.width(width)) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                    )
-                }
-            }
-        }
+        setSearchContent(search, width = { width })
 
         val all = compose.onNodeWithTag("search_type_All")
         val artifactTab = compose.onNodeWithTag("search_type_Artifacts")
@@ -725,47 +659,23 @@ class WorkspaceSearchScreenTest {
     @Test
     fun groupSpacingDependsOnTheDisplayedGroups() {
         val search = ChatSearchState("Launch")
-        val date = "2026-11-13T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Launch plan",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = confirmedChat(date = "2026-11-13T00:00:00Z")
         var chats by mutableStateOf(emptyList<ConfirmedChat>())
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults(
-                            "Launch",
-                            messages = SearchRead.Ready(emptyList()),
-                            artifacts =
-                                SearchRead.Ready(
-                                    listOf(
-                                        SearchArtifactHit(
-                                            "file",
-                                            "Launch brief",
-                                            ArtifactKind.File,
-                                        ),
-                                    ),
-                                ),
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            remote = {
+                WorkspaceSearchResults(
+                    "Launch",
+                    messages = SearchRead.Ready(emptyList()),
+                    artifacts =
+                        SearchRead.Ready(
+                            listOf(SearchArtifactHit("file", "Launch brief", ArtifactKind.File)),
                         ),
-                    onOpenArtifact = { _, _ -> },
                 )
-            }
-        }
+            },
+            onOpenArtifact = { _, _ -> },
+        )
 
         val results = hasAnyAncestor(hasTestTag("chat_search_results"))
         val firstArtifactHeading = compose.onNode(hasText("Artifacts") and results)
@@ -818,22 +728,14 @@ class WorkspaceSearchScreenTest {
                 ),
             )
         var workflows by mutableStateOf<SearchRead<SearchWorkflowHit>>(SearchRead.Failed)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = chats,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    workflowResults = workflows,
-                    onOpenWorkflow = {},
-                    onOpenArtifact = { _, _ -> },
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            state = { chats },
+            remote = { remote },
+            workflowResults = { workflows },
+            onOpenWorkflow = {},
+            onOpenArtifact = { _, _ -> },
+        )
 
         val failure = compose.onNodeWithText("Couldn’t load")
         val partial = compose.onNodeWithTag("chat_search_feedback")
@@ -965,24 +867,12 @@ class WorkspaceSearchScreenTest {
             )
         var startedAt by mutableStateOf<TimeMark?>(null)
         var messages by mutableStateOf<SearchRead<SearchMessageHit>>(SearchRead.Scheduled)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults(
-                            search.keyword,
-                            messages,
-                            messagesReadStartedAt = startedAt,
-                        ),
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            remote = {
+                WorkspaceSearchResults(search.keyword, messages, messagesReadStartedAt = startedAt)
+            },
+        )
 
         val skeleton = compose.onNodeWithContentDescription("Searching…")
         val empty = compose.onNodeWithText("No matching messages")
@@ -1027,18 +917,7 @@ class WorkspaceSearchScreenTest {
                 type = WorkspaceSearchType.Messages,
                 uptimeMillis = { startedAt.elapsedNow().inWholeMilliseconds },
             )
-        val date = "2026-11-30T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Launch plan",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = confirmedChat()
         var remote by
             mutableStateOf(
                 WorkspaceSearchResults(
@@ -1049,19 +928,11 @@ class WorkspaceSearchScreenTest {
             )
         readClock += 260.milliseconds
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
+            remote = { remote },
+        )
         compose.mainClock.advanceTimeByFrame()
         val feedback = compose.onNodeWithContentDescription("Searching…")
         feedback.assertIsDisplayed()
@@ -1121,18 +992,7 @@ class WorkspaceSearchScreenTest {
     @Test
     fun chatListRetryProgressWaitsAfterAFilterChangeWithLocalMatches() {
         val search = ChatSearchState("Launch", uptimeMillis = { 0L })
-        val date = "2026-11-30T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Launch plan",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = confirmedChat()
         val list =
             ChatListUiState(
                 confirmedAt = 1,
@@ -1141,18 +1001,7 @@ class WorkspaceSearchScreenTest {
                 listRetryProgressVisible = true,
             )
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = list,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                )
-            }
-        }
+        setSearchContent(search, state = { list })
         compose.mainClock.advanceTimeByFrame()
         val progress = compose.onNodeWithContentDescription("Searching…")
         val row = compose.onNodeWithText("Launch plan")
@@ -1185,20 +1034,12 @@ class WorkspaceSearchScreenTest {
             )
         readClock += 260.milliseconds
         compose.mainClock.autoAdvance = false
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = chats,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    resolveMessageChats = { awaitCancellation() },
-                )
-            }
-        }
+        setSearchContent(
+            search,
+            state = { chats },
+            resolveMessageChats = { awaitCancellation() },
+            remote = { remote },
+        )
         compose.mainClock.advanceTimeByFrame()
         val skeleton = compose.onNodeWithContentDescription("Searching…")
         skeleton.assertIsDisplayed()
@@ -1220,18 +1061,7 @@ class WorkspaceSearchScreenTest {
         compose.mainClock.advanceTimeByFrame()
         skeleton.assertIsDisplayed()
 
-        val date = "2026-11-30T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = hit.threadId,
-                title = "Launch plan",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = confirmedChat(id = hit.threadId)
         compose.runOnIdle {
             chats = ChatListUiState(confirmedAt = 2, threadsByRecency = listOf(chat))
         }
@@ -1246,29 +1076,14 @@ class WorkspaceSearchScreenTest {
         val search = ChatSearchState("Launch", type = WorkspaceSearchType.Messages)
         var height by mutableStateOf(400.dp)
         var fontScale by mutableFloatStateOf(1f)
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                ) {
-                    Box(Modifier.height(height)) {
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(confirmedAt = 1),
-                            search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
-                            onOpen = {},
-                            remote =
-                                WorkspaceSearchResults(
-                                    "Launch",
-                                    messages = SearchRead.Ready(emptyList()),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            remote = {
+                WorkspaceSearchResults("Launch", messages = SearchRead.Ready(emptyList()))
+            },
+            height = { height },
+            fontScale = { fontScale },
+        )
 
         val art = compose.onNodeWithTag("content-empty-illustration")
         val compact = art.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -1298,25 +1113,13 @@ class WorkspaceSearchScreenTest {
     fun unavailableStatusCanWrapAndScrollInAShortViewportAtLargeFontScale() {
         val search = ChatSearchState("Launch", type = WorkspaceSearchType.Messages)
         var height by mutableStateOf(360.dp)
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
-                ) {
-                    Box(Modifier.height(height)) {
-                        WorkspaceSearchScreen(
-                            state = ChatListUiState(),
-                            search = search,
-                            focusOnEntry = false,
-                            onFocused = {},
-                            onClose = {},
-                            onOpen = {},
-                            remote = WorkspaceSearchResults("Launch", messages = SearchRead.Failed),
-                        )
-                    }
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            state = { ChatListUiState() },
+            remote = { WorkspaceSearchResults("Launch", messages = SearchRead.Failed) },
+            height = { height },
+            fontScale = { 2f },
+        )
 
         val label = compose.onNodeWithText("Couldn’t load").assertIsDisplayed()
         val fullLabelHeight = label.getUnclippedBoundsInRoot().let { it.bottom - it.top }
@@ -1333,40 +1136,20 @@ class WorkspaceSearchScreenTest {
 
     @Test
     fun partialFailureOverlaysResultsOnceAndWaitsForPendingSources() {
-        val date = "2026-11-13T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Launch plan",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = confirmedChat(date = "2026-11-13T00:00:00Z")
         val search = ChatSearchState("Launch")
         var visible by mutableStateOf(true)
         var messages by mutableStateOf<SearchRead<SearchMessageHit>>(SearchRead.Scheduled)
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Failed)
-        compose.setContent {
-            OkouTheme(false) {
-                if (visible) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        remote = WorkspaceSearchResults("Launch", messages, artifacts),
-                        workflowResults = SearchRead.Ready(emptyList()),
-                        onOpenWorkflow = {},
-                        onOpenArtifact = { _, _ -> },
-                    )
-                }
-            }
-        }
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)) },
+            remote = { WorkspaceSearchResults("Launch", messages, artifacts) },
+            workflowResults = { SearchRead.Ready(emptyList()) },
+            onOpenWorkflow = {},
+            onOpenArtifact = { _, _ -> },
+            visible = { visible },
+        )
 
         val partial = compose.onNodeWithText("Some search results are temporarily unavailable.")
         val progress = compose.onNodeWithContentDescription("Searching…")
@@ -1433,39 +1216,25 @@ class WorkspaceSearchScreenTest {
         val search = ChatSearchState("Launch")
         var dark by mutableStateOf(false)
         animationScale.floatValue = 0f
-        compose.setContent {
-            OkouTheme(
-                dark = dark,
-                palette =
-                    if (dark) UserPreferencesColorTheme.BLUE_HORIZON
-                    else UserPreferencesColorTheme.DEFAULT,
-            ) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults(
-                            "Launch",
-                            messages = SearchRead.Retrying,
-                            artifacts =
-                                SearchRead.Ready(
-                                    listOf(
-                                        SearchArtifactHit(
-                                            "file",
-                                            "Launch brief",
-                                            ArtifactKind.File,
-                                        ),
-                                    ),
-                                ),
+        setSearchContent(
+            search,
+            remote = {
+                WorkspaceSearchResults(
+                    "Launch",
+                    messages = SearchRead.Retrying,
+                    artifacts =
+                        SearchRead.Ready(
+                            listOf(SearchArtifactHit("file", "Launch brief", ArtifactKind.File)),
                         ),
-                    onOpenArtifact = { _, _ -> },
                 )
-            }
-        }
+            },
+            onOpenArtifact = { _, _ -> },
+            dark = { dark },
+            palette = {
+                if (dark) UserPreferencesColorTheme.BLUE_HORIZON
+                else UserPreferencesColorTheme.DEFAULT
+            },
+        )
 
         val progress = compose.onNodeWithContentDescription("Searching…")
         compose.mainClock.advanceTimeBy(280)

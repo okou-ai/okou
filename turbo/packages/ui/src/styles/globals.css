@@ -575,6 +575,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --surface-shadow:
       0 2px 12px hsl(30 6% 45% / 0.05), 0 0 0 0.5px hsl(30 6% 45% / 0.025);
     /* ===================================
@@ -797,6 +798,7 @@
 
   .dark,
   [data-theme="dark"] {
+    color-scheme: dark;
     /* ===================================
      * Base Color Palette (Dark Theme)
      * =================================== */

@@ -27,15 +27,12 @@ public enum ApiConstants {
   /// The `:product` segment of the Desktop update, release, and download routes.
   public static let desktopUpdateLineOkou = "ai-okou-desktop"
 
-  /// Ably host channel event notifying Desktop that workspace bindings changed.
+  /// Node rendezvous event notifying Desktop that workspace bindings changed.
   public static let computerUseWorkspacesChangedEvent = "workspacesChanged"
 
   /// Owner request to check for and install an official update.
   public static let computerUseUpdateRequestedEvent = "updateRequested"
 
-  /// Ably host channel event notifying Desktop that remote device access changed.
+  /// Node rendezvous event notifying Desktop that remote device access changed.
   public static let computerUseAccessChangedEvent = "accessChanged"
-
-  /// Ably host channel event waking Desktop to connect a direct pipe host.
-  public static let computerUsePipeWakeEvent = "pipeWake"
 }

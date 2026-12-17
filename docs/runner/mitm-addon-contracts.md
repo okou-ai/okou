@@ -70,7 +70,7 @@ keep their existing execution and uncertain-delivery contracts.
 
 ## Cooperative response inspection
 
-Model HTTP JSON inspectors, SSE scanners and opted-in connector parsers use
+Model HTTP JSON inspectors, SSE scanners and all connector response parsers use
 bounded owner-loop work steps. A response callback processes at most eight steps
 in total across all its decoded feeds; remaining work resumes with an explicit
 event-loop yield before each quantum. SSE steps cover at most one blank-line
@@ -486,6 +486,14 @@ as an observed response. Missing categories contribute no fabricated quantities
 and make coverage partial. A registered run before its first inference can have
 complete zero totals with zero observed responses.
 
+For runs with live diagnostics enabled, the optional `connectors` list contains
+up to 32 distinct registered connector targets in first-use order. Entries are
+built-in slugs or `custom:<uuid>` identifiers, each at most 64 ASCII bytes.
+An authenticated request admitted for forwarding or an inline provider response
+records the target once. Local denials and model traffic add no targets. A new
+target advances the revision independently of inference totals. Runner includes
+these IDs only in live `run.diagnostics` replies, excluding completion reports.
+
 Validated registry loads initialize lifetimes. Runner records the original addon
 `usageGeneration` in each registration and preserves it on same-run refreshes.
 Absent or different generation means `history_lost`, including after restart.
@@ -844,16 +852,6 @@ Small declared bodies keep their bounded path. The reservation remains held
 through buffered request forwarding and response/error processing; request
 failure or cancellation also releases it. An asterisk-form policy allow never
 uses its API entry's auth.base/SigV4 owner, so it uses this destination budget.
-
-Ephemeral egress retains request-phase registration, trailer, and destination
-checks before upstream forwarding. Open uploads need a valid Content-Length
-of at most 1 MiB. They reserve one of 16 slots and up to 8 MiB of declared body
-bytes in a process-wide budget dedicated to ephemeral requests. Requests that
-end at headers need no reservation. Native buffering for admitted uploads
-coalesces DATA into contiguous storage, so empty frames and fragmentation add
-no retained entries. Unsupported framing, oversize, and saturation receive an
-early local denial before body buffering or credential injection. Response and
-error hooks release the reservation.
 
 No registry, API or network-log schema changes are required. Old Runners retain
 their embedded-addon behavior until replaced. Native dependency coverage in

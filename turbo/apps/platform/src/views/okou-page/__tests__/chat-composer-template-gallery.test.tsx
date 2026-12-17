@@ -1,4 +1,9 @@
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
@@ -163,14 +168,11 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string, trayCategories = false) {
+async function draft(text: string) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]: trayCategories,
-    },
   });
   const editor = await findComposerEditor();
   await fill(editor, text);
@@ -179,7 +181,7 @@ async function draft(text: string, trayCategories = false) {
 
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief, true);
+  const { chat, editor } = await draft(brief);
   const picker = within(await openCreateTab("Document"));
   const categories = within(
     await picker.findByRole("tablist", { name: "Filter by category" }),
@@ -238,7 +240,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
 });
 
 test("chat-composer-document-templates-006 Create opened as a whole offers its types as tabs, and Document from the Create card has the tray to itself", async () => {
-  await draft("Keep this draft", true);
+  await draft("Keep this draft");
   await clickComposerAddMenuItem("Create");
   const types = await screen.findByRole("tablist", { name: "Create" });
   expect(
@@ -298,7 +300,6 @@ test("chat-composer-document-templates-004 opens the document recommendation pre
 
 test("chat-composer-document-templates-005 attaches Itemized invoice directly from the tray", async () => {
   const editor = await openDocumentTray();
-  expect(screen.queryByLabelText("Filter by category")).not.toBeInTheDocument();
   click(await screen.findByLabelText("Use template Itemized invoice"));
   const attachment = await expectInlineTemplate("Itemized invoice");
   expect(editor).toContainElement(attachment);
@@ -543,8 +544,9 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   });
   click(await findAction("button", "Presentation"));
   await findAction("button", deck.title);
+  expect(queryAction("button", "Chalkboard")).toBeNull();
   expect(queryAction("button", "Mediterranean")).toBeNull();
-  expect(queryAction("button", "Ambient Tide")).toBeNull();
+  expect(queryAction("button", "Tide")).toBeNull();
   expect(screen.queryByText("In Motion")).toBeNull();
   expect(queryAction("button", "Bold Signal")).toBeNull();
 });
@@ -556,35 +558,79 @@ test("presentation tabs filter the available designs and keep import in All", as
     host: "app.okou.ai",
     featureSwitches: {
       [FeatureSwitchKey.NewTemplate]: true,
-      [FeatureSwitchKey.ComposerTrayCategories]: true,
     },
   });
   click(await findAction("button", "Presentation"));
-  await findAction("button", "Ambient Tide");
+  await findAction("button", "Tide");
   const tray = await screen.findByRole("group", {
     name: "Presentation templates",
   });
-  expect(getAction("tab", "All35", tray)).toHaveAttribute(
+  expect(getAction("tab", "All", tray)).toHaveAttribute(
     "aria-selected",
     "true",
   );
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
-  const cover = getAction("button", "Ambient Tide", tray);
+  const allPreviewButtons = queryAllByRoleFast("button", tray).filter(
+    (button) => {
+      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+    },
+  );
+  expect(allPreviewButtons[0]).toHaveAccessibleName(
+    "Preview template Chalkboard",
+  );
+  const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
-  expect(cover.querySelector("video")).not.toHaveAttribute("src");
-  click(getAction("tab", "In Motion8", tray));
-  await within(tray).findByText("The Internet Beneath the Sea");
+  const clip = cover.querySelector("video");
+  expect(clip).not.toHaveAttribute("src");
+  await userEvent.hover(cover);
+  await waitFor(() => {
+    expect(clip).toHaveAttribute(
+      "src",
+      expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
+    );
+  });
+  click(getAction("tab", "In Motion", tray));
+  await waitFor(() => {
+    expect(getAction("tab", "In Motion", tray)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  for (const title of [
+    "Tide",
+    "Soundings",
+    "Air",
+    "Voile",
+    "Canopy",
+    "Borealis",
+    "Prism",
+    "Groove",
+  ]) {
+    expect(getAction("button", title, tray)).toHaveTextContent(title);
+  }
+  expect(within(tray).queryByText(/^Ambient /u)).toBeNull();
+  expect(within(tray).queryByText("The Internet Beneath the Sea")).toBeNull();
   expect(within(tray).queryByText("Import your own deck")).toBeNull();
   expect(queryAction("button", deck.title, tray)).toBeNull();
-  click(getAction("tab", "Color Play23", tray));
+  click(getAction("tab", "Color Play", tray));
   await findAction("button", deck.title, tray);
-  expect(queryAction("button", "Ambient Tide", tray)).toBeNull();
+  expect(queryAction("button", "Tide", tray)).toBeNull();
+  expect(queryAction("button", "Chalkboard", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();
-  click(getAction("tab", "Signature Styles4", tray));
-  await findAction("button", "Mediterranean", tray);
+  click(getAction("tab", "Signature Styles", tray));
+  await findAction("button", "Chalkboard", tray);
+  const signaturePreviewButtons = queryAllByRoleFast("button", tray).filter(
+    (button) => {
+      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+    },
+  );
+  expect(signaturePreviewButtons[0]).toHaveAccessibleName(
+    "Preview template Chalkboard",
+  );
+  expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
   expect(queryAction("button", deck.title, tray)).toBeNull();
-  click(getAction("tab", "All35", tray));
+  click(getAction("tab", "All", tray));
   await within(tray).findByText("Import your own deck");
 });
 
@@ -595,11 +641,10 @@ test("an Ambient preview has one isolated player and accepts status only from th
     host: "app.okou.ai",
     featureSwitches: {
       [FeatureSwitchKey.NewTemplate]: true,
-      [FeatureSwitchKey.ComposerTrayCategories]: false,
     },
   });
   click(await findAction("button", "Presentation"));
-  const preview = await findAction("button", "Preview template Ambient Prism");
+  const preview = await findAction("button", "Preview template Prism");
   preview.focus();
   await userEvent.keyboard("{Enter}");
   const modal = await screen.findByRole("dialog");
@@ -608,7 +653,9 @@ test("an Ambient preview has one isolated player and accepts status only from th
   );
   expect(modal.querySelectorAll("iframe")).toHaveLength(1);
   expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-scripts");
-  expect(frame.src).toContain("/in-motion-v1/ambient-prism.html#preview");
+  expect(frame.src).toContain(
+    "/in-motion-v1/ambient-prism-preview.html#preview",
+  );
   // The page test environment disables remote iframe loading. Give the frame
   // a browsing context before simulating messages from the external deck.
   frame.srcdoc = "<!doctype html><title>In Motion</title>";
@@ -620,8 +667,8 @@ test("an Ambient preview has one isolated player and accepts status only from th
   const data = {
     type: "ambient-state",
     page: 0,
-    paused: true,
-    background: true,
+    paused: false,
+    background: false,
   };
   const player = {
     origin: "https://static.vm0.io",
@@ -634,10 +681,18 @@ test("an Ambient preview has one isolated player and accepts status only from th
   act(() => {
     context.mocks.browser.message(data, player);
   });
+  await userEvent.click(getAction("button", "Background only", modal));
+  expect(delivery).toHaveBeenCalledWith(
+    { type: "ambient-control", action: "background" },
+    player.origin,
+  );
+  act(() => {
+    context.mocks.browser.message({ ...data, background: true }, player);
+  });
   const content = await findAction("button", "Show content", modal);
   expect(content).toBeEnabled();
   const stage = within(modal).getByRole("group", {
-    name: "Ambient Prism slide preview",
+    name: "Prism slide preview",
   });
   content.focus();
   await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
@@ -659,7 +714,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
   expect(getAction("button", "Background only", reopened)).toBeDisabled();
   click(getAction("button", "Use this template", reopened));
   await waitFor(() => {
-    expect(screen.getByLabelText("Message")).toHaveTextContent("Ambient Prism");
+    expect(screen.getByLabelText("Message")).toHaveTextContent("Prism");
   });
 });
 
@@ -674,9 +729,9 @@ test("the selected Ambient scene reaches the request as its own template", async
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the coastal survey.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Ambient Soundings"));
+  click(await findAction("button", "Soundings"));
   await waitFor(() => {
-    return expect(editor).toHaveTextContent("Ambient Soundings");
+    return expect(editor).toHaveTextContent("Soundings");
   });
   click(await findAction("button", "Send"));
   const parts = (await sent.promise).userMessage?.parts;
@@ -692,6 +747,36 @@ test("the selected Ambient scene reaches the request as its own template", async
       },
     }),
   );
+});
+
+test("selecting Chalkboard submits its fixed-theme HTML template without a colorSystemId", async () => {
+  const sent = captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Explain gravitational time dilation.");
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Chalkboard"));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent("Chalkboard");
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual({
+    type: "template",
+    titleSnapshot: "Chalkboard",
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: "template:html-ppt-chalkboard",
+        previewUrl: expect.stringContaining("/chalkboard.html"),
+      },
+    },
+  });
 });
 
 test("chat-composer-presentation-gallery-mediterranean fixed-theme template preserves root theme attributes and inline raster images without a theme picker", async () => {

@@ -4,9 +4,8 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ComposerImageToggle = "composerImageToggle",
-  ComposerTrayCategories = "composerTrayCategories",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
@@ -17,6 +16,7 @@ export enum FeatureSwitchKey {
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
+  ComputerAccessLimit = "computerAccessLimit",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
@@ -35,7 +35,6 @@ export enum FeatureSwitchKey {
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "_geminiAntigravity",
-  SandboxSubscriptionUsage = "_sandboxSubscriptionUsage",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",
@@ -45,8 +44,8 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
+  RemoteComputerUpdates = "remoteComputerUpdates",
   PiDelegation = "piDelegation",
   ChatRunActivity = "chatRunActivity",
-  AgentLiveProgress = "agentLiveProgress",
   RunEstimate = "runEstimate",
 }

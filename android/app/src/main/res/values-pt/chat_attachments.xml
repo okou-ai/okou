@@ -21,5 +21,6 @@
     <string name="chat_attachment_preview_unavailable">Prévia indisponível</string>
     <string name="chat_attachment_save">Salvar</string>
     <string name="chat_attachment_open">Abrir com</string>
+    <string name="chat_attachment_open_failed">Não foi possível abrir este arquivo.</string>
     <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

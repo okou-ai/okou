@@ -568,6 +568,7 @@
       "accountReconnectRequired": "Reconnect required",
       "accountRenamed": "Account renamed",
       "accountSelected": "Account selected",
+      "computerLimitChanged": "Computer access limit changed",
       "connectionAccessChanged": "Connection access updated",
       "connectionAccessed": "Connection accessed",
       "connectionCreated": "Connection added",
@@ -978,6 +979,7 @@
           "customScale": "Custom credit volume & cloud computers",
           "dedicatedSupport": "Dedicated support & SLA",
           "frontierModelManagement": "Frontier AI model management (Claude, ChatGPT)",
+          "granularAccessControl": "Granular-level access control",
           "privateHosting": "Private hosting (VPC & on-prem)",
           "ssoRbacMfa": "Enterprise SSO, RBAC & Advanced MFA"
         },
@@ -1168,7 +1170,8 @@
         "credits": "Credits",
         "date": "Date",
         "expires": "Expires",
-        "left": "Left"
+        "left": "Left",
+        "overdraft": "{{amount}} credits covered a previous overdraft."
       },
       "member": "Member",
       "neverExpires": "Never expires",
@@ -1353,7 +1356,8 @@
       "homeCard": {
         "completeDescription": "Okou will bring the next thing here when there is something worth your time.",
         "completeTitle": "All caught up",
-        "feedback": "Suggestion actions"
+        "feedback": "Suggestion actions",
+        "reflection": "How Okou sees you"
       },
       "label": "Suggestion",
       "later": "Later",
@@ -2658,6 +2662,7 @@
         "illustration": "Illustration",
         "poster": "Poster",
         "presentation": "Presentation",
+        "technical": "3D & Technical",
         "video": "Video",
         "website": "Website",
         "workflow": "Workflow"
@@ -5194,7 +5199,6 @@
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
     "approvalReason": "Reason for access",
-    "approvalReasonFull": "Full text",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",
@@ -5214,12 +5218,9 @@
     "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
     "extendAccess": "Extend access",
-    "fair": "Fair",
-    "fast": "Good",
     "find": "Search devices",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
-    "latencyHelp": "Round-trip time from this computer to Okou’s messaging service. Lower is faster.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
@@ -5258,7 +5259,6 @@
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
-    "slow": "High latency",
     "specificMembers": "Specific members",
     "stopAndAsk": "Stop and ask next time",
     "stopForwarding": "Revoke forwarding access",
@@ -6008,11 +6008,17 @@
         "sectionTitle": "Profile"
       },
       "security": {
+        "computerDays": "{{days}} days",
+        "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
+        "computerLimit": "Maximum computer access duration",
+        "computerUpgradeDescription": "Set how long members can grant access to any computer, including shared computers.",
         "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "limitFailed": "Couldn’t save the computer access limit.",
+        "noLimit": "No limit",
         "sectionTitle": "Security",
         "title": "Require verification for sensitive actions",
         "upgrade": "Upgrade to Team",
-        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+        "upgradeDescription": "Ask members to verify their identity before granting access or opening a terminal or remote desktop."
       },
       "toasts": {
         "deleted": "Workspace deleted",

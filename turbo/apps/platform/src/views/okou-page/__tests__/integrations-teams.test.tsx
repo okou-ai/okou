@@ -185,3 +185,51 @@ test("integrations-teams-009 the independent tenant stays connected while instal
   expect(href.searchParams.get("connectState")).toBe("admin-install");
   expect(card).toHaveTextContent("Connected (Personal identity tenant)");
 });
+
+test("Works shows a busy Teams card only before the first status and revalidates on return", async () => {
+  const first = createDeferredPromise<void>(context.signal);
+  const second = createDeferredPromise<void>(context.signal);
+  const returning = createDeferredPromise<void>(context.signal);
+  let connected = true;
+  context.mocks.api(teamsConnectContract.getStatus, async ({ respond }) => {
+    if (connected) {
+      await first.promise;
+    } else {
+      returning.resolve();
+      await second.promise;
+    }
+    return respond(200, {
+      isInstalled: true,
+      isConnected: connected,
+      tenantName: "Harbor",
+      isAdmin: true,
+      linkedAccounts: [],
+      pendingInstallation: false,
+      installUrl: null,
+      connectUrl: "/api/teams/oauth/connect?flow=connect",
+    });
+  });
+  const page = await startPage({ context, path: "/works" });
+  await screen.findByText("Microsoft Teams");
+  const card = getIntegrationCard("Microsoft Teams");
+  expect(card.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  expect(card).not.toHaveTextContent("Checking account status");
+  expect(card.querySelector("button")).toBeNull();
+  first.resolve();
+  await page.ready;
+  await screen.findByText("Connected (Harbor)");
+  history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(card).not.toBeInTheDocument();
+  });
+  connected = false;
+  history.pushState(null, "", "/works");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await returning.promise;
+  await screen.findByText("Connected (Harbor)");
+  second.resolve();
+  await expect(
+    screen.findByTestId("teams-connect-button"),
+  ).resolves.toBeEnabled();
+});

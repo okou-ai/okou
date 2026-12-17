@@ -31,6 +31,9 @@ const renameInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  if (result.kind === "response") {
+    return result.response;
+  }
   if (result.kind !== "ok") {
     return notFound("Chat thread not found");
   }

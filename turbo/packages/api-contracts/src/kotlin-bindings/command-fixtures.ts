@@ -1,41 +1,6 @@
 import type { ZodType } from "zod";
 import { chatThreadsContract } from "../contracts/chat-threads";
 import { chatEventsContract } from "../contracts/chat-event-send";
-import {
-  chatSendTypeBindings,
-  type KotlinRouteBinding,
-  type KotlinTypeBinding,
-} from "./bindings";
-
-/** Executable protocol proof only; installed command consumers register separately. */
-export const kotlinCommandFixtureRoutes = [
-  {
-    name: "createThread",
-    request: "CreateThreadRequest",
-    response: "CreatedThread",
-    route: chatThreadsContract.create,
-  },
-  {
-    name: "send",
-    request: "SendRequest",
-    response: "AcceptedInput",
-    route: chatEventsContract.send,
-  },
-] as const satisfies readonly KotlinRouteBinding[];
-
-export const kotlinCommandFixtureTypes: readonly KotlinTypeBinding[] = [
-  {
-    name: "CreateThreadRequest",
-    schema: chatThreadsContract.create.body,
-    direction: "input",
-  },
-  {
-    name: "CreatedThread",
-    schema: chatThreadsContract.create.responses[201],
-    direction: "output",
-  },
-  ...chatSendTypeBindings,
-];
 
 const threadId = "11111111-1111-4111-8111-111111111111";
 const projectId = "33333333-3333-4333-8333-333333333333";

@@ -1,6 +1,12 @@
 import { terminalChannel } from "../terminal";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createPrivateKey, randomBytes, randomUUID, sign } from "node:crypto";
+import {
+  createCipheriv,
+  createPrivateKey,
+  randomBytes,
+  randomUUID,
+  sign,
+} from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -222,7 +228,10 @@ describe("Rust node ↔ TypeScript client", () => {
     await node.stop();
   });
 
-  async function connectNode(t = ticket()): Promise<NodeTunnelSession> {
+  async function connectNode(
+    t = ticket(),
+    kind: "web" | "cli" = "cli",
+  ): Promise<NodeTunnelSession> {
     const pipe = {
       pipeId: pipeToken(),
       sub: "org_1:user_1",
@@ -231,17 +240,162 @@ describe("Rust node ↔ TypeScript client", () => {
       relayUrl: pipes.url,
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: { ...pipe, mode: "tunnel", hostSig: pipeToken() },
     });
     return openRelayTunnel({
       grant: { ...pipe, clientSig: pipeToken() },
       ticket: t,
       expectedNodeId: NODE_ID,
-      client,
+      client: { ...client, kind },
       signal: AbortSignal.timeout(5000),
     });
   }
+
+  it("pairs an encrypted terminal stream on an existing browser Control relay and isolates Network revocation", async () => {
+    const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await new Promise<void>((resolve) => {
+      server.once("listening", resolve);
+    });
+    const address = server.address();
+    if (typeof address === "string" || !address)
+      throw new Error("Missing test socket");
+    const key = randomBytes(32);
+    const connected = new Promise<WebSocket>((resolve) => {
+      server.once("connection", resolve);
+    });
+    node.control({
+      type: "rendezvous",
+      credentials: {
+        url: "ws://127.0.0.1:" + address.port,
+        key: key.toString("base64url"),
+      },
+    });
+    const socket = await connected;
+    const notify = (name: string, data: unknown) => {
+      const nonce = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, nonce);
+      const event = JSON.stringify({
+        name,
+        data,
+        until: Math.floor(Date.now() / 1000) + 60,
+      });
+      socket.send(
+        Buffer.concat([
+          nonce,
+          cipher.update(event),
+          cipher.final(),
+          cipher.getAuthTag(),
+        ]).toString("base64url"),
+      );
+    };
+    const sub = "org_1:user_1:owner";
+    const signed = ticket({
+      sub,
+      owner: true,
+      scope: ["svc:control"],
+      operations: ["meta", "resources", "terminal", "desktop"],
+    });
+    const control = await connectNode(signed, "web");
+    const network = await connectNode(
+      ticket({ scope: ["svc:network"], operations: ["tcp"] }),
+    );
+    const agent = await connectNode(
+      ticket({ scope: ["svc:control"], operations: ["meta", "exec"] }),
+    );
+    try {
+      expect(control.welcome.services).toStrictEqual(["svc:control"]);
+      expect(network.welcome.services).toStrictEqual(["svc:network"]);
+      await expect(control.openStream("svc:terminal")).rejects.toMatchObject({
+        code: "unauthorized",
+      });
+      await expect(
+        control.openStream("tcp://127.0.0.1:1"),
+      ).rejects.toMatchObject({ code: "policy_denied" });
+      await expect(network.openStream("svc:exec")).rejects.toMatchObject({
+        code: "policy_denied",
+      });
+      await expect(
+        agent.reauth(ticket({ scope: ["svc:network"], operations: ["tcp"] })),
+      ).rejects.toMatchObject({ code: "ticket_invalid" });
+      const pairId = randomUUID();
+      const pairingKey = pipeToken();
+      notify("pairStream", {
+        ticketId:
+          sub + "/" + control.welcome.sessionId + "/svc:terminal/" + pairId,
+        pairingKey,
+      });
+      const stream = await control.openStream("svc:terminal", { pairId });
+      const terminal = await terminalChannel(stream, pairingKey);
+      await terminal.send({ type: "list" });
+      expect(await terminal.receive()).toMatchObject({
+        ids: expect.any(Array),
+      });
+      notify("accessRevoked", "network");
+      await network.closed;
+      await agent.reauth(
+        ticket({
+          scope: ["svc:control"],
+          operations: ["meta", "exec"],
+        }),
+      );
+      // Restore Network and exercise revocation in the opposite order.
+      const restored = await connectNode(
+        ticket({ scope: ["svc:network"], operations: ["tcp"] }),
+      );
+      const echo = createServer((connection) => {
+        connection.on("error", () => {
+          connection.destroy();
+        });
+        connection.pipe(connection);
+      });
+      try {
+        await new Promise<void>((resolve) => {
+          echo.listen(0, "127.0.0.1", resolve);
+        });
+        const listener = echo.address();
+        if (!listener || typeof listener === "string")
+          throw new Error("Missing echo port");
+        const destination = "tcp://127.0.0.1:" + listener.port;
+        const [left, right] = await Promise.all([
+          restored.openStream(destination),
+          restored.openStream(destination),
+        ]);
+        const roundTrip = async (tcp: typeof left, value: string) => {
+          const writer = tcp.writable.getWriter();
+          await writer.write(encoder.encode(value));
+          writer.releaseLock();
+          const reader = tcp.readable.getReader();
+          const reply = await reader.read();
+          reader.releaseLock();
+          expect(reply.value).toStrictEqual(encoder.encode(value));
+        };
+        await Promise.all([roundTrip(left, "A"), roundTrip(right, "B")]);
+        left.reset("cancelled", "First listener closed");
+        notify("accessRevoked", "control");
+        await agent.closed;
+        await roundTrip(right, "C");
+        right.reset("cancelled", "Done");
+      } finally {
+        restored.close();
+        echo.close();
+      }
+      stream.reset("cancelled", "Close one view");
+      const meta = await nodeTunnelFetch(control, "svc:meta", {
+        method: "GET",
+        path: "/v1/meta",
+        ticket: signed,
+      });
+      expect(meta.status).toBe(200);
+      await meta.json();
+    } finally {
+      control.close();
+      network.close();
+      agent.close();
+      socket.terminate();
+      server.close();
+    }
+  });
 
   it("handshakes over Pipe and reads /v1/meta", async () => {
     const t = ticket();
@@ -303,7 +457,7 @@ describe("Rust node ↔ TypeScript client", () => {
       return event;
     };
     expect(await next()).toMatch(/^data: .*"cpuIdle":/);
-    node.control({ type: "agentAccessRevoked" });
+    node.control({ type: "devAgentAccessRevoked" });
     await agent.closed;
     expect(await next()).toMatch(/^(data: |: keepalive)/);
     owner.close();
@@ -585,7 +739,7 @@ describe("Rust node ↔ TypeScript client", () => {
       clientSig: pipeToken(),
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: {
         pipeId,
         sub: grant.sub,
@@ -649,7 +803,7 @@ describe("Rust node ↔ TypeScript client", () => {
         nodeId: NODE_ID,
       };
       node.control({
-        type: "pipeWake",
+        type: "devPipeWake",
         payload: {
           ...pipe,
           mode: "tunnel",
@@ -770,7 +924,7 @@ describe("Rust node ↔ TypeScript client", () => {
       nodeId: NODE_ID,
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: {
         ...pipe,
         mode: "tunnel",
@@ -876,7 +1030,7 @@ describe("Rust node ↔ TypeScript client", () => {
         code: "ticket_invalid",
       });
       node.control({
-        type: "pipeWake",
+        type: "devPipeWake",
         payload: { ...grant, hostSig: pipeToken(), mode: "tunnel" },
       });
       const session = await openRelayTunnel({

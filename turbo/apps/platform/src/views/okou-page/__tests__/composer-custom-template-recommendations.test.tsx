@@ -55,7 +55,6 @@ test("Image keeps shared templates in All and limits Custom to the member's own 
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]: true,
       [FeatureSwitchKey.ComposerImageCategories]: true,
     },
   });

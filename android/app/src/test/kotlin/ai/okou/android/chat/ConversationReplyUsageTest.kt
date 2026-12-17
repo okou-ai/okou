@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItem
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItemProvidersItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -335,7 +336,7 @@ class ConversationReplyUsageTest {
             )
         assertEquals(
             listOf(
-                CreditUsageRow(CreditUsageLabel.Resource(R.string.app_name), 10),
+                CreditUsageRow(CreditUsageLabel.Resource(UiR.string.app_name), 10),
                 CreditUsageRow(CreditUsageLabel.Name("Retired model"), 17),
                 CreditUsageRow(
                     CreditUsageLabel.Resource(R.string.conversation_usage_data_search),

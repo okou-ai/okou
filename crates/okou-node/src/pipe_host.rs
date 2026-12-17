@@ -9,12 +9,6 @@ pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 pub(crate) const RELAY_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const PIPE_PAIR_TIMEOUT: Duration = Duration::from_secs(90);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct RtcChannels {
-    pub offer: String,
-    pub answer: String,
-}
-
 #[derive(Debug, Clone)]
 pub struct PipeWakeRequest {
     pub pipe_id: String,
@@ -23,8 +17,6 @@ pub struct PipeWakeRequest {
     pub(crate) direct_link: Option<String>,
     pub(crate) exp: u64,
     pub(crate) delegated: bool,
-    pub(crate) web_rtc_token: Option<String>,
-    pub(crate) rtc_channels: Option<RtcChannels>,
     pub(crate) desktop: Option<crate::node::desktop::Pairing>,
 }
 
@@ -36,8 +28,6 @@ struct RawPipeWakePayload {
     port: u16,
     exp: u64,
     host_sig: String,
-    web_rtc_token: Option<String>,
-    rtc_channels: Option<RtcChannels>,
     mode: String,
     #[serde(default)]
     relay_url: Option<String>,
@@ -67,7 +57,7 @@ fn is_valid_pipe_subject(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Validates an Ably `pipeWake` event payload and builds the signed `role=host`
+/// Validates a `pipeWake` event payload and builds the signed `role=host`
 /// relay URL locally without logging any signature material.
 pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeRequest, String> {
     let raw: RawPipeWakePayload = match data {
@@ -116,22 +106,6 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         pairs.append_pair("exp", &raw.exp.to_string());
         pairs.append_pair("sig", &raw.host_sig);
     }
-    if let Some(channels) = &raw.rtc_channels {
-        let suffix = format!(":{}", raw.pipe_id);
-        if raw.port == DELEGATED_PORT
-            || !channels.offer.starts_with("rtc-host:")
-            || !channels.answer.starts_with("rtc-client:")
-            || [&channels.offer, &channels.answer].iter().any(|name| {
-                name.len() > 512
-                    || !name.ends_with(&suffix)
-                    || !name
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))
-            })
-        {
-            return Err("Invalid signaling channel".into());
-        }
-    }
     let direct_link = crate::node::policy::managed_link(&raw.sub, raw.port);
     let managed = direct_link.is_some();
     Ok(PipeWakeRequest {
@@ -141,8 +115,6 @@ pub fn parse_pipe_wake_payload(data: &serde_json::Value) -> Result<PipeWakeReque
         exp: raw.exp,
         managed: managed || raw.port == DELEGATED_PORT,
         delegated: raw.port == DELEGATED_PORT,
-        web_rtc_token: raw.web_rtc_token,
-        rtc_channels: raw.rtc_channels,
         desktop: raw.desktop,
     })
 }

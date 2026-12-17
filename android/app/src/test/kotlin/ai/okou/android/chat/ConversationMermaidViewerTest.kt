@@ -81,7 +81,6 @@ class ConversationMermaidViewerTest {
     fun chooserReceivesAReadablePngWithOnlyReadAccess() {
         val activity = compose.activity
         val authority = "${activity.packageName}.artifact-shares"
-        checkNotNull(activity.contentResolver.acquireContentProviderClient(authority)).close()
         val visit = showDiagram()
         action("Share image")
         var launched: Intent? = null

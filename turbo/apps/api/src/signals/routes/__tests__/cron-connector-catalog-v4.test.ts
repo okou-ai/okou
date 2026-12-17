@@ -252,14 +252,6 @@ describe("connector catalog v4 preparation", () => {
           runId: launched.runId,
           exitCode: 0,
           completion: {
-            cliAgentType:
-              execution.cliAgentType === "pi"
-                ? "pi"
-                : execution.cliAgentType === "codex"
-                  ? "codex"
-                  : "claude-code",
-            cliAgentSessionId: execution.piSessionId ?? launched.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
             storageOutputs: [],
           },
         },

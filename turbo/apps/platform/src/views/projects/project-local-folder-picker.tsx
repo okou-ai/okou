@@ -1,8 +1,7 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
-import {
-  DeviceIdentity,
-  useDeviceHost,
-} from "../okou-page/remote-device-directory.tsx";
+import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
+import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
+import { computers$ } from "../../signals/computer-signals.ts";
 import { formatDisplayPath } from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -185,8 +184,9 @@ function FolderNode({
   readonly onSelect: () => void;
 }) {
   const { t } = useTranslation();
-  const { device, connection } = option;
+  const { connection } = option;
   const offline = useDeviceHost(connection)?.status === "offline";
+  const computer = useLastResolved(computers$)?.get(connection.id);
   return (
     <CommandItem
       value={option}
@@ -194,12 +194,9 @@ function FolderNode({
       className={cn(MENU_ROW_HEIGHT_CLASS, "gap-2 px-3")}
       onClick={onSelect}
     >
-      <DeviceIdentity
-        listRow
-        device={device}
-        paired={connection}
-        className="flex-1 min-w-0"
-      />
+      {computer && (
+        <ComputerIdentity computer={computer} className="flex-1 min-w-0" />
+      )}
       <span className="text-xs text-muted-foreground">
         {t(($) => {
           return offline ? $.remoteDevices.offline : $.projects.selectFolder;

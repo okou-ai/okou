@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.13.7](https://github.com/okou-ai/okou/compare/runner-network-v0.13.6...runner-network-v0.13.7) (2026-12-16)
+
+## [0.13.6](https://github.com/okou-ai/okou/compare/runner-network-v0.13.5...runner-network-v0.13.6) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.13.5](https://github.com/okou-ai/okou/compare/runner-network-v0.13.4...runner-network-v0.13.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
 ## [0.13.4](https://github.com/okou-ai/okou/compare/runner-network-v0.13.3...runner-network-v0.13.4) (2026-12-16)
 
 ## [0.13.3](https://github.com/okou-ai/okou/compare/runner-network-v0.13.2...runner-network-v0.13.3) (2026-12-16)

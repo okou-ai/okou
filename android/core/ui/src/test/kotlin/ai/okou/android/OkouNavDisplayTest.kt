@@ -689,14 +689,15 @@ internal class OkouNavDisplayTest {
                 compose.onAllNodesWithTag("non-prefix-page-1").fetchSemanticsNodes().isNotEmpty()
             }
             val edge = samplePixel(0.02f)
-            val center = samplePixel(0.5f)
+            val rightSide = samplePixel(0.85f)
             assertTrue(
-                "Expected red underlay at edge, saw $edge",
+                "Expected dimmed red underlay at left edge, saw $edge",
                 edge.red > 0.75f && edge.blue < 0.1f,
             )
             assertTrue(
-                "Expected exiting blue page above red underlay, saw $center",
-                center.blue > 0.75f && center.red < 0.25f,
+                "Expected opaque exiting blue page above red underlay on right side, " +
+                    "saw $rightSide",
+                rightSide.blue > 0.95f && rightSide.red < 0.05f,
             )
             compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
@@ -746,10 +747,9 @@ internal class OkouNavDisplayTest {
                 assertEquals(Lifecycle.State.CREATED, lifecycles[0])
             }
 
-            // Advance past page 2's 90ms exit and well into page 1's 90ms..250ms fade-in while
-            // keeping page 1 unsettled (page 2 still mounted in transition), then perform a
-            // programmatic non-drag Pop 1 -> 0; it must use standard exit/enter timing rather than
-            // the stale predictive pop with EnterTransition.None.
+            // Advance well into page 1's return while keeping page 1 unsettled (page 2 still
+            // mounted in transition), then perform a programmatic non-drag Pop 1 -> 0; it must use
+            // standard slide-over easing rather than the stale predictive pop with linear seek.
             compose.mainClock.advanceTimeBy(176)
             compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertExists()
             compose.runOnIdle {
@@ -762,18 +762,33 @@ internal class OkouNavDisplayTest {
             compose.mainClock.advanceTimeBy(32)
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            val containerLeft = unclippedPageBounds("nav-container").left
+            val page1Left =
+                compose
+                    .onNodeWithTag("nav-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+            assertTrue(
+                "Expected standard slide-over pop to accelerate past 25% width at 32ms, " +
+                    "saw ${page1Left - containerLeft}",
+                (page1Left - containerLeft) > containerWidth * 0.25f,
+            )
+            val page0Left = unclippedPageBounds("nav-page-0").left
+            assertTrue(
+                "Expected returning underlay to parallax from left of $containerLeft, " +
+                    "saw $page0Left",
+                page0Left < containerLeft,
+            )
             val frame = compose.onNodeWithTag("nav-container").captureToImage().toPixelMap()
             val bottomCenter = frame[(frame.width * 0.5f).toInt(), (frame.height * 0.99f).toInt()]
             assertTrue(
-                "Expected standard non-scaled exit of blue page 1 over hidden red page 0, " +
-                    "saw $bottomCenter",
-                bottomCenter.blue > 0.7f && bottomCenter.red < 0.5f && bottomCenter.green < 0.5f,
+                "Expected opaque exiting blue page 1 at center, saw $bottomCenter",
+                bottomCenter.blue > 0.95f && bottomCenter.red < 0.05f && bottomCenter.green < 0.05f,
             )
             val leftEdge = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
             assertTrue(
-                "Expected delayed standard enter over white background instead of predictive " +
-                    "red underlay at left edge, saw $leftEdge",
-                leftEdge.green > 0.5f || leftEdge.blue > 0.5f,
+                "Expected dimmed red underlay revealed at left edge, saw $leftEdge",
+                leftEdge.red in 0.75f..0.99f && leftEdge.blue < 0.05f,
             )
         } finally {
             compose.mainClock.autoAdvance = true
@@ -832,40 +847,77 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun predictiveBackCommitFadesExitingPageSmoothlyBeforeRemoval() {
+    fun predictiveBackCommitSlidesExitingPageSmoothlyBeforeRemoval() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        val initial = unclippedPageBounds("nav-page-1")
 
-        fun centerPixel(): Color {
+        fun pixelAt(xFraction: Float): Color {
             val frame = compose.onNodeWithTag("nav-container").captureToImage().toPixelMap()
-            return frame[frame.width / 2, frame.height / 2]
+            return frame[(frame.width * xFraction).toInt(), frame.height / 2]
         }
 
-        // During the drag, the dragged page remains fully opaque.
+        // During the edge drag, the foreground remains opaque while the parallaxed red underlay
+        // appears under a subtle darkening scrim on the left.
         drag(progress = 0.5f)
-        assertEquals(Color.Blue, centerPixel())
+        val draggedLeft = unclippedPageBounds("nav-page-1").left
+        val draggedUnderlayLeft =
+            compose
+                .onNodeWithTag("nav-page-0", useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+                .left
+        assertEquals(initial.left.value + containerWidth.value * 0.5f, draggedLeft.value, 2f)
+        assertTrue(
+            "Expected underlay to parallax left of ${initial.left}, saw $draggedUnderlayLeft",
+            draggedUnderlayLeft < initial.left,
+        )
+        val revealedLeft = pixelAt(0.02f)
+        assertTrue(
+            "Expected dimmed red underlay at left edge, saw $revealedLeft",
+            revealedLeft.red in 0.8f..0.98f && revealedLeft.blue < 0.05f,
+        )
+        assertEquals(Color.Blue, pixelAt(0.75f))
 
-        // On commit, the late-ramping fade blends smoothly toward the red underlay before removal.
+        // On commit, the opaque top page continues sliding right from its release offset while the
+        // underlay finishes parallaxing back to rest and lifts its scrim.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
                 backInput.backCompleted()
                 Snapshot.sendApplyNotifications()
             }
-            var sawBlend = false
+            var sawIntermediateSlide = false
             repeat(20) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
-                val pixel = centerPixel()
-                if (pixel.blue in 0.05f..0.95f && pixel.red in 0.05f..0.95f) {
-                    sawBlend = true
+                val page1Nodes =
+                    compose
+                        .onAllNodesWithTag("nav-page-1", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                if (page1Nodes.isNotEmpty()) {
+                    val currentLeft =
+                        compose
+                            .onNodeWithTag("nav-page-1", useUnmergedTree = true)
+                            .getUnclippedBoundsInRoot()
+                            .left
+                    if (
+                        currentLeft > draggedLeft + 5.dp &&
+                            currentLeft < initial.right - 5.dp &&
+                            pixelAt(0.95f) == Color.Blue
+                    ) {
+                        sawIntermediateSlide = true
+                    }
                 }
             }
-            assertTrue("Expected predictive-back commit to fade out smoothly", sawBlend)
+            assertTrue(
+                "Expected predictive-back commit to continue sliding smoothly from release",
+                sawIntermediateSlide,
+            )
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
-            assertEquals(Color.Red, centerPixel())
+            assertEquals(initial, unclippedPageBounds("nav-page-0"))
+            assertEquals(Color.Red, pixelAt(0.5f))
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true

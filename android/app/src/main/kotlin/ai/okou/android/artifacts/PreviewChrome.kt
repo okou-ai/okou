@@ -42,8 +42,17 @@ import androidx.compose.ui.unit.dp
 internal fun ArtifactSaveResult.toMessageRes(): Int? =
     when (this) {
         ArtifactSaveResult.Saving -> R.string.artifact_saving
+        ArtifactSaveResult.Denied,
+        ArtifactSaveResult.Failed,
+        ArtifactSaveResult.Saved -> null
+    }
+
+@StringRes
+internal fun ArtifactSaveResult.toSaveFailureMessageRes(): Int? =
+    when (this) {
         ArtifactSaveResult.Denied -> R.string.artifact_save_denied
         ArtifactSaveResult.Failed -> R.string.artifact_save_failed
+        ArtifactSaveResult.Saving,
         ArtifactSaveResult.Saved -> null
     }
 

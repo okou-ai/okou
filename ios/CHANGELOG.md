@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.105.0](https://github.com/okou-ai/okou/compare/ios-v0.104.0...ios-v0.105.0) (2026-12-16)
+
+
+### Features
+
+* **ios:** ask before any action shares content with ai services ([#56796](https://github.com/okou-ai/okou/issues/56796)) ([7797d8f](https://github.com/okou-ai/okou/commit/7797d8fad8213472bebca1bf541776c3678faf05))
+
+## [0.104.0](https://github.com/okou-ai/okou/compare/ios-v0.103.0...ios-v0.104.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
 ## [0.103.0](https://github.com/okou-ai/okou/compare/ios-v0.102.0...ios-v0.103.0) (2026-12-16)
 
 

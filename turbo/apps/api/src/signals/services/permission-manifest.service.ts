@@ -21,13 +21,7 @@ import {
   type ConnectorSlug,
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
-  CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
-  CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-  CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
-  getModelProviderFirewall,
-} from "../../lib/model-provider-firewalls";
+import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   FirewallBaseUrlResolutionError,
@@ -195,10 +189,6 @@ function applyConnectorPolicies<T extends ExpandedFirewallConfig>(
 export function modelProviderPermissionManifest(
   modelProvider: ResolvedModelProviderEnvironment | null,
   vars: Record<string, string> | undefined,
-  options?: {
-    readonly admitAntigravityQuotaSummary?: boolean;
-    readonly admitClaudeCodeOAuthUsage?: boolean;
-  },
 ): PermissionManifest | undefined {
   if (!modelProvider) {
     return undefined;
@@ -212,47 +202,23 @@ export function modelProviderPermissionManifest(
 
   const permissionNames = collectPermissionNames(firewall.apis);
   const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
-  if (
-    providerType === "antigravity" &&
-    options?.admitAntigravityQuotaSummary === true
-  ) {
-    denySet.delete(ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION);
-  }
   const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
-  const admitClaudeCodeOAuthUsage =
-    providerType === "claude-code-oauth-token" &&
-    options?.admitClaudeCodeOAuthUsage === true;
-  const firewalls: readonly ExpandedFirewallConfig[] = admitClaudeCodeOAuthUsage
-    ? [firewall, CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG]
-    : [firewall];
-  const networkPolicies: NetworkPolicies = {
-    [firewall.name]: {
-      allow: permissionNames.filter((name) => {
-        return !denySet.has(name) && !askSet.has(name);
-      }),
-      deny: [...denySet],
-      ask: [...askSet],
-      unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
-    },
-    ...(admitClaudeCodeOAuthUsage
-      ? {
-          [CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME]: {
-            allow: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
-            deny: [],
-            ask: [],
-            unknownPolicy: "deny" as const,
-          },
-        }
-      : {}),
-  };
   return {
-    firewalls: firewalls.map((entry) => {
-      return builtinFirewallEntry(entry, vars);
-    }),
-    environmentSecretPlaceholders:
-      firewallSecretPlaceholdersFromFirewalls(firewalls),
+    firewalls: [builtinFirewallEntry(firewall, vars)],
+    environmentSecretPlaceholders: firewallSecretPlaceholdersFromFirewalls([
+      firewall,
+    ]),
     billableFirewalls: [],
-    networkPolicies,
+    networkPolicies: {
+      [firewall.name]: {
+        allow: permissionNames.filter((name) => {
+          return !denySet.has(name) && !askSet.has(name);
+        }),
+        deny: [...denySet],
+        ask: [...askSet],
+        unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
+      },
+    },
   };
 }
 

@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.31.1](https://github.com/okou-ai/okou/compare/desktop-v1.31.0...desktop-v1.31.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.31.0](https://github.com/okou-ai/okou/compare/desktop-v1.30.0...desktop-v1.31.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.30.0](https://github.com/okou-ai/okou/compare/desktop-v1.29.0...desktop-v1.30.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.29.0](https://github.com/okou-ai/okou/compare/desktop-v1.28.0...desktop-v1.29.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **desktop:** reverify the clerk session before granting mac agent access ([#57045](https://github.com/okou-ai/okou/issues/57045)) ([5f7487a](https://github.com/okou-ai/okou/commit/5f7487a8510a42fcd1fecd494a7878ce75f61131))
+
 ## [1.28.0](https://github.com/okou-ai/okou/compare/desktop-v1.27.0...desktop-v1.28.0) (2026-12-16)
 
 

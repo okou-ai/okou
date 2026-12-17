@@ -59,6 +59,8 @@ import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
 
+private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
@@ -95,6 +97,15 @@ open class TestOkouApplication : OkouApplication() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        if (!isIsolatedProcess()) attachTestFileProviders()
+    }
+
+    private fun attachTestFileProviders() {
+        // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
+        for (suffix in FILE_PROVIDER_SUFFIXES) {
+            val authority = "$packageName.$suffix"
+            checkNotNull(contentResolver.acquireContentProviderClient(authority)).close()
+        }
     }
 
     override fun newImageLoader(context: android.content.Context): coil3.ImageLoader =

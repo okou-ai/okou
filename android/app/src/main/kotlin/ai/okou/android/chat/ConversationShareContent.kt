@@ -16,6 +16,7 @@ import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
@@ -133,7 +134,7 @@ internal fun ConversationShareMessage(
         Text(
             stringResource(
                 if (message.role == HistoryRole.User) R.string.conversation_find_you
-                else R.string.app_name,
+                else UiR.string.app_name,
             ),
             style = MaterialTheme.typography.titleSmall,
             color = foreground,
@@ -209,6 +210,7 @@ internal fun ConversationShareMessage(
                             block.title ?: stringResource(R.string.history_reference),
                             color = mutedForeground,
                         )
+                    HistoryBlockKind.Voice,
                     HistoryBlockKind.Error,
                     HistoryBlockKind.Unsupported -> Unit
                 }
@@ -357,7 +359,7 @@ internal fun ConversationShareSheet(
                 )
             ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
             ConversationSharePanel.Access ->
-                listOf(R.string.instructions_save, R.string.settings_saving)
+                listOf(UiR.string.instructions_save, UiR.string.settings_saving)
         }
     val statusLabels =
         when (panel) {
@@ -394,7 +396,7 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating
             panel == ConversationSharePanel.Access &&
-                state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
+                state.progress == ConversationShareProgress.Saving -> UiR.string.settings_saving
             else -> actionLabels.first()
         }
     SettingsSheet(

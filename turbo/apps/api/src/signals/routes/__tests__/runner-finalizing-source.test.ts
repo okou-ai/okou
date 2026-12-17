@@ -79,8 +79,6 @@ const SESSION_HEADERS = Object.freeze({
 const CLAUDE_MODEL = "claude-fable-5-1";
 const CODEX_MODEL = "gpt-6-astra";
 const DEFAULT_PROFILE = "vm0/default";
-const RECOVERY_PROMPT_SNIPPET =
-  "okou chat messages --output-dir /tmp/okou-chat-history";
 
 const LARGE_RUNNER_CAPACITY = Object.freeze({
   totalVcpu: 32,
@@ -598,11 +596,7 @@ async function setupTerminalPredecessor(
         ...(initialize
           ? {
               lastEventSequence: 1,
-              completion: {
-                cliAgentType: "claude-code" as const,
-                cliAgentSessionId: predecessor.threadId,
-                cliAgentSessionHistoryDisposition: "native_only" as const,
-              },
+              completion: {},
             }
           : {}),
       },
@@ -726,10 +720,6 @@ describe("Independent finalizing resource dispatch", () => {
         runnerB.heartbeatGeneration,
       );
       expect(next.execution.continueSession).toBeTruthy();
-
-      expect(next.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
     },
   );
 

@@ -30,7 +30,6 @@ type ModelUsageWindow = NonNullable<
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
-const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
@@ -164,10 +163,6 @@ function freshQuota(
   );
 }
 
-export function usageAuthRetryAfterMs(nowMs: number): number {
-  return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
-}
-
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,
@@ -184,39 +179,6 @@ export function subscriptionUsageDue(
     return false;
   }
   return !freshQuota(stored, nowMs);
-}
-
-/** Lightweight cache-freshness check for Run admission without loading full account rows. */
-export function isSubscriptionUsageCacheDue(
-  account: Pick<
-    AccountRow,
-    "needsReconnect" | "subscriptionUsageCache" | "subscriptionUsageCachedAt"
-  >,
-  nowMs: number,
-): boolean {
-  if (account.needsReconnect) {
-    return false;
-  }
-  const pendingExpiresAtMs =
-    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
-  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
-    return false;
-  }
-  const snapshot = account.subscriptionUsageCache
-    ? storedSubscriptionUsageCacheSchema.safeParse(
-        account.subscriptionUsageCache,
-      ).data
-    : undefined;
-  if ((snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
-    return false;
-  }
-  return !freshQuota(
-    {
-      snapshot,
-      cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
-    },
-    nowMs,
-  );
 }
 
 function selectWindowReset(
@@ -525,6 +487,7 @@ interface CacheUpdateContext {
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
+  readonly usageRetryAfterMs: number | undefined;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -606,10 +569,11 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...reset,
     ...metadataOnlyCredits(ctx),
     // A 200 response clears any prior usage retry-after cooldown unless this
-    // partial metadata observation did not verify quota availability.
-    usageRetryAfterMs: observed.preserveUsageRetryAfter
-      ? prior?.usageRetryAfterMs
-      : undefined,
+    // partial metadata observation recorded a new backoff or did not verify
+    // quota availability.
+    usageRetryAfterMs:
+      ctx.usageRetryAfterMs ??
+      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
     lastAttemptId: ctx.readId,
   };
   return {
@@ -669,6 +633,7 @@ export function subscriptionCacheUpdate(args: {
     obsModelWindows,
     planType,
     nowMs,
+    usageRetryAfterMs: args.usageRetryAfterMs,
   };
   if (
     hasPercentage(obsFiveHour) ||

@@ -3,6 +3,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
+import Synchronization
 import XCTest
 
 @testable import Okou
@@ -94,7 +95,8 @@ final class RecommendedFollowupTests: XCTestCase {
     let followup = ConversationRecommendedFollowup(
       sync: ChatSync(client: fixture.client), threadID: thread,
       graph: makeTestWorkspaceGraph(),
-      didRequireUpgrade: { _ in XCTFail("A cancelled read must not require an upgrade") })
+      didRequireUpgrade: { _ in XCTFail("A cancelled read must not require an upgrade") },
+      sharesContent: { true })
     defer { followup.close() }
 
     followup.demand(input)
@@ -110,6 +112,36 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertThrowsError(try followup.store.get(followup.value))
   }
 
+  func testWithheldSharingRequestsNoFollowupAndALaterInputAsksAgain() async throws {
+    let thread = ConversationHistoryFixture.threadID
+    let withheld = ConversationHistoryFixture.id(1)
+    let allowed = ConversationHistoryFixture.id(3)
+    let record = SharingRecord()
+    let fixture = ChatHTTPFixture.api { request in
+      let id = try followupRequestEventID(request, threadID: thread)
+      record.requested.withLock { $0.append(id) }
+      return ChatHTTPResponse(
+        body: #"{"userEventId":"\#(id)","followup":null,"status":"ineligible"}"#)
+    }
+    let followup = ConversationRecommendedFollowup(
+      sync: ChatSync(client: fixture.client), threadID: thread,
+      graph: makeTestWorkspaceGraph(),
+      didRequireUpgrade: { _ in XCTFail("A withheld follow-up must not require an upgrade") },
+      sharesContent: { record.shares.withLock { $0 } })
+    defer { followup.close() }
+
+    followup.demand(withheld)
+    let skipped = try await followup.store.get(followup.value).value
+    XCTAssertNil(skipped)
+    XCTAssertEqual(record.requested.withLock { $0 }, [])
+
+    // Sharing allowed later applies to the next completed input, not a remembered refusal.
+    record.shares.withLock { $0 = true }
+    followup.demand(allowed)
+    _ = try await followup.store.get(followup.value).value
+    XCTAssertEqual(record.requested.withLock { $0 }, [allowed])
+  }
+
   private func followupRow(_ index: Int, type: String, run: String, content: String = "") throws
     -> String
   {
@@ -123,4 +155,10 @@ final class RecommendedFollowupTests: XCTestCase {
       "eventType": type, "createdAt": "2026-10-20T00:00:00Z", "payload": payload
     ])
   }
+}
+
+/// Whether the account allows sharing, and the keys the server was asked to read.
+final class SharingRecord: Sendable {
+  let shares = Mutex(false)
+  let requested = Mutex<[String]>([])
 }

@@ -4,6 +4,8 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -54,7 +56,7 @@ class LocalizedResourcesTest {
             val resources = resourcesFor(tag)
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(R.string.appearance_system))
-            assertEquals(tag, "Okou", resources.getString(R.string.app_name))
+            assertEquals(tag, "Okou", resources.getString(UiR.string.app_name))
         }
 
         // Verify androidResources.localeFilters retains third-party library translations for
@@ -259,11 +261,11 @@ class LocalizedResourcesTest {
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         assertEquals(
             "允许 · 剩余 7天",
-            resourcesFor("zh-Hans").getString(R.string.connector_access_timed, "7天"),
+            resourcesFor("zh-Hans").getString(ConnectorsR.string.connector_access_timed, "7天"),
         )
         assertEquals(
             "允許 · 剩餘 7天",
-            resourcesFor("zh-Hant").getString(R.string.connector_access_timed, "7天"),
+            resourcesFor("zh-Hant").getString(ConnectorsR.string.connector_access_timed, "7天"),
         )
     }
 
@@ -281,12 +283,12 @@ class LocalizedResourcesTest {
         val englishLicensesUnavailable = english.getString(R.string.settings_licenses_unavailable)
         for (locale in locales) {
             val copy = resourcesFor(locale)
-            val sentence = copy.getString(R.string.connector_load_failed)
+            val sentence = copy.getString(ConnectorsR.string.connector_load_failed)
             assertTrue(locale, sentence.last() in punctuation)
             assertEquals(
                 locale,
                 sentence.dropLast(1),
-                copy.getString(R.string.connector_load_failed_title),
+                copy.getString(ConnectorsR.string.connector_load_failed_title),
             )
             assertTrue(locale, copy.getString(R.string.auth_update_required).last() !in punctuation)
             assertTrue(locale, copy.getString(R.string.history_empty).last() !in punctuation)
@@ -308,7 +310,7 @@ class LocalizedResourcesTest {
         assertEquals("Update Okou to continue", english.getString(R.string.auth_update_required))
         assertEquals(
             "Couldn’t load connectors",
-            english.getString(R.string.connector_load_failed_title),
+            english.getString(ConnectorsR.string.connector_load_failed_title),
         )
         assertEquals(
             "Couldn’t read the bundled licenses",
@@ -331,7 +333,8 @@ class LocalizedResourcesTest {
         val english = resourcesFor("en-US")
         val englishToolScope = english.getString(R.string.settings_tool_scope, workspace)
         val englishShareHint = english.getString(R.string.conversation_share_snapshot_hint)
-        val englishConnectorScope = english.getString(R.string.connector_permissions_scope)
+        val englishConnectorScope =
+            english.getString(ConnectorsR.string.connector_permissions_scope)
         assertEquals("Applies in “Acme”. These tools use credits.", englishToolScope)
         assertEquals(
             "Shares a snapshot of selected messages, attachments, and linked artifacts. New messages aren’t included.",
@@ -348,7 +351,7 @@ class LocalizedResourcesTest {
             val localized = resourcesFor(tag)
             val toolScope = localized.getString(R.string.settings_tool_scope, workspace)
             val shareHint = localized.getString(R.string.conversation_share_snapshot_hint)
-            val connectorScope = localized.getString(R.string.connector_permissions_scope)
+            val connectorScope = localized.getString(ConnectorsR.string.connector_permissions_scope)
             assertTrue(
                 "$tag settings_tool_scope: $toolScope",
                 workspace in toolScope && toolScope != englishToolScope,
@@ -515,6 +518,58 @@ class MailLocalizedResourcesTest {
             "Supprimer 2 brouillons\u00A0?",
             french.getQuantityString(R.plurals.mail_review_batch_discard_title, 2, 2),
         )
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 35])
+class ChatCardLocalizedResourcesTest {
+    @Test
+    fun browserSessionLoadingCopyResolvesInEveryAndroidLocale() {
+        val english = resourcesFor("en-US")
+        val englishLabel = english.getString(R.string.conversation_browser_session_loading)
+        assertEquals("Loading browser details…", englishLabel)
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val label = resourcesFor(tag).getString(R.string.conversation_browser_session_loading)
+            assertTrue(
+                "$tag conversation_browser_session_loading: $label",
+                label.isNotBlank() && label != englishLabel,
+            )
+        }
+    }
+
+    @Test
+    fun chatCardProgressAndFailureCopyResolvesInEveryAndroidLocale() {
+        val expectedEnglish =
+            mapOf(
+                R.string.banking_connecting to "Starting bank connection…",
+                R.string.banking_revoking to "Revoking banking access…",
+                R.string.chat_remote_approval_failed to "Couldn’t allow access.",
+                R.string.conversation_reset_applying to "Resetting Codex usage…",
+                R.string.recovery_reset_newer_message to
+                    "Usage reset. Sent messages will continue as usual.",
+                R.string.mail_review_batch_read_failed to "Couldn’t load this mail batch.",
+            )
+        val english = resourcesFor("en-US")
+        for ((id, label) in expectedEnglish) {
+            assertEquals(label, english.getString(id))
+        }
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val localized = resourcesFor(tag)
+            for ((id, englishLabel) in expectedEnglish) {
+                val label = localized.getString(id)
+                assertTrue(
+                    "$tag ${english.getResourceEntryName(id)}: $label",
+                    label.isNotBlank() && label != englishLabel,
+                )
+            }
+        }
     }
 }
 

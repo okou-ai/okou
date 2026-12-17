@@ -11,7 +11,7 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  MEMBER_MEMORY_DIR,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
@@ -267,7 +267,9 @@ describe("Antigravity execution", () => {
         expect(execution.cliAgentType).toBe("antigravity");
         expect(execution.piModelConfig).toBeUndefined();
         const systemPrompt = execution.appendSystemPrompt ?? "";
-        expect(systemPrompt).toContain(CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH);
+        expect(systemPrompt).toContain(
+          `Consult ${MEMBER_MEMORY_DIR}/notes/user-profile.md`,
+        );
         expect(systemPrompt).toContain("# Antigravity Runtime Overrides");
         expect(systemPrompt).toContain("<appDataDir>/brain/");
         expect(systemPrompt).toContain("ArtifactMetadata");
@@ -307,7 +309,6 @@ describe("Antigravity execution", () => {
         ).toStrictEqual({
           allow: ["antigravity:cloud-code", "antigravity:userinfo"],
           deny: [
-            "antigravity:quota-summary",
             "antigravity:cloud-code-extended",
             "antigravity:aicode-shadow",
           ],
@@ -389,9 +390,6 @@ describe("Antigravity execution", () => {
               runId: run.runId,
               exitCode: 0,
               completion: {
-                cliAgentType: "antigravity",
-                cliAgentSessionId: `antigravity-memory-${run.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
                 storageOutputs: [
                   {
                     name: "memory",
@@ -1220,11 +1218,7 @@ describe("Antigravity execution", () => {
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-retained-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${secondExec.sandboxToken}` },
           [200],
@@ -1860,11 +1854,7 @@ describe("Antigravity execution", () => {
           {
             runId: firstRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-${firstRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           firstSandboxHeaders,
           [200],
@@ -1892,11 +1882,7 @@ describe("Antigravity execution", () => {
           {
             runId: secondRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-web-search-reenabled-${secondRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           secondSandboxHeaders,
           [200],
@@ -1951,11 +1937,7 @@ describe("Antigravity execution", () => {
           {
             runId: initial.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-disconnect-${initial.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           sandboxHeaders,
           [200],
@@ -2018,86 +2000,6 @@ describe("Antigravity execution", () => {
             );
           }),
         ).toHaveLength(2);
-      });
-    },
-  );
-
-  it(
-    "admits antigravity:quota-summary and _sandboxSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, orgId, owner, provision } = prepareAntigravityMember();
-      // Leave quota cache empty at sign-in so the account starts due.
-      server.use(
-        http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
-          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-        }),
-      );
-      await owner.run(async () => {
-        await provision();
-
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.ChatRunActivity]: false },
-        );
-
-        // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
-        const runOff = await fixture.sendChatRun(actor, {
-          model: "gemini-4-neon",
-          prompt: "Flag disabled run",
-        });
-        const off = await fixture.runExecution(runOff.runId);
-        owner.rememberExecution(runOff.runId, off.execution.sandboxToken);
-        expect(
-          off.execution.networkPolicies?.["model-provider:antigravity"],
-        ).toStrictEqual({
-          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
-          deny: [
-            "antigravity:quota-summary",
-            "antigravity:cloud-code-extended",
-            "antigravity:aicode-shadow",
-          ],
-          ask: [],
-          unknownPolicy: "deny",
-        });
-        expect(off.execution.featureFlags).toBeUndefined();
-        await fixture.webhooks.requestAgentComplete(
-          { runId: runOff.runId, exitCode: 0 },
-          off.sandboxHeaders,
-          [200],
-        );
-
-        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
-        );
-        const runDue = await fixture.sendChatRun(actor, {
-          model: "gemini-4-neon",
-          prompt: "Flag enabled due run",
-        });
-        const due = await fixture.runExecution(runDue.runId);
-        owner.rememberExecution(runDue.runId, due.execution.sandboxToken);
-        expect(
-          due.execution.networkPolicies?.["model-provider:antigravity"],
-        ).toStrictEqual({
-          allow: [
-            "antigravity:cloud-code",
-            "antigravity:quota-summary",
-            "antigravity:userinfo",
-          ],
-          deny: [
-            "antigravity:cloud-code-extended",
-            "antigravity:aicode-shadow",
-          ],
-          ask: [],
-          unknownPolicy: "deny",
-        });
-        expect(due.execution.featureFlags).toStrictEqual({
-          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        });
       });
     },
   );

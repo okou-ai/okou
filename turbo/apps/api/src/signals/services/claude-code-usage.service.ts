@@ -1,4 +1,4 @@
-import { accept } from "@okouai/connectors/accept";
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   boolean,
   number,
@@ -9,11 +9,21 @@ import {
 } from "zod";
 
 import { now } from "../../lib/time";
-import { safeJsonParse } from "../utils";
+import { settle, startUntrackedBestEffortCleanup } from "../utils";
 import type {
   SubscriptionModelUsageWindowMetadata,
   SubscriptionUsageMetadata,
 } from "./model-provider-subscription-usage.types";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
+import {
+  CLAUDE_CODE_PROFILE_URL,
+  CLAUDE_CODE_USAGE_URL,
+  claudeCodeProfileHeaders,
+  claudeCodeUsageHeaders,
+} from "./subscription-usage-cli-requests";
 import {
   FIVE_HOUR_SECONDS,
   fixedWindowReset,
@@ -22,9 +32,47 @@ import {
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
-const CLAUDE_CODE_API_BASE_URL = "https://api.anthropic.com";
-const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
-const CLAUDE_CODE_USER_AGENT = "claude-code/2.1.161";
+interface ClaudeCodeUsageRequestError extends Error {
+  readonly name: "ClaudeCodeUsageRequestError";
+  readonly status: number;
+  readonly retryAfter: string | null;
+}
+
+function createClaudeCodeUsageRequestError(
+  status: number,
+  retryAfter: string | null,
+): ClaudeCodeUsageRequestError {
+  const err = new Error(
+    `Claude Code usage request failed with status ${status}`,
+  );
+  err.name = "ClaudeCodeUsageRequestError";
+  return Object.assign(err, {
+    status,
+    retryAfter,
+  }) as ClaudeCodeUsageRequestError;
+}
+
+function isClaudeCodeUsageRequestError(
+  v: unknown,
+): v is ClaudeCodeUsageRequestError {
+  return v instanceof Error && v.name === "ClaudeCodeUsageRequestError";
+}
+
+export function claudeCodeUsageRetryAfterMs(
+  error: unknown,
+  nowMs: number,
+): number | undefined {
+  if (!isClaudeCodeUsageRequestError(error)) {
+    return undefined;
+  }
+  if (error.status === 401 || error.status === 403) {
+    return usageAuthRetryAfterMs(nowMs);
+  }
+  if (error.status === 429) {
+    return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+  }
+  return undefined;
+}
 
 const usageWindowSchema = object({
   limit_window_seconds: number().nullable().optional(),
@@ -106,7 +154,7 @@ type UsageResponse = zInfer<typeof usageResponseSchema>;
 type UsageWindow = zInfer<typeof usageWindowSchema>;
 type UsageLimitEntry = zInfer<typeof usageLimitEntrySchema>;
 
-export interface ClaudeCodeSubscriptionMetadata {
+interface ClaudeCodeSubscriptionMetadata {
   readonly externalAccountId?: string | null;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
@@ -115,39 +163,7 @@ export interface ClaudeCodeSubscriptionMetadata {
   readonly subscriptionNextResetAt?: Date | null;
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
   readonly usageResolved?: boolean;
-}
-
-export interface ParsedClaudeCodeUsageResponse {
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata;
-}
-
-/**
- * Typed error thrown when Anthropic's `/api/oauth/usage` answers with a
- * non-2xx status. Carries the HTTP status so callers can arm auth backoff on
- * 401/403 without matching unrelated errors or parsing error messages.
- * Not exported — callers narrow via `isClaudeCodeUsageRequestError`.
- */
-interface ClaudeCodeUsageRequestError extends Error {
-  readonly name: "ClaudeCodeUsageRequestError";
-  readonly status: number;
-}
-
-export function createClaudeCodeUsageRequestError(
-  status: number,
-): ClaudeCodeUsageRequestError {
-  const err = new Error(
-    `Claude Code usage request failed with status ${status}`,
-  );
-  err.name = "ClaudeCodeUsageRequestError";
-  return Object.assign(err, { status }) as ClaudeCodeUsageRequestError;
-}
-
-export function isClaudeCodeUsageRequestError(
-  value: unknown,
-): value is ClaudeCodeUsageRequestError {
-  return value instanceof Error && value.name === "ClaudeCodeUsageRequestError";
+  readonly usageError?: unknown;
 }
 
 function nonEmptyString(value: string | null | undefined): string | null {
@@ -448,56 +464,37 @@ function subscriptionUsageFromClaudeUsage(
   };
 }
 
-export function parseClaudeCodeUsageResponseJson(
-  rawJson: string,
-  nowMs: number,
-): ParsedClaudeCodeUsageResponse | null {
-  const raw = safeJsonParse(rawJson);
-  const parsed = usageResponseSchema.safeParse(raw);
-  if (!parsed.success) {
-    return null;
-  }
-  const subscriptionUsage = subscriptionUsageFromClaudeUsage(
-    parsed.data,
-    nowMs,
-  );
-  if (!subscriptionUsage) {
-    return null;
-  }
-  const reset = fixedWindowReset(
-    subscriptionUsage.fiveHour?.resetAt,
-    subscriptionUsage.weekly?.resetAt,
-  );
-  return {
-    subscriptionResetPeriod: reset?.subscriptionResetPeriod ?? null,
-    subscriptionNextResetAt: reset?.subscriptionNextResetAt ?? null,
-    subscriptionUsage,
-  };
-}
-
 async function fetchClaudeCodeJson(
   args: {
-    readonly accessToken: string;
-    readonly path: string;
+    readonly url: string;
+    readonly headers: Record<string, string>;
   },
   signal: AbortSignal,
 ): Promise<unknown> {
-  const response = await accept(
-    fetch(`${CLAUDE_CODE_API_BASE_URL}${args.path}`, {
-      method: "GET",
-      headers: {
-        accept: "application/json, text/plain, */*",
-        authorization: `Bearer ${args.accessToken}`,
-        "anthropic-beta": CLAUDE_CODE_OAUTH_BETA,
-        "content-type": "application/json",
-        "user-agent": CLAUDE_CODE_USER_AGENT,
-      },
-      signal,
-    }),
-    [200],
+  const acceptedResponse = await settle(
+    accept(
+      fetch(args.url, {
+        method: "GET",
+        headers: args.headers,
+        signal,
+      }),
+      [200],
+    ),
+    signal,
   );
+  if (!acceptedResponse.ok) {
+    const error = acceptedResponse.error;
+    if (error instanceof HttpStatusError) {
+      const retryAfter = error.response.headers.get("retry-after");
+      if (error.response.body) {
+        startUntrackedBestEffortCleanup(error.response.body.cancel());
+      }
+      throw createClaudeCodeUsageRequestError(error.status, retryAfter);
+    }
+    throw error;
+  }
 
-  return await response.json();
+  return await acceptedResponse.value.json();
 }
 
 export async function fetchClaudeCodeProfileMetadata(
@@ -514,8 +511,8 @@ export async function fetchClaudeCodeProfileMetadata(
   const parsed = profileResponseSchema.safeParse(
     await fetchClaudeCodeJson(
       {
-        accessToken: args.accessToken,
-        path: "/api/oauth/profile",
+        url: CLAUDE_CODE_PROFILE_URL,
+        headers: claudeCodeProfileHeaders(args.accessToken),
       },
       signal,
     ),
@@ -549,8 +546,8 @@ async function fetchUsageMetadata(
   const parsed = usageResponseSchema.safeParse(
     await fetchClaudeCodeJson(
       {
-        accessToken: args.accessToken,
-        path: "/api/oauth/usage",
+        url: CLAUDE_CODE_USAGE_URL,
+        headers: claudeCodeUsageHeaders(args.accessToken),
       },
       signal,
     ),
@@ -589,10 +586,20 @@ export async function fetchClaudeCodeSubscriptionMetadata(
   ]);
   signal.throwIfAborted();
 
+  if (profile.status === "rejected" && usage.status === "rejected") {
+    const nowMs = now();
+    throw claudeCodeUsageRetryAfterMs(usage.reason, nowMs) !== undefined ||
+      claudeCodeUsageRetryAfterMs(profile.reason, nowMs) === undefined
+      ? usage.reason
+      : profile.reason;
+  }
+
   const metadata: ClaudeCodeSubscriptionMetadata = {
     ...(profile.status === "fulfilled" ? profile.value : {}),
     ...(usage.status === "fulfilled" ? usage.value : {}),
-    ...(usage.status === "fulfilled" ? { usageResolved: true } : {}),
+    ...(usage.status === "fulfilled"
+      ? { usageResolved: true }
+      : { usageError: usage.reason }),
   };
 
   return hasMetadata(metadata) ? metadata : undefined;

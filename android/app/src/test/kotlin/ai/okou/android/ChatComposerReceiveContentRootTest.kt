@@ -29,7 +29,9 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.Context
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -148,7 +150,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     fun pastingMediaOnlyClipAttachesImageAndPreservesDraftTextAndSelection() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
-        val pngBytes = encodePng()
+        val pngBytes = encodeTestPng()
         val uri = registerExternalFile("com.external.ui.paste", "pasted.png", "image/png", pngBytes)
 
         openNewChat()
@@ -230,7 +232,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 "com.external.ui.singlemixed",
                 "caption.png",
                 "image/png",
-                encodePng(),
+                encodeTestPng(),
             )
 
         openNewChat()
@@ -261,7 +263,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
         val validUri =
-            registerExternalFile("com.external.ui.ime", "sticker.png", "image/png", encodePng())
+            registerExternalFile("com.external.ui.ime", "sticker.png", "image/png", encodeTestPng())
         val unsafeUri = Uri.parse("content://${app.packageName}.chat-attachments/secret.png")
 
         openNewChat()
@@ -338,41 +340,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val clip = ClipData(description, ClipData.Item(pdfUri.toString(), null, pdfUri))
 
         compose.runOnIdle {
-            composeView.dispatchDragEvent(
-                obtainDragEvent(
-                    DragEvent.ACTION_DRAG_STARTED,
-                    center.x,
-                    center.y,
-                    description,
-                    null,
-                ),
-            )
-            composeView.dispatchDragEvent(
-                obtainDragEvent(
-                    DragEvent.ACTION_DRAG_ENTERED,
-                    center.x,
-                    center.y,
-                    description,
-                    null,
-                ),
-            )
-            composeView.dispatchDragEvent(
-                obtainDragEvent(
-                    DragEvent.ACTION_DRAG_LOCATION,
-                    center.x,
-                    center.y,
-                    description,
-                    null,
-                ),
-            )
-            assertTrue(
-                composeView.dispatchDragEvent(
-                    obtainDragEvent(DragEvent.ACTION_DROP, center.x, center.y, description, clip),
-                ),
-            )
-            composeView.dispatchDragEvent(
-                obtainDragEvent(DragEvent.ACTION_DRAG_ENDED, center.x, center.y, description, null),
-            )
+            assertTrue(dispatchDrop(composeView, center, description, clip))
         }
 
         compose.waitUntilExactlyOneExists(hasContentDescription("dropped.pdf"), 10_000)
@@ -387,46 +355,16 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     fun pastingRawUriClipWithoutProviderTypeSniffsPngInsteadOfUriListMime() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
-        val authority = "com.external.ui.rawuri"
-        val uri = Uri.parse("content://$authority/photo")
-        val pngBytes = encodePng()
-        val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any?>(null, pngBytes.size.toLong())) }
-
-                override fun getType(uri: Uri): String? = null
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            }
-        provider.attachInfo(
-            compose.activity.application,
-            ProviderInfo().apply { this.authority = authority },
-        )
-        ShadowContentResolver.registerProviderInternal(authority, provider)
-        shadowOf(compose.activity.contentResolver).registerInputStream(uri, pngBytes.inputStream())
+        val uri =
+            registerTestContentProvider(
+                context = compose.activity.application,
+                authority = "com.external.ui.rawuri",
+                path = "photo",
+                displayName = null,
+                mimeType = null,
+                bytes = encodeTestPng(),
+                contentResolver = compose.activity.contentResolver,
+            )
 
         openNewChat()
         val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
@@ -449,7 +387,12 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
         val uri =
-            registerExternalFile("com.external.ui.ctrlv", "shortcut.png", "image/png", encodePng())
+            registerExternalFile(
+                "com.external.ui.ctrlv",
+                "shortcut.png",
+                "image/png",
+                encodeTestPng(),
+            )
 
         openNewChat()
         val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
@@ -508,72 +451,21 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     private fun clipboard(): ClipboardManager =
         checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
 
-    private fun encodePng(): ByteArray {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        return try {
-            ByteArrayOutputStream().use { out ->
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
-                out.toByteArray()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
     private fun registerExternalFile(
         authority: String,
         filename: String,
         mimeType: String,
         bytes: ByteArray,
-    ): Uri {
-        val uri = Uri.parse("content://$authority/$filename")
-        val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any>(filename, bytes.size.toLong())) }
-
-                override fun getType(uri: Uri): String = mimeType
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            }
-        provider.attachInfo(
-            compose.activity.application,
-            ProviderInfo().apply { this.authority = authority },
+    ): Uri =
+        registerTestContentProvider(
+            context = compose.activity.application,
+            authority = authority,
+            path = filename,
+            displayName = filename,
+            mimeType = mimeType,
+            bytes = bytes,
+            contentResolver = compose.activity.contentResolver,
         )
-        ShadowContentResolver.registerProviderInternal(authority, provider)
-        shadowOf(compose.activity.contentResolver).registerInputStream(uri, bytes.inputStream())
-        return uri
-    }
-
-    private fun obtainDragEvent(
-        action: Int,
-        x: Float,
-        y: Float,
-        description: ClipDescription?,
-        clipData: ClipData?,
-    ): DragEvent = buildDragEvent(action, x, y, description, clipData)
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -622,43 +514,15 @@ internal class ChatComposerReceiveContentPreparingTest {
         app.contextGate.countDown()
         app.sendGate.countDown()
 
-        val bytes = encodeTestPng()
-        val authority = "com.external.ui.preparing"
-        val uri = Uri.parse("content://$authority/early.png")
-        val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any>("early.png", bytes.size.toLong())) }
-
-                override fun getType(uri: Uri): String = "image/png"
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            }
-        provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
-        ShadowContentResolver.registerProviderInternal(authority, provider)
-        shadowOf(app.contentResolver).registerInputStream(uri, bytes.inputStream())
+        val uri =
+            registerTestContentProvider(
+                context = app,
+                authority = "com.external.ui.preparing",
+                path = "early.png",
+                displayName = "early.png",
+                mimeType = "image/png",
+                bytes = encodeTestPng(),
+            )
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
@@ -720,18 +584,6 @@ internal class ChatComposerReceiveContentPreparingTest {
             scenario.close()
         }
     }
-
-    private fun encodeTestPng(): ByteArray {
-        val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        return try {
-            ByteArrayOutputStream().use { out ->
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
-                out.toByteArray()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -748,45 +600,15 @@ internal class ChatComposerReceiveContentLockTest {
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
         val target = ComposerTarget()
-        val uri = Uri.parse("content://com.external.ui.locked/locked.pdf")
-        val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any>("locked.pdf", 8L)) }
-
-                override fun getType(uri: Uri): String = "application/pdf"
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            }
-        provider.attachInfo(
-            compose.activity,
-            ProviderInfo().apply { authority = "com.external.ui.locked" },
-        )
-        ShadowContentResolver.registerProviderInternal("com.external.ui.locked", provider)
-        shadowOf(compose.activity.contentResolver)
-            .registerInputStream(uri, "pdfbytes".byteInputStream())
+        val uri =
+            registerTestContentProvider(
+                context = compose.activity,
+                authority = "com.external.ui.locked",
+                path = "locked.pdf",
+                displayName = "locked.pdf",
+                mimeType = "application/pdf",
+                bytes = "pdfbytes".toByteArray(),
+            )
 
         withComposer { model ->
             compose.setContent {
@@ -808,53 +630,7 @@ internal class ChatComposerReceiveContentLockTest {
             val clip = ClipData(description, ClipData.Item(uri))
 
             compose.runOnIdle {
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_STARTED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_ENTERED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_LOCATION,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                val handled =
-                    composeView.dispatchDragEvent(
-                        buildDragEvent(
-                            DragEvent.ACTION_DROP,
-                            center.x,
-                            center.y,
-                            description,
-                            clip,
-                        ),
-                    )
-                assertFalse(handled)
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_ENDED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
+                assertFalse(dispatchDrop(composeView, center, description, clip))
             }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
@@ -866,43 +642,15 @@ internal class ChatComposerReceiveContentLockTest {
     @Test
     fun unlockingComposerReenablesReceiveContent() {
         val target = ComposerTarget()
-        val authority = "com.external.ui.unlock"
-        val uri = Uri.parse("content://$authority/unlocked.png")
-        val provider =
-            object : ContentProvider() {
-                override fun onCreate() = true
-
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor =
-                    MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any>("unlocked.png", 8L)) }
-
-                override fun getType(uri: Uri): String = "image/png"
-
-                override fun insert(uri: Uri, values: ContentValues?) = null
-
-                override fun delete(
-                    uri: Uri,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-
-                override fun update(
-                    uri: Uri,
-                    values: ContentValues?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                ) = 0
-            }
-        provider.attachInfo(compose.activity, ProviderInfo().apply { this.authority = authority })
-        ShadowContentResolver.registerProviderInternal(authority, provider)
-        shadowOf(compose.activity.contentResolver)
-            .registerInputStream(uri, "pngbytes".byteInputStream())
+        val uri =
+            registerTestContentProvider(
+                context = compose.activity,
+                authority = "com.external.ui.unlock",
+                path = "unlocked.png",
+                displayName = "unlocked.png",
+                mimeType = "image/png",
+                bytes = "pngbytes".toByteArray(),
+            )
         var editable by mutableStateOf(false)
 
         withComposer { model ->
@@ -990,53 +738,7 @@ internal class ChatComposerReceiveContentLockTest {
             val description = ClipDescription("drop", arrayOf("application/pdf"))
             val clip = ClipData(description, ClipData.Item(uri))
             compose.runOnIdle {
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_STARTED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_ENTERED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_LOCATION,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
-                val handled =
-                    composeView.dispatchDragEvent(
-                        buildDragEvent(
-                            DragEvent.ACTION_DROP,
-                            center.x,
-                            center.y,
-                            description,
-                            clip,
-                        ),
-                    )
-                assertFalse(handled)
-                composeView.dispatchDragEvent(
-                    buildDragEvent(
-                        DragEvent.ACTION_DRAG_ENDED,
-                        center.x,
-                        center.y,
-                        description,
-                        null,
-                    ),
-                )
+                assertFalse(dispatchDrop(composeView, center, description, clip))
             }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
@@ -1336,4 +1038,89 @@ private fun buildDragEvent(
             }
         }
     return method.invoke(null, *args.toTypedArray()) as DragEvent
+}
+
+private fun dispatchDrop(
+    composeView: View,
+    center: Offset,
+    description: ClipDescription,
+    clip: ClipData,
+): Boolean {
+    composeView.dispatchDragEvent(
+        buildDragEvent(DragEvent.ACTION_DRAG_STARTED, center.x, center.y, description, null),
+    )
+    composeView.dispatchDragEvent(
+        buildDragEvent(DragEvent.ACTION_DRAG_ENTERED, center.x, center.y, description, null),
+    )
+    composeView.dispatchDragEvent(
+        buildDragEvent(DragEvent.ACTION_DRAG_LOCATION, center.x, center.y, description, null),
+    )
+    val handled =
+        composeView.dispatchDragEvent(
+            buildDragEvent(DragEvent.ACTION_DROP, center.x, center.y, description, clip),
+        )
+    composeView.dispatchDragEvent(
+        buildDragEvent(DragEvent.ACTION_DRAG_ENDED, center.x, center.y, description, null),
+    )
+    return handled
+}
+
+private fun encodeTestPng(): ByteArray {
+    val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+    return try {
+        ByteArrayOutputStream().use { out ->
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+            out.toByteArray()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+private fun registerTestContentProvider(
+    context: Context,
+    authority: String,
+    path: String,
+    displayName: String?,
+    mimeType: String?,
+    bytes: ByteArray,
+    contentResolver: ContentResolver = context.contentResolver,
+): Uri {
+    val uri = Uri.parse("content://$authority/$path")
+    val provider =
+        object : ContentProvider() {
+            override fun onCreate() = true
+
+            override fun query(
+                uri: Uri,
+                projection: Array<out String>?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+                sortOrder: String?,
+            ): Cursor =
+                MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+                    addRow(arrayOf<Any?>(displayName, bytes.size.toLong()))
+                }
+
+            override fun getType(uri: Uri): String? = mimeType
+
+            override fun insert(uri: Uri, values: ContentValues?) = null
+
+            override fun delete(
+                uri: Uri,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+            ) = 0
+
+            override fun update(
+                uri: Uri,
+                values: ContentValues?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+            ) = 0
+        }
+    provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
+    ShadowContentResolver.registerProviderInternal(authority, provider)
+    shadowOf(contentResolver).registerInputStream(uri, bytes.inputStream())
+    return uri
 }

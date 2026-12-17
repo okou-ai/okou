@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -184,7 +185,7 @@ class NativeMediaPlaybackTest {
             assertEquals(readsAfterFirstPlay, videoByteReads.get())
 
             desc(app.getString(R.string.artifact_return_list)).click()
-            desc(app.getString(R.string.back)).click()
+            desc(app.getString(UiR.string.back)).click()
             text(artifacts.sourceTitle).click()
             text(audioFilename).click()
             desc(playLabel).click()

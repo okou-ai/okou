@@ -601,6 +601,10 @@ export const iosClientContracts: readonly {
     route: remoteDevicesContract.moveConnection,
   },
   {
+    id: "ios.remoteDevicesContract.setServiceAccess",
+    route: remoteDevicesContract.setServiceAccess,
+  },
+  {
     id: "ios.remoteDevicesContract.setAccess",
     route: remoteDevicesContract.setAccess,
   },

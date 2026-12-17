@@ -29,12 +29,15 @@ async fn codex_app_server_backend_heartbeat_interrupts_hung_turn_start()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let store = guest_agent::session_metadata::SessionMetadataStore::default();
-    let observed = store.clone();
+    let ready_file = tmp.path().join(common::MOCK_CODEX_TURN_START_READY_FILE);
     let heartbeat = common::spawn_heartbeat_monitor(async move {
-        while observed.captured().is_none() {
-            tokio::task::yield_now().await;
-        }
+        common::wait_for_file_contains(
+            &ready_file,
+            common::MOCK_CODEX_TURN_START_READY_EVENT,
+            Duration::from_millis(1500),
+        )
+        .await
+        .map_err(|error| AgentError::Execution(error.to_string()))?;
         Err(AgentError::Execution(
             "heartbeat failed during app-server turn/start".to_string(),
         ))
@@ -49,8 +52,7 @@ async fn codex_app_server_backend_heartbeat_interrupts_hung_turn_start()
                 common::active_input_runtime(&runtime)?.into_writer(),
                 tokio_util::sync::CancellationToken::new(),
                 None,
-            )
-            .with_session_metadata_store(store),
+            ),
             &runtime.config,
             &runtime.paths,
             std::time::Instant::now(),

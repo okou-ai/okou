@@ -11,6 +11,9 @@ import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.connectors.CustomConnectorMark
+import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -60,6 +63,7 @@ internal fun ConnectorPolicyApprovalCard(
                 val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
                 if (name != null) {
                     Row(
+                        Modifier.padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -71,7 +75,7 @@ internal fun ConnectorPolicyApprovalCard(
                                 size = 24.dp,
                             )
                         } else {
-                            entry?.branding?.icon?.let { ConnectorMark(it, 24.dp) }
+                            ConnectorMark(entry?.branding?.icon, 24.dp)
                         }
                         Text(name, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -84,7 +88,7 @@ internal fun ConnectorPolicyApprovalCard(
                     }
                     if (member.reconnectRequired) {
                         ConversationActionNote(
-                            stringResource(R.string.connector_needs_auth),
+                            stringResource(ConnectorsR.string.connector_needs_auth),
                             error = true,
                             announced = true,
                         )
@@ -194,6 +198,7 @@ internal fun PermissionReviewSheet(
     val duration = entry.selectedDuration ?: entry.chosenDuration ?: action.duration
     val busy = entry.phase == Phase.Applying
     val reading = entry.phase == Phase.Reading
+    val readFailed = entry.phase == Phase.ReadFailed
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
     val continueLabel = stringResource(R.string.conversation_action_continue)
@@ -201,11 +206,12 @@ internal fun PermissionReviewSheet(
         stringResource(
             if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
         )
-    val savingLabel = stringResource(R.string.settings_saving)
+    val savingLabel = stringResource(UiR.string.settings_saving)
     val status =
         when {
             busy -> null
-            entry.phase == Phase.Reading -> ActionStatusNote(R.string.conversation_action_checking)
+            reading -> ActionStatusNote(R.string.conversation_action_checking)
+            readFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
             entry.phase == Phase.ApplyFailed ->
                 ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
             !needed && !canConfirm ->
@@ -230,7 +236,8 @@ internal fun PermissionReviewSheet(
                 OkouFormActions(
                     cancelLabel =
                         stringResource(
-                            if (canConfirm) R.string.settings_cancel else R.string.updates_close,
+                            if (canConfirm) UiR.string.settings_cancel
+                            else UiR.string.updates_close,
                         ),
                     confirmLabel =
                         when {
@@ -240,7 +247,7 @@ internal fun PermissionReviewSheet(
                         },
                     cancel = onDismiss,
                     confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
-                    confirmEnabled = !busy && !reading,
+                    confirmEnabled = !busy && !reading && !readFailed,
                     cancelEnabled = !busy,
                     confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
                     keepConfirmFocusWhilePending = busy,
@@ -289,7 +296,7 @@ internal fun PermissionReviewSheet(
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
             ConnectorPolicyMenuRow(
-                enabled = !busy && !reading && entry.selectedDuration == null,
+                enabled = !busy && !reading && !readFailed && entry.selectedDuration == null,
                 supportingContent = { Text(stringResource(duration.label())) },
                 items = { close ->
                     PermissionDuration.entries.map { option ->
@@ -313,6 +320,7 @@ internal fun PermissionReviewSheet(
 private val permissionFormStatusLabels =
     listOf(
         R.string.conversation_action_checking,
+        R.string.conversation_action_check_failed,
         R.string.chat_connector_apply_failed,
         R.string.chat_connector_already_allowed,
         R.string.chat_connector_already_denied,

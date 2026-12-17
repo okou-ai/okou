@@ -29,6 +29,26 @@ IDs. Revalidate those changes and fence pending token/API work against the
 captured authorization snapshot. Exclude incidental token timestamps from the
 snapshot key so routine renewal does not discard an authorized presentation.
 
+### Module Layering
+
+Android Gradle subprojects follow a strict directed layering contract enforced by
+[`check-module-layers.py`](../../android/scripts/check-module-layers.py) (invoked
+in `android/scripts/check.sh` and CI):
+
+| Layer | Modules | Allowed `project(...)` targets |
+| --- | --- | --- |
+| `app` | `:app` | `:core:*`, `:feature:*` |
+| `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges) |
+| `core` | `:core:<name>` | `:core:*` only |
+| `checks` | `:checks` | None (isolated build/test check module) |
+
+All declared `project(...)` dependencies—across main, test, androidTest, and KSP
+configurations—must remain acyclic, preventing cross-configuration cycles that
+Gradle's task graph alone would permit (such as `A implementation B` paired with
+`B testImplementation A`). Keep shared abstractions needed by multiple features in
+the appropriate `:core:*` module instead of adding `:feature:*` to `:feature:*`
+dependencies.
+
 ## State and Async Work
 
 Follow [CCState principles on Android](android-ccstate.md) for single-source,
@@ -216,13 +236,19 @@ bounded size. Keep only restoration metadata, such as IDs, flags, selection and
 scroll positions, there. Documents and pending business operations retain their
 own private persistent owner; a Bundle budget must not become a document limit.
 
-First-party saveable APIs belong in
-[`SavedUiState.kt`](../../android/app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt).
-Use its native metadata/editor adapters and explicit collection retention policy.
+First-party saveable APIs belong in reviewed per-module `ai.okou.android.state`
+boundary files:
+[`SavedUiState.kt`](../../android/app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt)
+in `:app` and
+[`CoreUiSavedState.kt`](../../android/core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt)
+in `:core:ui` (with future `:feature:*` modules adding a single reviewed
+`<Feature>SavedState.kt` path to `BOUNDARIES` in
+[`check-saved-state.py`](../../android/scripts/check-saved-state.py)).
+Use those native metadata/editor adapters and explicit collection retention policy.
 The source audit rejects direct saved-state API imports, handle creation factories,
 aliases, wildcard imports, qualified references and provider registration outside
-that boundary. This is an architectural source boundary, not a general Kotlin
-data-flow or third-party SDK audit.
+that allowlisted boundary. This is an architectural source boundary, not a general
+Kotlin data-flow or third-party SDK audit.
 Framework controls such as lazy lists can also contribute saved state indirectly.
 
 Journal-backed editors save native selection only and wait for the body to load

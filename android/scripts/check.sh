@@ -9,14 +9,29 @@ python3 scripts/release-diagnostics.test.py
 python3 scripts/retrace-release.test.py
 python3 scripts/version-code.test.py
 python3 scripts/check-auth-manifest.test.py
-python3 scripts/screenshots.test.py
+python3 scripts/capture.test.py
 python3 scripts/check-saved-state.test.py
 python3 scripts/check-compose-effects.test.py
+python3 scripts/check-module-layers.test.py
 python3 scripts/check-jvm-test-counts.test.py
 python3 scripts/generate-open-source-licenses.test.py
 python3 scripts/check-saved-state.py
 python3 scripts/check-compose-effects.py
+python3 scripts/check-module-layers.py
 python3 ../.github/scripts/checks/android_launcher.py ..
-bash scripts/gradle.sh spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest \
-  :core:ui:testDebugUnitTest :app:testDebugUnitTest :core:auth:lintDebug :core:database:lintDebug \
-  :core:ui:lintDebug :app:lintDebug :app:assembleDebug "$@"
+
+checks=(
+  spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest
+  :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest
+  :feature:connectors:testDebugUnitTest :app:testDebugUnitTest :core:auth:lintDebug
+  :core:database:lintDebug :core:markdown:lintDebug :core:push:lintDebug :core:ui:lintDebug
+  :feature:connectors:lintDebug
+)
+if [[ ${1:-} == --app-lint-first ]]; then
+  # Let Gradle schedule the app's dependencies alongside independent project checks.
+  shift
+  checks=(:app:lintDebug "${checks[@]}")
+else
+  checks+=(:app:lintDebug)
+fi
+bash scripts/gradle.sh "${checks[@]}" :app:assembleDebug "$@"

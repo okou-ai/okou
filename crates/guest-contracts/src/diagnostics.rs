@@ -708,7 +708,7 @@ pub enum FailureClass {
     CliExecutionError,
     /// The CLI exited with a non-zero status.
     CliNonzero,
-    /// Publishing session history or artifacts during Run finalization failed.
+    /// Publishing artifacts during Run finalization failed.
     FinalizationFailed,
 }
 

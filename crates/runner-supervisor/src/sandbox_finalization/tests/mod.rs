@@ -1513,8 +1513,8 @@ async fn finalizer_promotes_failed_first_run_home_without_session() {
     let inspection = cache.inspect().await.unwrap();
     assert_eq!(inspection.entries.len(), 1);
     assert_eq!(
-        inspection.entries[0].last_terminal_status,
-        Some(HomeCacheTerminalStatus::NonzeroExit)
+        inspection.entries[0].status,
+        runner_lifecycle::home_image_cache::HomeImageCacheInspectionStatus::Reusable
     );
     let mut checkout = cache
         .prepare(HomeImagePrepareRequest {

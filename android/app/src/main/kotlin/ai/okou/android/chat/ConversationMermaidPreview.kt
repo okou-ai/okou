@@ -16,6 +16,7 @@ import ai.okou.android.artifacts.ViewerPageChrome
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.updateFocusOutline
@@ -201,12 +202,11 @@ internal fun ChatDiagramViewer(
     ImageViewerGroup(
         rememberPagerState { 1 },
         wide,
-        onBack,
         activeUnavailable = false,
         expandedState = rememberImageViewerExpanded(initiallyExpanded),
         toolbar = { expanded, toggle ->
             ImageViewerToolbar(
-                R.string.back,
+                UiR.string.back,
                 onBack,
                 wide,
                 expanded,

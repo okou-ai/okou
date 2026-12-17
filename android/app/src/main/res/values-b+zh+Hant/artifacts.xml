@@ -24,10 +24,7 @@
     <string name="artifact_video">影片</string>
     <string name="artifact_avatar">頭像</string>
     <string name="artifact_shared_chat">共享對話</string>
-    <string name="artifact_today">今天</string>
-    <string name="artifact_yesterday">昨天</string>
     <string name="artifact_select_prompt">選擇成果查看詳情</string>
-    <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">還沒有成果</string>
     <string name="artifact_empty_type">此類別沒有成果</string>
     <string name="artifact_no_matches">沒有符合的成果</string>
@@ -89,8 +86,6 @@
     <string name="artifact_copy_link">複製連結</string>
     <string name="artifact_share_link">分享連結</string>
     <string name="artifact_manage_access">管理存取權</string>
-    <string name="artifact_link_current_access">目前可見範圍 · %1$s</string>
-    <string name="artifact_link_last_confirmed_access">上次確認的可見範圍 · %1$s</string>
     <string name="artifact_link_private">受邀人員</string>
     <string name="artifact_link_workspace">工作區成員及受邀人員</string>
     <string name="artifact_link_public">知道連結的任何人</string>

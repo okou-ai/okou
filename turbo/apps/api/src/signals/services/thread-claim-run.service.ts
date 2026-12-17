@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
   proactiveInputSql,
@@ -140,11 +141,7 @@ import {
   type QueuedUserMessage,
   type QueuedUserMessageContextType,
 } from "./chat-queued-event.service";
-import { randomUUID } from "node:crypto";
-import {
-  chatThreadEventSequences,
-  chatThreadEvents,
-} from "@okouai/db/schema/chat-thread-event";
+
 import {
   type QueuedChatPromptData,
   type QueuedLaunchMaterial,
@@ -182,10 +179,8 @@ import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
 } from "./chat-queue-run-assembly";
-import {
-  NATIVE_CONTEXT_RECOVERY_PROMPT,
-  type ChatThreadContinuation,
-} from "./chat-session-continuity.service";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
+import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
@@ -305,25 +300,6 @@ function queueRejectionLeaseCte(lease: ThreadClaim | undefined): SQL {
   )`;
 }
 
-function queueRejectionSortCtes(eventId: string): SQL {
-  return sql`thread_reserved AS (
-    INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-    SELECT touched.user_id, touched.org_id, 1
-    FROM touched
-    ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + 1
-    RETURNING user_id, org_id, last_seq_id
-  ), sort_inserted AS (
-    INSERT INTO ${chatThreadEvents}
-      (id, user_id, org_id, seq_id, chat_thread_id, kind, created_at)
-    SELECT ${eventId}::uuid, thread_reserved.user_id, thread_reserved.org_id,
-      thread_reserved.last_seq_id, touched.id, 'sort_touched',
-      date_trunc('milliseconds', touched.last_message_at)
-    FROM touched CROSS JOIN thread_reserved
-    ON CONFLICT (id) DO NOTHING RETURNING id
-  )`;
-}
-
 function queueHeadRejectionSql(args: {
   readonly events: readonly [PreparedChatEventRow, PreparedChatEventRow];
   readonly threadId: string;
@@ -345,18 +321,25 @@ function queueHeadRejectionSql(args: {
     ),
     sequenceOffset: sql`input.ordinal + 1`,
   });
+  const mutation = chatThreadMutation({
+    kind: "update",
+    name: "touched",
+    from: sql`assistant`,
+    set: {
+      lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt},assistant.created_at)`,
+    },
+    where: eq(chatThreads.id, args.threadId),
+    events: [
+      {
+        kind: "sort_touched",
+        createdAt: sql`date_trunc('milliseconds',t.last_message_at)`,
+      },
+    ],
+  });
   return sql`WITH ${canonicalChatEventInputCtes(args.events)},
     ${queueRejectionLeaseCte(args.lease)},
     rejected AS (${rejection}), assistant AS (${assistant}),
-    touched AS (
-      UPDATE ${chatThreads}
-      SET last_message_at = GREATEST(${chatThreads.lastMessageAt}, assistant.created_at)
-      FROM assistant
-      WHERE ${eq(chatThreads.id, args.threadId)}
-      RETURNING ${chatThreads.id} AS id, ${chatThreads.hidden} AS hidden, ${chatThreads.userId} AS user_id,
-        ${chatThreads.orgId} AS org_id,
-        ${chatThreads.lastMessageAt} AS last_message_at
-    ), ${queueRejectionSortCtes(randomUUID())}
+    ${mutation.sql}
     SELECT ${exists(sql`(SELECT 1 FROM rejected)`)} AS rejected,
       (SELECT id FROM assistant) AS "assistantEventId", (SELECT hidden FROM touched) AS "threadHidden"`;
 }
@@ -1586,25 +1569,8 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
-    const sandboxSubscriptionUsageEnabled = isFeatureEnabled(
-      FeatureSwitchKey.SandboxSubscriptionUsage,
-      featureSwitchContext,
-    );
-    const admitAntigravityQuotaSummary =
-      route.modelProvider.type === "antigravity" &&
-      route.modelProvider.credentialOwner === "member" &&
-      route.modelProvider.subscriptionUsageDue === true &&
-      sandboxSubscriptionUsageEnabled;
-    const admitClaudeCodeOAuthUsage =
-      route.modelProvider.type === "claude-code-oauth-token" &&
-      route.modelProvider.credentialOwner === "member" &&
-      route.modelProvider.subscriptionUsageDue === true &&
-      sandboxSubscriptionUsageEnabled;
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars, {
-        admitAntigravityQuotaSummary,
-        admitClaudeCodeOAuthUsage,
-      });
+      return modelProviderPermissionManifest(route.modelProvider, vars);
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -3285,19 +3251,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
-      [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
+      agentLiveProgress: isFeatureEnabled(
+        FeatureSwitchKey.ChatRunActivity,
         args.featureSwitchContext,
       ),
-      [FeatureSwitchKey.AgentLiveProgress]:
-        isFeatureEnabled(
-          FeatureSwitchKey.AgentLiveProgress,
-          args.featureSwitchContext,
-        ) ||
-        isFeatureEnabled(
-          FeatureSwitchKey.ChatRunActivity,
-          args.featureSwitchContext,
-        ),
     },
   };
   return {

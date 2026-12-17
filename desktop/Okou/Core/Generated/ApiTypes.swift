@@ -6,68 +6,25 @@ import Foundation
 
 /// `POST /api/computer-use/hosts/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
-  public struct CommandNotifications: Codable, Equatable, Sendable {
-    public let channelName: String
-    public let eventName: String
-
-    public init(channelName: String, eventName: String) {
-      self.channelName = channelName
-      self.eventName = eventName
-    }
-  }
-
-  /// Known wire values are constants; unknown values decode with their raw string.
-  public struct LivenessMode: RawRepresentable, Codable, Hashable, Sendable {
-    public let rawValue: String
-
-    public init(rawValue: String) {
-      self.rawValue = rawValue
-    }
-
-    public static let heartbeat = Self(rawValue: "heartbeat")
-    public static let presence = Self(rawValue: "presence")
-
-    /// Every value the contract declared when this file was generated.
-    public static let knownValues: [LivenessMode] = [
-      .heartbeat,
-      .presence,
-    ]
-  }
-
   public let connectionGeneration: Int
   public let hostId: String
-  public let commandNotifications: CommandNotifications
-  public let rendezvous: Bool?
-  public let livenessMode: LivenessMode?
-  public let presenceOnly: Bool?
+  public let rendezvous: Bool
 
-  public init(
-    connectionGeneration: Int,
-    hostId: String,
-    commandNotifications: CommandNotifications,
-    rendezvous: Bool? = nil,
-    livenessMode: LivenessMode? = nil,
-    presenceOnly: Bool? = nil
-  ) {
+  public init(connectionGeneration: Int, hostId: String, rendezvous: Bool) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
-    self.commandNotifications = commandNotifications
     self.rendezvous = rendezvous
-    self.livenessMode = livenessMode
-    self.presenceOnly = presenceOnly
   }
 }
 
-/// `POST /api/computer-use/hosts/:hostId/heartbeat` success body.
-public struct ComputerUseHostHeartbeat: Codable, Equatable, Sendable {
+/// `POST /api/computer-use/hosts/:hostId/state` success body.
+public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
-  public let hasPendingCommands: Bool
 
-  public init(ok: Bool, hostId: String, hasPendingCommands: Bool) {
+  public init(ok: Bool, hostId: String) {
     self.ok = ok
     self.hostId = hostId
-    self.hasPendingCommands = hasPendingCommands
   }
 }
 
@@ -285,6 +242,32 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   }
 
   /// Known wire values are constants; unknown values decode with their raw string.
+  public struct ComputerAccessLimit: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+
+    public static let value1h = Self(rawValue: "1h")
+    public static let value24h = Self(rawValue: "24h")
+    public static let value7d = Self(rawValue: "7d")
+    public static let value14d = Self(rawValue: "14d")
+    public static let value30d = Self(rawValue: "30d")
+    public static let always = Self(rawValue: "always")
+
+    /// Every value the contract declared when this file was generated.
+    public static let knownValues: [ComputerAccessLimit] = [
+      .value1h,
+      .value24h,
+      .value7d,
+      .value14d,
+      .value30d,
+      .always,
+    ]
+  }
+
+  /// Known wire values are constants; unknown values decode with their raw string.
   public struct Role: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
 
@@ -308,6 +291,7 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   public let computerLimit: Int?
   public let computerUpgrade: ComputerUpgrade?
   public let requireReverification: Bool?
+  public let computerAccessLimit: ComputerAccessLimit?
   public let role: Role?
   public let createdBy: String?
 
@@ -318,6 +302,7 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     computerLimit: Int? = nil,
     computerUpgrade: ComputerUpgrade? = nil,
     requireReverification: Bool? = nil,
+    computerAccessLimit: ComputerAccessLimit? = nil,
     role: Role? = nil,
     createdBy: String? = nil
   ) {
@@ -327,8 +312,20 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     self.computerLimit = computerLimit
     self.computerUpgrade = computerUpgrade
     self.requireReverification = requireReverification
+    self.computerAccessLimit = computerAccessLimit
     self.role = role
     self.createdBy = createdBy
+  }
+}
+
+/// `GET /api/org/reverification` success body.
+public struct OrganizationReverification: Codable, Equatable, Sendable {
+  public let enabled: Bool
+  public let required: Bool
+
+  public init(enabled: Bool, required: Bool) {
+    self.enabled = enabled
+    self.required = required
   }
 }
 
@@ -651,6 +648,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let accessAllowed: Bool
     public let accessExpiresAt: String?
     public let connections: [ConnectionsElement]
+    public let accessDurations: [String]?
     public let sharing: Sharing?
     public let sharedWithMe: Bool?
     public let managed: Bool?
@@ -659,6 +657,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
+    public let serviceSessions: Bool?
     public let services: [ServicesElement]?
     public let software: Software?
     public let resourcePolicy: ResourcePolicy?
@@ -669,6 +668,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       accessAllowed: Bool,
       accessExpiresAt: String?,
       connections: [ConnectionsElement],
+      accessDurations: [String]? = nil,
       sharing: Sharing? = nil,
       sharedWithMe: Bool? = nil,
       managed: Bool? = nil,
@@ -677,6 +677,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
+      serviceSessions: Bool? = nil,
       services: [ServicesElement]? = nil,
       software: Software? = nil,
       resourcePolicy: ResourcePolicy? = nil
@@ -686,6 +687,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.accessAllowed = accessAllowed
       self.accessExpiresAt = accessExpiresAt
       self.connections = connections
+      self.accessDurations = accessDurations
       self.sharing = sharing
       self.sharedWithMe = sharedWithMe
       self.managed = managed
@@ -694,6 +696,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
+      self.serviceSessions = serviceSessions
       self.services = services
       self.software = software
       self.resourcePolicy = resourcePolicy
@@ -705,6 +708,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case accessAllowed = "accessAllowed"
       case accessExpiresAt = "accessExpiresAt"
       case connections = "connections"
+      case accessDurations = "accessDurations"
       case sharing = "sharing"
       case sharedWithMe = "sharedWithMe"
       case managed = "managed"
@@ -713,6 +717,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
+      case serviceSessions = "serviceSessions"
       case services = "services"
       case software = "software"
       case resourcePolicy = "resourcePolicy"
@@ -732,6 +737,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
       accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
       connections = try container.decode([ConnectionsElement].self, forKey: .connections)
+      accessDurations = try container.decodeIfPresent([String].self, forKey: .accessDurations)
       sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
       sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
@@ -741,6 +747,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
+      serviceSessions = try container.decodeIfPresent(Bool.self, forKey: .serviceSessions)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
       software = try container.decodeIfPresent(Software.self, forKey: .software)
       resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
@@ -753,6 +760,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encode(accessAllowed, forKey: .accessAllowed)
       try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
       try container.encode(connections, forKey: .connections)
+      try container.encodeIfPresent(accessDurations, forKey: .accessDurations)
       try container.encodeIfPresent(sharing, forKey: .sharing)
       try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)
       try container.encodeIfPresent(managed, forKey: .managed)
@@ -761,6 +769,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
+      try container.encodeIfPresent(serviceSessions, forKey: .serviceSessions)
       try container.encodeIfPresent(services, forKey: .services)
       try container.encodeIfPresent(software, forKey: .software)
       try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)

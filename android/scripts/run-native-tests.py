@@ -70,21 +70,24 @@ def report_device_failure(serial, path, starts):
         print(f"Could not inspect {serial} logcat: {error}", file=sys.stderr)
 
 
-def stop(process):
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        # Exiting before termination is normal; wait below still reaps the child.
-        pass
-    try:
-        process.wait(timeout=30)
-    except subprocess.TimeoutExpired:
+def stop(*processes, timeout=30):
+    for process in processes:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
+            os.killpg(process.pid, signal.SIGTERM)
         except ProcessLookupError:
-            # The child may exit between the wait deadline and this signal.
+            # Exiting before termination is normal; wait below still reaps the child.
             pass
-        process.wait()
+    deadline = time.monotonic() + timeout
+    for process in processes:
+        try:
+            process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                # The child may exit between the wait deadline and this signal.
+                pass
+            process.wait()
 
 
 def run(output, command, timeout=900):
@@ -140,10 +143,12 @@ def run(output, command, timeout=900):
                     # The command is still running; continue device/logcat discovery.
                     pass
     finally:
+        # On cancellation, reap all sessions within the capture runner's 10-second grace period.
+        workers = [reader for reader, _ in readers.values()]
         if child is not None:
-            stop(child)
-        for reader, stream in readers.values():
-            stop(reader)
+            workers.append(child)
+        stop(*workers, timeout=5 if cancelled else 30)
+        for _, stream in readers.values():
             stream.close()
         for sig, handler in previous.items():
             signal.signal(sig, handler)

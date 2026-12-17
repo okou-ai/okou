@@ -7,10 +7,10 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,7 +107,7 @@ class ArtifactCatalogSkeletonTest {
                                 wide = false,
                                 saveLauncher = saveLauncher,
                                 onBack = {},
-                                backLabel = R.string.back,
+                                backLabel = UiR.string.back,
                             )
                         }
                     }

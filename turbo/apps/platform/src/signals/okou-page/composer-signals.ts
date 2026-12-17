@@ -28,10 +28,11 @@ import {
   type AvailablePaidToolId,
 } from "./paid-tools.ts";
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
+import { composerImageModelForRun$ } from "./composer-image-model.ts";
 import {
-  createComposerImageModelPicker,
-  composerImageModelForRun$,
-} from "./composer-image-model.ts";
+  createImageModelUpgradeDialogSignals,
+  type ImageModelUpgradeDialogSignals,
+} from "./image-model-picker.ts";
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
@@ -292,7 +293,7 @@ export interface ComposerSignals {
   readonly addMenu: ComposerUiSignalGroups["addMenu"];
   readonly googleDrivePicker: GoogleDrivePickerSignals;
   readonly taskChips: ComposerTaskChipsSignals;
-  readonly imageModelPicker: ReturnType<typeof createComposerImageModelPicker>;
+  readonly imageModelUpgrade: ImageModelUpgradeDialogSignals;
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
@@ -732,7 +733,7 @@ export function createComposerSignals(
     addMenu: ui.addMenu,
     googleDrivePicker,
     taskChips,
-    imageModelPicker: createComposerImageModelPicker(taskChips),
+    imageModelUpgrade: createImageModelUpgradeDialogSignals(),
     editor: composerEditorSignals(workflowComposer, options),
     voice,
     feedback: workflowComposer.feedback,

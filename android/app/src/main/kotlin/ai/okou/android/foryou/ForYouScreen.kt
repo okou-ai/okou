@@ -32,6 +32,7 @@ import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -588,7 +589,7 @@ private fun SuggestionActions(
                     else {
                         {
                             Icon(
-                                painterResource(R.drawable.ic_chevron_right),
+                                painterResource(UiR.drawable.okou_ic_chevron_right),
                                 contentDescription = null,
                             )
                         }
@@ -710,7 +711,7 @@ private fun ForYouDirectionEditor(
                 modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_close),
+                    painterResource(UiR.drawable.okou_ic_close),
                     stringResource(R.string.for_you_hide_editor),
                 )
             }
@@ -741,6 +742,7 @@ private fun ForYouDirectionEditor(
                     else R.drawable.ic_chat_bubble,
                     endInset = closeSize,
                 ),
+            hostDraftPreviewInRoute = true,
         )
     }
 }
@@ -795,7 +797,7 @@ private fun ForYouPager(
                 enabled = position < count && !state.pagingLocked,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_chevron_right),
+                    painterResource(UiR.drawable.okou_ic_chevron_right),
                     stringResource(R.string.for_you_next),
                 )
             }
@@ -834,7 +836,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.DISMISSED,
             R.string.for_you_feedback_dismiss,
-            R.drawable.ic_close,
+            UiR.drawable.okou_ic_close,
         ),
     )
 
@@ -861,7 +863,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(R.string.settings_cancel))
+                    Text(stringResource(UiR.string.settings_cancel))
                 }
             }
         },

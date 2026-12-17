@@ -2214,19 +2214,7 @@ describe("Email integration runs", () => {
         {
           runId: execution.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType:
-              execution.cliAgentType === "codex" ||
-              execution.cliAgentType === "pi" ||
-              execution.cliAgentType === "antigravity"
-                ? execution.cliAgentType
-                : "claude-code",
-            cliAgentSessionId:
-              execution.cliAgentType === "pi"
-                ? threadIdFromExecution(execution)
-                : `bdd-cli-${execution.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
           lastEventSequence: 1,
         },
         headers,

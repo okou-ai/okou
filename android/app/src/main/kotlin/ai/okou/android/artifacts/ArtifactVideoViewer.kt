@@ -1,11 +1,9 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -84,7 +82,7 @@ internal fun VideoViewerPage(
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-    var failedWithoutRemote by remember { mutableStateOf(false) }
+    var failedWithoutRemote by remember(localFileState) { mutableStateOf(false) }
     val currentContent by rememberUpdatedState(content)
     LaunchedEffect(content) {
         if (content != null && content !== failedRead) failedWithoutRemote = false
@@ -142,7 +140,7 @@ internal fun VideoViewerPage(
     val failureLabel =
         when {
             unavailable ->
-                preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
+                preview?.problem?.videoProblemLabel() ?: R.string.inline_video_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             !hasPlayableSource && !checkingLocal && preview?.problem != null ->
@@ -221,11 +219,6 @@ internal fun VideoViewerPage(
                     size = 56.dp,
                     iconSize = 28.dp,
                 )
-            } else if (preparingSpinner) {
-                OkouCircularProgressIndicator(
-                    modifier = Modifier.testTag("artifact_video_buffering"),
-                    reducedMotion = animationScale == 0f || rememberReducedMotion(),
-                )
             }
         }
     }
@@ -289,6 +282,7 @@ internal fun VideoViewerPage(
                 snackbar = chrome.shareSnackbar,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            chrome.edgeOverlay?.invoke(this)
         }
 
         Box(
@@ -303,6 +297,8 @@ internal fun VideoViewerPage(
                 MediaPlaybackControlBar(
                     controller = controller,
                     active = active && !paging,
+                    showBuffering = preparingSpinner,
+                    bufferingTag = "artifact_video_buffering",
                 )
             }
         }
@@ -315,6 +311,6 @@ private fun ArtifactProblem.videoProblemLabel(): Int =
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
+        ArtifactProblem.Temporary -> R.string.artifact_preview_unavailable
+        ArtifactProblem.Unavailable -> R.string.inline_video_unavailable
     }

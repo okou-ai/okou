@@ -53,6 +53,8 @@ internal data class BrowserActionEditor(
     val form: BrowserInputForm? = null,
     val problem: BrowserEditorProblem? = null,
     val textInputs: Map<String, BrowserTextEditor> = form?.buildTextEditors().orEmpty(),
+    val invalidFields: Set<String> = emptySet(),
+    val validationAttempt: Int = 0,
 ) {
     fun clearTextInputs() {
         textInputs.values.forEach(BrowserTextEditor::clear)
@@ -223,7 +225,7 @@ internal constructor(
     internal fun preflight(request: BrowserUserActionRequest) {
         if (current(request)?.editor == null) return
         run(request, BrowserActionOperation.Preflight) {
-            updateEditor(request) { it.copy(problem = null) }
+            updateEditor(request) { it.copy(problem = null, invalidFields = emptySet()) }
             try {
                 val checked = service.preflight(request)
                 currentCoroutineContext().ensureActive()
@@ -232,10 +234,13 @@ internal constructor(
                     updateEditor(request) { editor ->
                         val previousForm = editor.form?.withTextEdits(editor.textInputs)
                         val nextForm = previousForm?.reconcile(checked) ?: BrowserInputForm(checked)
+                        val fieldsChanged = previousForm?.action?.fields != nextForm.action.fields
                         editor.copy(
                             form = nextForm,
                             textInputs =
                                 nextForm.reconcileTextEditors(previousForm, editor.textInputs),
+                            invalidFields = emptySet(),
+                            validationAttempt = if (fieldsChanged) 0 else editor.validationAttempt,
                         )
                     }
                 } else {
@@ -331,9 +336,18 @@ internal constructor(
         }
         val effectiveForm = form.withTextEdits(editor.textInputs)
         val submission = effectiveForm.submission()
-        if (submission.invalid.isNotEmpty()) return
-        if (effectiveForm != form) {
-            updateEditor(request) { it.copy(form = effectiveForm) }
+        if (submission.invalid.isNotEmpty()) {
+            updateEditor(request) {
+                it.copy(
+                    form = effectiveForm,
+                    invalidFields = submission.invalid,
+                    validationAttempt = it.validationAttempt + 1,
+                )
+            }
+            return
+        }
+        if (effectiveForm != form || editor.invalidFields.isNotEmpty()) {
+            updateEditor(request) { it.copy(form = effectiveForm, invalidFields = emptySet()) }
         }
         val replacement =
             effectiveForm.edits.entries.singleOrNull {

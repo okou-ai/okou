@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "api-contracts"
-version = "0.86.1"
+version = "0.86.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1035,7 +1035,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "claude-mock"
-version = "0.23.26"
+version = "0.23.29"
 dependencies = [
  "api-contracts",
  "cli-test-support",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "codex-mock"
-version = "0.13.26"
+version = "0.13.29"
 dependencies = [
  "chrono",
  "clap",
@@ -1569,6 +1569,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1834,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.132.1"
+version = "0.133.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1856,27 +1868,28 @@ dependencies = [
  "pin-project-lite",
  "process-control-ipc",
  "raw-http-test-support",
- "rcgen 0.14.12",
  "reqwest",
  "runner-rpc-client",
  "runner-rpc-proto",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "shell-quote",
+ "struson",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tokio-rustls",
  "tokio-util",
  "uuid",
+ "zstd",
 ]
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.9.1"
+version = "0.9.5"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1903,7 +1916,7 @@ dependencies = [
 
 [[package]]
 name = "guest-contracts"
-version = "0.45.1"
+version = "0.45.4"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1919,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-client"
-version = "0.24.56"
+version = "0.24.59"
 dependencies = [
  "guest-contracts",
  "guest-control-proto",
@@ -1937,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-proto"
-version = "0.23.47"
+version = "0.23.50"
 dependencies = [
  "guest-contracts",
  "proptest",
@@ -1945,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-server"
-version = "0.25.50"
+version = "0.25.53"
 dependencies = [
  "bytes",
  "chrono",
@@ -1967,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "guest-control-tests"
-version = "0.12.315"
+version = "0.12.318"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -1985,7 +1998,7 @@ dependencies = [
 
 [[package]]
 name = "guest-home-mount"
-version = "0.2.164"
+version = "0.2.167"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -1997,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "guest-init"
-version = "0.20.212"
+version = "0.20.215"
 dependencies = [
  "guest-contracts",
  "guest-control-server",
@@ -2010,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "guest-state-restore"
-version = "0.4.115"
+version = "0.4.118"
 dependencies = [
  "guest-contracts",
  "guest-storage-apply",
@@ -2022,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "guest-storage-apply"
-version = "0.33.56"
+version = "0.33.59"
 dependencies = [
  "cli-test-support",
  "flate2",
@@ -2047,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "guest-task-exec"
-version = "0.2.167"
+version = "0.2.170"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -2058,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "guest-telemetry"
-version = "0.3.298"
+version = "0.3.301"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -2070,7 +2083,7 @@ dependencies = [
 
 [[package]]
 name = "guest-tool-exec"
-version = "0.3.170"
+version = "0.3.173"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2084,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "guest-write-file"
-version = "0.1.393"
+version = "0.1.396"
 dependencies = [
  "cli-test-support",
  "guest-contracts",
@@ -2665,6 +2678,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libsqlite3-sys"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
 name = "linux-mountinfo"
 version = "0.2.0"
 
@@ -2971,9 +2995,8 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.25.0"
+version = "1.27.1"
 dependencies = [
- "ably-subscriber",
  "aws-lc-rs",
  "base64 0.23.1",
  "bytes",
@@ -3326,7 +3349,7 @@ dependencies = [
 
 [[package]]
 name = "process-control-ipc"
-version = "0.5.166"
+version = "0.5.169"
 dependencies = [
  "guest-contracts",
  "libc",
@@ -3804,7 +3827,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.272.7"
+version = "0.273.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3896,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.35.4"
+version = "0.35.8"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3943,7 +3966,7 @@ dependencies = [
 
 [[package]]
 name = "runner-host"
-version = "0.12.94"
+version = "0.12.97"
 dependencies = [
  "chrono",
  "cli-test-support",
@@ -3968,7 +3991,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.20.27"
+version = "0.20.31"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4000,7 +4023,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.13.4"
+version = "0.13.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4028,12 +4051,11 @@ dependencies = [
  "tracing-subscriber",
  "tracing-test-support",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
 name = "runner-provider"
-version = "0.28.19"
+version = "0.28.22"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4078,7 +4100,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.37.16"
+version = "0.37.19"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4141,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.13.44"
+version = "0.13.47"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4186,7 +4208,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.34.7"
+version = "0.34.11"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4198,7 +4220,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "guest-contracts",
- "guest-control-proto",
  "hex",
  "http-body-util",
  "httpmock",
@@ -4238,7 +4259,7 @@ dependencies = [
 
 [[package]]
 name = "runner-types"
-version = "0.25.13"
+version = "0.25.16"
 dependencies = [
  "api-contracts",
  "guest-contracts",
@@ -4246,11 +4267,22 @@ dependencies = [
  "sandbox",
  "serde",
  "serde_json",
- "unicode-bidi",
- "unicode-general-category",
  "unicode-normalization",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.44.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "libsqlite3-sys",
+ "smallvec",
 ]
 
 [[package]]
@@ -4393,7 +4425,7 @@ checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "sandbox"
-version = "0.30.23"
+version = "0.30.26"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -4410,7 +4442,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.56.24"
+version = "0.56.27"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4448,7 +4480,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-mock"
-version = "0.18.23"
+version = "0.18.26"
 dependencies = [
  "async-trait",
  "guest-contracts",
@@ -5067,6 +5099,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "struson"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60403e492d4ad35ffec98a0f4a2e8a3c67220a10ffc3e8503fc0c2206241af22"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "stun"
 version = "0.17.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5662,18 +5703,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
-name = "unicode-bidi"
-version = "0.3.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
-
-[[package]]
-name = "unicode-general-category"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5810,6 +5839,12 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"
@@ -6626,7 +6661,6 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
- "serde",
  "zeroize_derive",
 ]
 

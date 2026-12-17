@@ -126,7 +126,7 @@ private fun ModelName(model: ChatModelPickerState) {
         )
         if (model.enabled)
             Icon(
-                painterResource(UiR.drawable.ic_expand_more),
+                painterResource(UiR.drawable.okou_ic_expand_more),
                 null,
                 Modifier.size(ModelChevronSize),
                 tint = colors.onSurface,

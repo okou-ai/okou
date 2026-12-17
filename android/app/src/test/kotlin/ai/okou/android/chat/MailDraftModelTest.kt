@@ -854,7 +854,7 @@ class MailDraftBounceModelTest {
 
             val stale = CompletableDeferred<Unit>()
             fixture.beforeBatch = { stale.await() }
-            model.resumeBatch(mailBatchId)
+            model.observeBatchResumed(mailBatchId, refresh = true)
             runCurrent()
             assertEquals(2, fixture.batchReads.size)
             fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
@@ -892,6 +892,63 @@ class MailDraftBounceModelTest {
             val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
             assertEquals(listOf(true, null), members.map { it.bounced })
             assertEquals(listOf(firstMailId), fixture.reads)
+        }
+    }
+
+    @Test
+    fun checkStatusTracksActiveAndCoalescedReadsAndClearsOnFailureOrPause() = runTest {
+        withFixture { fixture ->
+            fixture.drafts[firstMailId] = mailDraft().copy(status = MailDraftStatus.QUEUED)
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            assertTrue(model.checking.value.isEmpty())
+
+            // Passive background refresh does not mark the manual Check status button as checking.
+            val backgroundGate = CompletableDeferred<Unit>()
+            fixture.beforeRead = { backgroundGate.await() }
+            model.refresh(firstMailId)
+            runCurrent()
+            assertTrue(model.checking.value.isEmpty())
+
+            // Tapping Check status during a background read marks checking until the coalesced run
+            // completes.
+            val trailingGate = CompletableDeferred<Unit>()
+            fixture.beforeRead = { trailingGate.await() }
+            model.checkStatus(firstMailId)
+            assertTrue(firstMailId in model.checking.value)
+            model.checkStatus(firstMailId)
+            backgroundGate.complete(Unit)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            trailingGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(firstMailId in model.checking.value)
+            assertEquals(3, fixture.reads.size)
+
+            // Failure clears checking cleanly.
+            val failureGate = CompletableDeferred<Unit>()
+            fixture.readFailure = ApiFailure.Http(500, null, null, null)
+            fixture.beforeRead = { failureGate.await() }
+            model.checkStatus(firstMailId)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            failureGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(firstMailId in model.checking.value)
+
+            // Pausing clears checking immediately.
+            val pauseGate = CompletableDeferred<Unit>()
+            fixture.readFailure = null
+            fixture.beforeRead = { pauseGate.await() }
+            model.checkStatus(firstMailId)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            model.pauseDrafts(listOf(firstMailId))
+            assertFalse(firstMailId in model.checking.value)
+            pauseGate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(model.checking.value.isEmpty())
         }
     }
 }

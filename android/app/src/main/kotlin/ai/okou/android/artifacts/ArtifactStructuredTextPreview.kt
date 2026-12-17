@@ -1,0 +1,292 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.R
+import ai.okou.android.chat.ConversationBlockHeader
+import ai.okou.android.chat.codeHighlight
+import ai.okou.android.chat.markdownHorizontalScroll
+import ai.okou.android.chat.rememberConversationCopyJob
+import ai.okou.android.copyPlainTextWithFeedback
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val StructuredTableHorizontalPadding = 12.dp
+private val StructuredTableCellPadding =
+    PaddingValues(horizontal = StructuredTableHorizontalPadding, vertical = 8.dp)
+private val StructuredTableMinimumColumnWidth = 64.dp
+private val StructuredTableMaximumColumnWidth = 240.dp
+
+@Composable
+internal fun ArtifactStructuredTextPreview(
+    structured: ArtifactStructuredText,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    when (structured) {
+        is ArtifactStructuredText.Table ->
+            ArtifactTablePreview(
+                table = structured,
+                onCopyFeedback = onCopyFeedback,
+                modifier = modifier,
+            )
+        is ArtifactStructuredText.FormattedJson ->
+            ArtifactJsonPreview(
+                json = structured,
+                onCopyFeedback = onCopyFeedback,
+                modifier = modifier,
+            )
+    }
+}
+
+@Composable
+private fun ArtifactTablePreview(
+    table: ArtifactStructuredText.Table,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val rows = table.rows
+    if (rows.firstOrNull().isNullOrEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val copy =
+        rememberStructuredCopyAction(
+            text = { table.toClipboardTsv() },
+            copiedMessage = R.string.conversation_table_copied,
+            failedMessage = R.string.conversation_table_copy_failed,
+            onFeedback = onCopyFeedback,
+        )
+    val horizontalScroll = rememberScrollState()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val widths = structuredTableColumnWidths(rows = rows, available = maxWidth)
+        val gridWidth = widths.fold(0.dp, Dp::plus)
+        Surface(
+            modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.background,
+            contentColor = colors.onSurface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column {
+                DisableSelection {
+                    ConversationBlockHeader(
+                        label = table.formatLabel,
+                        copyLabel = R.string.conversation_table_copy,
+                        onCopy = copy,
+                    )
+                }
+                Column(
+                    Modifier.markdownHorizontalScroll(horizontalScroll)
+                        .width(gridWidth)
+                        .testTag("artifact_csv_table_grid"),
+                ) {
+                    val bodyStyle = MaterialTheme.typography.bodyMedium
+                    val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+                    for ((index, row) in rows.withIndex()) {
+                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
+                        Row(
+                            when {
+                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
+                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
+                                else -> Modifier
+                            },
+                        ) {
+                            val cellStyle = if (index == 0) headerStyle else bodyStyle
+                            for ((column, value) in row.withIndex()) {
+                                Text(
+                                    text = value,
+                                    modifier =
+                                        Modifier.width(widths[column])
+                                            .padding(StructuredTableCellPadding),
+                                    style = cellStyle,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactJsonPreview(
+    json: ArtifactStructuredText.FormattedJson,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = colors.surfaceContainerLow
+    val copy =
+        rememberStructuredCopyAction(
+            text = { json.formatted },
+            copiedMessage = R.string.conversation_code_copied,
+            failedMessage = R.string.conversation_code_copy_failed,
+            onFeedback = onCopyFeedback,
+        )
+    val horizontalScroll = rememberScrollState()
+    val highlighted by
+        produceState(
+            initialValue = AnnotatedString(json.formatted),
+            json.formatted,
+            colors,
+            background,
+        ) {
+            value =
+                withContext(Dispatchers.Default) {
+                    codeHighlight(json.formatted, "json", colors, background)
+                }
+        }
+    val displayText =
+        if (highlighted.text == json.formatted) highlighted else AnnotatedString(json.formatted)
+    Surface(
+        modifier = modifier.fillMaxWidth().testTag("artifact_json_preview"),
+        shape = MaterialTheme.shapes.medium,
+        color = background,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column {
+            DisableSelection {
+                ConversationBlockHeader(
+                    label = "JSON",
+                    copyLabel = R.string.conversation_code_copy,
+                    onCopy = copy,
+                )
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .markdownHorizontalScroll(horizontalScroll)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                        .testTag("artifact_json_source"),
+                ) {
+                    Text(
+                        text = displayText,
+                        softWrap = false,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                color = colors.onSurface,
+                                fontFamily = FontFamily.Monospace,
+                                textDirection = TextDirection.Ltr,
+                                textAlign = TextAlign.Start,
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberStructuredCopyAction(
+    text: () -> String,
+    @StringRes copiedMessage: Int,
+    @StringRes failedMessage: Int,
+    onFeedback: ((CopyFeedbackNotice) -> Unit)?,
+): () -> Unit {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val copyJob = rememberConversationCopyJob()
+    val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
+    val latestText by rememberUpdatedState(text)
+    val latestFeedback by rememberUpdatedState(onFeedback)
+    return {
+        if (latestInteractive) {
+            copyJob.launch(scope) {
+                val payload = withContext(Dispatchers.Default) { latestText() }
+                clipboard.copyPlainTextWithFeedback(payload, copiedMessage, failedMessage)?.let {
+                    notice ->
+                    latestFeedback?.invoke(notice)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp): List<Dp> {
+    val measurer = rememberTextMeasurer()
+    val body = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    return remember(rows, measurer, body, density, available) {
+        with(density) {
+            val headerStyle = body.copy(fontWeight = FontWeight.SemiBold)
+            // Modifier.padding rounds each side separately.
+            val padding = StructuredTableHorizontalPadding.roundToPx() * 2
+            val maxTextPx =
+                (StructuredTableMaximumColumnWidth.roundToPx() - padding).coerceAtLeast(1)
+            val constraints = Constraints(maxWidth = maxTextPx)
+            fun measureCell(text: String, style: TextStyle): Dp {
+                if (text.isEmpty()) return 0.dp
+                if (text.length > 96) return StructuredTableMaximumColumnWidth
+                val textWidth = measurer.measure(text, style, constraints = constraints).size.width
+                return (textWidth + padding).toDp()
+            }
+            // Bound extra text layout to the header and one body sample per column.
+            val preferred =
+                rows.first().mapIndexed { column, header ->
+                    var longest = ""
+                    for (index in 1 until rows.size) {
+                        val candidate = rows[index][column]
+                        if (candidate.length > longest.length) longest = candidate
+                    }
+                    maxOf(measureCell(header, headerStyle), measureCell(longest, body))
+                        .coerceIn(
+                            StructuredTableMinimumColumnWidth,
+                            StructuredTableMaximumColumnWidth,
+                        )
+                }
+            val total = preferred.fold(0.dp, Dp::plus)
+            val widest = preferred.max()
+            val scale =
+                if (total > 0.dp && widest > 0.dp) {
+                    (available / total).coerceIn(
+                        1f,
+                        (StructuredTableMaximumColumnWidth / widest).coerceAtLeast(1f),
+                    )
+                } else 1f
+            preferred.map { it * scale }
+        }
+    }
+}

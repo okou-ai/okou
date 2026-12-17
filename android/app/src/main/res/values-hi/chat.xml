@@ -7,8 +7,6 @@
     <string name="chat_undo">पूर्ववत करें</string>
     <string name="chat_action_connection_failed">कनेक्ट नहीं हो सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="chat_undo_failed">बदलाव पूर्ववत नहीं किया जा सका।</string>
-    <string name="chat_feedback_dismiss">बंद करें</string>
-    <string name="chat_list_first_load_failed">फ़िलहाल लोड नहीं हो सका</string>
     <string name="chat_list_title">चैट</string>
     <string name="chat_loading">चैट लोड हो रही हैं…</string>
     <string name="chat_refresh_failed">अपठित स्थिति रीफ़्रेश नहीं हो सकी।</string>
@@ -18,7 +16,6 @@
     <string name="chat_mark_all_read_failed">चैट को पढ़ा हुआ चिह्नित नहीं किया जा सका।</string>
     <string name="chat_filter">फ़िल्टर</string>
     <string name="chat_back_to_inbox">इनबॉक्स पर वापस जाएँ</string>
-    <string name="chat_more_actions">और कार्रवाइयाँ</string>
     <string name="chat_unread">अपठित</string>
     <string name="chat_has_draft">ड्राफ़्ट मौजूद है</string>
     <string name="chat_archived">संग्रहीत</string>
@@ -83,9 +80,9 @@
     <string name="chat_project_delete_rejected">प्रोजेक्ट हटाया नहीं जा सका।</string>
     <string name="chat_row_action_rejected_named">“%1$s” पूरा नहीं किया जा सका।</string>
     <string name="chat_row_action_offline_named">“%1$s” पूरा नहीं किया जा सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
-    <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
     <string name="chat_rename_required">कोई नाम दर्ज करें।</string>
     <string name="inline_image_loading">इमेज लोड हो रही है…</string>
+    <string name="inline_image_loading_short">लोड हो रहा है</string>
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_unavailable">इमेज उपलब्ध नहीं है</string>
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
@@ -93,4 +90,9 @@
     <string name="inline_image_view_original">मूल इमेज देखें</string>
     <string name="inline_image_open_link">लिंक खोलें</string>
     <string name="chat_list_sync_failed">चैट सिंक नहीं हो सकीं।</string>
+    <string name="chat_options_title">चैट के विकल्प</string>
+    <string name="chat_options_settings">बातचीत की सेटिंग</string>
+    <string name="chat_options_model">मॉडल</string>
+    <string name="chat_connector_manage">कनेक्टर प्रबंधित करें</string>
+    <string name="chat_connector_policies_failed">पहुँच नीतियाँ लोड नहीं हो सकीं।</string>
 </resources>

@@ -28,7 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,20 +37,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
-    @Before
-    fun initializeShareProvider() {
-        compose.runOnIdle {
-            val activity = compose.activity
-            // Resolve the manifest provider for this test's application and cache directory.
-            checkNotNull(
-                    activity.contentResolver.acquireContentProviderClient(
-                        "${activity.packageName}.artifact-shares",
-                    ),
-                )
-                .close()
-        }
-    }
-
     @Test
     fun saveConfirmsTheCompletedWriteOnceAfterReturningFromThePicker() {
         val fixture = ArtifactApiFixture(app.fixture)
@@ -411,7 +396,6 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     private fun saveDestination(): Pair<File, Uri> {
         val activity = compose.activity
         val authority = "${activity.packageName}.chat-attachments"
-        checkNotNull(activity.contentResolver.acquireContentProviderClient(authority)).close()
         val directory = File(activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val file = File.createTempFile("saved-artifact", ".md", directory)
         return file to FileProvider.getUriForFile(activity, authority, file)

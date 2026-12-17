@@ -11,11 +11,14 @@ if [[ ! -r "$OKOU_DEV_CERT" || ! -r "$OKOU_DEV_KEY" ]]; then
 fi
 
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--full" ) ]]; then
-  echo "Usage: pnpm dev:local [--full]" >&2
+  echo "Usage: pnpm dev [--full]" >&2
   exit 1
 fi
 
 caddyfile=packages/proxy/Caddyfile.local
+# Older .env.local files predate the loopback default. Keep private runs off
+# the deployed relay even before the first environment refresh.
+export OKOU_PIPE_RELAY_URL=ws://127.0.0.1:8788
 api=(pnpm -F api exec tsx watch --env-file="$PWD/apps/api/.env.local" src/server.ts)
 if [[ ${1:-} == --full ]]; then
   # Use the same machine-specific hostname as scripts/dev-runner.sh.
@@ -54,5 +57,5 @@ trap 'exit 130' INT TERM
 
 start caddy run --config "$caddyfile" --adapter caddyfile
 start "${api[@]}"
-start env VITE_API_URL=https://api.vm7.ai:8443 pnpm -F @okouai/app dev
+start pnpm -F @okouai/app dev
 wait -n

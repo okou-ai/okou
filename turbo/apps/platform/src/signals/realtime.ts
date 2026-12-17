@@ -1,5 +1,4 @@
-import type { RtcSignaling } from "@okouai/core/node-tunnel/trickle";
-import { command, computed, state, type Command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
   sessionOutputChannelName,
@@ -607,61 +606,18 @@ interface ConnectedRealtimeClient {
 
 // A token renewal rotates the private answer namespace. Never open a second
 // realtime connection or wait for the first connection on the tunnel path.
-const currentRtc$ = state<RtcSignaling | undefined>(undefined);
-export const rtcSignaling$ = computed((get) => {
-  return get(currentRtc$);
-});
-function rtcSignaling(ably: AblyRealtime, session: string): RtcSignaling {
-  return {
-    session,
-    async subscribe(name, receive, signal) {
-      signal.throwIfAborted();
-      const channel = ably.channels.get(name, { params: { rewind: "30s" } });
-      const listener = (message: InboundMessage) => {
-        receive(message.data);
-      };
-      const release = async () => {
-        channel.unsubscribe("rtc", listener);
-        await Promise.allSettled([channel.detach()]);
-        ably.channels.release(name);
-      };
-      signal.addEventListener(
-        "abort",
-        () => {
-          detach(release(), Reason.Daemon, "release WebRTC channel");
-        },
-        { once: true },
-      );
-      await channel.subscribe("rtc", listener);
-    },
-  };
-}
-
 const connectRealtimeClient$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<ConnectedRealtimeClient> => {
+  async ({ get }, signal: AbortSignal): Promise<ConnectedRealtimeClient> => {
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
     const createClient = get(apiClient$);
-    let session: string | undefined;
     let closed = false;
     const ably: AblyRealtime = createAblyRealtime({
       // See lib/ably-auth.ts for why every invocation must fetch a fresh
       // token.
-      authCallback: createAblyAuthCallback(
-        () => {
-          return createClient(platformRealtimeTokenContract);
-        },
-        signal,
-        (id) => {
-          session = id;
-          if (!closed && ably.connection.state === "connected") {
-            set(currentRtc$, id ? rtcSignaling(ably, id) : undefined);
-          }
-        },
-      ),
+      authCallback: createAblyAuthCallback(() => {
+        return createClient(platformRealtimeTokenContract);
+      }, signal),
       autoConnect: true,
       // A canceled navigation or back/forward cache restore can reuse the
       // page after beforeunload. Let the root signal close the client.
@@ -674,7 +630,6 @@ const connectRealtimeClient$ = command(
       }
       closed = true;
       signal.removeEventListener("abort", closeConnection);
-      set(currentRtc$, undefined);
       ably.close();
     };
     signal.addEventListener("abort", closeConnection, { once: true });
@@ -709,9 +664,6 @@ const connectRealtimeClient$ = command(
     );
     await attachRealtimeChannels(channels);
     signal.throwIfAborted();
-    if (session) {
-      set(currentRtc$, rtcSignaling(ably, session));
-    }
     return { ably, channels, identity };
   },
 );

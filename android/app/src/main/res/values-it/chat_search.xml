@@ -3,10 +3,8 @@
     <string name="chat_search_workspace">Cerca nell’area di lavoro</string>
     <string name="chat_search_chats">Cerca chat</string>
     <string name="chat_search_messages_hint">Cerca messaggi</string>
-    <string name="chat_search_clear">Cancella ricerca</string>
     <string name="chat_search_recent">Chat recenti</string>
     <string name="chat_search_empty">Nessuna chat corrispondente</string>
-    <string name="chat_search_all">Tutto</string>
     <string name="chat_search_messages">Messaggi</string>
     <string name="chat_search_workflows">Workflow</string>
     <string name="chat_search_artifacts">Artefatti</string>
@@ -15,7 +13,6 @@
     <string name="chat_search_view_all">Mostra tutto</string>
     <string name="chat_search_view_type">Mostra tutto: %1$s</string>
     <string name="chat_search_all_types">Cerca in tutti i tipi</string>
-    <string name="chat_search_no_results">Nessun risultato corrispondente</string>
     <string name="chat_search_no_messages">Nessun messaggio corrispondente</string>
     <string name="chat_search_unavailable">Impossibile caricare alcuni risultati</string>
     <string name="chat_search_message_unavailable">Questo messaggio non è più disponibile</string>
@@ -44,4 +41,5 @@
     <string name="chat_search_connector_match">Connettore</string>
     <string name="chat_search_count">Risultati: %1$s</string>
     <string name="chat_search_count_at_least">Almeno %1$s risultati</string>
+    <string name="connector_search">Cerca connettori</string>
 </resources>

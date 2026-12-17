@@ -10,6 +10,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
@@ -434,7 +435,7 @@ private fun SessionWorkspaceRow(
             style = MaterialTheme.typography.bodyLarge,
         )
         Icon(
-            painterResource(R.drawable.ic_chevron_right),
+            painterResource(UiR.drawable.okou_ic_chevron_right),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

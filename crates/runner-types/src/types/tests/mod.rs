@@ -59,7 +59,7 @@ fn execution_context_deserializes_pi_sandbox_resources() {
                 "secretName": "OPENROUTER_API_KEY"
             }]
         },
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": []
     });
 
@@ -99,7 +99,7 @@ fn execution_context_preserves_optional_first_run_context() {
             "firewallToken": "host-firewall",
             "cliAgentType": "claude-code",
             "debugRun": false,
-            "platformEnvironment": {},
+            "continueSession": false, "platformEnvironment": {},
             "connectorRuntimeTargets": []
         });
         if let Some(label) = label {
@@ -119,7 +119,7 @@ fn execution_context_rejects_legacy_expanded_firewall_entry() {
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
         "debugRun": false,
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "name": "github",
@@ -147,7 +147,7 @@ fn execution_context_rejects_unknown_firewall_kind() {
         "firewallToken": "host-firewall",
         "cliAgentType": "claude-code",
         "debugRun": false,
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "kind": "unknown",
@@ -522,7 +522,7 @@ fn execution_context_requires_custom_connector_routing_values() {
             "cliAgentType": "claude_code",
             "debugRun": false,
             "billableFirewalls": [],
-            "platformEnvironment": {},
+            "continueSession": false, "platformEnvironment": {},
             "connectorRuntimeTargets": [target]
         })
     };

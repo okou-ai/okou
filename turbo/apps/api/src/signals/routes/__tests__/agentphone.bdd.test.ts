@@ -2283,18 +2283,7 @@ async function setupLinkedPhoneRun(
       error: options.error,
       failureReason: options.failureReason,
       lastEventSequence: options.answer ? 2 : undefined,
-      completion: options.error
-        ? undefined
-        : {
-            cliAgentType: execution.piLaunchConfig
-              ? "pi"
-              : execution.cliAgentType,
-            cliAgentSessionId:
-              execution.piSessionId ??
-              execution.nativeContinuation.sessionId ??
-              runId,
-            cliAgentSessionHistoryDisposition: "native_only" as const,
-          },
+      completion: options.error ? undefined : {},
     };
     const acknowledge = async () => {
       const response = await webhooks.requestAgentComplete(

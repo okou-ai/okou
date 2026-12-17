@@ -17,6 +17,103 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.986.2](https://github.com/okou-ai/okou/compare/core-v8.986.1...core-v8.986.2) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.2
+
+## [8.986.1](https://github.com/okou-ai/okou/compare/core-v8.986.0...core-v8.986.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.1
+
+## [8.986.0](https://github.com/okou-ai/okou/compare/core-v8.985.1...core-v8.986.0) (2026-12-16)
+
+
+### Features
+
+* release computer access limits and move pi delegation to alpha ([#57159](https://github.com/okou-ai/okou/issues/57159)) ([889e11a](https://github.com/okou-ai/okou/commit/889e11a4e39d7875c05cb65af5643e6290c4dd7f))
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+* show a private memory reflection after finishing for you ([#57163](https://github.com/okou-ai/okou/issues/57163)) ([6fd36da](https://github.com/okou-ai/okou/commit/6fd36dac204a37809f3ccb34f0e53b1912b2da2a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.0
+
+## [8.985.1](https://github.com/okou-ai/okou/compare/core-v8.985.0...core-v8.985.1) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.1
+
+## [8.985.0](https://github.com/okou-ai/okou/compare/core-v8.984.0...core-v8.985.0) (2026-12-16)
+
+
+### Features
+
+* graduate composer image controls and align chat activity and pi delegation betas ([#57123](https://github.com/okou-ai/okou/issues/57123)) ([c7cdcf4](https://github.com/okou-ai/okou/commit/c7cdcf46d85acfac3608c264f67c1154b873185d))
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.0
+
+## [8.984.0](https://github.com/okou-ai/okou/compare/core-v8.983.0...core-v8.984.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add five styles to the 3d & technical image category ([#57087](https://github.com/okou-ai/okou/issues/57087)) ([60c9d1c](https://github.com/okou-ai/okou/commit/60c9d1ca830647cec017a1d520b5134608e8a072))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.59.0
+
+## [8.983.0](https://github.com/okou-ai/okou/compare/core-v8.982.0...core-v8.983.0) (2026-12-16)
+
+
+### Features
+
+* **core:** enable composer image categories for staff ([#57093](https://github.com/okou-ai/okou/issues/57093)) ([839da76](https://github.com/okou-ai/okou/commit/839da76d441735ac0d04ed8eafdd44160cda370c))
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+
 ## [8.982.0](https://github.com/okou-ai/okou/compare/core-v8.981.0...core-v8.982.0) (2026-12-16)
 
 

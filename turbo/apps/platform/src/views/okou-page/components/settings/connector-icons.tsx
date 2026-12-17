@@ -1,5 +1,30 @@
+import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { cn } from "@okouai/ui";
+import { appendCapturedPreviewBypassToUrl } from "../../../../lib/preview-bypass-cookie.ts";
+import { resolveApiBaseForTarget } from "../../../../signals/api-base.ts";
+
+/**
+ * Builds public icon metadata for a connector served by the catalog icon endpoint.
+ *
+ * `invertInDarkMode` is `false` because `/api/connector-catalog/:connectorSlug/icon`
+ * wraps monochrome marks in an SVG whose `@media (prefers-color-scheme: dark)` rule
+ * inverts the mark automatically according to the document's CSS `color-scheme`.
+ */
+export function connectorCatalogIcon(slug: string): PublicConnectorCatalogIcon {
+  const url = new URL(
+    connectorCatalogContract.icon.path.replace(
+      ":connectorSlug",
+      encodeURIComponent(slug),
+    ),
+    resolveApiBaseForTarget("api"),
+  );
+  appendCapturedPreviewBypassToUrl(url);
+  return {
+    url: url.href,
+    invertInDarkMode: false,
+  };
+}
 
 /**
  * Connector mark in a square slot, driven by public catalog display data.
@@ -13,22 +38,30 @@ import { cn } from "@okouai/ui";
  */
 export function ConnectorIcon({
   icon,
-  size = 28,
+  size,
+  className,
   loading = "lazy",
 }: {
   icon: PublicConnectorCatalogIcon | undefined;
   size?: number;
+  className?: string;
   loading?: "lazy" | "eager";
 }) {
   const scaled = icon?.scale !== undefined;
+  const resolvedSize = size ?? (className === undefined ? 28 : undefined);
 
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center justify-center",
         scaled && "overflow-hidden",
+        className,
       )}
-      style={{ width: size, height: size }}
+      style={
+        resolvedSize === undefined
+          ? undefined
+          : { width: resolvedSize, height: resolvedSize }
+      }
     >
       {icon !== undefined && (
         <img

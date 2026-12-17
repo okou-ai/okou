@@ -3,8 +3,6 @@ import type {
   WebhookSubscriptionUsageRequest,
   WebhookSubscriptionUsageResponse,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
@@ -20,14 +18,12 @@ import {
   parseAntigravityLoadCodeAssistJson,
   parseAntigravityQuotaSummaryJson,
 } from "./antigravity-usage.service";
-import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { usageAuthRetryAfterMs } from "./subscription-usage-backoff";
 import {
   storedSubscription,
   subscriptionCacheUpdate,
-  usageAuthRetryAfterMs,
   type ObservedSubscription,
 } from "./subscription-usage-cache";
 
@@ -39,8 +35,7 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // loadCodeAssist and retrieveUserQuotaSummary arriving milliseconds apart).
 const MAX_CAS_ATTEMPTS = 3;
 
-type SupportedWebhookProviderType =
-  "codex-oauth-token" | "antigravity" | "claude-code-oauth-token";
+type SupportedWebhookProviderType = "codex-oauth-token" | "antigravity";
 
 const ENDPOINT_PROVIDER_TYPES: Readonly<
   Record<
@@ -51,7 +46,6 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
   codex_usage: "codex-oauth-token",
   antigravity_load_code_assist: "antigravity",
   antigravity_quota_summary: "antigravity",
-  claude_code_usage: "claude-code-oauth-token",
 };
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
@@ -137,21 +131,6 @@ function parseAuthRejectedWebhook(
         },
       };
     }
-    case "claude_code_usage": {
-      if (body.httpStatus !== 401 && body.httpStatus !== 403) {
-        return null;
-      }
-      return {
-        kind: "auth_rejected",
-        effectiveObservedAtMs,
-        freshnessScope: "quota",
-        warnLog: {
-          message:
-            "claude code oauth usage returned auth error during sandbox run",
-          fields: { upstreamStatus: body.httpStatus },
-        },
-      };
-    }
   }
 }
 
@@ -210,22 +189,6 @@ function parsePublishedWebhook(
     case "antigravity_quota_summary": {
       const parsed = parseAntigravityQuotaSummaryJson(responseBody, nowMs);
       if (!parsed.ok || parsed.subscriptionUsage === null) {
-        return null;
-      }
-      return {
-        kind: "published",
-        effectiveObservedAtMs,
-        freshnessScope: "quota",
-        observed: {
-          snapshot: {},
-          usage: parsed.subscriptionUsage,
-          startedAtMs: effectiveObservedAtMs,
-        },
-      };
-    }
-    case "claude_code_usage": {
-      const parsed = parseClaudeCodeUsageResponseJson(responseBody, nowMs);
-      if (!parsed) {
         return null;
       }
       return {
@@ -534,21 +497,6 @@ export const publishSubscriptionUsageWebhook$ = command(
     if (
       !eligible ||
       shouldIgnoreRunObservation(eligible.account, parsed, nowMs)
-    ) {
-      return { status: "ignored" };
-    }
-
-    const featureSwitchContext = await set(
-      loadUserFeatureSwitchContext$,
-      eligible.scope.orgId,
-      eligible.scope.userId,
-      signal,
-    );
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      )
     ) {
       return { status: "ignored" };
     }

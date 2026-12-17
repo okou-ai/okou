@@ -6,9 +6,9 @@ import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.jsonResponse
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.ArtifactPageState
@@ -398,7 +398,7 @@ class PreviewArchitectureTest {
                                 wide = false,
                                 saveLauncher = saveLauncher,
                                 onBack = {},
-                                backLabel = R.string.back,
+                                backLabel = UiR.string.back,
                                 openingMode = ArtifactPreviewMode.Standard,
                             )
                         }

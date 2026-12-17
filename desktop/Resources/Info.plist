@@ -19,8 +19,7 @@
     <key>CFBundleURLSchemes</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string></array>
   </dict></array>
   <key>SUFeedURL</key><string>https://api.okou.ai/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/appcast.xml</string>
-  <key>SUEnableAutomaticChecks</key><true/>
-  <key>SUAutomaticallyUpdate</key><true/>
-  <key>SUScheduledCheckInterval</key><integer>1800</integer>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAllowsAutomaticUpdates</key><false/>
   <key>OkouUpdatesEnabled</key><false/>
 </dict></plist>

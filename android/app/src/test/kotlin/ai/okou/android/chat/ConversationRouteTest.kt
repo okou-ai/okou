@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
@@ -300,7 +301,7 @@ class ConversationRouteTest {
                 }
             }
         }
-        val header = compose.onNodeWithText(compose.activity.getString(R.string.app_name))
+        val header = compose.onNodeWithText(compose.activity.getString(UiR.string.app_name))
         val row = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val avatar = compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot()
         val copy =

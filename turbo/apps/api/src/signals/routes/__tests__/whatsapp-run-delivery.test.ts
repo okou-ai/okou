@@ -242,11 +242,7 @@ async function whatsappTask() {
         runId,
         exitCode: 0,
         lastEventSequence: 1,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `whatsapp-meeting-${runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       headers,
       [200],

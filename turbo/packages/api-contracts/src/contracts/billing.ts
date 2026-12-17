@@ -63,6 +63,7 @@ const creditGrantSchema = object({
   label: string(),
   amount: number(),
   remaining: number(),
+  overdraftApplied: number().int().positive().optional(),
   createdAt: string(),
   expiresAt: string(),
 });

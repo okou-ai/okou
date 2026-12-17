@@ -2,12 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ably_subscriber::{Event as AblyEvent, SubscribeConfig};
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{
-    ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRegisterResponse, HostRuntimeBody,
-    TokenManager,
+    ApiClient, ApiError, HostPermissions, HostRegisterBody, HostRegisterResponse, TokenManager,
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
@@ -17,8 +15,6 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::WakeDispatcher;
 
-pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
-pub const PIPE_WAKE_EVENT: &str = "pipeWake";
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -31,8 +27,6 @@ pub struct NodeRuntimeOptions {
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
-    pub ably_host: Option<String>,
-    pub ably_rest_host: Option<String>,
 }
 
 pub async fn run_node(
@@ -143,13 +137,10 @@ pub async fn run_node_service(
     let host_id = registration.host_id.clone();
     node.update_state(|state| state.node_id = Some(host_id.clone()));
     let generation = registration.connection_generation;
-    let uses_presence = registration.liveness_mode.as_deref() == Some("presence");
-    let channel_name = registration.command_notifications.channel_name.clone();
 
     tracing::info!(
         host_id = %host_id,
         generation,
-        uses_presence,
         host_name = %options.host_name,
         "okou-node registered"
     );
@@ -157,51 +148,13 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    if registration.rendezvous {
-        capabilities.push("node.rendezvous.v1".to_string());
+    if !registration.rendezvous {
+        node.shutdown();
+        let _ = api.stop_host(&host_id, generation).await;
+        return Err("Registration did not enable Node rendezvous".into());
     }
-    // Retire legacy registration after pre-rendezvous APIs stop serving
-    // and are excluded from production rollback.
-    let mut ably_sub = if registration.rendezvous {
-        None
-    } else {
-        let api_for_token = api.clone();
-        let host_id_for_ably = host_id.clone();
-        let mut config = SubscribeConfig::new(
-            Box::new(move || {
-                let api = api_for_token.clone();
-                let host_id = host_id_for_ably.clone();
-                Box::pin(async move {
-                    api.fetch_realtime_token(&host_id, generation)
-                        .await
-                        .map_err(|err| Box::new(err) as ably_subscriber::BoxError)
-                })
-            }),
-            channel_name.clone(),
-        );
-        config.enter_presence = uses_presence;
-        config.report_presence_latency = uses_presence;
-        config.host = options.ably_host.clone();
-        config.rest_host = options.ably_rest_host.clone();
-
-        match tokio::select! {
-            _ = shutdown.cancelled() => None,
-            res = ably_subscriber::subscribe(config) => Some(res),
-        } {
-            Some(Ok(sub)) => Some(sub),
-            Some(Err(err)) => {
-                tracing::warn!(error = %err, "Initial Ably connection failed; continuing with fallback heartbeat");
-                None
-            }
-            None => None,
-        }
-    };
-
     if shutdown.is_cancelled() {
         node.shutdown();
-        if let Some(sub) = ably_sub.take() {
-            let _ = sub.close_and_wait().await;
-        }
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
     }
@@ -223,78 +176,55 @@ pub async fn run_node_service(
         })
     });
 
-    // Optional heartbeat fallback when server is not in presence mode, or when
-    // Ably failed to connect initially.
-    let use_heartbeat = !registration.rendezvous && (!uses_presence || ably_sub.is_none());
-    let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") {
-        let api_hb = api.clone();
-        let node_hb = node.clone();
-        let host_id_hb = host_id.clone();
-        let installation_id_hb = options.installation_id.clone();
-        let host_name_hb = options.host_name.clone();
-        let os_version_hb = os_version.clone();
-        let caps_hb = capabilities.clone();
-        let perms_hb = permissions.clone();
-        let cancel_hb = runtime_cancel.clone();
-        let fatal_hb = fatal_tx.clone();
-        Some(tokio::spawn(async move {
+    #[cfg(target_os = "macos")]
+    let state_task = {
+        use crate::api::HostRuntimeBody;
+        let api = api.clone();
+        let node = node.clone();
+        let host_id = host_id.clone();
+        let cancel = runtime_cancel.clone();
+        let fatal = fatal_tx.clone();
+        tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
-            #[cfg(target_os = "macos")]
-            let mut published = (caps_hb.clone(), perms_hb.clone());
+            let mut initial = capabilities.clone();
+            initial.push("node.rendezvous.v1".into());
+            let mut published = (initial, permissions);
             loop {
                 tokio::select! {
-                    _ = cancel_hb.cancelled() => break,
-                    _ = interval.tick() => {
-                        #[cfg(target_os = "macos")]
-                        let (caps_hb, perms_hb) = {
-                            let mut caps = caps_hb.clone();
-                            let perms = refresh_screen(&node_hb, &mut caps).await;
-                            if !use_heartbeat && published.0 == caps && published.1 == perms {
-                                continue;
-                            }
-                            (caps, perms)
-                        };
-                        let runtime_body = HostRuntimeBody {
-                            installation_id: installation_id_hb.clone(),
-                            connection_generation: generation,
-                            host_name: host_name_hb.clone(),
-                            app_version: node_hb.node_version(),
-                            os_version: os_version_hb.clone(),
-                            supported_capabilities: caps_hb.clone(),
-                            permissions: perms_hb.clone(),
-                        };
-                        let result = if use_heartbeat {
-                            api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
-                        } else {
-                            api_hb.publish_state(&host_id_hb, &runtime_body).await
-                        };
-                        match result {
-                            Ok(_) => {
-                                #[cfg(target_os = "macos")]
-                                {
-                                    published = (caps_hb, perms_hb);
-                                }
-                            }
-                            Err(err) if is_fatal_authority(&err) => {
-                                *fatal_hb.lock().await = Some(err.to_string());
-                                cancel_hb.cancel();
-                                break;
-                            }
-                            Err(err) => {
-                                tracing::warn!(error = %err, "Host heartbeat failed");
-                            }
-                        }
+                    _ = cancel.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+                let mut caps = capabilities.clone();
+                let permissions = refresh_screen(&node, &mut caps).await;
+                caps.push("node.rendezvous.v1".into());
+                if published.0 == caps && published.1 == permissions {
+                    continue;
+                }
+                let body = HostRuntimeBody {
+                    installation_id: options.installation_id.clone(),
+                    connection_generation: generation,
+                    host_name: options.host_name.clone(),
+                    app_version: node.node_version(),
+                    os_version: os_version.clone(),
+                    supported_capabilities: caps,
+                    permissions,
+                };
+                match api.publish_state(&host_id, &body).await {
+                    Ok(_) => published = (body.supported_capabilities, body.permissions),
+                    Err(err) if is_fatal_authority(&err) => {
+                        *fatal.lock().await = Some(err.to_string());
+                        cancel.cancel();
+                        break;
                     }
+                    Err(err) => tracing::warn!(error = %err, "Publishing host state failed"),
                 }
             }
-        }))
-    } else {
-        None
+        })
     };
 
     // A generation uses one control transport for both wakes and revocation.
     let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
-    if registration.rendezvous {
+    {
         let serve = async {
             let mut delay = 1;
             loop {
@@ -327,69 +257,11 @@ pub async fn run_node_service(
                 delay = (delay * 2).min(30);
             }
         };
-        tokio::select! {()=runtime_cancel.cancelled()=>{},()=serve=>{}}
-        let _ = running.set_connected(false);
-    } else if let Some(mut sub) = ably_sub {
-        loop {
-            tokio::select! {
-                _ = runtime_cancel.cancelled() => break,
-                event = sub.next() => {
-                    match event {
-                        Some(AblyEvent::Connected) => {
-                            if let Err(error) = running.set_connected(true) {
-                                tracing::warn!(%error, "Could not publish node status");
-                            }
-                            tracing::info!("Ably presence active and subscribed");
-                            let _ = api
-                                .report_connection_event(&host_id, generation, "ready", None)
-                                .await;
-                        }
-                        Some(AblyEvent::Message(msg)) => {
-                            if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
-                                if msg.data == "agents" {
-                                    node.revoke_agents();
-                                } else {
-                                    node.revoke_all();
-                                }
-                            } else if msg.name.as_deref() == Some("updateRequested") {
-                                update_requested.notify_one();
-                            } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
-                                wakes.dispatch(&msg.data, |_, name, sender| {
-                                    sub.subscribe_transient(name, sender);
-                                });
-                            }
-                        }
-                        Some(AblyEvent::Disconnected { reason }) => {
-                            if let Err(error) = running.set_connected(false) {
-                                tracing::warn!(%error, "Could not publish node status");
-                            }
-                            tracing::warn!(?reason, "Ably disconnected; waiting for reconnect");
-                            let _ = api
-                                .report_connection_event(&host_id, generation, "unavailable", None)
-                                .await;
-                        }
-                        Some(AblyEvent::Error { code, message }) => {
-                            let _ = running.set_connected(false);
-                            tracing::error!(code, %message, "Ably terminal error");
-                            let _ = api
-                                .report_connection_event(&host_id, generation, "unavailable", Some(code))
-                                .await;
-                            *fatal_tx.lock().await = Some(format!("Realtime error ({code}): {message}"));
-                            runtime_cancel.cancel();
-                            break;
-                        }
-                        None => {
-                            runtime_cancel.cancel();
-                            break;
-                        }
-                    }
-                }
-            }
+        tokio::select! {
+            () = runtime_cancel.cancelled() => {},
+            () = serve => {},
         }
         let _ = running.set_connected(false);
-        let _ = sub.close_and_wait().await;
-    } else {
-        runtime_cancel.cancelled().await;
     }
 
     drop(diagnostics);
@@ -407,9 +279,8 @@ pub async fn run_node_service(
     }
     node.shutdown();
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
-    if let Some(handle) = heartbeat_handle {
-        let _ = handle.await;
-    }
+    #[cfg(target_os = "macos")]
+    let _ = state_task.await;
 
     if let Err(err) = api.stop_host(&host_id, generation).await {
         tracing::warn!(error = %err, "Failed to report host stop");
@@ -443,6 +314,7 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.delegate.v1".to_string(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
+        "node.service.v1".to_string(),
     ]
 }
 

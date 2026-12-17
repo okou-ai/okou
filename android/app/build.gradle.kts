@@ -35,7 +35,9 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
-val screenshotScenarioDir = providers.gradleProperty("okou.screenshotScenarioDir").orNull
+val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
+val captureScenarioAnimationsEnabled =
+    providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
 val debugUnitTestForks = providers.gradleProperty("okou.debugUnitTestForks").map(String::toInt)
 val debugUnitTestShardIndex =
     providers.gradleProperty("okou.debugUnitTestShardIndex").map(String::toInt)
@@ -150,13 +152,13 @@ android {
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
-    screenshotScenarioDir?.let { value ->
+    captureScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
-        val allowed = rootProject.file("screenshots").canonicalFile.toPath()
+        val allowed = rootProject.file("capture").canonicalFile.toPath()
         require(directory.toPath().startsWith(allowed) && directory.toPath() != allowed) {
-            "Screenshot scenario must be inside android/screenshots/"
+            "Capture scenario must be inside android/capture/"
         }
-        require(directory.resolve("src").isDirectory) { "Screenshot scenario has no src directory" }
+        require(directory.resolve("src").isDirectory) { "Capture scenario has no src directory" }
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
     compileOptions {
@@ -174,7 +176,7 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        animationsDisabled = true
+        animationsDisabled = captureScenarioDir == null || !captureScenarioAnimationsEnabled
         managedDevices {
             localDevices.create("pixel2Api35") {
                 device = "Pixel 2"
@@ -553,8 +555,6 @@ androidComponents.onVariants { variant ->
 dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
-    implementation(libs.browser)
-    implementation(libs.webkit)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -578,21 +578,11 @@ dependencies {
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
     implementation(libs.coroutines.android)
-    implementation(libs.coroutines.play.services)
-    implementation(libs.firebase.messaging)
-    implementation(libs.play.services.base)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
-    implementation(libs.commonmark)
-    implementation(libs.commonmarkTables)
-    implementation(libs.commonmarkStrikethrough)
-    implementation(libs.commonmarkTaskListItems)
     implementation(libs.jsoup)
-    implementation(libs.mermaid.compose)
-    implementation(libs.mermaid.layout)
-    implementation(libs.ratex.android)
     implementation(libs.ably.device) {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
@@ -600,8 +590,15 @@ dependencies {
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:database"))
+    implementation(project(":core:markdown"))
+    implementation(project(":core:push"))
     implementation(project(":core:ui"))
+    implementation(project(":feature:connectors"))
     implementation(libs.datastore.preferences.core)
+    testImplementation(testFixtures(project(":core:api")))
+    testImplementation(testFixtures(project(":feature:connectors")))
+    testImplementation(libs.browser)
+    testImplementation(libs.play.services.base)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)
@@ -612,6 +609,7 @@ dependencies {
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.lifecycle.runtime.testing)
     debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(testFixtures(project(":core:api")))
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.runner)

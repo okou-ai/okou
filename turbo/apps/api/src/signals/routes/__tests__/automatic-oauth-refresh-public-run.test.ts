@@ -136,11 +136,7 @@ async function start(
       {
         runId: run.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: execution.cliAgentType,
-          cliAgentSessionId: `refresh-${run.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],

@@ -5,40 +5,10 @@ import {
   chatThreadMarkReadContract,
 } from "../contracts/chat-threads";
 import { chatEventRowSchema } from "../contracts/chat-event-rows";
-import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
+import type { KotlinTypeBinding } from "./bindings";
 
-/** Test-only protocol bindings; installed reader routes are registered separately. */
-export const kotlinHistoryFixtureRoutes = [
-  {
-    name: "snapshot",
-    response: "HistorySnapshot",
-    route: chatThreadEventsContract.snapshot,
-  },
-  {
-    name: "rows",
-    response: "HistoryRows",
-    route: chatThreadEventsContract.rows,
-  },
-  {
-    name: "detail",
-    response: "ThreadDetail",
-    route: chatThreadByIdContract.get,
-  },
-  {
-    name: "markRead",
-    response: "ReadState",
-    route: chatThreadMarkReadContract.markRead,
-  },
-] satisfies readonly KotlinRouteBinding[];
-
+/** Typed raw-row proof; production history routes and envelopes live in `bindings.ts`. */
 export const kotlinHistoryFixtureTypes: readonly KotlinTypeBinding[] = [
-  ...kotlinHistoryFixtureRoutes.map(({ response, route }) => {
-    return {
-      name: response,
-      schema: route.responses[200]!,
-      direction: "output" as const,
-    };
-  }),
   { name: "RawHistoryRow", schema: chatEventRowSchema, direction: "output" },
 ];
 

@@ -195,10 +195,7 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0]["exitCode"], 0);
     assert_eq!(completions[0]["lastEventSequence"], 8);
-    assert_eq!(
-        completions[0]["completion"]["cliAgentSessionId"],
-        SESSION_ID
-    );
+    assert_eq!(completions[0]["completion"], json!({}));
     let native = home
         .join(".claude/projects/-home-user-workspace")
         .join(format!("{SESSION_ID}.jsonl"));

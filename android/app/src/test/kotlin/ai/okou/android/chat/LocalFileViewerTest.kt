@@ -3,9 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WideDetailExpandHost
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,15 +42,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -186,7 +191,8 @@ internal class LocalFileViewerTest {
                 },
             ) { _, _ ->
                 compose.onNodeWithContentDescription("demo.mp4").performClick()
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
+                compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
+                compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
                 compose
                     .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
                     .assertIsDisplayed()
@@ -206,7 +212,7 @@ internal class LocalFileViewerTest {
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(R.string.artifact_preview_unavailable)),
+                    hasText(compose.activity.getString(R.string.inline_video_unavailable)),
                     5_000,
                 )
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
@@ -360,23 +366,121 @@ internal class LocalFileViewerTest {
             compose.runOnIdle { model.showDraftPreview(null) }
             compose.waitForIdle()
 
-            // JSON opens full-screen plain reader and dismisses via toolbar Back.
+            // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             compose.onNodeWithContentDescription("config.json").performClick()
-            compose.waitUntilExactlyOneExists(hasText("""{"status":"ok"}"""), 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_json_preview"), 5_000)
+            compose.onNodeWithText("JSON").assertIsDisplayed()
+            compose.onNodeWithText("\"status\": \"ok\"", substring = true).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.conversation_code_copy),
+                )
+                .performClick()
+            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
+                        "{\n  \"status\": \"ok\"\n}"
+                }
+            }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitForIdle()
 
-            // CSV opens full-screen plain reader and flips to unavailable when removed.
+            // CSV opens structured table reader with Copy table and flips to unavailable when
+            // removed.
             compose
                 .onNodeWithTag("chat-draft-attachments")
                 .performScrollToNode(hasContentDescription("metrics.csv"))
             compose.onNodeWithContentDescription("metrics.csv").performClick()
-            compose.waitUntilExactlyOneExists(hasText("name,score\nokou,100"), 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
+            compose.onNodeWithText("CSV").assertIsDisplayed()
+            compose.onNodeWithText("name").assertIsDisplayed()
+            compose.onNodeWithText("score").assertIsDisplayed()
+            compose.onNodeWithText("okou").assertIsDisplayed()
+            compose.onNodeWithText("100").assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.conversation_table_copy),
+                )
+                .performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
+                        "name\tscore\nokou\t100"
+                }
+            }
             compose.runOnIdle { attachmentsState.value = listOf(mdAttachment, jsonAttachment) }
             compose.waitUntilExactlyOneExists(
                 hasText(compose.activity.getString(R.string.artifact_preview_unavailable)),
                 5_000,
             )
+        }
+    }
+
+    @Test
+    fun stagedDraftTsvRendersTableAndMalformedStructuredFilesFallBackToRawText() {
+        val tsvAttachment =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000081",
+                filename = "scores.tsv",
+                contentType = "text/plain",
+                size = 24L,
+                staged = true,
+            )
+        val badJson =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000082",
+                filename = "broken.json",
+                contentType = "application/json",
+                size = 20L,
+                staged = true,
+            )
+        val raggedCsv =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000083",
+                filename = "ragged.csv",
+                contentType = "text/csv",
+                size = 20L,
+                staged = true,
+            )
+        val attachmentsState = mutableStateOf(listOf(tsvAttachment, badJson, raggedCsv))
+        withDraftHost(
+            attachmentsState,
+            prepareFiles = { model ->
+                model.attachmentFile(tsvAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("user\tpoints\nalice\t42")
+                }
+                model.attachmentFile(badJson.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("""{"broken":}""")
+                }
+                model.attachmentFile(raggedCsv.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("a,b\n1,2,3")
+                }
+            },
+        ) { model, _ ->
+            compose.onNodeWithContentDescription("scores.tsv").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
+            compose.onNodeWithText("TSV").assertIsDisplayed()
+            compose.onNodeWithText("alice").assertIsDisplayed()
+            compose.onNodeWithText("42").assertIsDisplayed()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("broken.json").performClick()
+            compose.waitUntilExactlyOneExists(hasText("""{"broken":}"""), 5_000)
+            compose.onNodeWithTag("artifact_json_preview").assertDoesNotExist()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose
+                .onNodeWithTag("chat-draft-attachments")
+                .performScrollToNode(hasContentDescription("ragged.csv"))
+            compose.onNodeWithContentDescription("ragged.csv").performClick()
+            compose.waitUntilExactlyOneExists(hasText("a,b\n1,2,3"), 5_000)
+            compose.onNodeWithTag("artifact_csv_table").assertDoesNotExist()
         }
     }
 
@@ -466,9 +570,11 @@ internal class LocalFileViewerTest {
                 staged = true,
             )
         val attachmentsState = mutableStateOf(listOf(textAttachment))
+        val expandHost = WideDetailExpandHost()
         withDraftHost(
             attachmentsState,
-            listPaneWidth = 320.dp,
+            wide = true,
+            expandHost = expandHost,
             prepareFiles = { model ->
                 model.attachmentFile(textAttachment.key).apply {
                     parentFile!!.mkdirs()
@@ -478,13 +584,16 @@ internal class LocalFileViewerTest {
         ) { model, _ ->
             compose.onNodeWithContentDescription("wide-note.txt").performClick()
             compose.waitUntilExactlyOneExists(hasText("Wide pane note body"), 5_000)
+            assertFalse(expandHost.expanded)
 
             val expandLabel = compose.activity.getString(R.string.artifact_preview_expand)
             val collapseLabel = compose.activity.getString(R.string.artifact_preview_collapse)
             compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(collapseLabel), 5_000)
+            assertTrue(expandHost.expanded)
             compose.onNodeWithContentDescription(collapseLabel).performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 5_000)
+            assertFalse(expandHost.expanded)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitForIdle()
             assertNull(model.draftPreviewVisit)
@@ -519,7 +628,7 @@ internal class LocalFileViewerTest {
                                     size = imageFile.length(),
                                     file = LocalFileState.Ready(imageFile),
                                 ),
-                            listPaneWidth = null,
+                            wide = false,
                             onBack = { backCalls++ },
                         )
                     } else {
@@ -533,7 +642,7 @@ internal class LocalFileViewerTest {
                                     size = oversizedFile.length(),
                                     file = LocalFileState.Ready(oversizedFile),
                                 ),
-                            listPaneWidth = null,
+                            wide = false,
                             onBack = { backCalls++ },
                         )
                     }
@@ -599,7 +708,7 @@ internal class LocalFileViewerTest {
                                 size = 64L,
                                 file = fileState.value,
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -608,6 +717,7 @@ internal class LocalFileViewerTest {
 
         val moreActions = compose.activity.getString(R.string.artifact_more_actions)
         val pdfUnavailable = compose.activity.getString(R.string.artifact_pdf_unavailable)
+        val videoUnavailable = compose.activity.getString(R.string.inline_video_unavailable)
         val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
 
         // PDF: loading suppresses unavailable error and hides export actions, then renders ready.
@@ -624,14 +734,14 @@ internal class LocalFileViewerTest {
             fileState.value = LocalFileState.Loading
         }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
-        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+        compose.onNodeWithText(videoUnavailable).assertDoesNotExist()
         compose.onNodeWithContentDescription("Play").assertDoesNotExist()
         compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
         compose.runOnIdle { fileState.value = LocalFileState.Ready(videoFile) }
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
         compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
         compose.runOnIdle { fileState.value = LocalFileState.Ready(missingVideoFile) }
-        compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+        compose.waitUntilExactlyOneExists(hasText(videoUnavailable), 5_000)
         compose.onNodeWithContentDescription("Play").assertDoesNotExist()
         compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
 
@@ -783,7 +893,7 @@ internal class LocalFileViewerTest {
                                 size = docFile.length(),
                                 file = LocalFileState.Ready(docFile),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                         canAccess = { remainingAllowed.getAndDecrement() > 0 },
                     )
@@ -848,7 +958,7 @@ internal class LocalFileViewerTest {
                                     file = LocalFileState.Ready(secondFile),
                                 ),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                         canAccess = { remainingAllowed.getAndDecrement() > 0 },
                     )
@@ -907,7 +1017,7 @@ internal class LocalFileViewerTest {
                                 size = docFile.length(),
                                 file = fileState.value,
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1002,7 +1112,7 @@ internal class LocalFileViewerTest {
                                 file = LocalFileState.Ready(mdFile),
                             )
                         }
-                    LocalFileViewer(item = item, listPaneWidth = null, onBack = {})
+                    LocalFileViewer(item = item, wide = false, onBack = {})
                 }
             }
         }
@@ -1035,7 +1145,8 @@ internal class LocalFileViewerTest {
         }
 
         compose.runOnIdle { showJson.value = true }
-        compose.waitUntilExactlyOneExists(hasText("""{"ok":true}"""), 5_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_json_preview"), 5_000)
+        compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription(moreActions).performClick()
         compose.onNodeWithText(saveFile).performClick()
         val jsonLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -1076,7 +1187,7 @@ internal class LocalFileViewerTest {
                                 size = mdFile.length(),
                                 file = LocalFileState.Ready(mdFile),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1145,7 +1256,7 @@ internal class LocalFileViewerTest {
                                     file = LocalFileState.Ready(imageFile),
                                 ),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1167,6 +1278,126 @@ internal class LocalFileViewerTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
+    @Test
+    fun unreadableReadyLocalFileStartsLoadingWithoutFlashingActionsOrReadySurface() {
+        val checkStarted = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val unreadableFile =
+            object : File(temporary.root, "disappeared-note.txt") {
+                override fun isFile(): Boolean {
+                    checkStarted.countDown()
+                    releaseCheck.await(5, TimeUnit.SECONDS)
+                    return false
+                }
+            }
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    OkouTheme {
+                        LocalFileViewer(
+                            item =
+                                LocalFilePreviewItem(
+                                    accessKey = "slow-unreadable",
+                                    kind = LocalFilePreviewKind.Document,
+                                    filename = "disappeared-note.txt",
+                                    contentType = "text/plain",
+                                    size = 32L,
+                                    file = LocalFileState.Ready(unreadableFile),
+                                ),
+                            wide = false,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntil(5_000) { checkStarted.count == 0L }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+            compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+
+            releaseCheck.countDown()
+            compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        } finally {
+            releaseCheck.countDown()
+        }
+    }
+
+    @Test
+    fun localFileViewerSavesAfterStateRestorationWhileVerificationIsStillLoading() {
+        val contents = "Saved while local file verification is loading"
+        val backingFile = File(temporary.root, "restored-note.txt").apply { writeText(contents) }
+        val blockCheck = AtomicBoolean(false)
+        val checkStarted = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val stagedFile =
+            object : File(backingFile.path) {
+                override fun isFile(): Boolean {
+                    if (blockCheck.get()) {
+                        checkStarted.countDown()
+                        releaseCheck.await(5, TimeUnit.SECONDS)
+                    }
+                    return super.isFile()
+                }
+            }
+        val restoration = StateRestorationTester(compose)
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val saveLabel = compose.activity.getString(R.string.artifact_save)
+        val savedLabel = compose.activity.getString(R.string.artifact_saved)
+        try {
+            restoration.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    OkouTheme {
+                        LocalFileViewer(
+                            item =
+                                LocalFilePreviewItem(
+                                    accessKey = "restored-doc",
+                                    kind = LocalFilePreviewKind.Document,
+                                    filename = "restored-note.txt",
+                                    contentType = "text/plain",
+                                    size = backingFile.length(),
+                                    file = LocalFileState.Ready(stagedFile),
+                                ),
+                            wide = false,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntilExactlyOneExists(hasContentDescription(moreActions), 5_000)
+            compose.onNodeWithContentDescription(moreActions).performClick()
+            compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
+            compose.onNodeWithText(saveLabel).performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+
+            blockCheck.set(true)
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(5_000) { checkStarted.count == 0L }
+
+            val destination = Uri.parse("content://save-fixture/restored-note.txt")
+            val written = ByteArrayOutputStream()
+            shadowOf(compose.activity.contentResolver).registerOutputStream(destination, written)
+            compose.activityRule.scenario.onActivity { activity ->
+                assertTrue(
+                    activity.activityResultRegistry.dispatchResult(
+                        launch.requestCode,
+                        Activity.RESULT_OK,
+                        Intent().setData(destination),
+                    ),
+                )
+            }
+            compose.waitUntilExactlyOneExists(hasText(savedLabel), 5_000)
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        } finally {
+            releaseCheck.countDown()
+        }
+    }
+
     private fun writeTestPng(target: File) {
         target.parentFile!!.mkdirs()
         val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
@@ -1176,7 +1407,8 @@ internal class LocalFileViewerTest {
 
     private fun withDraftHost(
         attachmentsState: MutableState<List<DraftChatAttachment>>,
-        listPaneWidth: Dp? = null,
+        wide: Boolean = false,
+        expandHost: WideDetailExpandHost? = null,
         prepareFiles: (ChatComposerModel) -> Unit = {},
         block: (ChatComposerModel, MutableList<ChatAttachmentReference>) -> Unit,
     ) {
@@ -1224,7 +1456,10 @@ internal class LocalFileViewerTest {
                 val target = ComposerTarget()
                 prepareFiles(model)
                 compose.setContent {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalWideDetailExpandHost provides expandHost,
+                    ) {
                         OkouTheme {
                             ChatDraftAttachments(
                                 model = model,
@@ -1237,10 +1472,10 @@ internal class LocalFileViewerTest {
                                 openLocalPreview = { previewTarget ->
                                     model.showDraftPreview(
                                         ChatDraftPreviewVisit(
-                                            target.key,
-                                            ServerDraftTarget().key,
-                                            previewTarget,
-                                            false,
+                                            composerTarget = target,
+                                            draftKey = ServerDraftTarget().key,
+                                            target = previewTarget,
+                                            restoreKeyboard = false,
                                         ),
                                     )
                                 },
@@ -1253,7 +1488,7 @@ internal class LocalFileViewerTest {
                                     target = target,
                                     visit = visit,
                                     attachments = attachmentsState.value,
-                                    listPaneWidth = listPaneWidth,
+                                    wide = wide,
                                     onBack = { model.showDraftPreview(null) },
                                 )
                             }

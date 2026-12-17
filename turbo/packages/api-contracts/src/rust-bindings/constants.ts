@@ -1,4 +1,3 @@
-import { USER_PROFILE_PATH } from "../contracts/memory-reader";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "../contracts/model-provider-env-placeholders";
 import {
   ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
@@ -16,6 +15,7 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../contracts/client-headers";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
   AGENT_EXECUTION_TIMEOUT_SECONDS,
@@ -35,17 +35,13 @@ import {
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
   MEMBER_MEMORY_DIR,
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_HOME_DIR,
-  CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_SESSIONS_DIR,
   CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_GUEST_HOME_DIR,
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
   CANONICAL_PI_SESSION_DIR,
   PI_AGENT_DIR,
   PI_SKILLS_ROOT,
@@ -79,7 +75,6 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../contracts/runner-dispatch";
-import { RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES } from "../contracts/runner-ephemeral-task";
 
 export type RustConstantValue =
   | {
@@ -211,7 +206,6 @@ export const rustConstantBindings = [
       ["DEFAULT_PROFILE_ROOTFS_DISK_MB", DEFAULT_RUNNER_PROFILE_ROOTFS_DISK_MB],
       ["DEFAULT_PROFILE_HOME_DISK_MB", DEFAULT_RUNNER_PROFILE_HOME_DISK_MB],
       ["DISPATCH_MAX_BODY_BYTES", RUNNER_DISPATCH_MAX_BODY_BYTES],
-      ["EPHEMERAL_TASK_MAX_BODY_BYTES", RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES],
       ["DISPATCH_MAX_VALIDITY_MS", RUNNER_DISPATCH_MAX_VALIDITY_MS],
     ] as const
   ).map(([name, value]) => {
@@ -329,6 +323,14 @@ export const rustConstantBindings = [
     rustConstName: "ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR",
     value: rustString(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR),
     rustDoc: ["Trusted environment opt-in for framework-native Web Search."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "NATIVE_CONTEXT_RECOVERY_PROMPT",
+    value: rustString(NATIVE_CONTEXT_RECOVERY_PROMPT),
+    rustDoc: [
+      "Instructions for a follow-up that starts without native conversation history.",
+    ],
   },
   {
     rustModulePath: ["runners"],
@@ -648,29 +650,12 @@ export const rustConstantBindings = [
       "Canonical Pi agent directory containing instructions, skills and native state.",
     ],
   },
-  ...(
-    [
-      [
-        "CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH",
-        CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-      ],
-      [
-        "CANONICAL_CLAUDE_MEMORY_MOUNT_PATH",
-        CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-      ],
-      ["MEMBER_MEMORY_DIR", MEMBER_MEMORY_DIR],
-      ["USER_PROFILE_PATH", USER_PROFILE_PATH],
-      ["CANONICAL_CODEX_MEMORY_MOUNT_PATH", CANONICAL_CODEX_MEMORY_MOUNT_PATH],
-      ["CANONICAL_PI_MEMORY_MOUNT_PATH", CANONICAL_PI_MEMORY_MOUNT_PATH],
-    ] as const
-  ).map(([rustConstName, mountPath]) => {
-    return {
-      rustModulePath: runnerPathsModule,
-      rustConstName,
-      value: rustString(mountPath),
-      rustDoc: ["Canonical member Memory mount for this Guest framework."],
-    };
-  }),
+  {
+    rustModulePath: runnerPathsModule,
+    rustConstName: "MEMBER_MEMORY_DIR",
+    value: rustString(MEMBER_MEMORY_DIR),
+    rustDoc: ["Shared member Memory mount and writeback root."],
+  },
   {
     rustModulePath: runnerPathsModule,
     rustConstName: "CANONICAL_PI_SESSION_DIR",

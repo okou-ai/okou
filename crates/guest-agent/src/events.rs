@@ -1,6 +1,6 @@
 //! Event sending — forwards JSONL events to the webhook endpoint.
 //!
-//! Captures framework session metadata for finalization use and prepares
+//! Captures local session identities for copying and diagnostics and prepares
 //! event payloads for webhook delivery.
 
 use crate::constants;
@@ -562,72 +562,27 @@ pub(crate) fn extract_claude_tool_info(event: &Value) -> Vec<ClaudeToolEvent<'_>
     results
 }
 
-/// Capture session metadata needed by finalization.
-///
-/// Each framework emits a single id-bearing event near the top of its
-/// JSONL stream:
-/// - Claude Code: `{type: system, subtype: init, session_id: <uuid>}`
-/// - Codex:       `{type: thread.started, thread_id: <uuid>}`
-/// - Antigravity: the projected `{type: system, subtype: init, session_id: <conversation uuid>}`
-/// - Pi:          `{type: system, subtype: init, session_id: <chat-thread-id>, session_file: <path>}`
-///
-pub(crate) struct SessionMetadataCapture {
-    framework: Framework,
-    store: SessionMetadataStore,
-}
-
-impl SessionMetadataCapture {
-    pub(crate) fn new(framework: Framework, store: SessionMetadataStore) -> Self {
-        Self { framework, store }
+/// Pi records its native ID in the RPC projection before emitting the public init.
+pub(crate) fn capture_session(store: &SessionMetadataStore, framework: Framework, event: &Value) {
+    let kind = event.get("type").and_then(Value::as_str);
+    let id = match (framework, kind) {
+        (Framework::Codex, Some("thread.started")) => event
+            .get("thread_id")
+            .and_then(Value::as_str)
+            .and_then(guest_contracts::codex_thread_id::canonical_codex_thread_id),
+        (Framework::ClaudeCode | Framework::Antigravity | Framework::Pi, Some("system"))
+            if event.get("subtype").and_then(Value::as_str) == Some("init") =>
+        {
+            event
+                .get("session_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }
+        _ => None,
+    };
+    if let Some(id) = id {
+        store.capture(framework, id);
     }
-    pub(crate) fn capture_event(&self, event: &Value) {
-        let session_id = match self.framework {
-            Framework::ClaudeCode => extract_claude_session_id(event),
-            Framework::Codex => extract_codex_thread_id(event),
-            // Antigravity output is projected into the Claude stream-json shape.
-            Framework::Pi | Framework::Antigravity => extract_claude_session_id(event),
-        };
-        let Some(session_id) = session_id else {
-            return;
-        };
-        self.store.capture(session_id);
-    }
-}
-
-fn string_field<'a>(event: &'a Value, field: &str) -> Option<&'a str> {
-    event
-        .get(field)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-}
-
-/// Claude variant — matches `system/init` and returns the raw Claude session id.
-fn extract_claude_session_id(event: &Value) -> Option<String> {
-    raw_claude_session_id(event).map(ToString::to_string)
-}
-
-fn raw_claude_session_id(event: &Value) -> Option<&str> {
-    let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    let subtype = event.get("subtype").and_then(|v| v.as_str()).unwrap_or("");
-    if event_type != "system" || subtype != "init" {
-        return None;
-    }
-    string_field(event, "session_id")
-}
-
-/// Codex variant — matches `thread.started` and returns the canonical Codex
-/// thread id.
-fn extract_codex_thread_id(event: &Value) -> Option<String> {
-    let thread_id = raw_codex_thread_id(event)?;
-    guest_contracts::codex_thread_id::canonical_codex_thread_id(thread_id)
-}
-
-fn raw_codex_thread_id(event: &Value) -> Option<&str> {
-    let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if event_type != "thread.started" {
-        return None;
-    }
-    string_field(event, "thread_id")
 }
 
 #[cfg(test)]

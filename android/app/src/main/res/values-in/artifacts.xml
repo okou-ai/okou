@@ -24,10 +24,7 @@
     <string name="artifact_video">Video</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_shared_chat">Percakapan bersama</string>
-    <string name="artifact_today">Hari ini</string>
-    <string name="artifact_yesterday">Kemarin</string>
     <string name="artifact_select_prompt">Pilih artefak untuk melihat pratinjau</string>
-    <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">Belum ada artefak</string>
     <string name="artifact_empty_type">Tidak ada artefak jenis ini</string>
     <string name="artifact_no_matches">Tidak ada artefak yang cocok</string>
@@ -89,8 +86,6 @@
     <string name="artifact_copy_link">Salin tautan</string>
     <string name="artifact_share_link">Bagikan tautan</string>
     <string name="artifact_manage_access">Kelola akses</string>
-    <string name="artifact_link_current_access">Akses saat ini · %1$s</string>
-    <string name="artifact_link_last_confirmed_access">Akses terakhir yang dikonfirmasi · %1$s</string>
     <string name="artifact_link_private">Orang yang diundang</string>
     <string name="artifact_link_workspace">Anggota ruang kerja dan orang yang diundang</string>
     <string name="artifact_link_public">Siapa pun yang memiliki tautan</string>

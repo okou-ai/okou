@@ -1,8 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.unit.height
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -170,6 +181,92 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             compose.waitUntilAtLeastOneExists(hasContentDescription("Updated diagram"), 10_000)
             compose.runOnIdle { assertEquals(listOf("figure", "new-figure"), fixture.partReads) }
         } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun inlineImageWaits250msBeforeShowingAccessibleSkeletonWithoutVisibleLoadingCopy() {
+        val initialDraft = mailDraft()
+        val draftWithImage =
+            initialDraft.copy(
+                bodyHtml = """<p>Diagram:</p><img src="cid:diagram">""",
+                inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
+            )
+        val pendingPart = CompletableDeferred<ByteArray>()
+        val partStarted = CountDownLatch(1)
+        val fixture = Fixture(batchEnabled = false, draft = initialDraft)
+        fixture.readPart = {
+            partStarted.countDown()
+            pendingPart.await()
+        }
+        val loadingLabel = compose.activity.getString(R.string.inline_image_loading)
+        val unavailableLabel = compose.activity.getString(R.string.inline_image_unavailable)
+        try {
+            content(fixture)
+            compose.waitUntilAtLeastOneExists(hasText(initialDraft.subject), 10_000)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.waitUntilAtLeastOneExists(hasText(initialDraft.body), 10_000)
+
+            compose.mainClock.autoAdvance = false
+            compose.runOnIdle { fixture.replaceFirstDraft(draftWithImage) }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+                partStarted.count == 0L &&
+                    compose
+                        .onAllNodes(hasText("Diagram:", substring = true))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+            compose.waitForIdle()
+
+            compose.mainClock.advanceTimeBy(150L)
+            compose.waitForIdle()
+            compose.onNodeWithTag("mail_inline_image_loading").assertDoesNotExist()
+            compose.onNodeWithText(loadingLabel).assertDoesNotExist()
+
+            compose.mainClock.advanceTimeBy(150L)
+            compose.waitForIdle()
+            val skeletonNode =
+                compose
+                    .onNodeWithTag("mail_inline_image_loading")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .assert(hasContentDescription(loadingLabel))
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.LiveRegion,
+                            LiveRegionMode.Polite,
+                        ),
+                    )
+            val skeletonHeight = skeletonNode.getUnclippedBoundsInRoot().height
+            compose.onNodeWithText(loadingLabel).assertDoesNotExist()
+
+            compose.mainClock.autoAdvance = true
+            pendingPart.completeExceptionally(IOException("part unavailable"))
+            compose.waitUntilAtLeastOneExists(hasText(unavailableLabel), 10_000)
+            val unavailableHeight =
+                compose
+                    .onNodeWithTag("mail_inline_image_unavailable")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+                    .height
+            assertEquals(skeletonHeight, unavailableHeight)
+            compose
+                .onNodeWithText(unavailableLabel)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+        } finally {
+            pendingPart.completeExceptionally(IOException("test cleanup"))
+            compose.mainClock.autoAdvance = true
             compose.runOnIdle { fixture.close() }
         }
     }

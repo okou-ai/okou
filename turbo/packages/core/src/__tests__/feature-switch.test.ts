@@ -43,11 +43,13 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.Computers,
+    FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
+    FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,
@@ -202,7 +204,6 @@ describe("getAllFeatureStates", () => {
       orgId: "org_nonexistent",
     });
     expect(otherOrgStates[FeatureSwitchKey.Lab]).toBe(false);
-    expect(otherOrgStates[FeatureSwitchKey.ComposerTrayCategories]).toBe(true);
     expect(otherOrgStates[FeatureSwitchKey.OkouDebug]).toBe(false);
     expect(otherOrgStates[FeatureSwitchKey.Banking]).toBe(false);
   });
@@ -295,7 +296,11 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.PiDelegation].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.ComputerAccessLimit].rolloutStage).toBe(
+      "released",
+    );
   });
 });
 

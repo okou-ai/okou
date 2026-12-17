@@ -1,5 +1,108 @@
 # Changelog
 
+## [11.35.2](https://github.com/okou-ai/okou/compare/cli-v11.35.1...cli-v11.35.2) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/pi-agent-runtime bumped to 1.57.20
+
+## [11.35.1](https://github.com/okou-ai/okou/compare/cli-v11.35.0...cli-v11.35.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.61.1
+    * @okouai/core bumped to 8.986.1
+    * @okouai/pi-agent-runtime bumped to 1.57.19
+
+## [11.35.0](https://github.com/okou-ai/okou/compare/cli-v11.34.2...cli-v11.35.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.61.0
+    * @okouai/core bumped to 8.986.0
+    * @okouai/pi-agent-runtime bumped to 1.57.18
+
+## [11.34.2](https://github.com/okou-ai/okou/compare/cli-v11.34.1...cli-v11.34.2) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.60.1
+    * @okouai/core bumped to 8.985.1
+    * @okouai/pi-agent-runtime bumped to 1.57.17
+
+## [11.34.1](https://github.com/okou-ai/okou/compare/cli-v11.34.0...cli-v11.34.1) (2026-12-16)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.60.0
+    * @okouai/core bumped to 8.985.0
+    * @okouai/pi-agent-runtime bumped to 1.57.16
+
+## [11.34.0](https://github.com/okou-ai/okou/compare/cli-v11.33.1...cli-v11.34.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add five styles to the 3d & technical image category ([#57087](https://github.com/okou-ai/okou/issues/57087)) ([60c9d1c](https://github.com/okou-ai/okou/commit/60c9d1ca830647cec017a1d520b5134608e8a072))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.59.0
+    * @okouai/core bumped to 8.984.0
+    * @okouai/pi-agent-runtime bumped to 1.57.15
+
+## [11.33.1](https://github.com/okou-ai/okou/compare/cli-v11.33.0...cli-v11.33.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/pi-agent-runtime bumped to 1.57.14
+
 ## [11.33.0](https://github.com/okou-ai/okou/compare/cli-v11.32.0...cli-v11.33.0) (2026-12-16)
 
 

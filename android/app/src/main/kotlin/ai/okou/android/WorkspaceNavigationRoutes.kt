@@ -6,9 +6,12 @@ import ai.okou.android.artifacts.ArtifactChatReturnChannel
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactPreviewTransition
+import ai.okou.android.chat.ChatDraftPreviewTarget
+import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindVisit
@@ -196,6 +199,12 @@ internal sealed interface WorkspaceDetailPage {
         val opensImage: Boolean = false,
     ) : WorkspaceDetailPage
 
+    data class DraftPreview(
+        val ownerKey: Any,
+        val target: ComposerTarget,
+        val visit: ChatDraftPreviewVisit,
+    ) : WorkspaceDetailPage
+
     data class FullCode(val visit: ConversationCodeVisit) : WorkspaceDetailPage
 }
 
@@ -249,12 +258,12 @@ internal fun workspaceDetailTransition(
             isConversationSubpage(source, destination) ->
                 return artifactPreviewTransition(
                     WorkspacePageDirection.Push,
-                    (destination as? WorkspaceDetailPage.InlineArtifact)?.opensImage == true,
+                    destination.opensImageViewer(),
                 )
             isConversationSubpage(destination, source) ->
                 return artifactPreviewTransition(
                     WorkspacePageDirection.Pop,
-                    (source as? WorkspaceDetailPage.InlineArtifact)?.opensImage == true,
+                    source.opensImageViewer(),
                 )
             isContextualDestination(source, destination, to.origin) -> WorkspacePageDirection.Push
             isContextualDestination(destination, source, from.origin) -> WorkspacePageDirection.Pop
@@ -271,6 +280,13 @@ private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetail
             destination is WorkspaceDetailPage.Main &&
             destination.target == WorkspaceTarget.Chat(source.visit.threadId))
 
+private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
+    when (this) {
+        is WorkspaceDetailPage.InlineArtifact -> opensImage
+        is WorkspaceDetailPage.DraftPreview -> visit.target is ChatDraftPreviewTarget.Images
+        else -> false
+    }
+
 private fun isConversationSubpage(
     source: WorkspaceDetailPage,
     destination: WorkspaceDetailPage,
@@ -281,6 +297,7 @@ private fun isConversationSubpage(
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
         is WorkspaceDetailPage.FullCode -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
+        is WorkspaceDetailPage.DraftPreview -> main.key == destination.ownerKey
         else -> false
     }
 }
@@ -418,6 +435,7 @@ internal data class NotificationRouteOrigin(
     val workflowConnectorVisit: WorkflowConnectorVisit?,
     val findVisit: ConversationFindVisit?,
     val codeVisit: ConversationCodeVisit?,
+    val draftPreviewVisit: ChatDraftPreviewVisit?,
 )
 
 internal val WorkflowState?.allowsTriggerLinks: Boolean

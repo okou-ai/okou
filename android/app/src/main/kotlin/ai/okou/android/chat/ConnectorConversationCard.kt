@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -8,8 +9,6 @@ import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import androidx.annotation.StringRes
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -122,10 +121,10 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
                     return@launchExclusive
                 }
-                if (!publishRecorded(id, entry)) {
+                if (!publishRecorded(id, current)) {
                     val phase =
                         if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
-                    put(id, withOutcome(entry, phase, entry.followup))
+                    put(id, withOutcome(current, phase, current.followup))
                 }
                 report(error)
             }
@@ -300,21 +299,22 @@ internal fun ConnectorCardFooter(
                     (phase == Phase.Ready ||
                         phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
-                        phase == Phase.Reading && hasDetails))
+                        (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
     if (showButton) {
         ConversationActionButtons {
-            Button(
+            OkouActionButton(
+                label = stringResource(actionLabel),
                 onClick = onClick,
                 modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 enabled =
                     retryFollowup ||
                         (phase != Phase.Reading &&
+                            phase != Phase.ReadFailed &&
                             phase != Phase.Applying &&
                             !sendingFollowup &&
                             enabled),
-            ) {
-                Text(stringResource(actionLabel))
-            }
+                retainDisabledFocus = phase == Phase.Applying || sendingFollowup,
+            )
         }
     }
 }

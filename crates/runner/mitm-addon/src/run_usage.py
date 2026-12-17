@@ -5,6 +5,7 @@ thread copies a small projection and prunes expired runs under the same lock.
 Flow handles freeze attribution; reads never initialize a run or resolve an IP.
 """
 
+import re
 import threading
 import time
 from collections import deque
@@ -23,6 +24,8 @@ from usage.quantities import MAX_USAGE_QUANTITY, is_usage_quantity
 from usage.sse import SseUsageScanner
 
 MAX_RUNS = 256
+MAX_CONNECTORS = 32
+MAX_CONNECTOR_LENGTH = 64
 MAX_RESPONSES_PER_RUN = 4096
 MAX_RESPONSES = 32768
 MAX_ID_BYTES = 1024
@@ -48,6 +51,7 @@ type Reason = Literal[
 @dataclass(slots=True)
 class _Run:
     run_id: str
+    connectors: dict[str, None] = field(default_factory=dict)
     responses: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     totals: dict[str, int] = field(default_factory=lambda: dict.fromkeys(MODEL_USAGE_CATEGORIES, 0))
     pending: set[str] = field(default_factory=set)
@@ -225,6 +229,22 @@ def is_tracking(flow: http.HTTPFlow) -> bool:
     return _state(flow) is not None
 
 
+def observe_connector(run_id: str, connector: str) -> None:
+    """Retain first-use order within the activity panel's wire limits."""
+    if len(connector) > MAX_CONNECTOR_LENGTH or not re.fullmatch(r"[a-z0-9:-]+", connector):
+        return
+    with _lock:
+        run = _runs.get(run_id)
+        if (
+            run
+            and run.diagnostics
+            and connector not in run.connectors
+            and len(run.connectors) < MAX_CONNECTORS
+        ):
+            run.connectors[connector] = None
+            run.revision += 1
+
+
 def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
     """Capture one model request before upstream dispatch, without charging it."""
     if _FLOW_STATE in flow.metadata:
@@ -237,7 +257,7 @@ def admit(flow: http.HTTPFlow, *, namespace: str | None = None) -> None:
     if flow.request.method.upper() != "POST" and not websocket:
         return
     target = model_usage_request.normalized_target(flow)
-    if model_usage_request.is_non_inference_request(
+    if model_usage_request.is_non_inference_antigravity_request(
         flow, namespace=namespace, target=target, websocket=websocket
     ):
         return
@@ -476,6 +496,7 @@ def snapshot(run_id: str) -> dict[str, object]:
                 if run.diagnostics
                 else {}
             ),
+            **({"connectors": list(run.connectors)} if run.connectors else {}),
             "totals": {
                 "input": run.totals["tokens.input"],
                 "cacheRead": run.totals["tokens.cache_read"],

@@ -93,7 +93,7 @@ Choose preview containers and viewport framing by task and media shape:
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
 | Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
 | Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Audio uses the shared Material 3 playback bar in the column. Hosted HTML presentations open in the full-viewport [presentation viewer](#presentation-viewer) while `.pptx` file presentations use the file fallback card; videos and video avatars open in the full-screen [video viewer](#video-and-audio-playback); PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
-| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable.                                  |
+| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Overlay in-progress `Saving…` / `Preparing to share…` feedback and export/copy Snackbars at the bottom without shifting reading content. |
 
 Website detail uses only a static server cover at full content width
 and original aspect ratio. If missing or failed, show type icon, title,
@@ -106,7 +106,7 @@ Back from preview returns to its original catalog, search or message.
 
 Opening a document, video, or PDF preview from a conversation or Resources and
 following a preview's source conversation use
-[horizontal shared-axis motion](../shared/components.md#motion).
+[horizontal slide-over page motion](../shared/components.md#motion).
 Back restores the source. Image routes use the treatment below.
 
 ## Continuous browsing
@@ -129,9 +129,9 @@ Use the viewer's 64dp small app bar with Back and appropriate end
 actions. Center the browsing scope in the bar, even for one item. Keep
 it stable while loading and paging. Use `Artifacts` or the active category,
 `Search results`, or `Chat resources` for their respective lists. Use
-`Reply content` for an Okou reply, `Message attachments` for a user message,
+`Reply content` for an Okou reply (including single thread-scoped artifact links), `Message attachments` for a user message,
 `Unsent images` for draft images, `Attachments` for single draft or mail
-attachments, and `Document media` for inline images and videos opened from a
+attachments (including restored server-side chat-attachment links), `Artifacts` for standalone or document-linked single artifacts, and `Document media` for inline images and videos opened from a
 Markdown document. A standalone named diagram uses its name. Use `OnSurface`
 `labelLarge` (14/20sp, 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
@@ -177,6 +177,20 @@ the end of a long file. Preserve expanded diagrams and the reading position
 when a document leaves the neighboring pages and loads again. Show local
 times on the first layout so they do not move the opener after Back.
 
+When `markdownHtmlPreview` is enabled for the workspace, render closed
+`html-preview` fences in workspace Markdown reports (catalog, search, chat
+resources, inline message previews and linked document overlays) using the
+conversation static HTML preview engine, resolving authorized managed images
+under the document's inline image scope. Defer WebView startup, image loading
+and mounting until a block is visible on the active resumed page and neither
+vertical scrolling nor horizontal paging is in progress, while keeping matching
+placeholder or cached height geometry on passive neighbor pages and Back
+underlays. Retain measured heights across overlay returns, pager eviction and
+document revisits at the same revision, width, scale and theme ink. Keep
+unclosed fences, ordinary `html` blocks, local draft and mail attachment
+previews, disabled previews and unavailable or failed previews readable as
+standard code cards, falling back immediately when the switch turns off.
+
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Full Code, Mermaid diagrams, inline media
 galleries and linked artifacts open in a single terminal overlay level without
@@ -190,6 +204,41 @@ destination. If a linked chat, message or run is unavailable, return to the
 opening document, restore focus at the opener and report the failure in its
 Snackbar. If the opening document changes or becomes unavailable, close the
 overlay and show the updated state.
+
+### CSV, TSV, and JSON documents
+
+Open CSV (`text/csv`, `text/comma-separated-values`, `.csv`), TSV
+(`text/tab-separated-values`, `.tsv`), and JSON (`application/json`, `text/json`,
+`.json`) documents up to 256 KiB from the catalog, workspace search, chat
+resources, message cards, linked document overlays, and local draft or mail
+attachments in the shared centered reading frame. Explicit specific MIME types
+select the format first; generic `text/plain`, `application/octet-stream`, or
+empty MIME types fall back to the filename extension.
+
+- **CSV and TSV tables**: Parse strict RFC 4180 delimited records off the main
+  thread (supporting UTF-8 BOM, `\r\n`/`\n`/`\r`, quoted fields, escaped `""`,
+  embedded delimiters and newlines, empty cells, single-row header files, and
+  trailing EOF blank lines) within bounded limits (up to 500 rows, 64 columns,
+  and 4,000 cells, uniform column width). Render natively in Material 3 with
+  12dp corners, 1dp `OutlineVariant` border, a fixed non-selectable card header
+  showing `CSV` or `TSV` and `Copy table` (copying tab-separated rows with
+  standard clipboard feedback), content-aware 64dp–240dp column widths, a
+  `SurfaceContainerHigh` SemiBold header row, alternating `SurfaceContainerLow`
+  rows, dividers, text selection, and horizontal scroll ownership inside
+  `HorizontalPager`. Fall back to raw selectable text when empty, malformed,
+  ragged, or over budget.
+- **Formatted JSON**: Iteratively validate and 2-space pretty-print RFC 8259
+  JSON off the main thread (objects, arrays, and root primitives, preserving key
+  order, duplicate keys, and exact numeric/string tokens, keeping empty `{}` and
+  `[]` compact, bounded to nesting depth 64, 512 KiB formatted output, and
+  10,000 lines). Render in a Material 3 `SurfaceContainerLow` code card with
+  12dp corners, 1dp `OutlineVariant` border, a fixed non-selectable card header
+  showing `JSON` and `Copy code` (copying formatted JSON with standard clipboard
+  feedback), LTR monospace text without wrapping, `>= 4.5:1` contrast syntax
+  highlighting distinguishing object keys, string values, signed/exponent
+  numbers, and `true`/`false`/`null` literals across light and dark palettes,
+  text selection, and horizontal scroll ownership inside `HorizontalPager`. Fall
+  back to raw selectable text when invalid or over budget.
 
 ### Loading neighboring results
 
@@ -224,11 +273,11 @@ At a loaded boundary, request a page once per direction when available.
 Use that direction's existing pagination position. Android loads
 later directory pages and uses already acquired results for earlier
 continuation. Keep a natural boundary when group is fixed or
-exhausted. A small edge loader preserves current position and zoom.
+exhausted. A small circular edge loader (`SurfaceContainerHigh` pill without visible loading copy, carrying polite accessible status) preserves current position and zoom and stays inside the viewport above the video control bar so it never overlaps playback controls.
 Append or prepend deduplicated results with the current item, toolbar,
 focus and action stable. Merge after an active gesture settles and keep
 an already exposed neighbor visible. Use local page-failure feedback
-and the ordinary loading trigger on recovery.
+(`Couldn’t load more`) and the ordinary loading trigger on recovery.
 
 Bind save, sharing, browser and source operations to their initiating
 item. Closing a system picker or returning from a source restores that
@@ -326,9 +375,14 @@ current permission and cache.
 
 Use the [200ms image transition](../shared/components.md#in-place-motion)
 for known image openings and ordinary closes from phone Search, from a
-conversation or its Resources, and from a document. Base it on the opening
-item for the visit. Image loading and paging keep their existing behavior.
-Keep the system dialog treatment when opening a draft attachment preview.
+conversation or its Resources, from a workspace draft attachment, and from a
+document. Base it on the opening item for the visit. Image loading and paging
+keep their existing behavior. Workspace draft attachment previews open in the
+shared full-screen / detail-pane preview route with predictive back, keeping
+the wide chat list interactive; previews opened from modal sheets (such as
+[reply forks](composer.md#reply-forks) and
+[Mail draft review](conversation.md#mail-draft-review)) open full-window over
+the sheet without an expand toggle.
 Wide detail previews expand and collapse in-place across the workspace window
 without the 200ms phone transition or viewer subtree recreation. Wide Search
 detail selection remains immediate.
@@ -394,6 +448,8 @@ On a cold read without a playable source, show the 16:9 metadata skeleton at
 [full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons)
 with the image viewer. With animations off, show `Loading video…` inside
 the active skeleton. Remove it when a source becomes playable or loading fails.
+Use `Video unavailable` when a local or remote video is unavailable, `Source unavailable`
+for a missing source, and `Couldn’t load preview` for transient read or playback failures.
 
 The play badge over a video poster or its placeholder uses the
 [video badge color exception](../shared/components.md#color-exceptions) in
@@ -414,7 +470,11 @@ Audio and video handle Android `AudioFocus` automatically, pause on headphone
 disconnect (`ACTION_AUDIO_BECOMING_NOISY`), page swipe in `HorizontalPager`,
 and `ON_PAUSE`, bound active viewer decoding to a single `ExoPlayer` instance
 owned by the active settled page, and preserve playback position within the
-visit.
+visit. During audio or video preparation or mid-playback rebuffering past 250ms,
+keep the playback control bar mounted and ring the Play/Pause control with a
+circular progress indicator (static arc at reduced motion and polite live-region
+loading label) instead of swapping the bar out, preserving focus, slider
+geometry, and pause control.
 
 ## PDF viewer
 
@@ -450,9 +510,9 @@ selection disabled in Phase 1.
   3:4 [full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons)
   (`Loading PDF…` with animations off). Terminal load, open, and availability
   errors replace the viewport with centered copy (`Couldn’t load PDF`,
-  `Couldn’t open PDF`, `PDF unavailable`, or `You don’t have access to this
-  artifact`) with no manual retry button, retaining Back and valid sequence
-  paging.
+  `Couldn’t open PDF`, `Source unavailable`, `PDF unavailable`, or `You don’t
+  have access to this artifact`) with no manual retry button, retaining Back
+  and valid sequence paging.
 - **Password unlocking**: On Android 15+ and Android 11–14 devices with SDK
   extension S ≥ 13, `PdfPasswordException` opens an `OkouConfirmationDialog`
   with a masked password field and visibility toggle, showing inline
@@ -648,6 +708,16 @@ cancelling system UI restores item, zoom, scroll and focus.
   label and `videocam` icon in lists, forwards its poster thumbnail and
   `updatedAt`, and opens in the full-screen video viewer with playback controls
   instead of a blank page.
+- Open valid, malformed, ragged, and over-budget `.csv`, `.tsv`, and `.json`
+  files from workspace artifacts, chat resources, and local draft or mail
+  attachments. Verify native Material 3 table rendering (header shading,
+  alternating rows, content-aware column widths, `Copy table` TSV clipboard and
+  Snackbar feedback) and 2-space formatted, syntax-highlighted LTR JSON cards
+  (`Copy code` clipboard and Snackbar feedback), clean fallback to raw
+  selectable text on malformed or over-budget inputs, horizontal scroll
+  ownership inside `HorizontalPager` without accidental page swipes, passive
+  neighbor non-interactivity, and readable layout at 320dp, 200% font scale,
+  light/dark themes, and RTL locales.
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

@@ -715,30 +715,15 @@ fn antigravity_validates_resume_session_id() {
     assert!(validate_resume_session_id(&context).is_err());
 }
 #[test]
-fn native_continuation_uses_the_boolean_when_present_and_accepts_previous_api_requests() {
+fn run_payload_forwards_continuation_and_system_prompt() {
     let mut context = minimal_context();
     context.append_system_prompt = Some("system".into());
-    context.native_continuation = Some(guest_contracts::env::NativeContinuation {
-        session_id: None,
-        generation_run_id: None,
-        recovery_prompt: Some("load history".into()),
-    });
     for intent in [true, false] {
-        context.continue_session = Some(intent);
+        context.continue_session = intent;
         let payload = build_run_payload_for_run(&context).unwrap();
         assert_eq!(payload.continue_session, intent);
         assert_eq!(payload.append_system_prompt, "system");
     }
-    context.continue_session = None;
-    let payload = build_run_payload_for_run(&context).unwrap();
-    assert!(!payload.continue_session);
-    assert_eq!(payload.append_system_prompt, "system\n\nload history");
-    let native = context.native_continuation.as_mut().unwrap();
-    native.session_id = Some("legacy".into());
-    native.generation_run_id = Some(uuid::Uuid::new_v4().to_string());
-    let payload = build_run_payload_for_run(&context).unwrap();
-    assert!(payload.continue_session);
-    assert_eq!(payload.append_system_prompt, "system");
 }
 
 #[test]
@@ -1645,7 +1630,7 @@ fn execution_context_deserializes_with_firewalls() {
         "cliAgentType": "claude-code",
         "debugRun": false,
         "billableFirewalls": [],
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "kind": "inline",
@@ -1697,7 +1682,7 @@ fn execution_context_deserializes_without_firewalls() {
         "cliAgentType": "claude-code",
         "debugRun": false,
         "billableFirewalls": [],
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": []
     });
     let ctx: ExecutionContext = serde_json::from_value(json).unwrap();

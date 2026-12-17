@@ -12,8 +12,10 @@ import {
   Plug,
   Search,
 } from "lucide-react";
+import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { Button, ShortcutTooltipGroup, cn } from "@okouai/ui";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   showChatListToggle$,
   toggleSidebarOff$,
@@ -49,7 +51,7 @@ import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.t
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
-const slackIcon = settingsIconAssetUrl("slack");
+const slackIcon = settingsIcon("slack");
 
 type ManageNavId = "artifacts" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
@@ -100,7 +102,7 @@ interface FooterNavItem {
   readonly activeKeys: readonly RouteKey[];
   readonly pathname: string;
   readonly icon: NavIcon;
-  readonly iconImg: string | undefined;
+  readonly iconMark: PublicConnectorCatalogIcon | undefined;
 }
 
 const FOOTER_NAV: readonly FooterNavItem[] = [
@@ -109,7 +111,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
     activeKeys: ["works"],
     pathname: "/works",
     icon: LayoutGrid as NavIcon,
-    iconImg: slackIcon,
+    iconMark: slackIcon,
   },
 ];
 
@@ -194,7 +196,7 @@ function LabeledRailLink({
   navPath,
   label,
   icon: Icon,
-  iconImg,
+  iconMark,
   isActive,
   onNavigate,
 }: {
@@ -202,7 +204,7 @@ function LabeledRailLink({
   navPath: string;
   label: string;
   icon: NavIcon;
-  iconImg?: string | undefined;
+  iconMark?: PublicConnectorCatalogIcon | undefined;
   isActive: boolean;
   onNavigate?: () => void;
 }) {
@@ -237,16 +239,8 @@ function LabeledRailLink({
             : "text-sidebar-foreground hover:bg-state-hover group-hover:bg-state-hover"
         }`}
       >
-        {iconImg ? (
-          <span className="inline-flex h-4 w-4 items-center justify-center overflow-hidden">
-            <img
-              src={iconImg}
-              alt=""
-              className="h-4 w-4 scale-[2.2]"
-              width={16}
-              height={16}
-            />
-          </span>
+        {iconMark ? (
+          <ConnectorIcon icon={iconMark} size={16} />
         ) : (
           <Icon size={19} className="shrink-0 opacity-70" />
         )}
@@ -350,7 +344,7 @@ function LabeledFooterRailLinks() {
         navPath={item.pathname}
         label={item.label}
         icon={item.icon}
-        iconImg={item.iconImg}
+        iconMark={item.iconMark}
         isActive={activeId !== null && item.activeKeys.includes(activeId)}
       />
     );

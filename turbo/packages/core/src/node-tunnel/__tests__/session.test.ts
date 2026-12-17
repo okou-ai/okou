@@ -1,3 +1,4 @@
+import { createControlPool } from "../control-pool";
 import { describe, expect, it } from "vitest";
 import { openRelayTunnel } from "../index";
 import {
@@ -114,6 +115,84 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
+describe("Control session ownership", () => {
+  it("coalesces simultaneous opens and keeps sibling streams alive when one view closes", async () => {
+    const pool = createControlPool(() => {
+      return 0;
+    });
+    let dials = 0;
+    const open = async () => {
+      dials++;
+      const session = await start(
+        fakeNode((stream) => {
+          return stream.accept();
+        }),
+      );
+      return { session, direct: false, ticket: "ticket", ticketExp: 1000 };
+    };
+    const terminal = new AbortController();
+    const desktop = new AbortController();
+    const resources = new AbortController();
+    const requests = [terminal, desktop, resources].map((owner) => {
+      return pool.acquire(NODE_ID, owner.signal, open);
+    });
+    terminal.abort();
+    await expect(requests[0]).rejects.toMatchObject({ name: "AbortError" });
+    const screen = await requests[1];
+    const stats = await requests[2];
+    if (!screen || !stats) throw new Error("Missing shared session");
+    expect(dials).toBe(1);
+    expect(screen.session).toBe(stats.session);
+    const stream = await screen.session.openStream("svc:fs", {
+      signal: desktop.signal,
+    });
+    desktop.abort();
+    screen.release();
+    await expect(stream.readable.getReader().read()).rejects.toThrow();
+    const sibling = await stats.session.openStream("svc:meta");
+    sibling.reset("cancelled", "Done");
+    stats.release();
+    await stats.session.closed;
+    const next = await pool.acquire(NODE_ID, resources.signal, open);
+    expect(dials).toBe(2);
+    next.release();
+  });
+  it("evicts failed negotiations and coalesces reauthorization without redialing", async () => {
+    let time = 0;
+    const pool = createControlPool(() => {
+      return time;
+    });
+    const { signal } = new AbortController();
+    await expect(
+      pool.acquire(NODE_ID, signal, () => {
+        return Promise.reject(new Error("denied"));
+      }),
+    ).rejects.toThrow("denied");
+    const session = await start(fakeNode());
+    let refreshes = 0;
+    const first = await pool.acquire(NODE_ID, signal, async (_, active) => {
+      if (active) {
+        refreshes++;
+        await active.session.reauth("second");
+        return { ...active, ticket: "second", ticketExp: 500 };
+      }
+      return { session, direct: true, ticket: "first", ticketExp: 100 };
+    });
+    time = 75000;
+    const [, sibling] = await Promise.all([
+      first.ensureFresh(),
+      pool.acquire(NODE_ID, signal, async () => {
+        throw new Error("Duplicate refresh");
+      }),
+    ]);
+    expect(refreshes).toBe(1);
+    first.release();
+    expect(sibling.ticket).toBe("second");
+    sibling.release();
+    await session.closed;
+  });
+});
+
 describe("remote tunnel routing", () => {
   const grant = {
     pipeId: "new-pipe",
@@ -122,8 +201,7 @@ describe("remote tunnel routing", () => {
     clientSig: "signature",
     exp: WELCOME.ticketExp,
     relayUrl: "wss://relay.example.com",
-    webRtcToken: "signaling",
-    rtcChannels: { offer: "host", answer: "client" },
+    rtcSocket: "wss://relay.example.com/signal",
   };
 
   function connection(pipe: TunnelLink, signal = new AbortController().signal) {
@@ -169,31 +247,27 @@ describe("remote tunnel routing", () => {
       onStage(stage) {
         stages.push(stage);
       },
-      rtc: {
-        session: "session",
-        [Symbol.dispose]() {},
-        take() {
-          const peer = new EventTarget();
-          return {
-            channel,
-            peer: Object.assign(peer, {
-              connectionState: "connected",
-              iceConnectionState: "connected",
-              close: () => {
-                return channel.close();
-              },
-            }),
-            async start() {
-              peer.dispatchEvent(new Event("iceconnectionstatechange"));
-              channel.dispatchEvent(new Event("open"));
+      answerNode() {
+        const peer = new EventTarget();
+        return {
+          channel,
+          peer: Object.assign(peer, {
+            connectionState: "connected",
+            iceConnectionState: "connected",
+            close: () => {
+              return channel.close();
             },
-            send(bytes) {
-              queueMicrotask(() => {
-                direct.onData(bytes);
-              });
-            },
-          };
-        },
+          }),
+          async start() {
+            peer.dispatchEvent(new Event("iceconnectionstatechange"));
+            channel.dispatchEvent(new Event("open"));
+          },
+          send(bytes) {
+            queueMicrotask(() => {
+              direct.onData(bytes);
+            });
+          },
+        };
       },
     });
     expect(stages).toStrictEqual(["grant", "trickle", "ice", "channel"]);
@@ -205,29 +279,20 @@ describe("remote tunnel routing", () => {
     expect(pipe.node.controls).toHaveLength(0);
   });
 
-  it("releases the prepared peer and opens Pipe for a token-only grant", async () => {
+  it("opens Pipe when the grant offers only relay", async () => {
     const pipe = fakeNode((stream) => {
       return stream.accept();
     });
     const stages: string[] = [];
     const session = await openRelayTunnel({
       ...connection(pipe),
-      grant: { ...grant, rtcChannels: undefined },
-      rtc: {
-        session: "session",
-        [Symbol.dispose]() {
-          stages.push("disposed");
-        },
-        take() {
-          throw new Error("Missing realtime channels");
-        },
-      },
+      grant: { ...grant, rtcSocket: undefined },
       onStage(stage) {
         stages.push(stage);
       },
     });
     await session.openStream("svc:meta");
-    expect(stages).toStrictEqual(["grant", "disposed", "relay"]);
+    expect(stages).toStrictEqual(["grant", "relay"]);
     expect(pipe.node.opens).toHaveLength(1);
     session.close();
   });
@@ -238,12 +303,8 @@ describe("remote tunnel routing", () => {
     });
     const session = await openRelayTunnel({
       ...connection(pipe),
-      rtc: {
-        session: "session",
-        [Symbol.dispose]() {},
-        take() {
-          throw new Error("WebRTC unavailable");
-        },
+      answerNode() {
+        throw new Error("WebRTC unavailable");
       },
     });
     await session.reauth("renewed");
@@ -258,13 +319,9 @@ describe("remote tunnel routing", () => {
     const pipe = fakeNode();
     const opening = openRelayTunnel({
       ...connection(pipe, controller.signal),
-      rtc: {
-        session: "session",
-        [Symbol.dispose]() {},
-        take() {
-          controller.abort(new Error("cancelled"));
-          throw new Error("WebRTC unavailable");
-        },
+      answerNode() {
+        controller.abort(new Error("cancelled"));
+        throw new Error("WebRTC unavailable");
       },
     });
     await expect(opening).rejects.toThrow("cancelled");

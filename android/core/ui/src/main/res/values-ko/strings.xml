@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">뒤로</string>
+    <string name="settings_cancel">취소</string>
+    <string name="on_this_device">이 기기</string>
+    <string name="settings_models">모델</string>
+    <string name="settings_tools">도구</string>
+    <string name="settings_my_okou">내 Okou</string>
+    <string name="settings_about">앱 정보</string>
+    <string name="artifact_today">오늘</string>
+    <string name="artifact_yesterday">어제</string>
+    <string name="artifact_link_current_access">현재 공개 범위 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">마지막으로 확인한 공개 범위 · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">닫기</string>
+    <string name="chat_search_clear">검색 지우기</string>
+    <string name="access_expired">접근 권한 만료</string>
+    <string name="browser_input_required_label">%1$s(필수)</string>
+    <string name="browser_unavailable">브라우저를 열지 못했습니다</string>
+    <string name="chat_list_first_load_failed">일시적으로 불러올 수 없습니다</string>
+    <string name="chat_more_actions">추가 작업</string>
+    <string name="chat_rename_save_failed">저장하지 못했습니다. 변경 사항은 유지됩니다.</string>
+    <string name="chat_search_all">전체</string>
+    <string name="chat_search_no_results">일치하는 결과가 없습니다</string>
+    <string name="instructions_save">저장</string>
+    <string name="settings_saving">저장 중…</string>
+    <string name="updates_close">닫기</string>
+    <string name="workflow_discard">버리기</string>
+    <string name="workflow_discard_detail">이 기기에서 ‘%1$s’에 대해 저장하지 않은 변경사항이 삭제됩니다.</string>
+    <string name="workflow_discard_title">저장하지 않은 변경사항을 버릴까요?</string>
+</resources>

@@ -85,7 +85,14 @@ internal fun ComposerMentionPickerContent(
         "composer-mention-search",
         mentionRowHeight(),
     ) {
-        ComposerMentionRows(displayed, candidates, picker.position, null, true, select)
+        ComposerMentionRows(
+            displayed,
+            candidates,
+            picker.position,
+            null,
+            focusableRows = true,
+            select = select,
+        )
     }
 }
 
@@ -96,6 +103,7 @@ internal fun ComposerMentionRows(
     position: LazyListState,
     highlighted: ComposerMentionTarget?,
     focusableRows: Boolean,
+    interactive: Boolean = true,
     select: (ComposerMentionTarget) -> Unit,
 ) {
     if (candidates.isEmpty()) {
@@ -122,7 +130,7 @@ internal fun ComposerMentionRows(
                 }
             },
         ) { item ->
-            MentionRow(item, item.target == highlighted, focusableRows, select)
+            MentionRow(item, item.target == highlighted, focusableRows, interactive, select)
         }
     }
 }
@@ -132,6 +140,7 @@ private fun MentionRow(
     candidate: MentionCandidate,
     highlighted: Boolean,
     focusable: Boolean,
+    interactive: Boolean,
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val target = candidate.target
@@ -168,9 +177,12 @@ private fun MentionRow(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable }
+                .focusProperties { canFocus = focusable && interactive }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(role = Role.Button) { select(target) }
+                .then(
+                    if (interactive) Modifier.clickable(role = Role.Button) { select(target) }
+                    else Modifier,
+                )
                 .semantics {
                     contentDescription = description
                     selected = highlighted

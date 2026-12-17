@@ -567,6 +567,7 @@
       "accountReconnectRequired": "再接続が必要です",
       "accountRenamed": "アカウント名を変更しました",
       "accountSelected": "アカウントを選択しました",
+      "computerLimitChanged": "パソコンへのアクセス期間の上限を変更しました",
       "connectionAccessChanged": "接続アクセスを更新しました",
       "connectionAccessed": "接続にアクセスしました",
       "connectionCreated": "接続を追加しました",
@@ -974,6 +975,7 @@
           "customScale": "カスタムクレジット枠とクラウドコンピュータ台数",
           "dedicatedSupport": "専任サポートと SLA",
           "frontierModelManagement": "最先端 AI モデルの一元管理（Claude、ChatGPT）",
+          "granularAccessControl": "きめ細かなアクセス制御",
           "privateHosting": "プライベートホスティング（VPC・オンプレミス）",
           "ssoRbacMfa": "エンタープライズ SSO・RBAC・高度な MFA"
         },
@@ -1164,7 +1166,8 @@
         "credits": "クレジット",
         "date": "日付",
         "expires": "有効期限",
-        "left": "残り"
+        "left": "残り",
+        "overdraft": "以前の超過利用分に {{amount}} クレジットを充当しました。"
       },
       "member": "メンバー",
       "neverExpires": "有効期限はありません",
@@ -1349,7 +1352,8 @@
       "homeCard": {
         "completeDescription": "時間を割く価値のあることがあれば、Okou が次の一件をここに届けます。",
         "completeTitle": "すべて確認しました",
-        "feedback": "提案への操作"
+        "feedback": "提案への操作",
+        "reflection": "Okou から見たあなた"
       },
       "label": "提案",
       "later": "あとで",
@@ -2635,6 +2639,7 @@
         "illustration": "イラストレーション",
         "poster": "ポスター",
         "presentation": "プレゼンテーション",
+        "technical": "3D・技術図解",
         "video": "ビデオ",
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
@@ -5165,7 +5170,6 @@
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",
-    "approvalReasonFull": "全文",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
@@ -5185,12 +5189,9 @@
     "devicePermissions": "デバイスの権限",
     "empty": "リモートデバイスはまだありません。",
     "extendAccess": "アクセスを延長",
-    "fair": "普通",
-    "fast": "快適",
     "find": "デバイスを検索",
     "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
-    "latencyHelp": "このコンピュータと Okou のメッセージサービス間の往復時間です。値が小さいほど高速です。",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
@@ -5229,7 +5230,6 @@
     "shareDevice": "コンピュータを共有",
     "sharedWithMe": "自分と共有",
     "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
-    "slow": "遅延大",
     "specificMembers": "指定したメンバー",
     "stopAndAsk": "停止して次回確認する",
     "stopForwarding": "ポート転送の許可を取り消す",
@@ -5978,11 +5978,17 @@
         "sectionTitle": "プロフィール"
       },
       "security": {
+        "computerDays": "{{days}} 日間",
+        "computerDescription": "共有パソコンを含むすべてのパソコンに適用されます。上限を短くすると、既存の許可の残り時間も制限されます。",
+        "computerLimit": "パソコンへのアクセス許可の最長期間",
+        "computerUpgradeDescription": "共有パソコンを含むすべてのパソコンのアクセス許可期間に上限を設定できます。",
         "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "limitFailed": "アクセス期間の上限を保存できませんでした。",
+        "noLimit": "無制限",
         "sectionTitle": "セキュリティ",
         "title": "重要な操作で再認証を求める",
         "upgrade": "Team にアップグレード",
-        "upgradeDescription": "Team にアップグレードすると、重要な操作で再認証を必須にできます。"
+        "upgradeDescription": "アクセスの許可やターミナル、リモートデスクトップの起動前に、メンバーに本人確認を求めます。"
       },
       "toasts": {
         "deleted": "ワークスペースが削除されました",

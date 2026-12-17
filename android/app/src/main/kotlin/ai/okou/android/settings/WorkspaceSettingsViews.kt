@@ -10,7 +10,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.OkouMotion
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -24,6 +23,8 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -37,7 +38,6 @@ import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -405,7 +405,7 @@ internal fun settingsWebClick(section: String, snackbar: SnackbarHostState): () 
 internal fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val browserUnavailable = stringResource(R.string.browser_unavailable)
+    val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     return {
         if (!openWebLink(context, url)) {
             scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
@@ -432,7 +432,7 @@ internal fun SettingsReadError(
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Section,
 ) {
     ContentReadFailure(
-        R.string.chat_list_first_load_failed,
+        UiR.string.chat_list_first_load_failed,
         Modifier.fillMaxWidth(),
         failureLayout,
     )
@@ -762,7 +762,7 @@ private fun ModelAccountRow(
 
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-            .animateContentSize(OkouMotion.ContentSize),
+            .okouAnimateContentSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {

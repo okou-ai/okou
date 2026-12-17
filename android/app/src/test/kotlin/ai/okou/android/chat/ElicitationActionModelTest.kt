@@ -402,6 +402,33 @@ class ElicitationActionModelTest {
         }
     }
 
+    @Test
+    fun invalidSubmitIncrementsValidationAttemptForRepeatedAttempts() = runTest {
+        withModel { api, model, _, _ ->
+            model.activate(form)
+            assertTrue(model.open(form))
+            assertEquals(0, model.observe(form).first().editor?.validationAttempt)
+
+            model.submit(form)
+            runCurrent()
+            val firstAttempt = checkNotNull(model.observe(form).first().editor)
+            assertEquals(1, firstAttempt.validationAttempt)
+            assertTrue(firstAttempt.showValidation)
+            assertTrue(api.writes.isEmpty())
+
+            model.submit(form)
+            runCurrent()
+            assertEquals(2, model.observe(form).first().editor?.validationAttempt)
+            assertTrue(api.writes.isEmpty())
+
+            model.edit(form, "name", JsonPrimitive("Ada"))
+            model.submit(form)
+            runCurrent()
+            assertEquals(FollowupState.Sent, model.observe(form).first().entry)
+            assertNull(model.observe(form).first().editor)
+        }
+    }
+
     private suspend fun TestScope.withModel(
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block:

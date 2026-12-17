@@ -572,6 +572,7 @@
       "accountReconnectRequired": "Reconnexion requise",
       "accountRenamed": "Compte renommé",
       "accountSelected": "Compte sélectionné",
+      "computerLimitChanged": "Durée maximale d’accès aux ordinateurs modifiée",
       "connectionAccessChanged": "Accès à la connexion mis à jour",
       "connectionAccessed": "Connexion utilisée",
       "connectionCreated": "Connexion ajoutée",
@@ -989,6 +990,7 @@
           "customScale": "Volume de crédits et ordinateurs cloud personnalisés",
           "dedicatedSupport": "Assistance dédiée et SLA",
           "frontierModelManagement": "Gestion des modèles d'IA de pointe (Claude, ChatGPT)",
+          "granularAccessControl": "Contrôle d’accès granulaire",
           "privateHosting": "Hébergement privé (VPC et sur site)",
           "ssoRbacMfa": "SSO entreprise, RBAC et MFA avancé"
         },
@@ -1179,7 +1181,8 @@
         "credits": "Crédits",
         "date": "Date",
         "expires": "Expiration",
-        "left": "Restant"
+        "left": "Restant",
+        "overdraft": "{{amount}} crédits ont couvert un découvert antérieur."
       },
       "member": "Membre",
       "neverExpires": "N'expire jamais",
@@ -1365,7 +1368,8 @@
       "homeCard": {
         "completeDescription": "Okou apportera ici la suite dès qu’il y aura quelque chose qui mérite votre temps.",
         "completeTitle": "Tout est à jour",
-        "feedback": "Actions de la suggestion"
+        "feedback": "Actions de la suggestion",
+        "reflection": "Découvrez comment Okou vous voit"
       },
       "label": "Suggestions",
       "later": "Plus tard",
@@ -2702,6 +2706,7 @@
         "illustration": "Illustration",
         "poster": "Affiche",
         "presentation": "Présentation",
+        "technical": "3D et technique",
         "video": "Vidéo",
         "website": "Site web",
         "workflow": "Workflow"
@@ -5256,7 +5261,6 @@
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
     "approvalReason": "Motif de la demande",
-    "approvalReasonFull": "Texte intégral",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
     "approved": "Accès à l’appareil accordé",
     "ask": "Toujours demander",
@@ -5276,12 +5280,9 @@
     "devicePermissions": "Autorisations de l’appareil",
     "empty": "Aucun appareil distant pour le moment.",
     "extendAccess": "Prolonger l’accès",
-    "fair": "Moyen",
-    "fast": "Bon",
     "find": "Rechercher des appareils",
     "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
-    "latencyHelp": "Temps aller-retour entre cet ordinateur et le service de messagerie d’Okou. Plus il est court, mieux c’est.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Impossible de charger les appareils distants.",
@@ -5320,7 +5321,6 @@
     "shareDevice": "Partager l’ordinateur",
     "sharedWithMe": "Partagé avec moi",
     "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
-    "slow": "Latence élevée",
     "specificMembers": "Membres spécifiques",
     "stopAndAsk": "Arrêter et demander la prochaine fois",
     "stopForwarding": "Révoquer l’autorisation de redirection",
@@ -6074,11 +6074,17 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} jours",
+        "computerDescription": "S’applique à tous les ordinateurs, y compris ceux partagés. Réduire la durée limite aussi les accès en cours.",
+        "computerLimit": "Durée maximale d’accès aux ordinateurs",
+        "computerUpgradeDescription": "Limitez la durée d’accès à tous les ordinateurs, y compris les ordinateurs partagés.",
         "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
+        "limitFailed": "Impossible d’enregistrer la durée maximale.",
+        "noLimit": "Sans limite",
         "sectionTitle": "Sécurité",
         "title": "Vérification des actions sensibles",
         "upgrade": "Passer à Team",
-        "upgradeDescription": "Passez à Team pour exiger une vérification d’identité lors des actions sensibles."
+        "upgradeDescription": "Demandez aux membres de confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance."
       },
       "toasts": {
         "deleted": "Espace de travail supprimé",

@@ -1,5 +1,6 @@
 plugins {
     id("java-library")
+    id("java-test-fixtures")
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -21,6 +22,8 @@ dependencies {
     api(libs.okhttp)
     api(libs.serialization.json)
     api(libs.coroutines.core)
+    testFixturesApi(libs.mockwebserver)
+    testFixturesImplementation(libs.okhttp.tls)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -55,6 +56,30 @@ test("agent-suggestions-039 the empty For you destination reports zero remaining
   await screen.findByText("All caught up");
   expect(screen.getByText("0 to go")).toBeInTheDocument();
   expect(location.pathname).toBe("/for-you");
+});
+
+test("A personal reflection opens after the last For You card is handled", async () => {
+  const item = proposal("Review the launch");
+  feed([item]);
+  const content = "You often start by asking who will read the result.";
+  context.mocks.api(feedContract.reflection, ({ respond }) => {
+    return respond(200, { content, lastUpdatedAt: nowDate().toISOString() });
+  });
+  context.mocks.api(feedContract.feedback, ({ respond }) => {
+    return respond(200, { restored: false });
+  });
+  await setupPage({
+    context,
+    path: "/for-you",
+    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
+  });
+  const card = await activeCard(item);
+  expect(screen.queryByText("How Okou sees you")).toBeNull();
+  click(await findFastControl("button", "Won't do", card));
+  const toggle = await screen.findByText("How Okou sees you");
+  expect(screen.getByText(content)).not.toBeVisible();
+  click(toggle);
+  expect(screen.getByText(content)).toBeVisible();
 });
 
 function proposal(title: string, priority = 10): SuggestionCard {

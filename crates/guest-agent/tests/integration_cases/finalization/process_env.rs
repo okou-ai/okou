@@ -31,8 +31,7 @@ async fn success_finalization_uses_captured_startup_environment() {
             .path("/api/webhooks/run/complete")
             .header("authorization", "Bearer startup-token")
             .json_body_includes(r#"{"runId":"startup-run"}"#)
-            .json_body_includes(r#"{"completion":{"cliAgentType":"claude-code"}}"#)
-            .json_body_includes(r#"{"completion":{"cliAgentSessionId":"startup-session"}}"#);
+            .json_body_includes(r#"{"completion":{}}"#);
         then.status(200)
             .json_body(json!({"success": true, "status": "completed"}));
     });
@@ -78,12 +77,9 @@ async fn success_finalization_uses_captured_startup_environment() {
 async fn captured_startup_environment_child() {
     let runtime = guest_agent::run_context::GuestRuntime::from_process_env().unwrap();
     assert_eq!(runtime.config.prompt, "startup finalization prompt");
-    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(
-        &runtime,
-        &guest_agent::session_metadata::CapturedSessionMetadata::for_test("startup-session"),
-    )
-    .await
-    .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     report_prepared_finalization(&runtime, 0, finalization)
         .await
         .unwrap();

@@ -1,6 +1,9 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
@@ -25,7 +28,6 @@ import {
   IconButton,
   cn,
 } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
 import type {
   MemberUsagePack,
@@ -48,7 +50,6 @@ import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
 import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -110,7 +111,6 @@ interface UsagePackPlan {
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly image: string;
-  readonly popular: boolean;
 }
 
 interface MemberDisplay {
@@ -147,13 +147,11 @@ function useUsagePackPlans() {
       tier: "pro",
       basePriceUsd: 0,
       image: planProImg,
-      popular: true,
     },
     {
       tier: "team",
       basePriceUsd: teamBasePriceUsd ?? 160,
       image: planTeamImg,
-      popular: false,
     },
   ] as const satisfies readonly UsagePackPlan[];
 }
@@ -1042,10 +1040,17 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
-function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
+function PlanHighlights({
+  tier,
+  security,
+}: {
+  readonly tier: UsagePackPlanTier;
+  readonly security: boolean;
+}) {
+  const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
-  const items = [
+  const highlights = [
     ...planHighlights(computers, tier, numberFormat),
     ...(tier === "team"
       ? [
@@ -1056,13 +1061,30 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
         ]
       : []),
   ];
+  if (security && tier === "team") {
+    if (
+      switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.ComputerAccessLimit]
+    ) {
+      highlights.unshift(
+        i18n.t(($) => {
+          return $.settings.workspace.security.computerLimit;
+        }),
+      );
+    }
+    highlights.unshift(
+      i18n.t(($) => {
+        return $.settings.workspace.security.title;
+      }),
+    );
+  }
   return (
     <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {items.map((item) => {
+        {highlights.map((item) => {
           return (
             <li
               key={item}
@@ -1085,15 +1107,17 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
 function PlanSelectionCard({
   action,
   catalog,
-  divided,
   enterpriseLayout = false,
+  primary,
+  security,
   onAction,
   plan,
 }: {
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
-  readonly divided: boolean;
   readonly enterpriseLayout?: boolean;
+  readonly primary: boolean;
+  readonly security: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1138,7 +1162,7 @@ function PlanSelectionCard({
         enterpriseLayout
           ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
           : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
-        divided &&
+        !primary &&
           (enterpriseLayout
             ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
             : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
@@ -1173,7 +1197,7 @@ function PlanSelectionCard({
         </div>
       )}
 
-      <PlanHighlights tier={plan.tier} />
+      <PlanHighlights tier={plan.tier} security={security} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
@@ -1182,7 +1206,7 @@ function PlanSelectionCard({
         ) : (
           <Button
             type="button"
-            variant={plan.popular ? "default" : "outline"}
+            variant={primary ? "default" : "outline"}
             className="h-10 w-full text-sm font-medium"
             disabled={action === "disabled" || action === "unavailable"}
             onClick={onAction}
@@ -1520,6 +1544,9 @@ function EnterprisePlanCard() {
       return $.billing.plans.enterprise.highlights.ssoRbacMfa;
     }),
     t(($) => {
+      return $.billing.plans.enterprise.highlights.granularAccessControl;
+    }),
+    t(($) => {
       return $.billing.plans.enterprise.highlights.auditLogsZdr;
     }),
     t(($) => {
@@ -1650,7 +1677,10 @@ function PlanSelectionStep({
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
-  const plans = useUsagePackPlans();
+  const security =
+    useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
+  const [pro, team] = useUsagePackPlans();
+  const plans = security ? [team, pro] : [pro, team];
   const features = useLastResolved(featureSwitches$);
   const enterpriseVisible =
     showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
@@ -1676,8 +1706,9 @@ function PlanSelectionStep({
               key={plan.tier}
               action={action}
               catalog={catalog}
-              divided={index > 0}
               enterpriseLayout={enterpriseVisible}
+              primary={index === 0}
+              security={security}
               plan={plan}
               onAction={() => {
                 if (action !== "loading") {

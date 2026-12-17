@@ -25,7 +25,16 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
 
 const SESSION_ID = "00000000-0000-4000-8000-000000000123";
 
-describe("Pi sandbox RPC preparation observability", () => {
+const model = {
+  provider: "openrouter",
+  model: "openai/gpt-6-luna",
+  dialect: "openai-responses",
+  transport: "sse",
+  apiKey: "synthetic-key",
+  baseUrl: "http://127.0.0.1:1",
+} as const;
+
+describe("Pi sandbox RPC preparation", () => {
   it("forwards its preparation observer into the sandbox session it creates", async () => {
     const { runPiOfficialRpcMode } = await import("./rpc");
     const directory = await mkdtemp(join(tmpdir(), "pi-rpc-preparation-"));
@@ -51,14 +60,7 @@ describe("Pi sandbox RPC preparation observability", () => {
         cwd,
         agentDir: join(directory, "agent"),
         appendSystemPrompt: null,
-        model: {
-          provider: "openrouter",
-          model: "openai/gpt-6-luna",
-          dialect: "openai-responses" as const,
-          transport: "sse" as const,
-          apiKey: "synthetic-key",
-          baseUrl: "http://127.0.0.1:1",
-        },
+        model,
         onContextReady(read) {
           contextWindow = read()?.contextWindow;
           return stopContext;
@@ -94,4 +96,82 @@ describe("Pi sandbox RPC preparation observability", () => {
       expect(Number.isFinite(observation.finishedAt)).toBe(true);
     }
   });
+
+  it.each([
+    {
+      name: "first turn",
+      continueSession: false,
+      history: "none",
+      recover: false,
+    },
+    {
+      name: "cold Home",
+      continueSession: true,
+      history: "none",
+      recover: true,
+    },
+    {
+      name: "empty session",
+      continueSession: true,
+      history: "header",
+      recover: true,
+    },
+    {
+      name: "resumed conversation",
+      continueSession: true,
+      history: "messages",
+      recover: false,
+    },
+  ])(
+    "prepares the first model context for $name",
+    async ({ continueSession, history, recover }) => {
+      const { runPiOfficialRpcMode } = await import("./rpc");
+      const directory = await mkdtemp(join(tmpdir(), "pi-rpc-continuation-"));
+      onTestFinished(async () => {
+        await rm(directory, { force: true, recursive: true });
+      });
+      const cwd = join(directory, "workspace");
+      await mkdir(cwd);
+      if (history !== "none") {
+        const previous = MemoryPiSession.create({ cwd, id: SESSION_ID });
+        if (history === "messages") {
+          previous.appendMessage({
+            role: "user",
+            content: "Earlier request",
+            timestamp: 1,
+          });
+        }
+        await writeFile(join(directory, "session.jsonl"), previous.toJsonl());
+      }
+
+      let prompt = "";
+      let messages: readonly unknown[] = [];
+      await expect(
+        runPiOfficialRpcMode({
+          sessionId: SESSION_ID,
+          sessionDir: directory,
+          cwd,
+          agentDir: join(directory, "agent"),
+          appendSystemPrompt: "Current run instructions",
+          continueSession,
+          model,
+          onContextReady(read) {
+            const context = read();
+            if (!context) throw new Error("Missing initial context");
+            prompt = context.systemPrompt;
+            messages = context.messages;
+            return vi.fn();
+          },
+        }),
+      ).rejects.toThrow(RPC_MODE_REACHED);
+
+      expect(prompt).toContain("Current run instructions");
+      expect(
+        prompt.split("okou chat messages --output-dir /tmp/okou-chat-history"),
+      ).toHaveLength(recover ? 2 : 1);
+      if (history === "messages") {
+        expect(JSON.stringify(messages)).toContain("Earlier request");
+      }
+    },
+  );
 });

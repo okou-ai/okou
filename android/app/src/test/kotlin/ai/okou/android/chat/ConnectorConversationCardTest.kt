@@ -16,6 +16,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
@@ -33,12 +34,14 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -48,6 +51,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -57,6 +61,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -477,6 +482,31 @@ class ConnectorConversationCardTest {
             }
             compose.waitUntilAtLeastOneExists(allow, 5_000)
             compose.onNodeWithText(scope).assertIsDisplayed()
+
+            val titleBounds =
+                compose.onNodeWithText("Approve connector account").getUnclippedBoundsInRoot()
+            val nameBounds = compose.onNodeWithText("Google Calendar").getUnclippedBoundsInRoot()
+            assertTrue(
+                "Builtin MemberApproval should reserve a 24dp ConnectorMark plus 8dp gap",
+                abs((nameBounds.left - titleBounds.left - 32.dp).value) <= 1f,
+            )
+            assertTrue(
+                "Builtin MemberApproval branding row should include 4dp top padding",
+                nameBounds.top >= titleBounds.bottom + 4.dp,
+            )
+
+            fixture.rejectPolicyReadStatus = 400
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNode(allow).assertIsDisplayed().assertIsNotEnabled()
+
+            fixture.rejectPolicyReadStatus = null
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
+            compose.waitUntilAtLeastOneExists(allow and isEnabled(), 5_000)
 
             val transcript = memberApprovalTranscript(requestId)
             compose.runOnIdle {
@@ -913,6 +943,120 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun openPermissionReviewStaysOpenOnTransientReadFailureAndRecovers() {
+        val apiFixture = PermissionApi()
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val permission = batch.request.action as ConnectorConversationAction.Permissions
+        val singleBlock =
+            batch.copy(
+                request =
+                    batch.request.copy(
+                        action =
+                            permission.copy(
+                                items = listOf(permission.items.first()),
+                                batch = false,
+                            ),
+                    ),
+            )
+        withPermissions(apiFixture) { service ->
+            renderConversation(
+                service,
+                send = { AcceptedInput(checkNotNull(it.threadId)) },
+                invalidations = changes,
+            ) {
+                ConnectorConversationCard(singleBlock, "assistant-message", Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+
+            // Transient read failure keeps the review sheet open, disables controls, and preserves
+            // the chosen duration with a non-error status note.
+            apiFixture.failReads = true
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorPermissions = true)))
+            }
+            val inSheet = hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t check this request.") and inSheet,
+                10_000,
+            )
+            compose.onNode(hasText("Review connector permissions") and inSheet).assertIsDisplayed()
+            compose
+                .onNode(
+                    hasText("Couldn’t check this request.") and inSheet,
+                    useUnmergedTree = true,
+                )
+                .assertIsDisplayed()
+                .assertTextColor(
+                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                        .onSurfaceVariant,
+                )
+            compose.onNodeWithText("Allow").assertIsNotEnabled()
+            compose
+                .onNode(
+                    hasText("Review") and hasAnyAncestor(hasTestTag("connector-conversation-card")),
+                )
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+            compose
+                .onNodeWithText("Access duration")
+                .assertIsNotEnabled()
+                .assertTextContains("7 days")
+
+            // Recovery re-enables confirmation and applies the preserved 7-day duration.
+            apiFixture.failReads = false
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorPermissions = true)))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Allow") and isEnabled(), 10_000)
+            compose.onNodeWithText("Access duration").assertIsEnabled().assertTextContains("7 days")
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            assertEquals(listOf("github:7d"), apiFixture.writes)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun dismissingPermissionReviewClearsChosenDuration() {
+        val apiFixture = PermissionApi()
+        val batch = batchRequest()
+        var cardsRef: ConversationActionCards? = null
+        withPermissions(apiFixture) { service ->
+            renderConversation(service, send = { AcceptedInput(checkNotNull(it.threadId)) }) {
+                cardsRef = LocalConversationActionCards.current
+                ConnectorConversationCard(batch, "assistant-message", Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+
+            // Cancelling the review sheet resets an unconfirmed duration choice.
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
+            compose.onNodeWithText("Always").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("Always")
+
+            // Dismissing overlays on navigation/chat switch also resets chosenDuration.
+            compose.runOnIdle { checkNotNull(cardsRef).dismissOverlays() }
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours")
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
@@ -990,6 +1134,7 @@ class ConnectorConversationCardTest {
     ) : Dispatcher() {
         val writes = CopyOnWriteArrayList<String>()
         @Volatile var missingGrantTarget: String? = null
+        @Volatile var failReads: Boolean = false
         private val grants = ConcurrentHashMap<String, String>()
         private val slackWrites = AtomicInteger()
 
@@ -1002,6 +1147,7 @@ class ConnectorConversationCardTest {
             return when {
                 url.encodedPath.startsWith("/api/connector-catalog/") &&
                     url.encodedPath.endsWith("/permissions") -> {
+                    if (failReads) return MockResponse().setResponseCode(503)
                     val slug = url.pathSegments[2]
                     val label = if (slug == "github") "GitHub" else "Slack"
                     val permission = if (slug == "github") "repo:read" else "messages:read"
@@ -1038,6 +1184,7 @@ class ConnectorConversationCardTest {
         }
 
         private fun rules(slug: String): MockResponse {
+            if (failReads) return MockResponse().setResponseCode(503)
             if (slug == missingGrantTarget) return MockResponse().setResponseCode(404)
             val permission = grants[slug]
             val values =

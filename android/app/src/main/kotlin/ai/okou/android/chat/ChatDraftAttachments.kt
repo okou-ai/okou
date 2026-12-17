@@ -13,10 +13,12 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import ai.okou.android.state.rememberLocalFileSaveTarget
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -148,11 +151,7 @@ internal fun ChatDraftAttachments(
                     restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
-                        if (
-                            attachment.failure == AttachmentFailure.UploadFailed &&
-                                attachment.staged
-                        )
-                            model.retryAttachment(attachment.key)
+                        if (attachment.canRetryUpload) model.retryAttachment(attachment.key)
                         else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
@@ -262,6 +261,59 @@ internal fun ChatDraftAttachmentCount(
     }
 }
 
+/** Keep the full editor width when a draft grows beyond the space above the keyboard. */
+@Composable
+internal fun ChatDraftAttachmentSummary(
+    attachments: List<DraftChatAttachment>,
+    voiceCount: Int,
+    open: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val count = attachments.size
+    val label =
+        listOfNotNull(
+                if (count > voiceCount)
+                    stringResource(R.string.chat_attachment_count, count - voiceCount)
+                else null,
+                if (voiceCount > 0) "${stringResource(R.string.voice_message)} $voiceCount"
+                else null,
+            )
+            .joinToString(", ")
+    val foreground =
+        if (attachments.any { it.failure != null }) colors.error else colors.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClick = open)
+            .clearAndSetSemantics { contentDescription = label }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (count > voiceCount) {
+            Icon(painterResource(R.drawable.ic_folder_open), null, tint = foreground)
+            Text(
+                (count - voiceCount).toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
+            )
+        }
+        if (voiceCount > 0) {
+            Icon(painterResource(R.drawable.ic_mic), null, tint = foreground)
+            Text(
+                voiceCount.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Icon(painterResource(UiR.drawable.okou_ic_expand_more), null, tint = foreground)
+    }
+}
+
 @Composable
 internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable () -> Unit) {
     SettingsSheet(
@@ -282,6 +334,8 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
         content()
     }
 }
+
+internal fun attachmentRetryStatus(failed: String, retry: String) = "$failed · $retry"
 
 @Composable
 private fun ChatDraftAttachmentCard(
@@ -313,10 +367,10 @@ private fun ChatDraftAttachmentCard(
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
     val retry = stringResource(R.string.retry)
-    val retryStatus = "$failed · $retry"
+    val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)
-    val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
+    val retryable = attachment.canRetryUpload
     val recoverable = attachment.failure != null
     val status =
         when (attachment.failure) {
@@ -439,7 +493,11 @@ private fun ChatDraftAttachmentCard(
                         .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(16.dp))
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(16.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
@@ -540,7 +598,11 @@ private fun ChatDraftAttachmentCard(
                     enabled = editAvailable,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(20.dp))
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(20.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
@@ -608,13 +670,15 @@ internal fun ChatAttachmentFilePreview(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
+    val saveDeniedMessage = stringResource(R.string.artifact_save_denied)
+    val saveFailedMessage = stringResource(R.string.artifact_save_failed)
+    val openFailedMessage = stringResource(R.string.chat_attachment_open_failed)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
     val readyFile = (file as? LocalFileState.Ready)?.file?.takeUnless { tooLarge }
     val currentReadyFile by rememberUpdatedState(readyFile)
-    var exportFailed by remember(file) { mutableStateOf(false) }
     val loading = !tooLarge && file is LocalFileState.Loading
-    val unavailable = !tooLarge && (file is LocalFileState.Unavailable || exportFailed)
+    val unavailable = !tooLarge && file is LocalFileState.Unavailable
     val pickerTargetState = rememberLocalFileSaveTarget()
     val documentSave =
         rememberLocalDocumentSave(
@@ -626,11 +690,15 @@ internal fun ChatAttachmentFilePreview(
                     context.contentResolver.openDocumentOutputStream(uri)
                 }
             },
-            onInvalidDestination = { exportFailed = true },
             onOutcome = { _, outcome ->
-                exportFailed = outcome != ArtifactSaveResult.Saved
-                if (outcome == ArtifactSaveResult.Saved) {
-                    scope.launch { snackbar.showFeedbackResult(savedMessage) }
+                when (outcome) {
+                    ArtifactSaveResult.Saved ->
+                        scope.launch { snackbar.showFeedbackResult(savedMessage) }
+                    ArtifactSaveResult.Denied ->
+                        scope.launch { snackbar.showFeedbackFailure(saveDeniedMessage) }
+                    ArtifactSaveResult.Failed ->
+                        scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
+                    ArtifactSaveResult.Saving -> Unit
                 }
             },
         )
@@ -662,7 +730,7 @@ internal fun ChatAttachmentFilePreview(
                             if (
                                 !documentSave.launch(AttachmentExportKey, safeFilename, mediaType)
                             ) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
                             }
                         },
                         enabled = saveEnabled,
@@ -671,6 +739,7 @@ internal fun ChatAttachmentFilePreview(
                     }
                     TextButton(
                         onClick = {
+                            snackbar.currentSnackbarData?.dismiss()
                             val uri =
                                 FileProvider.getUriForFile(
                                     context,
@@ -685,16 +754,16 @@ internal fun ChatAttachmentFilePreview(
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                 )
                             } catch (_: ActivityNotFoundException) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
                             } catch (_: SecurityException) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
                             }
                         },
                     ) {
                         Text(stringResource(R.string.chat_attachment_open))
                     }
                 }
-                TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
+                TextButton(onClick = close) { Text(stringResource(UiR.string.updates_close)) }
             }
         },
     ) {

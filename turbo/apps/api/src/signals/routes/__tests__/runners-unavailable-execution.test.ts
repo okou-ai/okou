@@ -70,9 +70,7 @@ describe("Runner dispatch permissions", () => {
       );
 
       await owner.run(() => {
-        return fixture.completeChatRunOk(run.runId, sandboxHeaders, {
-          cliAgentType: "claude-code",
-        });
+        return fixture.completeChatRunOk(run.runId, sandboxHeaders);
       });
 
       await expect(

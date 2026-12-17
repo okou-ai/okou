@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
@@ -28,9 +29,10 @@ function general() {
   context.mocks.data.org(workspace);
   return visitGeneral(context);
 }
-async function visitGeneral(runtime: typeof context) {
+async function visitGeneral(runtime: typeof context, enableLimit = false) {
   await setupPage({
     context: runtime,
+    featureSwitches: { [FeatureSwitchKey.ComputerAccessLimit]: enableLimit },
     path: "/?settings=general",
     auth: {
       user: { id: "manager", fullName: "Marin" },
@@ -308,21 +310,44 @@ test("A temporary authentication refresh keeps the active workspace", async () =
 });
 
 test.each(["limited-free-1", "pro"])(
-  "%s admins see a Team upgrade instead of the security switch",
+  "%s admins can compare Team first from a single upgrade for both security settings",
   async (tier) => {
     context.mocks.data.org({ ...workspace, tier });
-    await visitGeneral(context);
+    await visitGeneral(context, true);
+    await expect(
+      screen.findByText("Maximum computer access duration"),
+    ).resolves.toBeInTheDocument();
     expect(
       screen.queryByRole("switch", {
         name: "Require verification for sensitive actions",
       }),
     ).not.toBeInTheDocument();
-    click(await findFastControl("button", "Upgrade to Team"));
-    await waitFor(() => {
-      expect(window.location.search).toContain("billingView=plans");
+    expect(findAction("Maximum computer access duration")).toBeUndefined();
+    expect(screen.getAllByText("Upgrade to Team")).toHaveLength(1);
+    click(await action("Upgrade to Team"));
+    const chooser = await screen.findByRole("dialog", {
+      name: "Choose a plan",
     });
+    const [team, pro] = within(chooser).getAllByRole("article");
+    expect(team).toHaveAccessibleName("Team plan");
+    expect(team).toHaveTextContent(
+      "Require verification for sensitive actions",
+    );
+    expect(team).toHaveTextContent("Maximum computer access duration");
+    expect(pro).toHaveAccessibleName("Pro plan");
   },
 );
+
+test("the security upgrade only advertises available controls when computer limits are off", async () => {
+  await general();
+  expect(
+    screen.queryByText("Maximum computer access duration"),
+  ).not.toBeInTheDocument();
+  click(await action("Upgrade to Team"));
+  const team = await screen.findByRole("article", { name: "Team plan" });
+  expect(team).toHaveTextContent("Require verification for sensitive actions");
+  expect(team).not.toHaveTextContent("Maximum computer access duration");
+});
 
 test("an entitled admin can enable verification independently of the tier label", async () => {
   context.mocks.data.org({
@@ -338,16 +363,50 @@ test("an entitled admin can enable verification independently of the tier label"
   });
 });
 
-test("a Team admin can manage an existing verification policy", async () => {
+test("a Team admin can limit computer access from workspace security", async () => {
+  context.mocks.data.org({
+    ...workspace,
+    tier: "team",
+    computerAccessLimit: "always",
+  });
+  await visitGeneral(context, true);
+  const name = "Maximum computer access duration";
+  const control = await findFastControl("button", name);
+  expect(control).toHaveTextContent("No limit");
+  click(control);
+  const menu = await screen.findByRole("menu");
+  expect(
+    queryAllByRoleFast("menuitemradio", menu).map((item) => {
+      return item.textContent;
+    }),
+  ).toStrictEqual([
+    "No limit",
+    "30 days",
+    "14 days",
+    "7 days",
+    "24 hours",
+    "1 hour",
+  ]);
+  click(within(menu).getByText("14 days"));
+  await waitFor(() => {
+    expect(screen.getByLabelText(name)).toHaveTextContent("14 days");
+  });
+});
+
+test("a Team admin can manage verification without an upsell when computer limits are unavailable", async () => {
   context.mocks.data.org({
     ...workspace,
     tier: "team",
     requireReverification: true,
   });
-  await visitGeneral(context);
+  await visitGeneral(context, true);
   const control = await screen.findByRole("switch", {
     name: "Require verification for sensitive actions",
   });
   expect(control).toBeChecked();
   expect(control).toBeEnabled();
+  await expect(
+    screen.findByText("Maximum computer access duration"),
+  ).resolves.toBeInTheDocument();
+  expect(findAction("Upgrade to Team")).toBeUndefined();
 });

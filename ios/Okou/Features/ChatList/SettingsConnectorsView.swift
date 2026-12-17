@@ -2,21 +2,31 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-struct SettingsConnectorsSection: View {
-  let open: () -> Void
+/// Connectors and remote devices share one card. Settings pushes both pages itself, so both
+/// rows draw the same chevron.
+struct SettingsConnectionsSection: View {
+  let openConnectors: () -> Void
+  let openRemoteDevices: () -> Void
 
   var body: some View {
     Section {
-      Button(action: open) {
-        HStack {
-          OkouRowLabel("Connectors", okouSymbol: "plug")
-          Spacer(minLength: 0)
-          OkouIcon("chevron-right", size: OkouIconSize.inline)
-            .foregroundStyle(OkouColor.mutedForeground)
-        }
-      }
+      row("Connectors", icon: "plug", action: openConnectors)
+      row("Remote devices", icon: "monitor", action: openRemoteDevices)
     } header: {
       Text("Connections").okouSectionHeader()
+    }
+  }
+
+  private func row(
+    _ title: LocalizedStringKey, icon: String, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack {
+        OkouRowLabel(title, okouSymbol: icon)
+        Spacer(minLength: 0)
+        OkouIcon("chevron-right", size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground)
+      }
     }
   }
 }

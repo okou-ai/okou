@@ -7,12 +7,10 @@
     <string name="controls_stop">Arrêter le travail en cours</string>
     <string name="controls_stop_failed">Impossible d’arrêter la tâche.</string>
     <string name="settings">Paramètres</string>
-    <string name="back">Retour</string>
     <string name="appearance">Mode d’affichage</string>
     <string name="appearance_system">Suivre le système</string>
     <string name="appearance_light">Clair</string>
     <string name="appearance_dark">Sombre</string>
-    <string name="on_this_device">Sur cet appareil</string>
     <string name="retry">Réessayer</string>
     <string name="auth_preparing_workspace">Préparation de votre espace de travail…</string>
     <string name="auth_choose_workspace">Choisissez votre espace de travail</string>
@@ -40,7 +38,6 @@
     <string name="auth_create_workspace">Créer un espace de travail</string>
     <string name="auth_create_workspace_pending">Création de l’espace de travail</string>
     <string name="auth_create_workspace_failed">Impossible de créer un espace de travail.</string>
-    <string name="browser_unavailable">Impossible d’ouvrir le navigateur</string>
     <string name="mail_app_unavailable">Impossible d’ouvrir une application de messagerie</string>
     <string name="preference_color_theme">Thème de couleur</string>
     <string name="preference_language">Langue</string>
@@ -73,7 +70,6 @@
     <string name="instructions_draft_clear_failed">Impossible d’effacer le brouillon local.</string>
     <string name="instructions_save_rejected">Impossible d’enregistrer. Vos modifications sont conservées.</string>
     <string name="instructions_invalid">Le texte contient un caractère non pris en charge.</string>
-    <string name="instructions_save">Enregistrer</string>
     <string name="instructions_discard">Abandonner les modifications</string>
     <string name="composer_new">Nouvelle discussion</string>
     <string name="composer_new_project">Nouvelle discussion dans ce Projet</string>
@@ -116,7 +112,6 @@
     <string name="updates_check_in_progress">Recherche…</string>
     <string name="updates_version">Nouvelle version\u00A0: %1$s</string>
     <string name="updates_open_settings">Ouvrir les paramètres</string>
-    <string name="updates_close">Fermer</string>
     <string name="updates_error_check">Impossible de rechercher les mises à jour.</string>
     <string name="updates_error_download">Le téléchargement est incomplet.</string>
     <string name="updates_error_integrity">Impossible de vérifier le fichier.</string>
@@ -127,8 +122,6 @@
     <string name="updates_unavailable">Aucune mise à jour adaptée n’est encore disponible.</string>
     <string name="updates_android_unsupported">Installez une version plus récente d’Android, puis vérifiez à nouveau.</string>
     <string name="settings_account">Compte</string>
-    <string name="settings_cancel">Annuler</string>
-    <string name="settings_saving">Enregistrement…</string>
     <string name="settings_sign_out_title">Se déconnecter\u202F?</string>
     <string name="settings_sign_out_body">Pour utiliser à nouveau Okou sur cet appareil, reconnectez-vous. Les brouillons restent associés à ce compte.</string>
     <string name="updates_waiting_to_install">En attente d’installation</string>
@@ -146,11 +139,10 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">Mises à jour des discussions</string>
-    <string name="push_channel_chat_runs_description">Réponses terminées et échouées</string>
     <string name="conversation_action_unavailable_title">Action indisponible</string>
     <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
     <string name="chat_remote_access">Accès à un appareil distant</string>
+    <string name="chat_remote_service_control">Contrôler cet ordinateur</string>
     <string name="chat_remote_service_exec">Exécuter des commandes</string>
     <string name="chat_remote_service_fs">Accéder aux fichiers</string>
     <string name="chat_remote_service_forward">Rediriger tout port TCP accessible</string>
@@ -162,7 +154,7 @@
     <string name="conversation_action_checking">Vérification de la demande…</string>
     <string name="conversation_action_check_failed">Impossible de vérifier cette demande.</string>
     <string name="chat_remote_approving">Autorisation en cours…</string>
-    <string name="chat_remote_approval_failed">Impossible de joindre Okou.</string>
+    <string name="chat_remote_approval_failed">Impossible d’autoriser l’accès.</string>
     <string name="chat_remote_allowed">Accès autorisé</string>
     <string name="conversation_action_access_sending_followup">Accès autorisé. Envoi du message de suivi…</string>
     <string name="conversation_action_access_followup_failed">Accès autorisé. Impossible d’envoyer le message de suivi.</string>
@@ -170,12 +162,12 @@
     <string name="chat_followup_rejected">Message de suivi refusé</string>
     <string name="chat_followup_revoked">Message de suivi retiré</string>
     <string name="conversation_action_cancelled">Demande annulée</string>
-    <string name="access_expired">Accès expiré</string>
     <string name="conversation_browser_session_title">Navigateur cloud</string>
     <string name="conversation_browser_session_live">En direct</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
     <string name="conversation_browser_session_authorization">Autorisation requise</string>
     <string name="conversation_browser_session_read_failed">Impossible de charger les détails du navigateur.</string>
+    <string name="conversation_browser_session_loading">Chargement des détails du navigateur…</string>
     <string name="banking_title">Accès bancaire personnel</string>
     <string name="banking_scope">Lecture seule · Automatisations désactivées</string>
     <string name="conversation_action_check_status">Vérifier le statut</string>
@@ -187,6 +179,8 @@
     <string name="banking_connect_start_failed">Impossible de démarrer la connexion bancaire. Réessayez.</string>
     <string name="banking_revoke_failed">Impossible de révoquer l’accès bancaire. Réessayez.</string>
     <string name="banking_read_failed">Impossible de charger l’accès bancaire.</string>
+    <string name="banking_connecting">Démarrage de la connexion bancaire…</string>
+    <string name="banking_revoking">Révocation de l’accès bancaire…</string>
     <string name="banking_pending">En attente de connexion bancaire…</string>
     <string name="banking_connect_failed">Échec de la connexion bancaire. Reconnectez la banque.</string>
     <string name="banking_repair_needed">La connexion bancaire doit être réparée.</string>
@@ -224,7 +218,6 @@
     <string name="browser_input_preflight_failed">Impossible de vérifier le site. Réessayez.</string>
     <string name="browser_input_files_failed">Impossible d’utiliser ces fichiers. Vérifiez les limites ou sélectionnez-les à nouveau.</string>
     <string name="browser_input_fields_changed">Certains champs du site ont changé. Relisez vos données avant de les appliquer.</string>
-    <string name="browser_input_required_label">%1$s (obligatoire)</string>
     <string name="browser_input_field_invalid">Saisissez une valeur conforme aux exigences du site.</string>
     <string name="browser_input_show_password">Afficher le mot de passe</string>
     <string name="browser_input_hide_password">Masquer le mot de passe</string>

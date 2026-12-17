@@ -50,6 +50,9 @@ final class WorkspaceStore {
   private let commands: ChatCommands
   private let conversationLimit: Int
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
+  /// The account's answer about sharing with AI services, kept in the session graph. Tests and
+  /// previews have none and share freely.
+  let aiDataSharingConsent: AIDataSharingConsent?
   private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let didRefreshReadState: @MainActor () -> Void
   // Change detection for synchronization, not presentation.
@@ -207,6 +210,7 @@ final class WorkspaceStore {
     projectBootstrap: WorkspaceReadBootstrap? = nil,
     indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
     createRealtime: RealtimeService.ClientFactory? = nil,
+    aiDataSharing: AIDataSharingConsentStorage? = nil,
     didRefreshReadState: @escaping @MainActor () -> Void = {}
   ) {
     let lifecycleTasks = LifecycleTasks()
@@ -233,6 +237,8 @@ final class WorkspaceStore {
       projectBootstrap: projectBootstrap,
       lifecycleTasks: lifecycleTasks)
     self.readRetrySleep = readRetrySleep
+    let graph = resources.store
+    aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
     self.historyWarmingSleep = historyWarmingSleep
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
@@ -286,7 +292,8 @@ final class WorkspaceStore {
         },
         measurementScope: measurementScope,
         didRequestNewChat: { [weak self] in self?.startNewChat() },
-        readRetrySleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
+        readRetrySleep: readRetrySleep, sharesContent: sharesContent,
+        lifecycleTasks: lifecycleTasks)
       conversation.composer.setScenePhase(synchronization.scenePhase)
       conversation.runOutput = { [weak self] runID, handler in
         self?.realtime?.subscribeRunOutput(runID: runID, handler: handler)
@@ -323,9 +330,11 @@ final class WorkspaceStore {
     commands.closeFileCache()
     let work = lifecycleTasks.close()
     let disclosure = projectDisclosure
+    let consent = aiDataSharingConsent?.close()
     return Task {
       await work.value
       await disclosure?.close().value
+      await consent?.value
     }
   }
 
@@ -684,6 +693,13 @@ extension WorkspaceStore {
 }
 
 extension WorkspaceStore {
+  /// Whether a request that shares chat content on its own may run. Tests and previews have no
+  /// account answer and share freely.
+  private var sharesContent: @MainActor () async -> Bool {
+    let consent = aiDataSharingConsent
+    return { await consent?.isGranted() ?? true }
+  }
+
   /// A complete list can omit a chat after rollback. Only the parent can authorize draft cleanup.
   private func confirmAbsences(_ absent: Set<String>) async -> Set<String> {
     let pending = await sync.pendingThreadAbsences()

@@ -567,6 +567,7 @@
       "accountReconnectRequired": "Perlu hubungkan ulang",
       "accountRenamed": "Nama akun diubah",
       "accountSelected": "Akun dipilih",
+      "computerLimitChanged": "Batas akses komputer diubah",
       "connectionAccessChanged": "Akses koneksi diperbarui",
       "connectionAccessed": "Koneksi diakses",
       "connectionCreated": "Koneksi ditambahkan",
@@ -974,6 +975,7 @@
           "customScale": "Volume kredit & komputer cloud khusus",
           "dedicatedSupport": "Dukungan khusus & SLA",
           "frontierModelManagement": "Manajemen model AI terdepan (Claude, ChatGPT)",
+          "granularAccessControl": "Kontrol akses tingkat granular",
           "privateHosting": "Hosting privat (VPC & on-prem)",
           "ssoRbacMfa": "SSO Enterprise, RBAC & MFA Lanjutan"
         },
@@ -1164,7 +1166,8 @@
         "credits": "Kredit",
         "date": "Tanggal",
         "expires": "Kedaluwarsa",
-        "left": "Sisa"
+        "left": "Sisa",
+        "overdraft": "{{amount}} kredit digunakan untuk menutup saldo negatif sebelumnya."
       },
       "member": "Anggota",
       "neverExpires": "Tidak pernah kedaluwarsa",
@@ -1349,7 +1352,8 @@
       "homeCard": {
         "completeDescription": "Okou akan membawa hal berikutnya ke sini saat ada sesuatu yang layak untuk waktumu.",
         "completeTitle": "Semua beres",
-        "feedback": "Tindakan saran"
+        "feedback": "Tindakan saran",
+        "reflection": "Lihat dirimu di mata Okou"
       },
       "label": "Saran",
       "later": "Nanti",
@@ -2635,6 +2639,7 @@
         "illustration": "Ilustrasi",
         "poster": "Poster",
         "presentation": "Presentasi",
+        "technical": "3D dan Teknis",
         "video": "Video",
         "website": "Situs web",
         "workflow": "Alur kerja"
@@ -5165,7 +5170,6 @@
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",
-    "approvalReasonFull": "Selengkapnya",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
@@ -5185,12 +5189,9 @@
     "devicePermissions": "Izin perangkat",
     "empty": "Belum ada perangkat jarak jauh.",
     "extendAccess": "Perpanjang akses",
-    "fair": "Sedang",
-    "fast": "Lancar",
     "find": "Cari perangkat",
     "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",
-    "latencyHelp": "Waktu perjalanan pulang pergi antara komputer ini dan layanan pesan Okou. Makin rendah, makin cepat.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
@@ -5229,7 +5230,6 @@
     "shareDevice": "Bagikan komputer",
     "sharedWithMe": "Dibagikan kepada saya",
     "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
-    "slow": "Latensi tinggi",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
     "stopForwarding": "Cabut izin penerusan port",
@@ -5978,11 +5978,17 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} hari",
+        "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
+        "computerLimit": "Durasi maksimum akses komputer",
+        "computerUpgradeDescription": "Batasi durasi akses untuk semua komputer, termasuk komputer bersama.",
         "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "limitFailed": "Gagal menyimpan batas akses komputer.",
+        "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",
         "title": "Verifikasi untuk tindakan sensitif",
         "upgrade": "Tingkatkan ke Team",
-        "upgradeDescription": "Tingkatkan ke Team untuk mewajibkan verifikasi identitas pada tindakan sensitif."
+        "upgradeDescription": "Minta anggota memverifikasi identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh."
       },
       "toasts": {
         "deleted": "Ruang kerja dihapus",

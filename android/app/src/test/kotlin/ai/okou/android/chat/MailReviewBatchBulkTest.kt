@@ -6,6 +6,9 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -28,12 +32,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.io.IOException
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
@@ -472,5 +479,58 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         } finally {
             compose.runOnIdle { fixture.close() }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun batchFooterDiscardUsesDefaultColorWhileConfirmationRemainsDestructive() {
+        val fixture = Fixture(batchEnabled = true)
+        try {
+            content(fixture)
+            openBatch()
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
+                10_000,
+            )
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
+
+            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val footerDiscard = compose.onNode(inPanel and hasText("Discard"))
+            val footerPixels = footerDiscard.captureToImage().toPixelMap()
+            assertFalse(
+                "Pre-confirmation batch Discard should not use Error color",
+                containsColor(footerPixels, colors.error),
+            )
+            assertTrue(
+                "Pre-confirmation batch Discard should use default primary TextButton color",
+                containsColor(footerPixels, colors.primary),
+            )
+
+            footerDiscard.performClick()
+            val confirmDiscard = compose.onNode(hasText("Discard") and !inPanel)
+            confirmDiscard.assertIsDisplayed()
+            assertTrue(
+                "Confirmation dialog Discard should render in Error color",
+                containsColor(confirmDiscard.captureToImage().toPixelMap(), colors.error),
+            )
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    private fun containsColor(pixels: PixelMap, target: Color): Boolean {
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                if (
+                    abs(pixel.red - target.red) <= 0.05f &&
+                        abs(pixel.green - target.green) <= 0.05f &&
+                        abs(pixel.blue - target.blue) <= 0.05f
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

@@ -88,11 +88,7 @@ async function readState() {
               ? {
                   runId: sent.runId,
                   exitCode,
-                  completion: {
-                    cliAgentType: execution.cliAgentType ?? "claude-code",
-                    cliAgentSessionId: execution.piSessionId ?? sent.threadId,
-                    cliAgentSessionHistoryDisposition: "native_only",
-                  },
+                  completion: {},
                 }
               : {
                   runId: sent.runId,

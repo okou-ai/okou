@@ -3,16 +3,13 @@ import Foundation
 
 /// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
-/// `pipeWake` payloads carry credentials and MUST NOT be
+/// Rendezvous messages carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
   case rendezvous(JSONValue)
-  case pipeWake(JSONValue)
-  case rtcSignal(String, JSONValue)
   case prepareUpdate
-  case agentAccessRevoked
   case accessRevoked
   case goaway(reason: String)
 
@@ -33,16 +30,10 @@ public enum NodeControlMessage: Sendable, Equatable {
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
       ])
-    case .rtcSignal(let pipeId, let data):
-      value = .object(["type": .string("rtcSignal"), "pipeId": .string(pipeId), "data": data])
     case .rendezvous(let credentials):
       value = .object(["type": .string("rendezvous"), "credentials": credentials])
-    case .pipeWake(let payload):
-      value = .object(["type": .string("pipeWake"), "payload": payload])
     case .prepareUpdate:
       value = .object(["type": .string("prepareUpdate")])
-    case .agentAccessRevoked:
-      value = .object(["type": .string("agentAccessRevoked")])
     case .accessRevoked:
       value = .object(["type": .string("accessRevoked")])
     case .goaway(let reason):
@@ -107,7 +98,7 @@ public typealias NodeLauncher =
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
 /// Recording and Accessibility use to Okou.app. The node serves the
-/// tunnel and services, and runs every Ably `pipeWake` in-process. If Desktop
+/// tunnel and services, and handles wakes and revocation. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let nodeTunnelCapability = "node.tunnel.v2"
@@ -135,7 +126,6 @@ public actor NodeProcessManager {
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
-  private var offerRelease: (@Sendable (String) async -> Void)?
   private var readinessObserver: (@Sendable () async -> Void)?
 
   public init(
@@ -226,10 +216,6 @@ public actor NodeProcessManager {
     }
   }
 
-  public func setOfferRelease(_ release: @escaping @Sendable (String) async -> Void) {
-    offerRelease = release
-  }
-
   public func setReadinessObserver(_ observer: @escaping @Sendable () async -> Void) {
     readinessObserver = observer
   }
@@ -263,22 +249,6 @@ public actor NodeProcessManager {
     nodeEvents?.finish()
     nodeEvents = stream.continuation
     return stream.stream
-  }
-
-  public func forwardRtcSignal(pipeId: String, data: JSONValue) {
-    guard isReady, supportsTrickle else { return }
-    _ = send(.rtcSignal(pipeId, data))
-  }
-
-  /// Forwards an Ably `pipeWake` payload; the node validates it and runs the pipe.
-  @discardableResult
-  public func forwardPipeWake(_ payload: JSONValue) -> Bool {
-    guard isReady else { return false }
-    return send(.pipeWake(payload))
-  }
-
-  public func revokeAgentAccess() {
-    _ = send(.agentAccessRevoked)
   }
 
   /// Closes every tunnel session and pipe in the node.
@@ -316,10 +286,6 @@ public actor NodeProcessManager {
       } else {
         nodeEvents?.yield(event)
       }
-      return
-    }
-    if value["type"].string == "rtcDone", let channel = value["channel"].string, let offerRelease {
-      Task { await offerRelease(channel) }
       return
     }
     if updateWaiter != nil, value["type"].string == "updateReady" {

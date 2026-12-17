@@ -9,11 +9,11 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.testAuthenticationState
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
@@ -48,7 +48,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -98,7 +97,7 @@ class UpdateRootTest {
 
     @Test
     fun optionalDiscoveryLeavesTheRestoringRootInPlaceAcrossRecreation() {
-        val restoring = compose.onNodeWithText(app.getString(R.string.app_name))
+        val restoring = compose.onNodeWithText(app.getString(UiR.string.app_name))
         val startupBounds = restoring.assertIsDisplayed().getUnclippedBoundsInRoot()
         assertFalse(app.updates.state.value.required)
         app.fixture.heldCheck!!.complete(Unit)
@@ -336,7 +335,7 @@ class UpdateRootTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertIsEnabled()
-            updateDetailText(app.getString(R.string.updates_close))
+            updateDetailText(app.getString(UiR.string.updates_close))
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
@@ -646,7 +645,7 @@ class UpdateRootTest {
         try {
             compose.activityRule.scenario.onActivity { locales.applicationLocales = applied }
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText(compose.activity.getString(R.string.app_name)).assertExists()
+            compose.onNodeWithText(compose.activity.getString(UiR.string.app_name)).assertExists()
             app.fixture.response = AndroidUpdates("99.0.0", updateRelease("99.0.0"))
             gate.complete(Unit)
             compose.waitUntil(10_000) { app.updates.state.value.required }
@@ -888,7 +887,7 @@ class UpdateRootTest {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
         val settings = app.getString(R.string.settings)
-        val more = app.getString(R.string.chat_more_actions)
+        val more = app.getString(UiR.string.chat_more_actions)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithContentDescription(more).fetchSemanticsNodes().isNotEmpty()
@@ -922,15 +921,6 @@ class UpdateRootTest {
     }
 
     private fun finishDownload(name: String = "install.apk") {
-        // The sandbox uses a new cache directory for each test in the same classloader.
-        val provider =
-            checkNotNull(
-                app.packageManager.resolveContentProvider(
-                    "${app.packageName}.updates",
-                    PackageManager.GET_META_DATA,
-                ),
-            )
-        FileProvider().attachInfo(app, provider)
         val file = File(app.cacheDir, "updates/$name")
         file.parentFile!!.mkdirs()
         file.writeText("verified external-service fixture")

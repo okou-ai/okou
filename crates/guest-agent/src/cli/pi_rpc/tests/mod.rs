@@ -938,7 +938,9 @@ fn failed_tools_and_independent_quota_failure_reach_a_terminal_error() {
 #[test]
 fn projection_keeps_legacy_correlation_independent_of_sdk_session() {
     let (responses, mut rx) = response_channel();
-    let mut projection = PiRpcProjection::new("run", "session");
+    let metadata = SessionMetadataStore::default();
+    let mut projection =
+        PiRpcProjection::new("run", "session").with_session_metadata(metadata.clone());
     let event = projection
             .project(
                 json!({
@@ -957,6 +959,12 @@ fn projection_keeps_legacy_correlation_independent_of_sdk_session() {
             .expect("state should project")
             .expect("state should emit init");
     assert_eq!(event["session_id"], "session");
+    let captured = metadata.captured().unwrap();
+    assert_eq!(captured.cli_agent_session_id(), "session");
+    assert!(
+        matches!(captured.source(), Some(crate::session_metadata::SessionSource::Pi { id, file })
+        if id == "sdk-created" && file.to_str() == event["session_file"].as_str())
+    );
     assert_eq!(
         event["session_file"],
         "/home/user/.pi/agent/sessions/--home-user-workspace--/session.jsonl"

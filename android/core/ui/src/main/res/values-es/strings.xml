@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">Volver</string>
+    <string name="settings_cancel">Cancelar</string>
+    <string name="on_this_device">En este dispositivo</string>
+    <string name="settings_models">Modelos</string>
+    <string name="settings_tools">Herramientas</string>
+    <string name="settings_my_okou">Mi Okou</string>
+    <string name="settings_about">Acerca de</string>
+    <string name="artifact_today">Hoy</string>
+    <string name="artifact_yesterday">Ayer</string>
+    <string name="artifact_link_current_access">Acceso actual · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Último acceso confirmado · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">Cerrar</string>
+    <string name="chat_search_clear">Borrar búsqueda</string>
+    <string name="access_expired">Acceso caducado</string>
+    <string name="browser_input_required_label">%1$s (obligatorio)</string>
+    <string name="browser_unavailable">No se pudo abrir el navegador</string>
+    <string name="chat_list_first_load_failed">No se puede cargar temporalmente</string>
+    <string name="chat_more_actions">Más acciones</string>
+    <string name="chat_rename_save_failed">No se pudo guardar. Tus cambios se conservaron.</string>
+    <string name="chat_search_all">Todo</string>
+    <string name="chat_search_no_results">No hay resultados</string>
+    <string name="instructions_save">Guardar</string>
+    <string name="settings_saving">Guardando…</string>
+    <string name="updates_close">Cerrar</string>
+    <string name="workflow_discard">Descartar</string>
+    <string name="workflow_discard_detail">Se descartarán los cambios sin guardar de «%1$s» en este dispositivo.</string>
+    <string name="workflow_discard_title">¿Descartar los cambios sin guardar?</string>
+</resources>

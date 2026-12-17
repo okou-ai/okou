@@ -206,28 +206,6 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
-    // The API still spells these paths for old Runners. Adapt its system
-    // instructions here without rewriting user messages or stored archives.
-    // Remove after all supported API writers use the shared path, including
-    // rollback targets, and publications with legacy paths have drained.
-    if let Some(prompt) = &mut context.append_system_prompt {
-        use api_contracts::generated::constants::runners::paths;
-        let profile_path = paths::USER_PROFILE_PATH;
-        for legacy in [
-            paths::CANONICAL_PI_MEMORY_MOUNT_PATH,
-            paths::CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-            paths::CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-            paths::CANONICAL_CODEX_MEMORY_MOUNT_PATH,
-        ] {
-            let profile = format!("Consult {legacy}/{profile_path}");
-            if prompt.contains(&profile) {
-                *prompt = prompt.replace(
-                    &profile,
-                    &format!("Consult {MEMBER_MEMORY_DIR}/{profile_path}"),
-                );
-            }
-        }
-    }
     let packages = inputs.content_bundles;
     let memory = inputs
         .memory

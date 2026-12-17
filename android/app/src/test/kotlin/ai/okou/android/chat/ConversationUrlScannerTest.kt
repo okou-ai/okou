@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.connectors.PermissionDuration
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis

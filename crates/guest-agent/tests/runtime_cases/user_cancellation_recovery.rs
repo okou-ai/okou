@@ -114,8 +114,8 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
             .path("/api/webhooks/run/complete")
             .header("Authorization", "Bearer test-token")
             .json_body_includes(format!(
-                r#"{{"runId":"{}","exitCode":1,"completion":{{"cliAgentSessionId":"{}"}}}}"#,
-                scenario.run_id, scenario.thread_id
+                r#"{{"runId":"{}","exitCode":1,"completion":{{}}}}"#,
+                scenario.run_id
             ));
         then.respond_with(move |_| {
             combined_complete_order

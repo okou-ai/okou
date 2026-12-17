@@ -26,6 +26,10 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
+  ANTIGRAVITY_CLOUD_CODE_BASE_URL,
+  antigravityCloudCodeHeaders,
+} from "./subscription-usage-cli-requests";
+import {
   FIVE_HOUR_SECONDS,
   fixedWindowReset,
   selectLiveWindow,
@@ -34,15 +38,10 @@ import {
 
 const L = logger("antigravity-usage.service");
 
-// The official agy CLI reads the member's plan and grouped quota windows from
-// the Cloud Code service that serves its model requests.
-const ANTIGRAVITY_API_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_USER_AGENT =
-  "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 
-export type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
+type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 
 // Upstream messages, metadata, and unknown reason values can contain account
 // data. Only allowlisted reason codes may reach the warning.
@@ -69,13 +68,7 @@ const cloudCodeErrorInfoSchema = object({
 });
 const cloudCodeLegacyErrorSchema = object({ reason: cloudCodeReasonSchema });
 
-export type CloudCodeReason = zInfer<typeof cloudCodeReasonSchema>;
-
-export function createAntigravityUsageStatusError(
-  status: number,
-): HttpStatusError {
-  return new HttpStatusError(new Response(null, { status }));
-}
+type CloudCodeReason = zInfer<typeof cloudCodeReasonSchema>;
 
 export function parseAntigravityCloudCodeForbiddenReason(
   rawBody: string | undefined,
@@ -196,7 +189,7 @@ interface CandidateBucket {
   readonly resetAt: Date | null;
 }
 
-export interface AntigravitySubscriptionMetadata {
+interface AntigravitySubscriptionMetadata {
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
@@ -212,13 +205,9 @@ async function postCloudCode(
   signal: AbortSignal,
 ): Promise<unknown> {
   const request = accept(
-    fetch(`${ANTIGRAVITY_API_BASE_URL}/v1internal:${args.method}`, {
+    fetch(`${ANTIGRAVITY_CLOUD_CODE_BASE_URL}/v1internal:${args.method}`, {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${args.accessToken}`,
-        "content-type": "application/json",
-        "user-agent": ANTIGRAVITY_USER_AGENT,
-      },
+      headers: antigravityCloudCodeHeaders(args.accessToken),
       body: JSON.stringify(args.body),
       signal,
     }),
@@ -448,24 +437,6 @@ export function parseAntigravityQuotaSummaryJson(
   };
 }
 
-export function combineAntigravitySubscriptionMetadata(args: {
-  readonly planType: string | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-}): AntigravitySubscriptionMetadata | undefined {
-  const { planType, subscriptionUsage } = args;
-  if (!planType && !subscriptionUsage) {
-    return undefined;
-  }
-  return {
-    ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
-    ...(subscriptionUsage ? { subscriptionUsage } : {}),
-  };
-}
-
 /**
  * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
  * The quota summary request needs the Cloud Code project returned by
@@ -507,8 +478,17 @@ export async function fetchAntigravitySubscriptionMetadata(
       "Google AI retrieveUserQuotaSummary response shape unrecognized",
     );
   }
-  return combineAntigravitySubscriptionMetadata({
-    planType: planTypeFromTiers(loaded.data),
-    subscriptionUsage: usageFromQuotaSummary(summary.data, now()),
-  });
+  const planType = planTypeFromTiers(loaded.data);
+  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
+  if (!planType && !subscriptionUsage) {
+    return undefined;
+  }
+  return {
+    ...(planType ? { planType } : {}),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
+    ...(subscriptionUsage ? { subscriptionUsage } : {}),
+  };
 }

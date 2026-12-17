@@ -63,6 +63,7 @@ class OkouThemeTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun geistFontFamilyResolvesMatchingTypefaceWeightsAndItalic() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val resolver = createFontFamilyResolver(context)
@@ -109,36 +110,6 @@ class OkouThemeTest {
             val resolved = resolver.resolve(GeistFontFamily, requested).value as Typeface
             assertEquals(expectedWeight, resolved.weight)
             assertTrue(resolved.isBold)
-        }
-    }
-
-    @Test
-    @Config(sdk = [28])
-    fun geistFontFamilyResolvesWeightedGeistOnApi28() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val resolver = createFontFamilyResolver(context)
-
-        val checkedWeights =
-            listOf(
-                FontWeight.Normal,
-                FontWeight.Medium,
-                FontWeight.SemiBold,
-                FontWeight.Bold,
-                FontWeight.ExtraBold,
-                FontWeight.Black,
-            )
-        for (weight in checkedWeights) {
-            val upright =
-                resolver.resolve(GeistFontFamily, weight, FontStyle.Normal).value as Typeface
-            assertEquals(weight.weight, upright.weight)
-            assertEquals(weight >= FontWeight.SemiBold, upright.isBold)
-            assertFalse(upright.isItalic)
-
-            val italic =
-                resolver.resolve(GeistFontFamily, weight, FontStyle.Italic).value as Typeface
-            assertEquals(weight.weight, italic.weight)
-            assertEquals(weight >= FontWeight.SemiBold, italic.isBold)
-            assertTrue(italic.isItalic)
         }
     }
 

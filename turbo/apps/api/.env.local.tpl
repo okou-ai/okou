@@ -1,6 +1,8 @@
 # Required: Database
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
 
+# Put the Clerk endpoint secret and private R2 credentials in .env.dev.local.
+# scripts/sync-env.sh injects that optional file after the shared template.
 # Required: Authentication (Clerk)
 CLERK_SECRET_KEY=op://Development/clerk/CLERK_SECRET_KEY
 CLERK_PUBLISHABLE_KEY=op://Development/clerk/CLERK_PUBLISHABLE_KEY
@@ -157,7 +159,7 @@ GOOGLE_ADS_DEVELOPER_TOKEN=op://Development/google/GOOGLE_ADS_DEVELOPER_TOKEN
 
 # Managed browser provider (Browser Use)
 OKOU_BROWSER_USE_API_KEY=op://Development/browser-use/OKOU_BROWSER_USE_API_KEY
-# Required: one uploaded extension UUID, installed on every new managed Browser.
+# sync-env resolves the latest Okou Browser upload unless pinned in .env.dev.local.
 OKOU_BROWSER_USE_EXTENSION_ID=
 
 # Optional: Steam Web API
@@ -258,8 +260,6 @@ OKOU_PRICE_USAGE_PACK_20=op://Development/stripe/OKOU_PRICE_USAGE_PACK_20
 OKOU_PRICE_USAGE_PACK_50=op://Development/stripe/OKOU_PRICE_USAGE_PACK_50
 OKOU_PRICE_USAGE_PACK_100=op://Development/stripe/OKOU_PRICE_USAGE_PACK_100
 OKOU_PRICE_USAGE_PACK_200=op://Development/stripe/OKOU_PRICE_USAGE_PACK_200
-ATOM_GRANT_PRICE=op://Development/stripe/ATOM_GRANT_PRICE
-OKOU_PRICE_CUSTOM_CREDITS=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDITS
 OKOU_PRICE_CUSTOM_CREDIT_UNIT=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDIT_UNIT
 # Optional Stripe grant contract. Register the same Price IDs with issuers.
 OKOU_PRICE_PLAN_GRANT_PRO=
@@ -300,9 +300,9 @@ VAPID_PRIVATE_KEY=op://Development/vapid/VAPID_PRIVATE_KEY
 # RUNNER_DEFAULT_GROUP is auto-configured by sync-env.sh; do not add here.
 OFFICIAL_RUNNER_SECRET=0000000000000000000000000000000000000000000000000000000000000000
 
-# Required for the dev-only cron scheduler that emulates vercel.json crons in
-# `pnpm dev`. A fixed local value is fine; production uses a Vercel-managed
-# secret and never touches this file.
+# Private development uses loopback. Public development supplies a fresh
+# cron secret and the tunnel's WSS origin at startup.
+OKOU_PIPE_RELAY_URL=ws://127.0.0.1:8788
 CRON_SECRET=local-dev-cron-secret
 
 # Optional native push. Production credentials must never be used for sandbox.

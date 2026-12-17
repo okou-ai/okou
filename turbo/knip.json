@@ -3,6 +3,7 @@
   "entry": ["scripts/check-db-transactions.mts"],
   "workspaces": {
     ".": {
+      "ignoreBinaries": ["caddy"],
       "entry": [
         "scripts/benchmark-client-contracts/vitest.config.ts",
         "scripts/benchmark-client-contracts/evaluate.d.mts"
@@ -39,7 +40,7 @@
       ],
       "project": ["src/**/*.ts"],
       "ignoreDependencies": ["clerk", "cloudflare", "@sentry/cloudflare"],
-      "ignoreBinaries": ["openssl"]
+      "ignoreBinaries": ["agy", "codex", "openssl"]
     },
     "apps/platform": {
       "paths": {
@@ -144,7 +145,7 @@
     },
     "packages/proxy": {
       "entry": [],
-      "project": ["**/*.{js,json}"]
+      "project": ["*.json"]
     },
     "packages/pi-agent-runtime": {
       "entry": ["src/**/*.{test,spec}.ts"],

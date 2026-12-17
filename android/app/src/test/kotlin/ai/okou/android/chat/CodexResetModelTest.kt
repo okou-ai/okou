@@ -5,8 +5,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.ResetSubscriptionResult
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
-import ai.okou.android.chat.CodexResetModel.Entry
 import ai.okou.android.chat.CodexResetModel.Phase
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -15,8 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -95,48 +91,6 @@ internal class CodexResetModelTest {
             assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
             model.deactivate(uncertain)
             assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
-        }
-    }
-
-    @Test
-    fun observeIsolatesSiblingResetUpdates() = runTest {
-        val first = ConversationWorkspaceRequest.Reset("account-1", "op-1")
-        val second = ConversationWorkspaceRequest.Reset("account-2", "op-2")
-        val service =
-            object : CodexResetService {
-                override suspend fun subscription(accountId: String) =
-                    RecoverySubscriptionsSubscriptionsItem(
-                        id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
-                        accountEmail = "$accountId@example.test",
-                        createdAt = "2026-12-07T00:00:00Z",
-                        updatedAt = "2026-12-07T00:00:00Z",
-                        needsReconnect = false,
-                        lastRefreshErrorCode = null,
-                        subscriptionResetSupported = true,
-                        subscriptionResetCredits = 1,
-                    )
-
-                override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
-                    ResetSubscriptionResult(ResetSubscriptionResultOutcome.RESET)
-            }
-        withModel(service = service) { model ->
-            model.activate(first)
-            runCurrent()
-            val emissions = mutableListOf<Entry>()
-            val job = launch { model.observe(first).collect { emissions += it } }
-            runCurrent()
-            assertEquals(1, emissions.size)
-
-            model.activate(second)
-            runCurrent()
-            val secondAccount = requireNotNull(model.state.value[second]?.account)
-            model.reset(second, secondAccount)
-            runCurrent()
-
-            assertEquals(1, emissions.size)
-            job.cancel()
         }
     }
 

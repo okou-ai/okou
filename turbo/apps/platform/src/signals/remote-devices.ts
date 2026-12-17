@@ -1,8 +1,8 @@
-import { org$ } from "./org.ts";
+import { org$, refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
-  readDirectoryItem,
-  remoteServiceGroup,
+  computerServicePolicy,
+  currentServiceAction,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
@@ -26,7 +26,12 @@ import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 
-const revision$ = state(0);
+import {
+  remoteDeviceDirectory$,
+  directoryRevision$ as revision$,
+  invalidateRemoteDeviceDirectory$,
+} from "./remote-device-directory.ts";
+export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -117,42 +122,11 @@ export const mountRemoteDeviceRename$ = onRef(
   }),
 );
 
-export function currentServiceAction(
-  policy: RemoteServicePolicy,
-  time: number,
-) {
-  return policy.expiresAt && Date.parse(policy.expiresAt) <= time
-    ? "ask"
-    : policy.action;
-}
-
-// A legacy subset grant cannot stand in for the whole control group.
 export function controlPolicy(services: RemoteServicePolicy[], time: number) {
-  const control = services.filter((item) => {
-    return remoteServiceGroup(item.service) === "control";
-  });
-  if (!control.length) {
-    return undefined;
-  }
-  const active = control.filter((item) => {
-    return currentServiceAction(item, time) === "allow";
-  });
-  if (active.length && active.length < control.length) {
-    return { action: "partial", expiresAt: null } as const;
-  }
-  if (!active.length) {
-    const denied = control.some((item) => {
-      return currentServiceAction(item, time) === "deny";
-    });
-    return { action: denied ? "deny" : "ask", expiresAt: null } as const;
-  }
-  const expiresAt = active.reduce<string | null>((earliest, item) => {
-    return item.expiresAt &&
-      (!earliest || Date.parse(item.expiresAt) < Date.parse(earliest))
-      ? item.expiresAt
-      : earliest;
-  }, null);
-  return { action: "allow", expiresAt } as const;
+  const policy = computerServicePolicy(services, "control", time);
+  return policy?.partial
+    ? ({ action: "partial", expiresAt: null } as const)
+    : policy;
 }
 
 export function deviceAccessAllowed(
@@ -212,12 +186,6 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   set(updateSearchParams$, params);
 });
 
-export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
-  set(revision$, (current) => {
-    return current + 1;
-  });
-});
-
 export const subscribeRemoteDevicesChanged$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
@@ -226,6 +194,15 @@ export const subscribeRemoteDevicesChanged$ = command(
         scope: "credential",
         topic: "remoteDevicesChanged",
         invalidations: [invalidateRemoteDeviceDirectory$],
+      },
+      signal,
+    );
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "org",
+        topic: "computerAccessLimitChanged",
+        invalidations: [invalidateRemoteDeviceDirectory$, refreshOrg$],
       },
       signal,
     );
@@ -259,19 +236,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
     );
   }),
 );
-
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const session = get(authenticatedSessionKey$);
-  get(revision$);
-  if (!session) {
-    return [];
-  }
-  const { body } = await accept(
-    get(apiClient$)(remoteDevicesContract).list(),
-    [200],
-  );
-  return body.devices.map(readDirectoryItem);
-});
 
 // Use the unfiltered directory. Search results, phone connections and
 // computers shared with this member do not determine their allowance.

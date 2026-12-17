@@ -319,6 +319,19 @@ const errors = {
 };
 const params = object({ id: suggestionIdSchema });
 export const feedContract = c.router({
+  reflection: {
+    method: "GET",
+    path: "/api/feed/reflection",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        content: string(),
+        lastUpdatedAt: iso.datetime(),
+      }).nullable(),
+      ...errors,
+    },
+    summary: "Read your latest personal reflection in this workspace",
+  },
   sources: {
     method: "GET",
     path: "/api/feed/sources",

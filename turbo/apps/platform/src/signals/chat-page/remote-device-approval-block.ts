@@ -1,9 +1,11 @@
 import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
-  remoteDeviceApprovalSchema,
+  currentServiceAction,
+  parseApprovalParams,
+  deviceApprovalKey,
   remoteApprovalScope,
-  type RemoteService,
+  type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -18,7 +20,6 @@ import {
 } from "../route.ts";
 import { onRef } from "../utils.ts";
 import {
-  currentServiceAction,
   updateRemoteDeviceAccess$,
   remoteHostStatus$,
   deviceAccessAllowed,
@@ -26,10 +27,7 @@ import {
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
-import {
-  chatActionCallbackFromUrl,
-  runChatActionCallback$,
-} from "./action-callback.ts";
+import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -43,7 +41,7 @@ import {
 } from "./trusted-platform-url.ts";
 
 export interface RemoteDeviceApprovalDescriptor {
-  readonly service?: RemoteService;
+  readonly service?: ApprovalService;
   readonly originalUrl: string;
   readonly deviceId: string;
   readonly actionId: string;
@@ -57,31 +55,31 @@ export function parseRemoteDeviceApprovalUrl(
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
   const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
-  if (!threadId || !url.searchParams.has("remoteConnectionApproval")) {
+  if (!threadId || !url.searchParams.has(deviceApprovalKey)) {
     return { status: "unrelated" };
   }
-  const parsed = remoteDeviceApprovalSchema.safeParse({
-    deviceId: url.searchParams.get("remoteConnectionApproval")?.toLowerCase(),
-    actionId: url.searchParams.get("actionId")?.toLowerCase(),
-    reason: url.searchParams.get("reason"),
-    service: url.searchParams.get("remoteService") ?? undefined,
-  });
-  const callback = context ? chatActionCallbackFromUrl(url, context) : null;
+  const parsed = parseApprovalParams(url.searchParams);
+  const callbackPrompt = url.searchParams.get("callbackPrompt");
+  const queryThreadIds = url.searchParams.getAll("threadId");
   if (
     !context ||
     !chatActionIdMatches(threadId, context.threadId) ||
-    !parsed.success ||
-    !callback
+    !parsed ||
+    callbackPrompt?.trim() === "" ||
+    queryThreadIds.length > 1 ||
+    (queryThreadIds[0] !== undefined &&
+      (callbackPrompt === null ||
+        !chatActionIdMatches(queryThreadIds[0], context.threadId)))
   ) {
     return { status: "invalid", originalUrl: value };
   }
   return {
     status: "valid",
     descriptor: {
-      ...parsed.data,
+      ...parsed,
       originalUrl: value,
       threadId: context.threadId,
-      callbackPrompt: callback.callbackPrompt,
+      callbackPrompt,
     },
   };
 }
@@ -251,7 +249,7 @@ export function createRemoteDeviceApprovalRegistry() {
 export const remoteDeviceApprovalLink$ = computed((get) => {
   const threadId = get(currentLeftThread$)?.threadId;
   const params = get(searchParams$);
-  if (!threadId || !params.has("remoteConnectionApproval")) {
+  if (!threadId || !params.has(deviceApprovalKey)) {
     return null;
   }
   const link = parseTrustedPlatformLink(
@@ -292,7 +290,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
 export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   for (const key of [
-    "remoteConnectionApproval",
+    deviceApprovalKey,
     "remoteService",
     "reason",
     "actionId",

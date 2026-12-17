@@ -16,7 +16,8 @@ import {
   type GithubConnectParams,
 } from "../../signals/okou-page/github-connect-params.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   CenterText,
   ConnectBackLink,
@@ -29,7 +30,7 @@ import {
   type MarkState,
 } from "./connect-page-shell.tsx";
 
-const githubIconImg = settingsIconAssetUrl("github");
+const githubIcon = settingsIcon("github");
 
 function BackLink() {
   const { t } = useTranslation();
@@ -49,7 +50,7 @@ function GithubMark({ state }: { state?: MarkState }) {
       state={state}
       idle={
         <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-muted">
-          <img src={githubIconImg} alt="" className="h-8 w-8" />
+          <ConnectorIcon icon={githubIcon} size={32} />
         </span>
       }
     />

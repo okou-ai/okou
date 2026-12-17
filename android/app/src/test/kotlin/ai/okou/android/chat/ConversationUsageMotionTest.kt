@@ -1,12 +1,18 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.InlineImageFixture
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
+import ai.okou.android.artifacts.InlineArtifactImages
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,15 +21,31 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -167,5 +189,153 @@ class ConversationUsageMotionTest {
         compose.runOnIdle { result.value = RunUsageResult(1, usage) }
         compose.onNodeWithContentDescription("Credit usage").assertIsDisplayed()
         assertEquals(pending, bounds())
+    }
+
+    @Test
+    fun mermaidSourceToggleSnapsWhenPlatformMotionIsDisabled() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val renderer = ConversationMermaidRenderer(context)
+        val source =
+            checkNotNull(
+                conversationMarkdownCode(
+                    "```mermaid\nflowchart LR\n  A[Draft] --> B[Review]\n  B --> C[Publish]\n```\n",
+                    "0",
+                ),
+            )
+        // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() disables size
+        // animation via LocalPlatformAnimationScale.
+        scale.floatValue = 1f
+        val platformScale = mutableFloatStateOf(0f)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides platformScale,
+                    LocalDestinationInteractive provides true,
+                ) {
+                    Box(Modifier.width(360.dp)) {
+                        ConversationCodeCard(
+                            source = source,
+                            body =
+                                ConversationCodeBody(
+                                    reader =
+                                        ConversationCodeActions(
+                                            open = null,
+                                            returning = null,
+                                            restored = {},
+                                            feedback = {},
+                                            mermaid = renderer,
+                                        ),
+                                    messageId = "msg-1",
+                                    index = 0,
+                                    restoreReply = {},
+                                ),
+                            path = "0",
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntilAtLeastOneExists(hasText("Show source"), 10_000)
+        val card = compose.onNodeWithTag("conversation_code_card")
+        val collapsedHeight = card.getUnclippedBoundsInRoot().height
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Show source").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val snappedHeight = card.getUnclippedBoundsInRoot().height
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            val settledHeight = card.getUnclippedBoundsInRoot().height
+            assertTrue(
+                "Expected Mermaid source toggle to grow the card ($collapsedHeight -> $settledHeight)",
+                settledHeight > collapsedHeight,
+            )
+            assertEquals(settledHeight, snappedHeight)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun inlineImageSnapsWhenPlatformMotionIsDisabled() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() disables fade
+        // animation via LocalPlatformAnimationScale.
+        scale.floatValue = 1f
+        val platformScale = mutableFloatStateOf(0f)
+        val releaseThumbnail = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api)
+                fixture.beforeReadyThumbnail = {
+                    assertTrue(releaseThumbnail.await(10, TimeUnit.SECONDS))
+                }
+                fixture.install(earlier = false)
+                val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
+                val artifacts =
+                    ChatArtifactActions(
+                        threadId = "t-1",
+                        open = { _, _ -> },
+                        restoreKey = null,
+                        restored = {},
+                        images = images,
+                    )
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalPlatformAnimationScale provides platformScale,
+                            LocalDestinationInteractive provides true,
+                        ) {
+                            Box(Modifier.width(260.dp).testTag("inline_image_motion")) {
+                                ConversationInlineImage(
+                                    alt = fixture.readyAlt,
+                                    source = "/artifacts/${fixture.readyReference}",
+                                    outerLink = null,
+                                    focusKey = "img-motion",
+                                    artifacts = artifacts,
+                                    links = null,
+                                    find = null,
+                                )
+                            }
+                        }
+                    }
+                }
+                val loading =
+                    hasContentDescription(fixture.readyAlt) and
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.StateDescription,
+                            "Loading image…",
+                        )
+                compose.waitUntilExactlyOneExists(loading, 8_000)
+                val loaded =
+                    hasContentDescription(fixture.readyAlt) and
+                        SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+                val container = compose.onNodeWithTag("inline_image_motion")
+
+                compose.mainClock.autoAdvance = false
+                try {
+                    releaseThumbnail.countDown()
+                    compose.waitUntil(8_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                    compose.mainClock.advanceTimeBy(300)
+                    compose.waitForIdle()
+                    val settledFrame = container.captureToImage().toPixelMap().buffer
+                    assertTrue(
+                        "Expected inline image to snap to full opacity without intermediate fade frames",
+                        firstFrame.contentEquals(settledFrame),
+                    )
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
+            releaseThumbnail.countDown()
+            scope.cancel()
+        }
     }
 }

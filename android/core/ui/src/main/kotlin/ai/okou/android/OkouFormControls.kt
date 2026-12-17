@@ -110,7 +110,7 @@ fun OkouOutlinedSelectionField(
     value: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    icon: Int = R.drawable.ic_expand_more,
+    icon: Int = R.drawable.okou_ic_expand_more,
     isError: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -281,14 +281,29 @@ fun OkouActionButton(
                 content = { text() },
             )
         }
-        OkouActionTreatment.Outline ->
+        OkouActionTreatment.Outline -> {
+            val colors =
+                if (destructive) {
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    )
+                } else ButtonDefaults.outlinedButtonColors()
             OutlinedButton(
-                onClick,
-                modifier,
-                enabled,
+                onClick = activate,
+                modifier = availability,
+                enabled = enabled || pending,
+                colors =
+                    if (pending)
+                        colors.copy(
+                            containerColor = colors.disabledContainerColor,
+                            contentColor = colors.disabledContentColor,
+                        )
+                    else colors,
+                border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
                 contentPadding = contentPadding,
                 content = { text() },
             )
+        }
         OkouActionTreatment.Primary -> {
             val defaults = ButtonDefaults.buttonColors()
             Button(

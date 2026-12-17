@@ -48,6 +48,7 @@ class ConversationCodeSourceTest {
                 "c" to "#include <stdio.h>",
                 "cpp" to "namespace app {}",
                 "diff" to "+added\n-removed\n unchanged",
+                "json" to "\"status\": \"ok\", \"delta\": -1.5e-3, \"live\": true",
             )
         val palettes =
             UserPreferencesColorTheme.entries.flatMap {
@@ -87,6 +88,40 @@ class ConversationCodeSourceTest {
             },
         )
         assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
+    }
+
+    @Test
+    fun jsonSyntaxDistinguishesKeysStringsNumbersKeywordsAndIgnoresSingleQuotes() {
+        val colors = lightColorScheme()
+        val sample =
+            "{\n" +
+                "  \"key\": \"value\",\n" +
+                "  \"neg\": -42,\n" +
+                "  \"exp\": 1.5e-10,\n" +
+                "  \"big\": 2E+8,\n" +
+                "  \"flag\": true,\n" +
+                "  \"nil\": null,\n" +
+                "  'single': 1\n" +
+                "}"
+        val styled = codeHighlight(sample, "json", colors, colors.surfaceContainerLow)
+        assertEquals(sample, styled.text)
+        val tokens =
+            styled.spanStyles.associate { styled.text.substring(it.start, it.end) to it.item.color }
+        assertTrue(tokens.containsKey("\"key\""))
+        assertTrue(tokens.containsKey("\"value\""))
+        assertTrue(tokens.containsKey("-42"))
+        assertTrue(tokens.containsKey("1.5e-10"))
+        assertTrue(tokens.containsKey("2E+8"))
+        assertTrue(tokens.containsKey("true"))
+        assertTrue(tokens.containsKey("null"))
+        assertFalse(tokens.containsKey("'single'"))
+        assertEquals(tokens["\"key\""], tokens["true"])
+        assertEquals(tokens["\"key\""], tokens["null"])
+        assertEquals(tokens["-42"], tokens["1.5e-10"])
+        assertEquals(tokens["-42"], tokens["2E+8"])
+        assertTrue(tokens["\"key\""] != tokens["\"value\""])
+        assertTrue(tokens["\"key\""] != tokens["-42"])
+        assertTrue(tokens["\"value\""] != tokens["-42"])
     }
 
     @Test

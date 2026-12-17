@@ -7,8 +7,6 @@
     <string name="chat_undo">元に戻す</string>
     <string name="chat_action_connection_failed">接続できませんでした。接続を確認してから、もう一度お試しください。</string>
     <string name="chat_undo_failed">元に戻せませんでした</string>
-    <string name="chat_feedback_dismiss">閉じる</string>
-    <string name="chat_list_first_load_failed">一時的に読み込めません</string>
     <string name="chat_list_title">チャット</string>
     <string name="chat_loading">チャットを読み込み中…</string>
     <string name="chat_refresh_failed">未読状態を更新できませんでした。</string>
@@ -18,7 +16,6 @@
     <string name="chat_mark_all_read_failed">チャットを既読にできませんでした。</string>
     <string name="chat_filter">フィルター</string>
     <string name="chat_back_to_inbox">受信トレイに戻る</string>
-    <string name="chat_more_actions">その他の操作</string>
     <string name="chat_unread">未読</string>
     <string name="chat_has_draft">下書きあり</string>
     <string name="chat_archived">アーカイブ済み</string>
@@ -83,9 +80,9 @@
     <string name="chat_project_delete_rejected">プロジェクトを削除できませんでした。</string>
     <string name="chat_row_action_rejected_named">「%1$s」を完了できませんでした。</string>
     <string name="chat_row_action_offline_named">「%1$s」を完了できませんでした。接続を確認してから、もう一度お試しください。</string>
-    <string name="chat_rename_save_failed">保存できませんでした。変更内容は保持されています。</string>
     <string name="chat_rename_required">名前を入力してください。</string>
     <string name="inline_image_loading">画像を読み込み中…</string>
+    <string name="inline_image_loading_short">読み込み中</string>
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_unavailable">画像を表示できません</string>
     <string name="inline_video_loading">動画を読み込み中…</string>
@@ -93,4 +90,9 @@
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
     <string name="chat_list_sync_failed">チャットを同期できませんでした。</string>
+    <string name="chat_options_title">チャットオプション</string>
+    <string name="chat_options_settings">会話の設定</string>
+    <string name="chat_options_model">モデル</string>
+    <string name="chat_connector_manage">コネクターを管理</string>
+    <string name="chat_connector_policies_failed">アクセス ポリシーを読み込めませんでした。</string>
 </resources>

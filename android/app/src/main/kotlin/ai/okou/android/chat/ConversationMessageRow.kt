@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.background
@@ -435,7 +436,7 @@ internal fun ConversationReplyHeader(
     ) {
         ConversationReplyAvatar(phase, avatarPlayback)
         Text(
-            stringResource(R.string.app_name),
+            stringResource(UiR.string.app_name),
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
@@ -763,6 +764,7 @@ private fun MessageBody(
                                 block.title ?: stringResource(R.string.history_reference),
                                 color = mutedForeground,
                             )
+                        HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
                             Text(block.text, style = style, color = foreground)
@@ -818,6 +820,15 @@ internal fun UserMessageBlocks(
     while (index < visible.size) {
         val block = visible[index]
         when {
+            block.kind == HistoryBlockKind.Voice -> {
+                if (forShare)
+                    ConversationMeta(
+                        stringResource(R.string.voice_message),
+                        color = mutedForeground,
+                    )
+                else VoiceMessagePlayer(block.voiceClipIds)
+                index += 1
+            }
             block.kind == HistoryBlockKind.Feedback -> {
                 val first = checkNotNull(block.feedback)
                 val group = mutableListOf(first)

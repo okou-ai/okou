@@ -152,11 +152,7 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
       runId: execution.runId,
       exitCode: 0,
       lastEventSequence: 1,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `brand-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     sandboxHeaders,
     [200],

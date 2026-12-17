@@ -165,7 +165,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(code)
         back.cancel()
         assertEquals(expanded, code.getUnclippedBoundsInRoot())
-        back.assertSlides(code)
+        back.assertSlides(code, progress = 0.5f)
         compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("conversation").assertDoesNotExist()
 
@@ -178,10 +178,16 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
             }
             code.assertDoesNotExist()
-            // The list is already live beneath the finishing full-window exit.
-            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+            // The list is already live and parallaxing back to rest beneath the finishing exit.
+            val finishingBounds = list.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning list underlay to parallax from left of $listBounds, " +
+                    "saw $finishingBounds",
+                finishingBounds.left < listBounds.left,
+            )
             val finishing = listRow.captureToImage().toPixelMap()
             compose.mainClock.advanceTimeBy(250)
+            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
             val settled = listRow.captureToImage().toPixelMap()
             assertTrue(
                 "Expected the returning list to be visible beneath the exit layer",
@@ -359,7 +365,14 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val revealed = compose.onNodeWithTag(tag, useUnmergedTree = true)
-        assertEquals(bounds, revealed.getUnclippedBoundsInRoot())
+        val revealedBounds = revealed.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected underlay pane to parallax left of $bounds, saw $revealedBounds",
+            revealedBounds.left < bounds.left,
+        )
+        assertEquals(bounds.width.value, revealedBounds.width.value, 0.5f)
+        assertEquals(bounds.top, revealedBounds.top)
+        assertEquals(bounds.bottom, revealedBounds.bottom)
         pane.assertDoesNotExist()
 
         back.commit()
@@ -601,7 +614,14 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
-        assertEquals(listBounds, revealedList.getUnclippedBoundsInRoot())
+        val revealedBounds = revealedList.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected chat list underlay to parallax left of $listBounds, saw $revealedBounds",
+            revealedBounds.left < listBounds.left,
+        )
+        assertEquals(listBounds.width.value, revealedBounds.width.value, 0.5f)
+        assertEquals(listBounds.top, revealedBounds.top)
+        assertEquals(listBounds.bottom, revealedBounds.bottom)
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
         back.commit()
@@ -631,16 +651,20 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
     }
 
-    fun start(edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
         compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = edge))
-            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = 0.8f))
+            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
     }
 
-    fun assertSlides(page: SemanticsNodeInteraction, edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun assertSlides(
+        page: SemanticsNodeInteraction,
+        edge: Int = NavigationEvent.EDGE_LEFT,
+        progress: Float = 0.8f,
+    ) {
         val initial = page.getUnclippedBoundsInRoot()
-        start(edge)
+        start(edge, progress)
         val dragged = page.getUnclippedBoundsInRoot()
         val moved =
             when (edge) {

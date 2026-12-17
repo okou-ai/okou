@@ -124,10 +124,8 @@ describe("network log model catalog cache telemetry", () => {
 });
 
 describe("Run completion results", () => {
-  it("reads native identity and storage output versions", () => {
+  it("reads storage output versions", () => {
     const result = {
-      framework: "antigravity",
-      frameworkSessionId: "native-session",
       storageOutputs: [
         {
           name: "memory",

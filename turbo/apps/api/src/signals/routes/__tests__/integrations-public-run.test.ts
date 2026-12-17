@@ -256,24 +256,17 @@ async function reply(execution: RunnerExecutionInput, text: string) {
     headers,
     [200],
   );
-  const type = execution.cliAgentType === "codex" ? "codex" : "claude-code";
-  const sessionId = `public-integration-${execution.runId}`;
   await callbacks.requestAgentComplete(
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: type,
-        cliAgentSessionId: sessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
       lastEventSequence: 1,
     },
     headers,
     [200],
   );
   await flushWaitUntilForTest();
-  return sessionId;
 }
 
 function outboundSlack() {
@@ -714,16 +707,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const first = await inbox.receive(
         inbox.dm("Start this DM branch", 2, threadTs),
       );
-      const branchSession = `branch-slack-${first.runId}`;
       await callbacks.requestAgentComplete(
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: branchSession,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],
@@ -1064,16 +1052,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const first = await inbox.receive(root);
       expect(first.cliAgentType).toBe("codex");
       expect(executionEnvironment(first).OPENAI_MODEL).toBe("gpt-6-astra");
-      const nativeSession = `pinned-slack-${first.runId}`;
       await callbacks.requestAgentComplete(
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "codex",
-            cliAgentSessionId: nativeSession,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],

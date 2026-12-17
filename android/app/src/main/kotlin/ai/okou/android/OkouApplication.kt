@@ -25,6 +25,7 @@ import ai.okou.android.push.FirebasePushTokenProvider
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushDiagnostics
 import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.push.PushMessagingHost
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.SystemNotificationTrayStore
 import ai.okou.android.settings.DefaultModelStore
@@ -35,6 +36,7 @@ import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Process
 import androidx.core.app.LocaleManagerCompat
@@ -59,7 +61,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
-open class OkouApplication : Application(), SingletonImageLoader.Factory {
+open class OkouApplication : Application(), SingletonImageLoader.Factory, PushMessagingHost {
     internal val installedVersion by lazy { readInstalledVersion(this) }
 
     protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
@@ -178,20 +180,25 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     val incomingShares = IncomingShareInbox()
     val notificationTaps = NotificationTapInbox()
     val runControlOwners by lazy { RunControlOwners() }
-    val authentication by lazy { createAuthentication() }
-    val pushForeground = PushForegroundTracker()
-    internal val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
+    override val authentication by lazy { createAuthentication() }
+    override val pushForeground = PushForegroundTracker()
+    override val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
     private val pushService by lazy {
         CanonicalAndroidPushService(
             BuildConfig.API_ORIGIN,
             authentication,
             appVersion = installedVersion.name,
             onUpdateRequired = updates::requireUpdate,
+            allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     }
-    open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
-    internal val notificationTray by lazy {
-        AndroidNotificationTray(authentication, SystemNotificationTrayStore(this), pushForeground)
+    override val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
+    override val notificationTray by lazy {
+        AndroidNotificationTray(
+            authentication,
+            SystemNotificationTrayStore(this) { Intent(it, MainActivity::class.java) },
+            pushForeground,
+        )
     }
     open val notificationReconciler: AndroidNotificationReconciler by lazy {
         createNotificationReconciler()
@@ -217,7 +224,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             authentication = authentication,
             store = store,
             service = pushService,
-            tokenProvider = FirebasePushTokenProvider(this),
+            tokenProvider = FirebasePushTokenProvider(this, BuildConfig.APPLICATION_ID),
             apiOrigin = BuildConfig.API_ORIGIN,
             applicationId =
                 FirebasePushConfigs.forApplicationId(BuildConfig.APPLICATION_ID)?.apiApplicationId,

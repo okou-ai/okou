@@ -167,11 +167,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         exitCode: 0,
         sandboxReuseResult: legacyFields.sandboxReuseResult,
         homeReuseResult: legacyFields.homeReuseResult,
-        completion: {
-          cliAgentType: run.cliAgentType,
-          cliAgentSessionId: run.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       }),
     });
     if (response.status === 200) {
@@ -187,11 +183,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         body: {
           runId: run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: run.cliAgentType,
-            cliAgentSessionId: run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -875,11 +867,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
                 runId: launched.runId,
                 exitCode: 0,
                 lastEventSequence: 1,
-                completion: {
-                  cliAgentType: "claude-code",
-                  cliAgentSessionId: `bdd-claude-${launched.runId}`,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],

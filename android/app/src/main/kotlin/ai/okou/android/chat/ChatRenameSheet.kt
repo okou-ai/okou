@@ -9,6 +9,7 @@ import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.normalizedRenameName
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
@@ -78,11 +79,11 @@ internal fun RenameListItemSheet(
                 submitted != null &&
                 submitted.name != normalizedRenameName(confirmedName)
         )
-            R.string.chat_rename_save_failed
+            UiR.string.chat_rename_save_failed
         else null
     val label = stringResource(labelRes)
     val saveLabel = stringResource(R.string.chat_project_rename_save)
-    val savingLabel = stringResource(R.string.settings_saving)
+    val savingLabel = stringResource(UiR.string.settings_saving)
     SettingsSheet(
         title = stringResource(titleRes),
         onDismiss = dismiss,
@@ -114,7 +115,7 @@ internal fun RenameListItemSheet(
             validation = validation,
             projectName = projectName,
             notice = notice,
-            noticeIsError = notice == R.string.chat_rename_save_failed,
+            noticeIsError = notice == UiR.string.chat_rename_save_failed,
         )
     }
 }

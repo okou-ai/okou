@@ -94,7 +94,7 @@ async function balances(actor: ApiTestUser) {
   };
 }
 
-async function preparePurchase(
+async function prepareWorkspace(
   options: { onboard?: boolean; deferRunnerRegistration?: boolean } = {},
 ) {
   const actor = bdd.user({ orgRole: "org:admin" });
@@ -111,6 +111,13 @@ async function preparePurchase(
   const owner = publicRunOwner(context, actor, {
     restoreEnvironment: captureConnectorExternalState(context),
   });
+  return { actor, owner, orgId };
+}
+
+async function preparePurchase(
+  options: Parameters<typeof prepareWorkspace>[0] = {},
+) {
+  const { actor, owner, orgId } = await prepareWorkspace(options);
   const drafted = await purchaseUsagePacks(
     context,
     { ...actor, orgId },
@@ -139,10 +146,10 @@ async function preparePurchase(
   context.mocks.stripe.subscriptions.retrieve.mockImplementation(
     restoreSubscription,
   );
-  return { actor, owner, invoice, restoreSubscription };
+  return { actor, owner, orgId, invoice, restoreSubscription };
 }
 
-type Purchase = Awaited<ReturnType<typeof preparePurchase>>;
+type Workspace = Awaited<ReturnType<typeof prepareWorkspace>>;
 
 async function publishInvoice(invoice: object, deliveries = 1) {
   const payload = JSON.stringify(invoice);
@@ -166,7 +173,7 @@ async function publishInvoice(invoice: object, deliveries = 1) {
 }
 
 async function spend(
-  purchase: Purchase,
+  purchase: Workspace,
   credits: number,
   variant: "low" | "high",
   welcomeCredits = 0,
@@ -485,3 +492,41 @@ test(
     await expect(balances(actor)).resolves.toStrictEqual(after);
   },
 );
+
+test("org-credit-grant-001 a purchase and a renewal pay off prior usage before credits become available", async () => {
+  const purchase = await prepareWorkspace();
+  const { actor, orgId } = purchase;
+  await spend(purchase, 4056, "low", 250);
+  await expect(balances(actor)).resolves.toMatchObject({ credits: -3306 });
+  const topUp = { orgId, credits: 3000, invoiceId: `in_${randomUUID()}` };
+  await postCreditPurchaseInvoicePaid(context.signal, topUp);
+  await postCreditPurchaseInvoicePaid(context.signal, topUp);
+  const partial = await accept(billing.get({ headers: session(actor) }), [200]);
+  expect(partial.body).toMatchObject({ credits: -306, creditGrants: [] });
+  await runs.grantProEntitlement(actor);
+  const paid = await accept(billing.get({ headers: session(actor) }), [200]);
+  expect(paid.body).toMatchObject({
+    credits: 19_694,
+    creditGrants: [
+      { amount: 20_000, remaining: 19_694, overdraftApplied: 306 },
+    ],
+    creditExpiry: { expiringNextCycle: 19_694 },
+    creditBreakdown: [{ credits: 19_694 }],
+  });
+  const grant = paid.body.creditGrants[0];
+  if (!grant) {
+    throw new Error("Expected the renewal grant");
+  }
+  const expires = Date.parse(grant.expiresAt);
+  await postCreditPurchaseInvoicePaid(context.signal, {
+    orgId,
+    credits: 20_000,
+    expiresAt: new Date(expires + 86_400_000),
+  });
+  mockNow(expires + 1000);
+  const expired = await accept(billing.get({ headers: session(actor) }), [200]);
+  expect(expired.body).toMatchObject({
+    credits: 20_000,
+    creditGrants: [{ amount: 20_000, remaining: 20_000 }],
+  });
+});

@@ -1,3 +1,7 @@
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgReadRoutes } from "../org-read";
@@ -10,6 +14,7 @@ import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
@@ -918,6 +923,136 @@ describe("Native Computer Use session authentication", () => {
     ).toStrictEqual({ scope: "private" });
   });
 
+  it("caps existing owner and recipient grants without extending them when Team relaxes the policy", async () => {
+    mockEnv("ENV", "development");
+    const { owner, oauthHeaders } = standaloneOwner();
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const app = setupApp({
+      context,
+      routes: [
+        ...remoteDevicesRoutes,
+        ...orgReadRoutes,
+        ...featureSwitchesRoutes,
+        ...auditEventsRoutes,
+      ],
+    });
+    const org = app(orgContract);
+    const devices = app(remoteDevicesContract);
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    const setLimit = (limit: ComputerAccessDuration) => {
+      return org.setComputerAccessLimit({ headers, body: { limit } });
+    };
+    const grant = (expiresIn: ComputerAccessDuration | "2h") => {
+      return devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "exec", action: "allow", expiresIn },
+      });
+    };
+    const read = async () => {
+      const result = await accept(devices.list({ headers }), [200]);
+      return result.body.devices.find((item) => {
+        return item.id === deviceId;
+      });
+    };
+    signInDesktop(owner);
+    await accept(
+      app(featureSwitchesContract).update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+      }),
+      [200],
+    );
+    await accept(setLimit("7d"), [403]);
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers,
+        params,
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    await accept(grant("always"), [204]);
+    signInDesktop(recipient);
+    await accept(setLimit("24h"), [403]);
+    await accept(grant("30d"), [204]);
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    signInDesktop(owner);
+    const start = nowDate().getTime() + 60_000;
+    mockNow(start);
+    await accept(setLimit("14d"), [204]);
+    await accept(grant("always"), [403]);
+    await expect(read()).resolves.toMatchObject({
+      accessDurations: ["1h", "24h", "7d", "14d"],
+      services: expect.arrayContaining([
+        expect.objectContaining({
+          service: "exec",
+          expiresAt: new Date(start + 14 * 86_400_000).toISOString(),
+        }),
+      ]),
+    });
+    await accept(grant("14d"), [204]);
+    mockNow(start + 3_600_000);
+    await accept(setLimit("1h"), [204]);
+    await accept(grant("2h"), [403]);
+    signInDesktop(recipient);
+    await accept(grant("7d"), [403]);
+    const deadline = new Date(start + 7_200_000).toISOString();
+    await expect(read()).resolves.toMatchObject({
+      accessDurations: ["1h"],
+      services: expect.arrayContaining([
+        { service: "exec", action: "allow", expiresAt: deadline },
+        { service: "fs", action: "ask", expiresAt: null },
+      ]),
+    });
+    signInDesktop(owner);
+    await accept(setLimit("always"), [204]);
+    await expect(read()).resolves.toMatchObject({
+      services: expect.arrayContaining([
+        { service: "exec", action: "allow", expiresAt: deadline },
+      ]),
+    });
+    const history = await accept(
+      app(auditEventsContract).list({
+        headers,
+        query: { action: "device.access_limit_changed" },
+      }),
+      [200],
+    );
+    expect(
+      history.body.events.map((event) => {
+        return event.details.operation;
+      }),
+    ).toStrictEqual(["always", "1h", "14d"]);
+    mockNow(start + 7_200_000);
+    signInDesktop(recipient);
+    await expect(read()).resolves.toMatchObject({
+      services: expect.arrayContaining([
+        { service: "exec", action: "ask", expiresAt: null },
+      ]),
+    });
+  });
+
   it("counts a shared computer only against its owner and frees the slot on removal", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const deviceId = await registerShareableNode(oauthHeaders);
@@ -1006,7 +1141,62 @@ describe("Native Computer Use session authentication", () => {
   });
 
   it(
-    "inspects a node's audience and live status without granting access to the Run",
+    "keeps computer discovery available when the owner disables agent updates",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owner, oauthHeaders } = standaloneOwner();
+      const id = await registerShareableNode(oauthHeaders);
+      const chat = await publicChatActor(context, {
+        actor: owner,
+        skipPersonalModel: true,
+      });
+      chat.ownsFeatureSwitches();
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.RemoteComputerUpdates]: false,
+      });
+      await chat.requestSendEvent(
+        owner,
+        {
+          prompt: "Inspect my node",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+      );
+      const execution = await createRunsApi(context).nextReceivedExecution(
+        chat.runnerGroup,
+      );
+      chat.rememberExecution(execution.runId, execution.sandboxToken);
+      const headers = {
+        authorization: "Bearer " + okouTokenFromExecution(execution),
+      };
+      const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      signInDesktop(owner);
+      const { body } = await accept(
+        devices.listForRun({ headers, query: { inspect: id } }),
+        [200],
+      );
+      const inspected = body.devices.find((device) => {
+        return device.id === id;
+      });
+      expect(inspected).toMatchObject({ id, accessAllowed: false });
+      expect(inspected?.software).toBeUndefined();
+      await accept(devices.releases({ headers }), [403]);
+      await accept(
+        devices.update({
+          headers,
+          params: { deviceId: id },
+          body: { currentVersion: "1.12.0" },
+        }),
+        [403],
+      );
+    },
+  );
+
+  it(
+    "inspects and updates an owned Node without granting the Run access",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owner, oauthHeaders } = standaloneOwner();
@@ -1074,6 +1264,20 @@ describe("Native Computer Use session authentication", () => {
         sharing,
         accessAllowed: false,
       });
+      await expect(read(id)).resolves.toMatchObject({
+        software: {
+          product: "node",
+          version: "1.12.0",
+          supportsRemoteUpdate: true,
+        },
+      });
+      const update = {
+        headers,
+        params: { deviceId: id },
+        body: { currentVersion: "1.12.0" },
+      };
+      await accept(devices.update(update), [202]);
+      await expect(read(id)).resolves.toMatchObject({ accessAllowed: false });
       context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
       await expect(read(id)).resolves.toMatchObject({
         id,
@@ -1087,6 +1291,7 @@ describe("Native Computer Use session authentication", () => {
       const unavailable = await read(id);
       expect(unavailable).toMatchObject({ sharing, accessAllowed: false });
       expect(unavailable?.status).toBeUndefined();
+      await accept(devices.update(update), [503]);
       const plain = await read();
       expect(plain?.sharing).toBeUndefined();
       expect(plain?.status).toBeUndefined();
@@ -1259,7 +1464,7 @@ describe("Native Computer Use session authentication", () => {
         { service: "fs", action: "deny", expiresAt: null },
         { service: "forward", action: "allow", expiresAt: null },
       ]),
-      resourcePolicy: { action: "ask", expiresAt: null },
+      resourcePolicy: { action: "allow", expiresAt },
     });
     mockNow(start + 3_600_001);
     await expect(list()).resolves.toMatchObject({
@@ -1415,6 +1620,154 @@ describe("Native Computer Use session authentication", () => {
     );
     signInDesktop(recipient);
     await accept(bind("/another"), [404]);
+  });
+
+  it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {
+    const { owner } = standaloneOwner();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      tier: "team",
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      owner,
+      {
+        prompt: "Review system load",
+        model: null,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
+    const { connection } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.service.v1",
+        "node.resources.v1",
+        "node.screen.v2",
+      ],
+    });
+    const connectionId = connection.hostId;
+    const prefix =
+      "/v1/nodes/" + connectionId + "/" + connection.connectionGeneration + "/";
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*" + prefix + "event", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    signInDesktop(owner);
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const grant = (
+      service: "control" | "forward" | "exec" | "fs",
+      expiresIn: "1h" | "24h" | "always",
+    ) => {
+      return devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { service, action: "allow", expiresIn },
+      });
+    };
+    const control = () => {
+      return node.createTicket({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: {
+          connectionId,
+          services: ["svc:exec", "svc:fs", "svc:resources"],
+        },
+      });
+    };
+    const network = () => {
+      return node.createTicket({
+        headers: agentHeaders,
+        query: { service: "network" },
+        body: { connectionId, services: ["tcp"] },
+      });
+    };
+    await accept(grant("exec", "1h"), [204]);
+    await accept(control(), [403]);
+    await accept(grant("control", "24h"), [204]);
+    await accept(grant("fs", "1h"), [204]);
+    const ticket = await accept(control(), [200]);
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        ticket.body.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      scope: ["svc:control"],
+      operations: ["exec", "fs", "resources"],
+    });
+    await accept(network(), [403]);
+    await accept(grant("forward", "24h"), [204]);
+    await accept(grant("fs", "24h"), [204]);
+    const app = setupApp({
+      context,
+      routes: [...orgReadRoutes, ...featureSwitchesRoutes],
+    });
+    await accept(
+      app(featureSwitchesContract).update({
+        headers: sessionHeaders,
+        body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+      }),
+      [200],
+    );
+    const start = nowDate().getTime();
+    mockNow(start);
+    await accept(
+      app(orgContract).setComputerAccessLimit({
+        headers: sessionHeaders,
+        body: { limit: "1h" },
+      }),
+      [204],
+    );
+    await accept(grant("control", "24h"), [403]);
+    await accept(grant("forward", "always"), [403]);
+    for (const issue of [control, network]) {
+      const limited = await accept(issue(), [200]);
+      const payload = limited.body.ticket.split(".")[1] ?? "";
+      expect(
+        JSON.parse(Buffer.from(payload, "base64url").toString()),
+      ).toMatchObject({
+        access_exp: Math.floor(start / 1000) + 3600,
+      });
+    }
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(control(), [403]);
+    const forwarded = await accept(network(), [200]);
+    expect(
+      JSON.parse(
+        Buffer.from(
+          forwarded.body.ticket.split(".")[1] ?? "",
+          "base64url",
+        ).toString(),
+      ),
+    ).toMatchObject({ scope: ["svc:network"], operations: ["tcp"] });
   });
 
   it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
