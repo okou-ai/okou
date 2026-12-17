@@ -286,7 +286,7 @@ internal class NewProjectChatRowColorsTest {
                     newChatEnabled = newChatEnabled.value,
                     chatActionsEnabled = true,
                     cachedRowsOpen = false,
-                    startupSyncPending = false,
+                    startupSyncStale = false,
                     startupPending = false,
                     startupRecovery = null,
                     expandProjects = setOf(ACTION_COLOR_PROJECT),

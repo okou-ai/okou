@@ -154,6 +154,12 @@ internal fun WorkspaceChatListPane(
         remember(forYouState) {
             derivedStateOf(structuralEqualityPolicy()) { forYouState?.value?.unreadCount }
         }
+    val startupSyncStale =
+        remember(cachedStartupChats, startupRecovery == null, list.confirmedAt) {
+            cachedStartupChats != null &&
+                startupRecovery == null &&
+                list.confirmedAt?.let(cachedStartupChats::isCacheStale) == true
+        }
     key(shareEpoch) {
         ChatListScreen(
             list,
@@ -195,7 +201,7 @@ internal fun WorkspaceChatListPane(
             newChatEnabled = composer != null,
             chatActionsEnabled = chats != null,
             cachedRowsOpen = cachedStartupChats != null,
-            startupSyncPending = cachedStartupChats != null && startupRecovery == null,
+            startupSyncStale = startupSyncStale,
             startupPending = chats == null && startupRecovery == null,
             startupRecovery = startupRecovery,
             forYou =

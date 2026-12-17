@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
@@ -38,8 +39,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-private const val preferenceRefreshMillis = 10 * 60_000L
 
 typealias ModelEffort = UpdateDefaultModelPreferenceModelSettingsPatchEffort
 
@@ -379,8 +378,8 @@ class DefaultModelSettings(
         while (authorized()) {
             val last = state.first { it.save == null }.record?.lastRefreshMillis
             val age = last?.let { nowMillis() - it }
-            if (age != null && age in 0 until preferenceRefreshMillis) {
-                delay(preferenceRefreshMillis - age)
+            if (age != null && age in 0 until ContentReadFreshnessMillis) {
+                delay(ContentReadFreshnessMillis - age)
             }
             val failure =
                 retryBoundedRead(canRead = authorized) {
@@ -420,7 +419,7 @@ class DefaultModelSettings(
                         error
                     }
                 }
-            if (failure != null) delay(preferenceRefreshMillis)
+            if (failure != null) delay(ContentReadFreshnessMillis)
         }
     }
 

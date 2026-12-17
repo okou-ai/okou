@@ -2301,7 +2301,7 @@ internal abstract class ChatListInteractionFixture {
                     newChatEnabled = newChatEnabled.value,
                     chatActionsEnabled = chatActionsEnabled.value,
                     cachedRowsOpen = false,
-                    startupSyncPending = false,
+                    startupSyncStale = false,
                     startupPending = false,
                     startupRecovery = null,
                     expandProjects = expandProjects,

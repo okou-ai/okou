@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.ContentReadFreshnessDuration
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.RequiredUpdate
@@ -22,7 +23,6 @@ import java.io.InterruptedIOException
 import java.net.SocketException
 import java.net.UnknownHostException
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -48,8 +48,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-
-private val updateCheckInterval = 10.minutes
 
 enum class UpdateCheck {
     Unknown,
@@ -279,11 +277,11 @@ class AppUpdates(
                 // known.
                 if (
                     checkedAt > 0 &&
-                        elapsed in 0 until updateCheckInterval.inWholeMilliseconds &&
+                        elapsed in 0 until ContentReadFreshnessDuration.inWholeMilliseconds &&
                         !mutable.value.needsRequiredRelease
                 ) {
                     nextVisibleCheck =
-                        clock.markNow() + (updateCheckInterval - elapsed.milliseconds)
+                        clock.markNow() + (ContentReadFreshnessDuration - elapsed.milliseconds)
                 }
                 initialized.complete(Unit)
             }
@@ -351,7 +349,7 @@ class AppUpdates(
             mutable.value.required ||
                 floor?.let { checkNotNull(compareAndroidVersions(it, version)) > 0 } == true
         checkedAt = now()
-        nextVisibleCheck = clock.markNow() + updateCheckInterval
+        nextVisibleCheck = clock.markNow() + ContentReadFreshnessDuration
         mutable.update {
             it.copy(info = info, minimum = floor, required = blocked, check = UpdateCheck.Checked)
                 .withoutObsoleteFailure(it.candidate)
@@ -393,7 +391,11 @@ class AppUpdates(
             val finishedAt = clock.markNow()
             val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())?.milliseconds
             nextVisibleCheck =
-                finishedAt + maxOf(updateCheckInterval, retryAfter ?: updateCheckInterval)
+                finishedAt +
+                    maxOf(
+                        ContentReadFreshnessDuration,
+                        retryAfter ?: ContentReadFreshnessDuration,
+                    )
             if (error.isTemporaryNetworkFailure()) {
                 serverRetryAfter = retryAfter?.let { finishedAt + it }
             }

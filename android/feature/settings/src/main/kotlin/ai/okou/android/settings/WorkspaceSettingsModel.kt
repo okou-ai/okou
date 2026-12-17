@@ -78,7 +78,7 @@ data class SettingsRead<T>(
 
 fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
     val confirmedAt = readAt ?: return false
-    return confirmedAt > nowMillis || contentReadCacheIsStale(confirmedAt, nowMillis)
+    return contentReadCacheIsStale(confirmedAt, nowMillis)
 }
 
 @Serializable

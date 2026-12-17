@@ -171,7 +171,7 @@ class ArtifactCatalogModel(
         sharedInlineImages
             ?: InlineArtifactImages(service, viewModelScope) { error ->
                 val failure = problem(error)
-                if (error is ApiFailure.Unauthenticated) ArtifactProblem.Denied else failure
+                if (error.isWorkspaceSessionFailure()) ArtifactProblem.Denied else failure
             }
     var active by mutableStateOf(false)
         private set

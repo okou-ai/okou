@@ -192,8 +192,20 @@ class ContentReadTimingTest {
     @Test
     fun cachedContentBecomesStaleAfterTenMinutes() {
         val confirmedAt = 1_000_000L
-        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_000L))
-        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_001L))
+        assertEquals(600_000L, ContentReadFreshnessMillis)
+        assertEquals(ContentReadFreshnessMillis, ContentReadFreshnessDuration.inWholeMilliseconds)
+        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt))
+        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + ContentReadFreshnessMillis))
+        assertTrue(
+            contentReadCacheIsStale(confirmedAt, confirmedAt + ContentReadFreshnessMillis + 1L),
+        )
+    }
+
+    @Test
+    fun cachedContentTreatsBackwardWallClockJumpsAsStale() {
+        val confirmedAt = 1_000_000L
+        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt - 1L))
+        assertTrue(contentReadCacheIsStale(confirmedAt, 0L))
     }
 
     @Test
