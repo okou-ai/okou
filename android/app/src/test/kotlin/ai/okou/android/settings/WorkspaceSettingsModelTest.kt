@@ -294,10 +294,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertTrue(failed.switching.isEmpty())
         assertTrue(failed.accounts.value!!.first().isActive == true)
         assertNull(failed.accounts.refreshFailure)
-        assertEquals(
-            SettingsNotice.ModelAccountSwitchFailed,
-            failed.actionFailures.single().value,
-        )
+        assertEquals(SettingsNotice.ModelAccountSwitchFailed, failed.actionFailures.single().value)
         assertEquals(1, fixture.accountReads.get())
         model.visible(null)
         model.visible(SettingsDestination.ModelAccounts)
@@ -504,9 +501,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             model.dismissRefreshFailure(personalFailure)
             releaseWorkspaceRole.complete(Unit)
             val failed =
-                model.uiState.first {
-                    it.usagePack.unavailable && it.workspaceCredits.unavailable
-                }
+                model.uiState.first { it.usagePack.unavailable && it.workspaceCredits.unavailable }
             runCurrent()
             assertEquals(confirmed.usagePack.value, failed.usagePack.value)
             assertEquals(confirmed.workspaceCredits.value, failed.workspaceCredits.value)
@@ -782,9 +777,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         admin = true,
                         cache = cache,
                         service = service,
-                        readWorkspaceAdmin = {
-                            if (++roleReads == 1) true else newRole.await()
-                        },
+                        readWorkspaceAdmin = { if (++roleReads == 1) true else newRole.await() },
                     )
                 model.visible(SettingsDestination.CreditBalance)
                 oldReadStarted.await()
@@ -819,67 +812,64 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
-    fun failedRoleLookupKeepsConfirmedAdminBalanceUntilLaterRefresh() =
-        withSettingsSession { api ->
-            val fixture = SettingsApiFixture(api)
-            val releaseRoleCheck = CompletableDeferred<Unit>()
-            val releaseBalanceRead = CompletableDeferred<Unit>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun recoveryBilling(): RecoveryBilling {
-                        releaseBalanceRead.await()
-                        return api.service.recoveryBilling()
-                    }
+    fun failedRoleLookupKeepsConfirmedAdminBalanceUntilLaterRefresh() = withSettingsSession { api ->
+        val fixture = SettingsApiFixture(api)
+        val releaseRoleCheck = CompletableDeferred<Unit>()
+        val releaseBalanceRead = CompletableDeferred<Unit>()
+        val service =
+            object : WorkspaceSession by api.service {
+                override suspend fun recoveryBilling(): RecoveryBilling {
+                    releaseBalanceRead.await()
+                    return api.service.recoveryBilling()
                 }
-            var unavailable = false
-            var roleReads = 0
-            val model =
-                settings(
-                    api,
-                    service = service,
-                    readWorkspaceAdmin = {
-                        releaseRoleCheck.await()
-                        roleReads++
-                        if (unavailable) throw ApiFailure.Http(503, null, null, null)
-                        true
-                    },
-                )
-            model.visible(SettingsDestination.CreditBalance)
-            runCurrent()
-            val pendingAccess = model.uiState.value
-            assertFalse(pendingAccess.showWorkspaceCredits)
-            val startedAt = checkNotNull(pendingAccess.workspaceCredits.initialReadStartedAt)
-            releaseRoleCheck.complete(Unit)
-            val granted = model.uiState.first { it.showWorkspaceCredits }
-            assertSame(startedAt, granted.workspaceCredits.initialReadStartedAt)
-            assertNull(granted.workspaceCredits.value)
-            releaseBalanceRead.complete(Unit)
-            val confirmed = model.uiState.first { it.workspaceCredits.value != null }
-            assertTrue(confirmed.showWorkspaceCredits)
-
-            unavailable = true
-            model.visible(null)
-            model.visible(SettingsDestination.CreditBalance)
-            val failed = model.uiState.first { it.workspaceCredits.unavailable }
-            assertEquals(4, roleReads)
-            assertTrue(failed.showWorkspaceCredits)
-            assertEquals(confirmed.workspaceCredits.value, failed.workspaceCredits.value)
-            assertTrue(
-                model.uiState.first { it.creditRefreshFailure != null }.showWorkspaceCredits,
+            }
+        var unavailable = false
+        var roleReads = 0
+        val model =
+            settings(
+                api,
+                service = service,
+                readWorkspaceAdmin = {
+                    releaseRoleCheck.await()
+                    roleReads++
+                    if (unavailable) throw ApiFailure.Http(503, null, null, null)
+                    true
+                },
             )
-            assertEquals(1, fixture.billingReads.get())
+        model.visible(SettingsDestination.CreditBalance)
+        runCurrent()
+        val pendingAccess = model.uiState.value
+        assertFalse(pendingAccess.showWorkspaceCredits)
+        val startedAt = checkNotNull(pendingAccess.workspaceCredits.initialReadStartedAt)
+        releaseRoleCheck.complete(Unit)
+        val granted = model.uiState.first { it.showWorkspaceCredits }
+        assertSame(startedAt, granted.workspaceCredits.initialReadStartedAt)
+        assertNull(granted.workspaceCredits.value)
+        releaseBalanceRead.complete(Unit)
+        val confirmed = model.uiState.first { it.workspaceCredits.value != null }
+        assertTrue(confirmed.showWorkspaceCredits)
 
-            unavailable = false
-            model.visible(null)
-            model.visible(SettingsDestination.CreditBalance)
-            val recovered =
-                model.uiState.first {
-                    !it.workspaceCredits.unavailable && it.workspaceCredits.value != null
-                }
-            assertTrue(recovered.showWorkspaceCredits)
-            assertEquals(5, roleReads)
-            assertEquals(2, fixture.billingReads.get())
-        }
+        unavailable = true
+        model.visible(null)
+        model.visible(SettingsDestination.CreditBalance)
+        val failed = model.uiState.first { it.workspaceCredits.unavailable }
+        assertEquals(4, roleReads)
+        assertTrue(failed.showWorkspaceCredits)
+        assertEquals(confirmed.workspaceCredits.value, failed.workspaceCredits.value)
+        assertTrue(model.uiState.first { it.creditRefreshFailure != null }.showWorkspaceCredits)
+        assertEquals(1, fixture.billingReads.get())
+
+        unavailable = false
+        model.visible(null)
+        model.visible(SettingsDestination.CreditBalance)
+        val recovered =
+            model.uiState.first {
+                !it.workspaceCredits.unavailable && it.workspaceCredits.value != null
+            }
+        assertTrue(recovered.showWorkspaceCredits)
+        assertEquals(5, roleReads)
+        assertEquals(2, fixture.billingReads.get())
+    }
 
     @Test
     fun billingRetryReusesConfirmedAdminRoleAndClearsCacheOn403() = withSettingsSession { api ->

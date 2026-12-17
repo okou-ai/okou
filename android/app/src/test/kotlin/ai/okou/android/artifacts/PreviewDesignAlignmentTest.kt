@@ -171,8 +171,8 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() =
-        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-            players ->
+        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
+            ->
             val item = ArtifactItem("aud-1", "Briefing", ArtifactKind.File, null)
             val audioMedia =
                 ArtifactContent.Media(
@@ -568,8 +568,8 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun videoBufferingShowsPoliteBufferingRingOnControlsDuringInitialAndMidPlaybackRebuffering() =
-        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-            players ->
+        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
+            ->
             val item = ArtifactItem("vid-buf", "Stream clip", ArtifactKind.Video, null)
             val media =
                 ArtifactContent.Media(

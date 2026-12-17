@@ -79,12 +79,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
             val afterStandby =
                 model.uiState.first { state ->
+                    val standby = state.account(SettingsApiFixture.alternateAccount)
                     state.resetting.isEmpty() &&
-                        state
-                            .account(SettingsApiFixture.alternateAccount)
-                            .subscriptionUsage
-                            ?.weekly
-                            ?.remainingPercent == 100.0
+                        standby.subscriptionUsage?.weekly?.remainingPercent == 100.0
                 }
             val standby = afterStandby.account(SettingsApiFixture.alternateAccount)
             assertEquals(0L, standby.subscriptionResetCredits)
@@ -143,9 +140,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             failRefresh = true
             model.reset(SettingsApiFixture.primaryAccount)
             val settled =
-                model.uiState.first {
-                    it.resetting.isEmpty() && it.accounts.refreshFailure != null
-                }
+                model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
             assertEquals(
                 1L,
                 settled.account(SettingsApiFixture.primaryAccount).subscriptionResetCredits,
@@ -157,10 +152,8 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.reset(SettingsApiFixture.primaryAccount)
             val second =
                 model.uiState.first { state ->
-                    state.resetting.isEmpty() &&
-                        state
-                            .account(SettingsApiFixture.primaryAccount)
-                            .subscriptionResetCredits == 0L
+                    val primary = state.account(SettingsApiFixture.primaryAccount)
+                    state.resetting.isEmpty() && primary.subscriptionResetCredits == 0L
                 }
             assertTrue(second.actionFailures.isEmpty())
             assertEquals(2, fixture.resetRequests.size)
@@ -209,9 +202,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             failRefresh = true
             model.reset(SettingsApiFixture.primaryAccount)
             val reconciled =
-                model.uiState.first {
-                    it.resetting.isEmpty() && it.accounts.refreshFailure != null
-                }
+                model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
             assertTrue(reconciled.actionFailures.isEmpty())
             assertEquals(
                 1L,
@@ -386,12 +377,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             advanceTimeBy(1)
             continueRead.complete(Unit)
             model.uiState.first { state ->
+                val primary = state.account(SettingsApiFixture.primaryAccount)
                 state.resetting.isEmpty() &&
-                    state
-                        .account(SettingsApiFixture.primaryAccount)
-                        .subscriptionUsage
-                        ?.fiveHour
-                        ?.remainingPercent == 100.0
+                    primary.subscriptionUsage?.fiveHour?.remainingPercent == 100.0
             }
             assertEquals(1, fixture.resetRequests.size)
 

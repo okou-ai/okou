@@ -981,11 +981,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             val repaired = history(CHAT_IN_PROJECT, 1..2)
             val baselines = lease.historyBaselines(listOf(CHAT_IN_PROJECT))
             assertNull(baselines.getValue(CHAT_IN_PROJECT).cursor)
-            lease.appendWarmedHistories(
-                baselines,
-                mapOf(CHAT_IN_PROJECT to repaired.rows),
-                2345,
-            ) {
+            lease.appendWarmedHistories(baselines, mapOf(CHAT_IN_PROJECT to repaired.rows), 2345) {
                 CHAT_PERSONAL
             }
 
@@ -1076,14 +1072,16 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val original = history(CHAT_PERSONAL, 1..2)
         val receipt =
             store.open(identity) { true }.use { checkNotNull(it.saveHistory(original, 1234)) }
-        store.open(identity) { true }.use { lease ->
-            driver.resetCounts()
-            assertNull(lease.saveHistory(original, 2345, receipt))
-            val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
+        store
+            .open(identity) { true }
+            .use { lease ->
+                driver.resetCounts()
+                assertNull(lease.saveHistory(original, 2345, receipt))
+                val readback = checkNotNull(lease.loadHistory(CHAT_PERSONAL))
 
-            assertEquals(original.rows, readback.checkpoint.rows)
-            assertEquals(ReadWork(1, 2), driver.reads())
-        }
+                assertEquals(original.rows, readback.checkpoint.rows)
+                assertEquals(ReadWork(1, 2), driver.reads())
+            }
     }
 
     private suspend fun assertUnrelatedMutationPreservesReuse(
@@ -1105,8 +1103,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         driver.resetCounts()
         val nextReadback = checkNotNull(lease.saveHistory(appended, 4567, nextCommit))
         val afterCommit = driver.reads()
-        val measurement =
-            "$mutation, 257 rows: before save=$beforeSave; after commit=$afterCommit"
+        val measurement = "$mutation, 257 rows: before save=$beforeSave; after commit=$afterCommit"
         println(measurement)
 
         assertEquals(appended.rows, readback.checkpoint.rows)
@@ -1127,41 +1124,47 @@ internal class HistoryBaselineTest : HistoryCacheTestFixture() {
     fun warmingReadsOnlyScopeMetadataInBoundedBatchesAndKeepsCandidateOrder() = runTest {
         val driver = HistoryDriver()
         val store = cache(driver)
-        store.open(identity.copy(workspaceId = "other")) { true }.use { lease ->
-            lease.saveHistory(history("other-only", 1..1), 1234)
-        }
+        store
+            .open(identity.copy(workspaceId = "other")) { true }
+            .use { lease ->
+                lease.saveHistory(history("other-only", 1..1), 1234)
+            }
         val histories =
             (101 downTo 1).map { history("thread-$it", it..it) }.associateBy { it.threadId }
         val ids = histories.keys.toList()
-        store.open(identity) { true }.use { lease ->
-            lease.appendWarmedHistories(
-                lease.historyBaselines(ids),
-                histories.mapValues { it.value.rows },
-                1234,
-            ) {
-                null
-            }
+        store
+            .open(identity) { true }
+            .use { lease ->
+                lease.appendWarmedHistories(
+                    lease.historyBaselines(ids),
+                    histories.mapValues { it.value.rows },
+                    1234,
+                ) {
+                    null
+                }
 
-            suspend fun checkRead(candidates: List<String>, queries: Int) {
-                driver.resetCounts()
-                val baselines = lease.historyBaselines(candidates)
-                assertEquals(queries, driver.scopeQueries.get())
-                assertEquals(ReadWork(0, 0), driver.reads())
-                assertEquals(candidates, baselines.keys.toList())
-                assertEquals(
-                    candidates.map { histories[it]?.cursor },
-                    baselines.values.map { it.cursor },
-                )
-            }
+                suspend fun checkRead(candidates: List<String>, queries: Int) {
+                    driver.resetCounts()
+                    val baselines = lease.historyBaselines(candidates)
+                    assertEquals(queries, driver.scopeQueries.get())
+                    assertEquals(ReadWork(0, 0), driver.reads())
+                    assertEquals(candidates, baselines.keys.toList())
+                    assertEquals(
+                        candidates.map { histories[it]?.cursor },
+                        baselines.values.map { it.cursor },
+                    )
+                }
 
-            checkRead(ids.take(1), 1)
-            checkRead(ids, 1)
-            checkRead(listOf("other-only") + ids.take(99) + "missing", 1)
-            checkRead(ids.take(100) + List(898) { "missing-$it" } + ids.last(), 2)
-        }
-        store.open(identity.copy(authorizationScope = "changed")) { true }.use { lease ->
-            assertTrue(lease.historyBaselines(ids).values.all { it.cursor == null })
-        }
+                checkRead(ids.take(1), 1)
+                checkRead(ids, 1)
+                checkRead(listOf("other-only") + ids.take(99) + "missing", 1)
+                checkRead(ids.take(100) + List(898) { "missing-$it" } + ids.last(), 2)
+            }
+        store
+            .open(identity.copy(authorizationScope = "changed")) { true }
+            .use { lease ->
+                assertTrue(lease.historyBaselines(ids).values.all { it.cursor == null })
+            }
     }
 }
 

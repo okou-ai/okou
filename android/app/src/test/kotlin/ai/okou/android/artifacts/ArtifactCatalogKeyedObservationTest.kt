@@ -362,7 +362,8 @@ class ArtifactCatalogKeyedObservationTest {
                     path.startsWith("/artifact-bytes/") ->
                         MockResponse().setBody("Body ${path.removePrefix("/artifact-bytes/")}")
                     path.endsWith("/relations/children") ||
-                        path.endsWith("/relations/communications") -> jsonResponse("""{"items":[]}""")
+                        path.endsWith("/relations/communications") ->
+                        jsonResponse("""{"items":[]}""")
                     else -> null
                 }
             },
