@@ -792,10 +792,11 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the architectural glass monograph.");
   click(await findAction("button", "Presentation"));
+  await findAction("button", "Fluted Glass");
   const tray = await screen.findByRole("group", {
     name: "Presentation templates",
   });
-  const cover = await findAction("button", "Fluted Glass", tray);
+  const cover = getAction("button", "Fluted Glass", tray);
   expect(cover).toHaveTextContent("Motion");
   const clip = cover.querySelector("video");
   expect(clip).not.toHaveAttribute("src");
@@ -826,9 +827,8 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
   await findAction("button", "Fluted Glass", tray);
   click(getAction("button", "Preview template Fluted Glass", tray));
   const modal = await screen.findByRole("dialog");
-  const frame = await within(modal).findByTitle<HTMLIFrameElement>(
-    "Light & Structure",
-  );
+  const frame =
+    await within(modal).findByTitle<HTMLIFrameElement>("Light & Structure");
   expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-scripts");
   expect(frame.src).toContain("/cmf-v1/cmf-fluted-glass-preview.html#preview");
   click(getAction("button", "Use this template", modal));
