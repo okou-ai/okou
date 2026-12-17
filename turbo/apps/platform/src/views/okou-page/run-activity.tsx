@@ -270,7 +270,7 @@ function useActivity(run: Activity) {
   const snapshot = frame.state === "hasData" ? frame.data : null;
   const summary = useLastLoadable(run.panel$);
   const panel = summary.state === "hasData" ? summary.data : undefined;
-  const directory = useLoadable(run.devices$);
+  const directory = useLastLoadable(run.devices$);
   const devices = directory.state === "hasData" ? directory.data : [];
   const artifacts = useLastLoadable(run.files$);
   const files = artifacts.state === "hasData" ? artifacts.data : [];
