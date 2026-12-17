@@ -1,11 +1,13 @@
 package ai.okou.android
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.test.core.app.takeScreenshot as captureBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -17,6 +19,7 @@ import java.io.File
 import java.io.OutputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import kotlin.math.roundToLong
 import org.json.JSONObject
 
 /** Writes screenshots and recordings from manual capture scenarios to Test Storage. */
@@ -40,14 +43,65 @@ object ScreenCapture {
         name: String,
         bitRate: Int = 6_000_000,
         timeLimitSeconds: Int = 180,
+        animationDurationScale: Float? = null,
         actions: () -> Unit,
     ) {
         require(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.mp4").matches(name))
         require(bitRate in 100_000..200_000_000)
         require(timeLimitSeconds in 1..180)
+        require(animationDurationScale == null || animationDurationScale in 1f..20f)
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        withAnimatorScale(animationDurationScale) {
+            recordScreen(name, bitRate, timeLimitSeconds, animationDurationScale, actions)
+        }
+    }
+
+    private fun withAnimatorScale(scale: Float?, record: () -> Unit) {
+        if (scale == null) return record()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val resolver = instrumentation.targetContext.contentResolver
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        val previous = Settings.Global.getString(resolver, key)?.toFloat()
+        if (previous == scale) return record()
+
+        fun set(value: Float) {
+            device.executeShellCommand("settings put global $key $value")
+            val applied =
+                object : Condition<UiDevice, Boolean> {
+                    override fun apply(device: UiDevice) =
+                        Settings.Global.getFloat(resolver, key, -1f) == value &&
+                            (Build.VERSION.SDK_INT < 33 ||
+                                ValueAnimator.getDurationScale() == value)
+                }
+            check(device.wait(applied, 5_000) == true) { "Could not set $key to $value" }
+        }
+
+        val restore = Closeable {
+            // WindowManager retains the last scale when the setting is absent.
+            set(previous ?: 1f)
+            if (previous == null) {
+                device.executeShellCommand("settings delete global $key")
+                check(Settings.Global.getString(resolver, key) == null)
+            }
+        }
+        restore.use {
+            set(scale)
+            record()
+        }
+    }
+
+    private fun recordScreen(
+        name: String,
+        bitRate: Int,
+        timeLimitSeconds: Int,
+        animationDurationScale: Float?,
+        actions: () -> Unit,
+    ) {
         val metadata =
             deviceMetadata().put("bitRate", bitRate).put("timeLimitSeconds", timeLimitSeconds)
+        animationDurationScale?.let { metadata.put("animationDurationScale", it) }
+        val scale = animationDurationScale ?: 1f
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val video = File.createTempFile("okou-", ".mp4", instrumentation.targetContext.cacheDir)
         // screenrecord replaces the destination with a shell-owned file. Transfer the finalized
@@ -69,6 +123,7 @@ object ScreenCapture {
                     }
                     check(bytes > 0) { "screenrecord failed for $name" }
                     saveVideo(name, video, metadata)
+                    if (scale > 1f) savePlayback(name, video, scale)
                 }
                 recorder.use {
                     val command = "screenrecord --bit-rate $bitRate --time-limit $timeLimitSeconds"
@@ -94,7 +149,9 @@ object ScreenCapture {
                     // screenrecord. Keep recording as the screen settles, even on action failure.
                     val settle = Closeable {
                         device
-                            .waitForStableInActiveWindow(stableTimeoutMs = 1_000)
+                            .waitForStableInActiveWindow(
+                                stableTimeoutMs = (1_000 * scale).roundToLong(),
+                            )
                             .screenshot
                             ?.recycle()
                     }
@@ -103,6 +160,17 @@ object ScreenCapture {
             }
         } finally {
             video.delete()
+        }
+    }
+
+    private fun savePlayback(name: String, video: File, speed: Float) {
+        val playback = File.createTempFile("okou-", ".mp4", video.parentFile)
+        try {
+            accelerateVideo(video, playback, speed)
+            // Keep the companion outside the namespace of recipe-declared MP4s.
+            saveVideo("$name.playback", playback, deviceMetadata().put("playbackSpeed", speed))
+        } finally {
+            playback.delete()
         }
     }
 
