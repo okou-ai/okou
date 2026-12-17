@@ -108,13 +108,6 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    // A different conversation can replace the delivery receipt before Compose rebinds.
-    private fun ComposerState.recordingTarget(input: VoiceEditorSnapshot): ComposerTarget? {
-        if (input.voiceKey != target.key && lastCreatedChat?.key == input.voiceKey)
-            return lastCreatedChat
-        return target.takeIf { draftKey(it) == draftKey }
-    }
-
     private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot {
         editor.synchronize()
         val state = model.uiState.value
@@ -152,6 +145,7 @@ internal class VoiceInput(
                 sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
+        val draft = model.draftInput(draftKey, target.key)
         val session = VoiceCapture(holding, mode)
         capture = session
         model.viewModelScope.launch {
@@ -173,36 +167,29 @@ internal class VoiceInput(
             }
             val action =
                 when {
-                    session.interrupted || model.uiState.value.recordingTarget(input) == null ->
-                        VoiceAction.Draft
+                    session.interrupted ||
+                        draft.editorTarget(model.uiState.value, target) == null -> VoiceAction.Draft
                     result.action == VoiceAction.Send && mode != VoiceMode.Message ->
                         VoiceAction.Draft
                     else -> result.action
                 }
             when (action) {
-                VoiceAction.Draft -> save(input, result.wav)
+                VoiceAction.Draft -> save(draft, result.wav)
                 VoiceAction.Text -> {
                     if (session.holding) onHoldToText()
-                    dictate(input, result.wav, null)
+                    dictate(input, draft, result.wav, null)
                 }
                 VoiceAction.Send -> {
-                    val key = save(input, result.wav) ?: return@launch
+                    val key = save(draft, result.wav) ?: return@launch
                     sendAfterUpload(key, input)
                 }
             }
         }
     }
 
-    private fun save(input: VoiceEditorSnapshot, wav: ByteArray): String? {
+    private fun save(draft: DraftInput, wav: ByteArray): String? {
         if (dictationOnly) return null
-        val state = model.uiState.value
-        val destination = state.recordingTarget(input)
-        val key =
-            model.addVoice(
-                destination?.let(state::draftKey) ?: draftKey,
-                destination?.key ?: target.key,
-                wav,
-            )
+        val key = model.addVoice(draft, wav)
         if (key == null) error = R.string.voice_record_failed
         return key
     }
@@ -250,11 +237,12 @@ internal class VoiceInput(
 
     fun convert(clip: DraftChatAttachment) {
         if (!busy && editor.editingEnabled && playback?.recording != true)
-            dictate(snapshot(), null, clip)
+            dictate(snapshot(), model.draftInput(draftKey, target.key), null, clip)
     }
 
     private fun dictate(
         input: VoiceEditorSnapshot,
+        draft: DraftInput,
         recording: ByteArray?,
         clip: DraftChatAttachment?,
     ) {
@@ -289,7 +277,7 @@ internal class VoiceInput(
                         return@launch
                     }
                     val current = model.uiState.value
-                    val destination = current.recordingTarget(input)
+                    val destination = draft.editorTarget(current, target)
                     if (
                         !editor.editingEnabled ||
                             destination == null ||
@@ -321,7 +309,7 @@ internal class VoiceInput(
                     }
                     if (failure.isWorkspaceSessionFailure()) {
                         if (recording != null) {
-                            save(input, recording)
+                            save(draft, recording)
                             settled = true
                         }
                         model.reportVoiceFailure(failure)
@@ -339,7 +327,7 @@ internal class VoiceInput(
                     }
                 } finally {
                     if (!settled && recording != null && model.isVoiceAuthorized()) {
-                        save(input, recording)
+                        save(draft, recording)
                     }
                     converting = false
                 }

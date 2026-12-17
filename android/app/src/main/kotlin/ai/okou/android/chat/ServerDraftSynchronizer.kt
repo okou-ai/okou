@@ -151,9 +151,7 @@ internal class ServerDraftSynchronizer(
                                 !remote.hasContent &&
                                 state.value.draftKey(opened) == target.key &&
                                 state.value.entry(opened).pending == null &&
-                                state.value.readingAttachmentSelections.none {
-                                    it.destination(journal) == target.key
-                                }
+                                target.key !in state.value.readingAttachmentKeys.values
                         )
                             restoreCompatibleDraft(opened)
                     }

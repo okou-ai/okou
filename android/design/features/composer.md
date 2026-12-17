@@ -105,9 +105,9 @@ including a newly opened fork while its chat list row is still loading.
 If a hold begins while waiting for a receipt or for the chat to appear
 in the list, keep Send hidden for that entire gesture. Keep recording in
 the same editor when the first message establishes the new chat. A late
-recording or transcript stays with that chat even if another conversation
-confirms a message before the editor switches. After navigation releases
-the editor, keep any interrupted recording as a draft in its original chat.
+recording or transcript follows the local follow-up draft even if a second
+new chat is confirmed before recording finishes. After navigation releases
+the editor, keep any interrupted recording with that draft.
 For You supports dictation only. The voice draft and send actions below
 apply to chats and forks.
 
@@ -223,6 +223,12 @@ Explicit entry chooses a default destination and reentry to the same edit
 restores its selected destination. Retain input, cursor or selection,
 scroll and keyboard across resize, Back and returns from other surfaces.
 
+- When the first message opens a conversation, move any follow-up text,
+  recording, file selection and camera capture together, including results
+  still in progress. If the conversation already has its own draft, leave
+  the local follow-up in New Chat. If creation fails, keep the follow-up
+  with the restored first message. Apply a transcript only if its original
+  editor text, mentions and selection still match.
 - Update existing chat draft indicators at edit, clear and send. Meaningful
   text, mentions, or attachments count in local edits, while confirmed
   indicators for unsupported remote drafts remain until changed. Pending or

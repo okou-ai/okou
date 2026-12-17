@@ -247,14 +247,6 @@ internal sealed interface OpeningComposerAction {
     data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
 
-class PendingAttachmentSelection(val draftKey: String, val source: String) {
-    internal fun destination(journal: ComposerJournal?): String {
-        // A new-chat send can move an editable draft while Android owns the picker.
-        val created = journal?.entries?.get(source)?.createdThreadId
-        return if (draftKey == "new:" && created != null) "thread:$created" else draftKey
-    }
-}
-
 enum class ComposerPersistence {
     Loading,
     Pending,
@@ -283,6 +275,9 @@ internal data class AttachmentSkip(
     val attachments: List<DraftChatAttachment>,
 )
 
+// Each read has its own place in the queue, even for repeated selections in the same draft.
+internal class AttachmentRead
+
 @ConsistentCopyVisibility
 data class ComposerState
 internal constructor(
@@ -296,12 +291,9 @@ internal constructor(
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
     val recoveryResetNewerMessage: Map<String, RecoverySelection> = emptyMap(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
-    // The shared New Chat editor can have only one first send in flight. Its destination
-    // must survive acknowledgement and receipt cleanup until the editor switches threads.
-    internal val lastCreatedChat: ComposerTarget? = null,
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
-    internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),
+    internal val readingAttachmentKeys: Map<AttachmentRead, String> = emptyMap(),
 ) {
     fun draftKey(target: ComposerTarget) = target.draftKey(journal)
 
@@ -448,7 +440,7 @@ internal constructor(
         val draftKey = draftKey(target)
         val draft = journal?.drafts?.get(draftKey)
         val attachments = draft?.attachments.orEmpty()
-        return readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
+        return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||

@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.encodeVoiceWav
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -118,7 +119,7 @@ class ReplyForkRootTest {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             val composer = checkNotNull(session.uiState.value.ready).composer
             val key = checkNotNull(composer.replyFork).key
-            checkNotNull(composer.addVoice(key, key, encodeVoiceWav(ShortArray(3200), 3200)))
+            checkNotNull(composer.addVoice(DraftInput(key), encodeVoiceWav(ShortArray(3200), 3200)))
         }
         val play =
             hasContentDescription(app.getString(R.string.voice_play)) and

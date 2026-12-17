@@ -768,15 +768,14 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val model = create(false, identity)
             model.open(existing)
             advanceUntilIdle()
-            model.addAttachments(existing.key, existing.key, emptyList(), replacing = oversized.key)
+            model.addAttachments(DraftInput(existing.key), emptyList(), replacing = oversized.key)
             assertEquals(listOf(oversized, ready), model.attachments())
 
             val replacement = Uri.parse("content://test-attachment/replacement.txt")
             shadowOf(store.contentResolver)
                 .registerInputStream(replacement, "notes".byteInputStream())
             model.addAttachments(
-                existing.key,
-                existing.key,
+                DraftInput(existing.key),
                 listOf(replacement),
                 replacing = oversized.key,
             )
@@ -799,24 +798,70 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             )
         }
 
+    private class StorageGate {
+        var holdNextRead = false
+        private var resumeRead: (() -> Unit)? = null
+
+        fun resume() = checkNotNull(resumeRead).invoke()
+
+        fun wrap(dispatcher: CoroutineDispatcher) =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (holdNextRead) {
+                        holdNextRead = false
+                        resumeRead = { dispatcher.dispatch(context, block) }
+                    } else dispatcher.dispatch(context, block)
+                }
+            }
+    }
+
+    @Test
+    fun fileReadFollowsTheFirstMessageAndOnlyBlocksItsOwnDraft() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.gate()
+            service.firstWrite = {
+                receipt.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            val model = create(false, identity)
+            val target = ComposerTarget(projectId = CHAT_PROJECT)
+            model.open(target)
+            runCurrent()
+            model.edit(target, "First")
+            model.send(target)
+            runCurrent()
+            val id = service.firstInputs.single().clientThreadId
+            val thread = ComposerTarget(id)
+            model.edit(target, "With file")
+            val state = model.uiState.value
+            val selection = model.draftInput(state.draftKey(target), target.key)
+            val uri = Uri.parse("content://test-attachment/notes.txt")
+            shadowOf(store.contentResolver).registerInputStream(uri, "notes".byteInputStream())
+            gate.holdNextRead = true
+            model.addAttachments(selection, listOf(uri))
+            try {
+                receipt.complete(Unit)
+                runCurrent()
+                model.acknowledge(id)
+                model.edit(target, "Unrelated")
+                assertEquals("With file", model.uiState.value.entry(thread).text)
+                assertFalse(model.uiState.value.canSend(thread))
+                assertTrue(model.uiState.value.canSend(target))
+            } finally {
+                gate.resume()
+            }
+            val ready = model.uiState.first { it.canSend(thread) }
+            assertEquals("notes.txt", ready.attachments(thread).single().filename)
+            assertTrue(ready.attachments(target).isEmpty())
+        }
+    }
+
     @Test
     fun successivePickerResultsKeepTheirOrderWhenMetadataCompletesOutOfOrder() {
-        var holdNextRead = false
-        var resumeFirstRead: (() -> Unit)? = null
-        check(
-            storageDispatcher = { dispatcher ->
-                object : CoroutineDispatcher() {
-                    override fun dispatch(context: CoroutineContext, block: Runnable) {
-                        if (holdNextRead) {
-                            holdNextRead = false
-                            resumeFirstRead = { dispatcher.dispatch(context, block) }
-                        } else {
-                            dispatcher.dispatch(context, block)
-                        }
-                    }
-                }
-            },
-        ) { service, store, create ->
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
             service.enableAttachments()
             val first = Uri.parse("content://test-attachment/first.txt")
             val second = Uri.parse("content://test-attachment/second.txt")
@@ -827,16 +872,15 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.open(existing)
             advanceUntilIdle()
 
-            holdNextRead = true
-            model.addAttachments(existing.key, existing.key, listOf(first))
-            val resume = checkNotNull(resumeFirstRead)
+            gate.holdNextRead = true
+            model.addAttachments(DraftInput(existing.key), listOf(first))
             try {
-                model.addAttachments(existing.key, existing.key, listOf(second))
+                model.addAttachments(DraftInput(existing.key), listOf(second))
                 runCurrent()
                 assertTrue(model.attachments().isEmpty())
                 assertFalse(model.canSend())
             } finally {
-                resume()
+                gate.resume()
             }
 
             val ready = model.uiState.first { it.canSend(existing) }
@@ -874,7 +918,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                         override fun read(): Int = throw IOException("The file is unreadable")
                     },
                 )
-            model.addAttachments(existing.key, existing.key, listOf(selection))
+            model.addAttachments(DraftInput(existing.key), listOf(selection))
             assertFalse(model.canSend())
             assertTrue(model.canSend(other))
             model.send(existing)

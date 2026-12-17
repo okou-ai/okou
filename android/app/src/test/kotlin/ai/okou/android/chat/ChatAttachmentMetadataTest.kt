@@ -370,7 +370,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 composer.open(ComposerTarget())
                 advanceUntilIdle()
 
-                composer.addAttachments("new:", "new:", listOf(first, second))
+                composer.addAttachments(DraftInput("new:"), listOf(first, second))
                 blockedUploads.first { it == 2 }
 
                 composer.addAttachmentSources(

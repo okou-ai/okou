@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.generated.AcceptedInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -59,7 +60,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempFile = createCaptureFile(store.cacheDir, filename)
             val tempDir = checkNotNull(tempFile.parentFile)
 
-            assertTrue(composer.addCapturedPhoto(target.key, target.key, tempFile, filename))
+            assertTrue(composer.addCapturedPhoto(DraftInput(target.key), tempFile, filename))
             val state =
                 composer.uiState.first {
                     it.attachments(target).singleOrNull()?.reference != null
@@ -76,6 +77,40 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             assertArrayEquals(sampleJpeg, composer.attachmentFile(attachment.key).readBytes())
             assertFalse(tempDir.exists())
             assertEquals("Inspect whiteboard", state.entry(target).text)
+        }
+
+    @Test
+    fun photoReturnedAfterAcknowledgementJoinsTheOriginalConversation() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.gate()
+            service.firstWrite = {
+                receipt.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            val model = create(false, identity)
+            val target = ComposerTarget()
+            model.open(target)
+            runCurrent()
+            model.edit(target, "First")
+            model.send(target)
+            runCurrent()
+            val id = service.firstInputs.single().clientThreadId
+            val thread = ComposerTarget(id)
+            val state = model.uiState.value
+            val capture = model.draftInput(state.draftKey(target), target.key)
+            receipt.complete(Unit)
+            runCurrent()
+            model.acknowledge(id)
+            model.edit(target, "Another chat")
+
+            val photo = createCaptureFile(store.cacheDir)
+            assertTrue(model.addCapturedPhoto(capture, photo, photo.name))
+            val ready =
+                model.uiState.first { it.attachments(thread).singleOrNull()?.reference != null }
+            assertEquals(photo.name, ready.attachments(thread).single().filename)
+            assertTrue(ready.attachments(target).isEmpty())
+            assertEquals("Another chat", ready.entry(target).text)
         }
 
     @Test
@@ -112,7 +147,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                         },
                     )[ChatComposerModel::class.java]
 
-                assertTrue(draftComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+                assertTrue(draftComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
                 val stagedState =
                     draftComposer.uiState.first {
                         it.attachments(ComposerTarget()).singleOrNull()?.staged == true
@@ -167,7 +202,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempFile = createCaptureFile(store.cacheDir, bytes = ByteArray(0))
             val tempDir = checkNotNull(tempFile.parentFile)
 
-            composer.addCapturedPhoto(target.key, target.key, tempFile, tempFile.name)
+            composer.addCapturedPhoto(DraftInput(target.key), tempFile, tempFile.name)
             advanceUntilIdle()
 
             assertTrue(composer.uiState.value.attachments(target).isEmpty())
@@ -190,7 +225,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             assertTrue(tempDir.isDirectory)
             assertFalse(tempFile.exists())
 
-            composer.addCapturedPhoto(target.key, target.key, tempFile, tempFile.name)
+            composer.addCapturedPhoto(DraftInput(target.key), tempFile, tempFile.name)
             advanceUntilIdle()
 
             assertTrue(composer.uiState.value.attachments(target).isEmpty())
@@ -213,7 +248,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempDir = checkNotNull(tempFile.parentFile)
             RandomAccessFile(tempFile, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
 
-            assertTrue(composer.addCapturedPhoto(target.key, target.key, tempFile, filename))
+            assertTrue(composer.addCapturedPhoto(DraftInput(target.key), tempFile, filename))
             val state =
                 composer.uiState.first {
                     it.attachments(target).singleOrNull()?.failure == AttachmentFailure.TooLarge
@@ -268,7 +303,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
             val tempFile = createCaptureFile(store.cacheDir)
             val tempDir = checkNotNull(tempFile.parentFile)
-            composer.addCapturedPhoto(fork.key, fork.key, tempFile, tempFile.name)
+            composer.addCapturedPhoto(DraftInput(fork.key), tempFile, tempFile.name)
             advanceUntilIdle()
 
             assertFalse(tempDir.exists())
@@ -398,7 +433,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                     },
                 )[ChatComposerModel::class.java]
 
-            assertFalse(retiredComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            assertFalse(retiredComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
             advanceUntilIdle()
             assertTrue(tempDir.isDirectory)
             assertTrue(tempFile.isFile)
@@ -406,7 +441,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
             authorized = true
             retiredOwner.clear()
-            assertFalse(retiredComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            assertFalse(retiredComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
             advanceUntilIdle()
             assertTrue(tempDir.isDirectory)
             assertTrue(tempFile.isFile)
@@ -420,7 +455,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                         }
                     },
                 )[ChatComposerModel::class.java]
-            assertTrue(activeComposer.addCapturedPhoto("new:", "new:", tempFile, filename))
+            assertTrue(activeComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
             val state =
                 activeComposer.uiState.first {
                     it.attachments(ComposerTarget()).singleOrNull()?.reference != null
@@ -448,12 +483,12 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val tempFile = createCaptureFile(store.cacheDir)
             var rejected = false
             try {
-                composer.addCapturedPhoto(target.key, target.key, tempFile, "../escape.jpg")
+                composer.addCapturedPhoto(DraftInput(target.key), tempFile, "../escape.jpg")
             } catch (_: IllegalArgumentException) {
                 rejected = true
             }
             assertTrue(rejected)
             assertTrue(composer.uiState.value.attachments(target).isEmpty())
-            assertTrue(composer.uiState.value.readingAttachmentSelections.isEmpty())
+            assertTrue(composer.uiState.value.readingAttachmentKeys.isEmpty())
         }
 }

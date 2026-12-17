@@ -105,8 +105,7 @@ internal fun rememberChatCameraCapture(
         }
         if (
             targetComposer.addCapturedPhoto(
-                draftKey = current.draftKey,
-                source = current.targetKey,
+                selection = current.draft,
                 file = file,
                 filename = current.filename,
             )
@@ -152,7 +151,8 @@ internal fun rememberChatCameraCapture(
                 failLaunch()
                 return@ChatCameraCapture
             }
-        pending = PendingCameraCapture(workspaceKey, draftKey, targetKey, captureId, filename)
+        val draft = composer?.draftInput(draftKey, targetKey) ?: DraftInput(draftKey, targetKey)
+        pending = PendingCameraCapture(workspaceKey, draft, captureId, filename)
         try {
             takePicture.launch(uri)
         } catch (_: ActivityNotFoundException) {
@@ -178,7 +178,7 @@ internal fun rememberChatAttachmentPicker(
 ): ChatAttachmentPicker {
     var selection by rememberAttachmentPickerSelection()
     fun picked(uris: List<Uri>) {
-        selection?.let { model.addAttachments(it.draftKey, it.targetKey, uris, it.replacing) }
+        selection?.let { model.addAttachments(it.draft, uris, it.replacing) }
         selection = null
     }
     val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(), ::picked)
@@ -188,7 +188,7 @@ internal fun rememberChatAttachmentPicker(
         canTakePhoto = camera.available,
         pick = { pickPhotos, key, target, replace ->
             if (selection == null && !camera.active) {
-                selection = AttachmentPickerSelection(key, target, replace)
+                selection = AttachmentPickerSelection(model.draftInput(key, target), replace)
                 try {
                     if (pickPhotos)
                         photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))

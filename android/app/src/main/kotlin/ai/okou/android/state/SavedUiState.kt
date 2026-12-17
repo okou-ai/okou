@@ -20,6 +20,7 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
@@ -261,8 +262,7 @@ internal fun rememberConversationSharePosition(): MutableState<ConversationShare
     }
 
 internal data class AttachmentPickerSelection(
-    val draftKey: String,
-    val targetKey: String,
+    val draft: DraftInput,
     val replacing: String?,
 )
 
@@ -275,14 +275,17 @@ internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerS
                     if (selection == null) emptyList()
                     else
                         listOf(
-                            selection.draftKey,
-                            selection.targetKey,
+                            selection.draft.key,
+                            selection.draft.source,
                             selection.replacing.orEmpty(),
                         )
                 },
                 restore = { values ->
                     values.firstOrNull()?.let {
-                        AttachmentPickerSelection(it, values[1], values[2].ifEmpty { null })
+                        AttachmentPickerSelection(
+                            DraftInput(it, values[1]),
+                            values[2].ifEmpty { null },
+                        )
                     }
                 },
             ),
@@ -292,8 +295,7 @@ internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerS
 
 internal data class PendingCameraCapture(
     val workspaceKey: String,
-    val draftKey: String,
-    val targetKey: String,
+    val draft: DraftInput,
     val captureId: String,
     val filename: String,
     val captured: Boolean = false,
@@ -309,8 +311,8 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                     else
                         listOf(
                             pending.workspaceKey,
-                            pending.draftKey,
-                            pending.targetKey,
+                            pending.draft.key,
+                            pending.draft.source,
                             pending.captureId,
                             pending.filename,
                             pending.captured.toString(),
@@ -325,8 +327,7 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                     ) {
                         PendingCameraCapture(
                             workspaceKey = values[0],
-                            draftKey = values[1],
-                            targetKey = values[2],
+                            draft = DraftInput(values[1], values[2]),
                             captureId = values[3],
                             filename = values[4],
                             captured = captured,

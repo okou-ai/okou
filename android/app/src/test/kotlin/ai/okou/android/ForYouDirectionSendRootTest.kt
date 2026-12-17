@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.ui.R as UiR
 import android.net.Uri
 import android.os.Looper
@@ -468,7 +469,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(target.key, target.key, listOf(selection))
+                .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = compose.onNodeWithContentDescription("notes.txt")
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())

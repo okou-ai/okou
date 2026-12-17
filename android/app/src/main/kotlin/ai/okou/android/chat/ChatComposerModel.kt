@@ -216,29 +216,29 @@ class ChatComposerModel(
     internal fun receiveShare(text: String, uris: List<Uri>) =
         owner.receiveShare(connection, text, uris)
 
+    internal fun draftInput(key: String, source: String) = owner.draftInput(key, source)
+
     internal fun addAttachments(
-        draftKey: String,
-        source: String,
+        selection: DraftInput,
         uris: List<Uri>,
         replacing: String? = null,
-    ) = owner.addAttachments(connection, draftKey, source, uris, replacing)
+    ) = owner.addAttachments(connection, selection, uris, replacing)
 
-    internal fun addVoice(draftKey: String, source: String, wav: ByteArray) =
-        owner.addVoice(connection, draftKey, source, wav)
+    internal fun addVoice(input: DraftInput, wav: ByteArray) =
+        owner.addVoice(connection, input, wav)
 
     internal fun addCapturedPhoto(
-        draftKey: String,
-        source: String,
+        selection: DraftInput,
         file: File,
         filename: String,
-    ): Boolean = owner.addCapturedPhoto(connection, draftKey, source, file, filename)
+    ): Boolean = owner.addCapturedPhoto(connection, selection, file, filename)
 
     internal fun addAttachmentSources(
         draftKey: String,
         source: String,
         incoming: List<IncomingAttachmentSource>,
         replacing: String? = null,
-    ) = owner.addAttachmentSources(connection, draftKey, source, incoming, replacing)
+    ) = owner.addAttachmentSources(connection, DraftInput(draftKey, source), incoming, replacing)
 
     internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
 

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.push.NotificationDestination
@@ -380,7 +381,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
             compose.runOnIdle {
-                checkNotNull(editor).addAttachments(target.key, target.key, listOf(source))
+                checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source))
             }
             awaitConversation { uploadStarted.count == 0L }
             check(app, destination, written)
