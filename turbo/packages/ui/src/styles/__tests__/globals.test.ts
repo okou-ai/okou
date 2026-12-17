@@ -746,7 +746,9 @@ describe("color-scheme", () => {
     "declares color-scheme: $name so embedded SVGs and native controls follow the active theme",
     ({ name, selector }) => {
       const theme = readRuleBody(globalCss, selector);
-      expect(theme).toMatch(new RegExp(`color-scheme:\\s*${name};`));
+      expect(theme).toMatch(
+        name === "light" ? /color-scheme:\s*light;/ : /color-scheme:\s*dark;/,
+      );
     },
   );
 });
