@@ -22,8 +22,9 @@ import {
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
+import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { runnerHomeBackupRoutes } from "../runner-home-backups";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
@@ -50,8 +51,8 @@ function partDescriptor(data: Buffer) {
   };
 }
 
-function access(body: HomeBackupRequest) {
-  return backups.access({
+function access(body: HomeBackupRequest, client = backups) {
+  return client.access({
     body,
     headers: {
       authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
@@ -83,7 +84,9 @@ function homeStorage(key: string) {
   >();
   const signed = new Map<string, UploadPartCommand["input"]>();
   const downloads: GetObjectCommand["input"][] = [];
-  const completions: CompleteMultipartUploadCommand["input"][] = [];
+  const publications: CompleteMultipartUploadCommand["input"][] = [];
+  const created: string[] = [];
+  const aborted: string[] = [];
   const deletedKeys: string[] = [];
   let stored:
     | { ETag: string; Metadata: Record<string, string>; ContentLength: number }
@@ -114,7 +117,6 @@ function homeStorage(key: string) {
 
   function complete(input: CompleteMultipartUploadCommand["input"]) {
     expect(input).toMatchObject({ Bucket: bucket, Key: key });
-    completions.push(input);
     const id = input.UploadId ?? "";
     const upload = uploads.get(id);
     if (!upload) {
@@ -140,6 +142,7 @@ function homeStorage(key: string) {
       size += data.bytes;
     }
     uploads.delete(id);
+    publications.push(input);
     const hash = createHash("md5").update(Buffer.concat(digests)).digest("hex");
     stored = {
       ETag: `"${hash}-${digests.length}"`,
@@ -156,6 +159,7 @@ function homeStorage(key: string) {
         ContentType: "application/zstd",
       });
       const uploadId = randomUUID();
+      created.push(uploadId);
       uploads.set(uploadId, {
         metadata: cmd.input.Metadata ?? {},
         parts: new Map(),
@@ -187,13 +191,16 @@ function homeStorage(key: string) {
       return {};
     }
     if (cmd instanceof AbortMultipartUploadCommand) {
+      aborted.push(cmd.input.UploadId ?? "");
       uploads.delete(cmd.input.UploadId ?? "");
       return {};
     }
     return await other(cmd);
   });
   return {
-    completions,
+    created,
+    aborted,
+    publications,
     downloads,
     deletedKeys,
     current: () => {
@@ -258,6 +265,7 @@ async function completedHome(entitled: EntitledChatActor) {
   };
   const prepare = {
     action: "prepare" as const,
+    kind: "full" as const,
     ...producer,
     parts: [partDescriptor(bytes)],
   };
@@ -269,7 +277,7 @@ async function completedHome(entitled: EntitledChatActor) {
   ) {
     const parts = chunks.map(partDescriptor);
     const grant = await accept(
-      access({ action: "prepare", ...source, parts }),
+      access({ action: "prepare", ...source, kind, parts }),
       [200],
     );
     if (grant.body.action !== "prepare") {
@@ -350,6 +358,7 @@ async function completedHome(entitled: EntitledChatActor) {
 
   return {
     prepare,
+    producer,
     upload,
     startReader,
     completeReader,
@@ -363,7 +372,9 @@ async function completedHome(entitled: EntitledChatActor) {
   };
 }
 
-function pauseCompletion(retryAfterCommit = false) {
+function pauseCompletion(
+  outcome: "success" | "retry" | "disconnected" = "success",
+) {
   const storage = context.mocks.s3.send.getMockImplementation()!;
   const started = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);
@@ -373,9 +384,14 @@ function pauseCompletion(retryAfterCommit = false) {
       pending = false;
       started.resolve();
       await resume.promise;
-      if (retryAfterCommit) {
-        // R2 commits, but the SDK loses the response and repeats the command.
+      if (outcome !== "success") {
+        // R2 commits, but the SDK either repeats the command or loses the result.
         await storage(cmd);
+        if (outcome === "disconnected") {
+          throw Object.assign(new Error("Lost completion response"), {
+            code: "ECONNRESET",
+          });
+        }
       }
     }
     return storage(cmd);
@@ -412,6 +428,7 @@ describe("Runner Home backups", () => {
       }
       expect(home.storage.current()?.Metadata).toStrictEqual({
         "source-run-id": read.sourceRunId,
+        "backup-kind": "full",
       });
       expect(result.body.metadata).toStrictEqual({
         sourceRunId: read.sourceRunId,
@@ -486,15 +503,13 @@ describe("Runner Home backups", () => {
       );
       await accept(access(first.commit), [200]);
       await accept(access(first.commit), [200]);
-      expect(home.storage.completions.at(-1)?.IfNoneMatch).toBe("*");
+      expect(home.storage.publications.at(-1)?.IfNoneMatch).toBe("*");
       // Pressure can subside after commit and return while the Home is unchanged.
-      const retry = await home.upload();
-      retry.finish();
-      await accept(access(retry.commit), [200]);
-      const competing = await home.upload("session");
-      competing.finish();
-      await accept(access(competing.commit), [409]);
-      expect(home.storage.completions).toHaveLength(1);
+      const retry = await accept(access(home.prepare), [200]);
+      expect(retry.body).toStrictEqual({ action: "commit" });
+      await accept(access({ ...home.prepare, kind: "session" }), [409]);
+      expect(home.storage.created).toHaveLength(1);
+      expect(home.storage.publications).toHaveLength(1);
       const read = await home.startReader();
       const winner = await accept(access(read), [200]);
       expect(winner.body).toMatchObject({
@@ -508,22 +523,23 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "leaves the generation available if membership is revoked while checking the destination",
+    "withholds grants and existing receipts if membership changes during the destination check",
     {
       timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
       const home = await completedHome(entitled);
-      const first = await home.upload();
-      first.finish();
       revokeDuringStorageRequest();
-      await accept(access(first.commit), [404]);
-      expect(home.storage.completions).toHaveLength(0);
+      await accept(access(home.prepare), [404]);
+      expect(home.storage.publications).toHaveLength(0);
+      expect(home.storage.aborted).toStrictEqual(home.storage.created);
 
       const next = await home.upload();
       next.finish();
       const committed = await accept(access(next.commit), [200]);
       expect(committed.body).toStrictEqual({ action: "commit" });
+      revokeDuringStorageRequest();
+      await accept(access(home.prepare), [404]);
     },
   );
 
@@ -545,8 +561,85 @@ describe("Runner Home backups", () => {
     },
   );
 
+  it.each(["restart", "upgrade"] as const)(
+    "allows same-host collection after %s and binds grants to the current process",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async (transition) => {
+      const home = await completedHome(entitled);
+      const { producer } = home;
+      const old = await home.upload();
+      old.finish();
+      const hostname = `runner-${producer.runnerId}.okou.app`;
+      // The producing process has long since stopped sending heartbeats.
+      await withMockNowForTest(now() + 48 * 60 * 60 * 1000, async () => {
+        await accept(access(home.prepare), [404]);
+        const elsewhere = await runs.registerDirectRunner(entitled.runnerGroup);
+        await accept(access({ ...home.prepare, ...elsewhere }), [404]);
+        const replacement = await runs.registerDirectRunner(
+          entitled.runnerGroup,
+          {
+            hostname,
+            runnerIdentity: {
+              runnerId:
+                transition === "restart" ? producer.runnerId : randomUUID(),
+              heartbeatGeneration:
+                transition === "restart"
+                  ? producer.heartbeatGeneration + 1
+                  : producer.heartbeatGeneration,
+            },
+            // A cold Home can be outside the bounded heartbeat inventory.
+            heartbeat: { heldHomeStates: [], admittableProfiles: [] },
+          },
+        );
+        await accept(access(home.prepare), [404]);
+        await accept(access({ ...old.commit, ...replacement }), [404]);
+        const file = await home.upload("full", { ...producer, ...replacement });
+        file.finish();
+        await accept(access({ ...file.commit, ...producer }), [404]);
+        await accept(access(file.commit), [200]);
+        expect(home.storage.current()?.Metadata["source-run-id"]).toBe(
+          producer.sourceRunId,
+        );
+      });
+    },
+  );
+
   it(
-    "rejects a sandbox, a different process, invalid locality and a revoked producer",
+    "rechecks the collector's host, group and running mode before publication",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const hostname = `runner-${home.producer.runnerId}.okou.app`;
+      const otherGroup = await runs.registerDirectRunner("vm0/another-group", {
+        hostname,
+      });
+      await accept(access({ ...home.prepare, ...otherGroup }), [404]);
+      const collector = await runs.registerDirectRunner(entitled.runnerGroup, {
+        hostname,
+      });
+      const file = await home.upload("full", {
+        ...home.producer,
+        ...collector,
+      });
+      file.finish();
+      await runs.registerDirectRunner(entitled.runnerGroup, {
+        runnerIdentity: collector,
+        hostname,
+        heartbeat: { snapshotSequence: 2, mode: "draining" },
+      });
+      await accept(access(file.commit), [404]);
+      await runs.registerDirectRunner(entitled.runnerGroup, {
+        runnerIdentity: collector,
+        hostname: "other-host.okou.app",
+        heartbeat: { snapshotSequence: 3 },
+      });
+      await accept(access(file.commit), [404]);
+      expect(home.storage.current()).toBeUndefined();
+    },
+  );
+
+  it(
+    "rejects a sandbox, an unregistered process, invalid locality and a revoked producer",
     {
       timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
@@ -607,7 +700,7 @@ describe("Runner Home backups", () => {
       expect(home.storage.downloads).toHaveLength(1);
       expect(home.storage.current()?.ETag).toBe(previous);
       await accept(access(second.commit), [200]);
-      expect(home.storage.completions).toMatchObject([
+      expect(home.storage.publications).toMatchObject([
         { Key: home.key, IfNoneMatch: "*" },
         { Key: home.key, IfMatch: previous },
       ]);
@@ -680,21 +773,15 @@ describe("Runner Home backups", () => {
         ContentLength: 5 * 1024 * 1024 + bytes.length,
         ETag: '"21f19473f9b17d87fbd1de0958cefecc-2"',
       });
-      const retry = await home.upload("full", undefined, chunks);
-      retry.finish();
-      await accept(access(retry.commit), [200]);
-      const single = await home.upload("full", undefined, [
-        Buffer.concat(chunks),
-      ]);
-      single.finish();
-      await accept(access(single.commit), [409]);
-      await accept(
+      const repartitioned = await accept(
         access({
-          ...retry.commit,
-          partEtags: [...retry.commit.partEtags].reverse(),
+          ...home.prepare,
+          parts: [partDescriptor(Buffer.concat(chunks))],
         }),
-        [409],
+        [200],
       );
+      expect(repartitioned.body).toStrictEqual({ action: "commit" });
+      expect(home.storage.publications).toHaveLength(1);
     },
   );
 
@@ -709,10 +796,21 @@ describe("Runner Home backups", () => {
       await accept(access(read), [404]);
       await accept(access(file.commit), [200]);
       await accept(access(read), [200]);
+      await accept(access(home.prepare), [409]);
+      const sameSession = await accept(
+        access({ ...home.prepare, kind: "session" }),
+        [200],
+      );
+      expect(sameSession.body).toStrictEqual({ action: "commit" });
       const head = home.storage.current();
       context.mocks.s3.send.mockResolvedValueOnce({
         ...head,
         Metadata: {},
+      });
+      await accept(access(read), [404]);
+      context.mocks.s3.send.mockResolvedValueOnce({
+        ...head,
+        Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
       });
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({
@@ -761,7 +859,9 @@ describe("Runner Home backups", () => {
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ kind, status }) => {
       const home = await completedHome(entitled);
-      const other = await home.upload(kind);
+      const other = await home.upload(kind, undefined, [
+        Buffer.from("other encoding"),
+      ]);
       const full = await home.upload();
       other.finish();
       full.finish();
@@ -771,7 +871,91 @@ describe("Runner Home backups", () => {
       await accept(access(full.commit), [200]).finally(gate.resume);
       await accept(pending, [status]);
       await accept(access(full.commit), [200]);
-      expect(home.storage.completions).toHaveLength(2);
+      expect(home.storage.publications).toHaveLength(1);
+      expect(home.storage.current()?.Metadata["backup-kind"]).toBe("full");
+    },
+  );
+
+  it(
+    "confirms a lost completion only after finding the matching backup",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const file = await home.upload();
+      file.finish();
+      const gate = pauseCompletion("disconnected");
+      const pending = access(file.commit);
+      await gate.started;
+      gate.resume();
+      await accept(pending, [200]);
+      expect(home.storage.publications).toHaveLength(1);
+      expect(home.storage.deletedKeys).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "cleans up a deleted Thread even when the caller cancels during publication",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const file = await home.upload();
+      file.finish();
+      const controller = new AbortController();
+      const client = setupApp({
+        context,
+        routes: runnerHomeBackupRoutes,
+        signal: AbortSignal.any([context.signal, controller.signal]),
+        rethrowErrors: true,
+      })(runnerHomeBackupsContract);
+      const gate = pauseCompletion("disconnected");
+      const pending = settleIncludingAbort(access(file.commit, client));
+      await gate.started;
+      const reason = new DOMException("Request cancelled", "AbortError");
+      await home.remove();
+      controller.abort(reason);
+      gate.resume();
+      await expect(pending).resolves.toStrictEqual({
+        ok: false,
+        error: reason,
+      });
+      expect(home.storage.publications).toHaveLength(1);
+      expect(home.storage.current()).toBeUndefined();
+    },
+  );
+
+  it(
+    "retires an unconfirmed completion before a late request can publish a deleted Home",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const file = await home.upload();
+      file.finish();
+      const storage = context.mocks.s3.send.getMockImplementation()!;
+      const inFlight = createDeferredPromise<CompleteMultipartUploadCommand>(
+        context.signal,
+      );
+      const lost = Object.assign(new Error("No response"), {
+        code: "ECONNRESET",
+      });
+      context.mocks.s3.send.mockImplementationOnce((cmd) => {
+        if (!(cmd instanceof CompleteMultipartUploadCommand)) {
+          throw new Error("Expected a multipart completion");
+        }
+        inFlight.resolve(cmd);
+        return Promise.reject(lost);
+      });
+      const client = setupApp({
+        context,
+        routes: runnerHomeBackupRoutes,
+        rethrowErrors: true,
+      })(runnerHomeBackupsContract);
+      await expect(access(file.commit, client)).rejects.toBe(lost);
+      expect(home.storage.aborted).toStrictEqual(home.storage.created);
+      await home.remove();
+      await expect(storage(await inFlight.promise)).rejects.toMatchObject({
+        name: "NoSuchUpload",
+      });
+      expect(home.storage.current()).toBeUndefined();
     },
   );
 
@@ -796,15 +980,15 @@ describe("Runner Home backups", () => {
     },
   );
 
-  it.each([{ retryAfterCommit: false }, { retryAfterCommit: true }])(
-    "deletion wins during completion and blocks late parts (SDK retry: $retryAfterCommit)",
+  it.each(["success", "retry", "disconnected"] as const)(
+    "deletion wins during completion and blocks late parts (%s)",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async ({ retryAfterCommit }) => {
+    async (outcome) => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       const late = await home.upload();
       file.finish();
-      const gate = pauseCompletion(retryAfterCommit);
+      const gate = pauseCompletion(outcome);
       const pending = access(file.commit);
       await gate.started;
       await home.remove().finally(gate.resume);

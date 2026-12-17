@@ -1,6 +1,7 @@
 import {
   array,
   discriminatedUnion,
+  enum as zEnum,
   literal,
   number,
   object,
@@ -40,6 +41,9 @@ export const homeBackupScopeSchema = object({
   runnerGroup: runnerGroupSchema,
 }).strict();
 
+// A Session-only fallback cannot attest that a full Home was preserved.
+export const homeBackupKindSchema = zEnum(["full", "session"]);
+
 // Return the quoted ETag header from each R2 UploadPart in part-number order.
 const partEtag = string().regex(/^"[a-f0-9]{32}"$/);
 // R2's per-request limit also applies to UploadPart.
@@ -58,6 +62,7 @@ const body = discriminatedUnion("action", [
   object({
     action: literal("prepare"),
     ...request,
+    kind: homeBackupKindSchema,
     parts: array(part).min(1).max(1000),
   }).strict(),
   object({
@@ -90,6 +95,7 @@ export const runnerHomeBackupsContract = initContract().router({
           uploadToken: string(),
           parts: array(grant),
         }),
+        // Prepare can also confirm an existing backup without staging parts.
         object({ action: literal("commit") }),
         object({
           action: literal("read"),

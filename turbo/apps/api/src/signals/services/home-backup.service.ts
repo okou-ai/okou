@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  homeBackupKindSchema,
   homeBackupScopeSchema,
   type HomeBackupRequest,
   type HomeBackupScope,
@@ -8,7 +8,7 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
-import { number, object, string } from "zod";
+import { number, object, string, type infer as zInfer } from "zod";
 import { env } from "../../lib/env";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { signJsonToken, verifyJsonToken } from "../../lib/signed-token";
@@ -25,14 +25,16 @@ import {
   signPresignedGetUrl$,
   type S3ObjectHead,
 } from "../external/s3";
-import { settle } from "../utils";
+import { onRejection, settle, settleIncludingAbort } from "../utils";
 import { resolveHomeBackupScope$ } from "./home-backup-access.service";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 
 const GRANT_SECONDS = 60;
+const CLEANUP_TIMEOUT_MS = 30_000;
 const uploadDomain = Object.freeze({ domainPrefix: "home-backup-upload-v1:" });
 const unavailable = notFound("Home backup unavailable");
 const changed = conflict("Home backup has changed");
+const committed = { status: 200, body: { action: "commit" } } as const;
 
 type Owner = Pick<HomeBackupScope, "userId" | "orgId" | "threadId">;
 function homeKey(owner: Owner) {
@@ -56,23 +58,30 @@ export const deleteThreadHomeBackup$ = command(
 const uploadSchema = object({
   uploadId: string().min(1),
   partCount: number().int().positive(),
+  kind: homeBackupKindSchema,
+  expectedEtag: string().min(1).nullable(),
   scope: homeBackupScopeSchema,
 });
 
-function homeEtag(head: S3ObjectHead, sourceRunId: string) {
-  return head.kind === "found" && head.metadata["source-run-id"] === sourceRunId
-    ? head.etag
-    : undefined;
-}
+type Prepare = Extract<HomeBackupRequest, { action: "prepare" }>;
 
-// R2 hashes the binary part digests, even for a one-part multipart upload.
-// https://developers.cloudflare.com/r2/objects/upload-objects/#etags
-function multipartEtag(partEtags: readonly string[]) {
-  const hash = createHash("md5");
-  for (const etag of partEtags) {
-    hash.update(etag.slice(1, -1), "hex");
+// A new Runner build may encode the same immutable Home differently.
+// Use the validator only to pin an individual R2 object for replacement or GET.
+function existingBackup(
+  head: S3ObjectHead,
+  sourceRunId: string,
+  kind: Prepare["kind"],
+) {
+  if (head.kind === "missing") {
+    return undefined;
   }
-  return `"${hash.digest("hex")}-${partEtags.length}"`;
+  if (!head.etag) {
+    return unavailable;
+  }
+  if (head.metadata["source-run-id"] !== sourceRunId) {
+    return undefined;
+  }
+  return head.metadata["backup-kind"] === kind ? committed : changed;
 }
 
 // The initial assignment scopes private metadata reads. Check membership
@@ -100,8 +109,6 @@ const stillAuthorized$ = command(
     );
   },
 );
-
-type Prepare = Extract<HomeBackupRequest, { action: "prepare" }>;
 
 function validParts({ parts }: Prepare) {
   const first = parts[0];
@@ -134,12 +141,22 @@ const prepare$ = command(
     }
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
+    // Pin the destination before granting the upload. A later commit must
+    // never adopt a newer writer's ETag, even after a retry.
+    const head = await get(s3ObjectHead(bucket, key, undefined, signal));
+    signal.throwIfAborted();
+    const existing = existingBackup(head, scope.sourceRunId, input.kind);
+    if (existing) {
+      return (await set(stillAuthorized$, input, scope, signal))
+        ? existing
+        : unavailable;
+    }
     const uploadId = await get(
       createMultipartS3Upload(
         bucket,
         key,
         "application/zstd",
-        { "source-run-id": scope.sourceRunId },
+        { "source-run-id": scope.sourceRunId, "backup-kind": input.kind },
         signal,
       ),
     );
@@ -170,7 +187,13 @@ const prepare$ = command(
       });
     }
     if (!(await set(stillAuthorized$, input, scope, signal))) {
-      await get(abortMultipartS3Upload(bucket, key, uploadId, signal));
+      await set(
+        retireUpload$,
+        bucket,
+        key,
+        uploadId,
+        AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+      );
       signal.throwIfAborted();
       return unavailable;
     }
@@ -179,7 +202,13 @@ const prepare$ = command(
       body: {
         action: input.action,
         uploadToken: signJsonToken(
-          { uploadId, partCount: parts.length, scope },
+          {
+            uploadId,
+            partCount: parts.length,
+            kind: input.kind,
+            expectedEtag: head.kind === "missing" ? null : head.etag,
+            scope,
+          },
           uploadDomain,
         ),
         parts,
@@ -188,87 +217,9 @@ const prepare$ = command(
   },
 );
 
-function verifyUpload(
-  input: Extract<HomeBackupRequest, { action: "commit" }>,
-  scope: HomeBackupScope,
-) {
-  const upload = verifyJsonToken(input.uploadToken, uploadSchema, uploadDomain);
-  return upload &&
-    upload.partCount === input.partEtags.length &&
-    isDeepStrictEqual(upload.scope, scope)
-    ? upload
-    : null;
-}
-
-const commit$ = command(
-  async (
-    { get, set },
-    input: Extract<HomeBackupRequest, { action: "commit" }>,
-    scope: HomeBackupScope,
-    signal: AbortSignal,
-  ) => {
-    const upload = verifyUpload(input, scope);
-    if (!upload) {
-      return unavailable;
-    }
-    const { uploadId } = upload;
-    const receipt = { status: 200 as const, body: { action: input.action } };
-    const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const key = homeKey(scope);
-
-    // Snapshot the destination BEFORE the last assignment check. Otherwise
-    // an old producer could observe and then replace its successor's ETag.
-    const head = await get(s3ObjectHead(bucket, key, undefined, signal));
-    signal.throwIfAborted();
-    if (!(await set(stillAuthorized$, input, scope, signal))) {
-      return unavailable;
-    }
-    const current = homeEtag(head, scope.sourceRunId);
-    if (current) {
-      return current === multipartEtag(input.partEtags) ? receipt : changed;
-    }
-    const etag = head.kind === "missing" ? null : head.etag;
-    if (etag === undefined || etag === "") {
-      return unavailable;
-    }
-    const parts = input.partEtags.map((etag, index) => {
-      return { etag, partNumber: index + 1 };
-    });
-    const publication = await settle(
-      get(
-        completeMultipartS3Upload(
-          { bucket, key, uploadId, parts, expectedEtag: etag },
-          signal,
-        ),
-      ),
-      signal,
-    );
-    if (!publication.ok) {
-      const error = publication.error;
-      if (error instanceof Error && error.name === "InvalidPart") {
-        return unavailable;
-      }
-      const raced = isS3PreconditionFailedError(error);
-      if (!raced && !isS3NotFoundError(error)) {
-        throw error;
-      }
-      // A concurrent commit can consume this upload ID or publish an
-      // equivalent archive from a different upload of the same Home.
-      const winner = await get(s3ObjectHead(bucket, key, undefined, signal));
-      signal.throwIfAborted();
-      const published = homeEtag(winner, scope.sourceRunId);
-      if (!published) {
-        return raced ? changed : unavailable;
-      }
-      if (published !== multipartEtag(input.partEtags)) {
-        return changed;
-      }
-    }
-    if (await set(stillAuthorized$, input, scope, signal)) {
-      return receipt;
-    }
-    // Deletion can race a commit confirmed by either completion or HEAD.
-    // A newer Run uses this same key, so never purge on generation change.
+const purgeIfDeleted$ = command(
+  async ({ get, set }, scope: HomeBackupScope, signal: AbortSignal) => {
+    // A newer Run shares the key. Losing the assignment alone never permits deletion.
     const [thread] = await get(db$)
       .select({ id: chatThreads.id })
       .from(chatThreads)
@@ -277,12 +228,125 @@ const commit$ = command(
     if (!thread) {
       await set(deleteThreadHomeBackup$, scope, signal);
     }
-    return unavailable;
   },
 );
 
+type Commit = Extract<HomeBackupRequest, { action: "commit" }>;
+type Upload = zInfer<typeof uploadSchema>;
+
+// R2 can finish after a disconnect. Close the upload before relying on HEAD
+// or purging a deleted Thread, using a deadline independent of the caller.
+const retireUpload$ = command(
+  async (
+    { get },
+    bucket: string,
+    key: string,
+    uploadId: string,
+    signal: AbortSignal,
+  ) => {
+    const result = await settle(
+      get(abortMultipartS3Upload(bucket, key, uploadId, signal)),
+      signal,
+    );
+    if (!result.ok && !isS3NotFoundError(result.error)) {
+      throw result.error;
+    }
+  },
+);
+
+const publish$ = command(
+  async ({ get, set }, input: Commit, upload: Upload, signal: AbortSignal) => {
+    const { scope, uploadId, expectedEtag, kind } = upload;
+    const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+    const key = homeKey(scope);
+    const parts = input.partEtags.map((etag, index) => {
+      return { etag, partNumber: index + 1 };
+    });
+    const completion = get(
+      completeMultipartS3Upload(
+        { bucket, key, uploadId, parts, expectedEtag },
+        signal,
+      ),
+    );
+    const retire = () => {
+      return set(
+        retireUpload$,
+        bucket,
+        key,
+        uploadId,
+        AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+      );
+    };
+    const publication = await settleIncludingAbort(completion);
+    if (signal.aborted) {
+      if (!publication.ok) {
+        await retire();
+      }
+      signal.throwIfAborted();
+    }
+    if (!publication.ok) {
+      const error = publication.error;
+      if (error instanceof Error && error.name === "InvalidPart") {
+        return unavailable;
+      }
+      const raced = isS3PreconditionFailedError(error);
+      const uncertain = !raced && !isS3NotFoundError(error);
+      if (uncertain) {
+        await retire();
+        signal.throwIfAborted();
+      }
+      const winner = await get(s3ObjectHead(bucket, key, undefined, signal));
+      signal.throwIfAborted();
+      const existing = existingBackup(winner, scope.sourceRunId, kind);
+      if (uncertain && !existing) {
+        throw error;
+      }
+      if (existing?.status !== 200) {
+        return existing ?? (raced ? changed : unavailable);
+      }
+    }
+    return (await set(stillAuthorized$, input, scope, signal))
+      ? committed
+      : unavailable;
+  },
+);
+
+const commit$ = command(async ({ set }, input: Commit, signal: AbortSignal) => {
+  const upload = verifyJsonToken(input.uploadToken, uploadSchema, uploadDomain);
+  if (!upload || upload.partCount !== input.partEtags.length) {
+    return unavailable;
+  }
+  // Check the signed scope against the current collector after membership
+  // lookup. No preliminary assignment query is needed for a signed commit.
+  if (!(await set(stillAuthorized$, input, upload.scope, signal))) {
+    return unavailable;
+  }
+  // Once completion has been issued, deletion can race every exit path,
+  // including a cancelled request or a failed post-publication check.
+  const purge = () => {
+    return set(
+      purgeIfDeleted$,
+      upload.scope,
+      AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+    );
+  };
+  const result = await onRejection(set(publish$, input, upload, signal), purge);
+  if (signal.aborted) {
+    await purge();
+    signal.throwIfAborted();
+  }
+  if (result.status !== 200) {
+    await purge();
+    signal.throwIfAborted();
+  }
+  return result;
+});
+
 export const accessHomeBackup$ = command(
   async ({ get, set }, input: HomeBackupRequest, signal: AbortSignal) => {
+    if (input.action === "commit") {
+      return set(commit$, input, signal);
+    }
     const scope = await set(resolveHomeBackupScope$, input, signal);
     if (!scope) {
       return unavailable;
@@ -290,18 +354,20 @@ export const accessHomeBackup$ = command(
     if (input.action === "prepare") {
       return set(prepare$, input, scope, signal);
     }
-    if (input.action === "commit") {
-      return set(commit$, input, scope, signal);
-    }
 
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
-    const etag = homeEtag(head, scope.sourceRunId);
-    if (!etag) {
+    if (
+      head.kind === "missing" ||
+      !head.etag ||
+      head.metadata["source-run-id"] !== scope.sourceRunId ||
+      !homeBackupKindSchema.safeParse(head.metadata["backup-kind"]).success
+    ) {
       return unavailable;
     }
+    const etag = head.etag;
     // Bind If-Match into the signature. A grant cannot follow the fixed
     // key to a different Home if the object changes before download.
     const url = await set(signPresignedGetUrl$, {

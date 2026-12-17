@@ -7,7 +7,7 @@ import { runnerState } from "@okouai/db/runtime/runner-state";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { command } from "ccstate";
-import { and, eq, exists, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, ne, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -16,8 +16,9 @@ import {
   runnerReuseStateFreshAfter,
 } from "./runner-reuse-preference";
 
-// The fleet credential authenticates the host service. Bind its request to
-// the assigned process. Older, cold Homes can fall outside heartbeat inventory.
+// A Run owns its generation, but the host's shared disk survives a restart or
+// upgrade. Bind grants to the current collector on the recorded producer host.
+// The bounded heartbeat inventory can omit precisely the cold Homes GC selects.
 export const resolveHomeBackupScope$ = command(
   async ({ get }, input: HomeBackupRequest, signal: AbortSignal) => {
     const db = get(db$);
@@ -47,11 +48,9 @@ export const resolveHomeBackupScope$ = command(
               ),
           )
         : and(
-            eq(producer.runnerId, runnerState.runnerId),
-            eq(
-              producer.runnerHeartbeatGeneration,
-              runnerState.heartbeatGeneration,
-            ),
+            eq(runnerState.mode, "running"),
+            ne(producer.runnerHostname, ""),
+            eq(runnerState.runnerHostname, producer.runnerHostname),
           );
 
     const [row] = await db
@@ -61,8 +60,8 @@ export const resolveHomeBackupScope$ = command(
         userId: chatThreads.userId,
         sourceRunId: producer.lastRunId,
         profile: producer.runnerProfile,
-        runnerId: producer.runnerId,
-        heartbeatGeneration: producer.runnerHeartbeatGeneration,
+        runnerId: runnerState.runnerId,
+        heartbeatGeneration: runnerState.heartbeatGeneration,
         runnerGroup: producer.runnerGroup,
       })
       .from(chatThreads)
