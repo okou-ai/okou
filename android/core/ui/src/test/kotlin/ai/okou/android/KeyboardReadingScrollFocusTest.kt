@@ -21,12 +21,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,25 +50,26 @@ class KeyboardReadingScrollFocusTest {
         val colors = lightColorScheme(onSurface = Color.Red, surface = Color.White)
         compose.setContent {
             MaterialTheme(colorScheme = colors) {
-                Surface(
-                    Modifier.size(200.dp, 120.dp)
-                        .testTag("reading_box")
-                        .keyboardReadingScroll(scroll),
-                    color = Color.White,
-                ) {
-                    val focus = remember { FocusRequester() }
-                    val state = remember { TextFieldState() }
-                    Column(Modifier.padding(16.dp)) {
-                        OutlinedTextField(
-                            state = state,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .focusRequester(focus)
-                                    .testTag("child_input"),
-                        )
-                        Box(Modifier.fillMaxWidth().height(160.dp))
+                Surface(color = Color.White) {
+                    Box(
+                        Modifier.size(200.dp, 120.dp)
+                            .testTag("reading_box")
+                            .keyboardReadingScroll(scroll),
+                    ) {
+                        val focus = remember { FocusRequester() }
+                        val state = remember { TextFieldState() }
+                        Column(Modifier.padding(16.dp)) {
+                            OutlinedTextField(
+                                state = state,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .focusRequester(focus)
+                                        .testTag("child_input"),
+                            )
+                            Box(Modifier.fillMaxWidth().height(160.dp))
+                        }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
                     }
-                    LaunchedEffect(Unit) { focus.requestFocus() }
                 }
             }
         }
@@ -84,21 +86,21 @@ class KeyboardReadingScrollFocusTest {
         val colors = lightColorScheme(onSurface = Color.Red, surface = Color.White)
         compose.setContent {
             MaterialTheme(colorScheme = colors) {
-                Surface(
-                    Modifier.size(200.dp, 120.dp)
-                        .testTag("reading_box")
-                        .keyboardReadingScroll(scroll),
-                    color = Color.White,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(240.dp))
+                Surface(color = Color.White) {
+                    Box(
+                        Modifier.size(200.dp, 120.dp)
+                            .testTag("reading_box")
+                            .keyboardReadingScroll(scroll),
+                    ) {
+                        Box(Modifier.fillMaxWidth().height(240.dp))
+                    }
                 }
             }
         }
 
         compose.runOnIdle { assertTrue(scroll.canScrollForward) }
         val readingBox = compose.onNodeWithTag("reading_box")
-        readingBox.requestFocus()
-        readingBox.assertIsFocused()
+        readingBox.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val pixels = readingBox.captureToImage().toPixelMap()
         assertEquals(Color.Red, pixels[2, pixels.height / 2])
     }

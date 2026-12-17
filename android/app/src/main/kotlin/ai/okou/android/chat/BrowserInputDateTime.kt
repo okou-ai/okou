@@ -187,9 +187,7 @@ internal fun ConversationDateTimeActions(
             ) {
                 BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val compact =
-                        maxWidth < 280.dp ||
-                            isShortWindowHeight(window.height) ||
-                            fontScale >= 1.5f
+                        maxWidth < 280.dp || isShortWindowHeight(window.height) || fontScale >= 1.5f
                     if (compact) TimeInput(timeState) else TimePicker(timeState)
                 }
             }

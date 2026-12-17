@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -35,6 +36,7 @@ import org.robolectric.annotation.Config
     qualifiers = "en-rUS-w400dp-h800dp-mdpi",
     application = TestOkouApplication::class,
 )
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkflowSupportingMotionTest {
     private val composeScale = mutableFloatStateOf(1f)
     private val motion =

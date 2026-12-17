@@ -76,13 +76,12 @@ class SessionVerificationDialogTest {
         val submitted = AtomicReference<String?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
-            val job =
-                scope.launch {
-                    prompt.verify(
-                        verificationAuthentication(VerificationSource.Sms, submitted),
-                        session,
-                    )
-                }
+            val job = scope.launch {
+                prompt.verify(
+                    verificationAuthentication(VerificationSource.Sms, submitted),
+                    session,
+                )
+            }
             compose.setContent { OkouTheme(dark = false) { SessionVerificationDialog(prompt) } }
 
             compose.onNodeWithText("SMS verification code").assertIsDisplayed()
@@ -126,13 +125,12 @@ class SessionVerificationDialogTest {
         val submitted = AtomicReference<String?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
-            val job =
-                scope.launch {
-                    prompt.verify(
-                        verificationAuthentication(VerificationSource.Authenticator, submitted),
-                        session,
-                    )
-                }
+            val job = scope.launch {
+                prompt.verify(
+                    verificationAuthentication(VerificationSource.Authenticator, submitted),
+                    session,
+                )
+            }
             compose.setContent { OkouTheme(dark = false) { SessionVerificationDialog(prompt) } }
 
             compose.onNodeWithText("Authenticator app code").assertIsDisplayed()
@@ -155,17 +153,16 @@ class SessionVerificationDialogTest {
         val failed = AtomicBoolean(false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
-            val job =
-                scope.launch {
-                    try {
-                        prompt.verify(
-                            verificationAuthentication(VerificationSource.Email, submitted),
-                            session,
-                        )
-                    } catch (_: Exception) {
-                        failed.set(true)
-                    }
+            val job = scope.launch {
+                try {
+                    prompt.verify(
+                        verificationAuthentication(VerificationSource.Email, submitted),
+                        session,
+                    )
+                } catch (_: Exception) {
+                    failed.set(true)
                 }
+            }
             compose.setContent { OkouTheme(dark = false) { SessionVerificationDialog(prompt) } }
 
             compose.onNodeWithText("Email verification code").assertIsDisplayed()
@@ -191,13 +188,12 @@ class SessionVerificationDialogTest {
         try {
             RuntimeEnvironment.setFontScale(2f)
             compose.activityRule.scenario.recreate()
-            val job =
-                scope.launch {
-                    prompt.verify(
-                        verificationAuthentication(VerificationSource.Email, submitted),
-                        session,
-                    )
-                }
+            val job = scope.launch {
+                prompt.verify(
+                    verificationAuthentication(VerificationSource.Email, submitted),
+                    session,
+                )
+            }
             compose.setContent { OkouTheme(dark = false) { SessionVerificationDialog(prompt) } }
 
             compose.onNodeWithTag("session_verification_code_input").performTextInput("112233")
