@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.106.0](https://github.com/okou-ai/okou/compare/ios-v0.105.0...ios-v0.106.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
 ## [0.105.0](https://github.com/okou-ai/okou/compare/ios-v0.104.0...ios-v0.105.0) (2026-12-16)
 
 

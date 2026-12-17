@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.57.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.27...sandbox-firecracker-v0.57.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
 ## [0.56.27](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.26...sandbox-firecracker-v0.56.27) (2026-12-16)
 
 ## [0.56.26](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.25...sandbox-firecracker-v0.56.26) (2026-12-16)

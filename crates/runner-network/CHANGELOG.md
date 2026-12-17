@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/okou-ai/okou/compare/runner-network-v0.13.7...runner-network-v0.14.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
 ## [0.13.7](https://github.com/okou-ai/okou/compare/runner-network-v0.13.6...runner-network-v0.13.7) (2026-12-16)
 
 ## [0.13.6](https://github.com/okou-ai/okou/compare/runner-network-v0.13.5...runner-network-v0.13.6) (2026-12-16)
