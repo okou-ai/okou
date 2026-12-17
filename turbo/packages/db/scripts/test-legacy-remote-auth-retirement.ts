@@ -10,8 +10,6 @@ export async function validateRetiredRemoteAuthSchema(databaseUrl: string) {
       to_regclass('public.computer_use_authorization_requests') IS NULL AND
       to_regclass('public.phone_use_grants') IS NULL AS retired,
       to_regclass('public.computer_use_hosts') IS NOT NULL AND
-      to_regclass('public.phone_use_devices') IS NOT NULL AND
-      to_regclass('public.phone_use_operations') IS NOT NULL AND
       to_regclass('public.user_feature_switches') IS NOT NULL AS retained`;
     assert.deepEqual(row, { retired: true, retained: true });
   } finally {
@@ -118,10 +116,13 @@ export async function validateLegacyRemoteAuthRetirement(
       updated: false,
     });
 
+    // Migration 1755 retires grants while the phone storage is still in use.
     const [liveRetained] = await sql`SELECT
+      to_regclass('public.phone_use_operations') IS NOT NULL AS operations_retained,
       EXISTS (SELECT 1 FROM phone_use_devices WHERE id = ${deviceId}) AS device_retained,
       EXISTS (SELECT 1 FROM chat_threads WHERE id = ${threadId}) AS thread_retained`;
     assert.deepEqual(liveRetained, {
+      operations_retained: true,
       device_retained: true,
       thread_retained: true,
     });
