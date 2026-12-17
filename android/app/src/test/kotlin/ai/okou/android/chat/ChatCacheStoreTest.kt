@@ -70,6 +70,17 @@ class ChatCacheStoreTest {
 
     @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
 
+    private suspend fun <T> ChatCacheStore.withLease(
+        owner: WorkspaceIdentity = identity,
+        block: suspend (ChatCacheStore.Lease) -> T,
+    ): T = open(owner) { true }.use { block(it) }
+
+    private fun execSql(root: File, vararg statements: String) {
+        BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
+            statements.forEach { db.execSQL(it) }
+        }
+    }
+
     private fun checkpoint(events: String = chatEventWire()): ChatCheckpoint {
         val page = json.decodeFromString<ChatEvents>("""{"events":[$events],"hasMore":false}""")
         return ChatCheckpoint(
@@ -79,6 +90,14 @@ class ChatCacheStoreTest {
             page.events.last().cursor(),
         )
     }
+
+    private fun renamedEvent(title: String = "New title") =
+        chatEventWire(
+            id = "77777777-7777-4777-8777-777777777777",
+            seq = 23,
+            kind = "renamed",
+            title = title,
+        )
 
     @Test
     fun restoringACacheSnapshotRestoresOnlyItsOwnUnfinishedRemovals() = runTest {
@@ -92,57 +111,47 @@ class ChatCacheStoreTest {
             deleteHistory(id)
             assertTrue(staging.delete())
         }
-        store
-            .open(identity) { true }
-            .use {
-                it.saveReadingAnchor(CHAT_PERSONAL, position)
-                it.saveReadingAnchor(CHAT_IN_PROJECT, position)
-                it.interruptRemoval(CHAT_PERSONAL)
-                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
-                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
-            }
+        store.withLease {
+            it.saveReadingAnchor(CHAT_PERSONAL, position)
+            it.saveReadingAnchor(CHAT_IN_PROJECT, position)
+            it.interruptRemoval(CHAT_PERSONAL)
+            assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+            assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+        }
         val snapshot = ChatCacheSnapshot(root, store)
-        store
-            .open(identity) { true }
-            .use {
-                it.deleteHistory(CHAT_PERSONAL)
-                it.interruptRemoval(CHAT_IN_PROJECT)
-                assertNull(it.loadReadingAnchor(CHAT_IN_PROJECT))
-            }
+        store.withLease {
+            it.deleteHistory(CHAT_PERSONAL)
+            it.interruptRemoval(CHAT_IN_PROJECT)
+            assertNull(it.loadReadingAnchor(CHAT_IN_PROJECT))
+        }
         snapshot.restore()
-        store
-            .open(identity) { true }
-            .use {
-                assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
-                assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
-            }
+        store.withLease {
+            assertNull(it.loadReadingAnchor(CHAT_PERSONAL))
+            assertEquals(position, it.loadReadingAnchor(CHAT_IN_PROJECT))
+        }
     }
 
     @Test
     fun startupPreparationIsScopedAndDoesNotReplaceTheActiveLease() = runTest {
         val store = cache(temporary.newFolder())
         val checkpoint = checkpoint()
-        store
-            .open(identity) { true }
-            .use { lease ->
-                assertNull(store.prepareChatList(identity, Dispatchers.Default))
-                lease.save(checkpoint, 1234)
+        store.withLease { lease ->
+            assertNull(store.prepareChatList(identity, Dispatchers.Default))
+            lease.save(checkpoint, 1234)
 
-                val prepared = checkNotNull(store.prepareChatList(identity, Dispatchers.Default))
-                assertEquals(identity, prepared.identity)
-                assertEquals(checkpoint, prepared.saved.checkpoint)
-                assertEquals(replayChatList(checkpoint), prepared.rows)
-                assertNull(
-                    store.prepareChatList(identity.copy(userId = "other"), Dispatchers.Default),
-                )
-                assertNull(
-                    store.prepareChatList(
-                        identity.copy(authorizationScope = "changed"),
-                        Dispatchers.Default,
-                    ),
-                )
-                assertEquals(checkpoint, lease.load()?.checkpoint)
-            }
+            val prepared = checkNotNull(store.prepareChatList(identity, Dispatchers.Default))
+            assertEquals(identity, prepared.identity)
+            assertEquals(checkpoint, prepared.saved.checkpoint)
+            assertEquals(replayChatList(checkpoint), prepared.rows)
+            assertNull(store.prepareChatList(identity.copy(userId = "other"), Dispatchers.Default))
+            assertNull(
+                store.prepareChatList(
+                    identity.copy(authorizationScope = "changed"),
+                    Dispatchers.Default,
+                ),
+            )
+            assertEquals(checkpoint, lease.load()?.checkpoint)
+        }
     }
 
     @Test
@@ -158,43 +167,34 @@ class ChatCacheStoreTest {
                 ),
             )
         val store = cache(root)
-        store
-            .open(identity) { true }
-            .use {
-                it.save(original, 1234)
-                it.saveProjects(projects, 2345)
-            }
+        store.withLease {
+            it.save(original, 1234)
+            it.saveProjects(projects, 2345)
+        }
         store.close()
 
-        val database = root.resolve("chats.db")
-        val driver = BundledSQLiteDriver()
-        driver.open(database.path).use {
-            it.execSQL(
-                "ALTER TABLE chat_scopes ADD COLUMN projectsEnabled INTEGER NOT NULL DEFAULT 0",
-            )
-            it.execSQL("ALTER TABLE chat_scopes ADD COLUMN hasAgents INTEGER NOT NULL DEFAULT 0")
-            it.execSQL(
-                "CREATE TABLE chat_agents (scope TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, id), FOREIGN KEY (scope) REFERENCES chat_scopes(scope) ON DELETE CASCADE)",
-            )
-            it.execSQL("DROP TABLE chat_artifact_items")
-            it.execSQL("DROP TABLE chat_artifact_catalogs")
-            it.execSQL("DROP TABLE chat_related_resources")
-            it.execSQL("ALTER TABLE project_scopes DROP COLUMN hasArchiveMetadata")
-            it.execSQL("PRAGMA user_version = 2")
-        }
+        execSql(
+            root,
+            "ALTER TABLE chat_scopes ADD COLUMN projectsEnabled INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE chat_scopes ADD COLUMN hasAgents INTEGER NOT NULL DEFAULT 0",
+            "CREATE TABLE chat_agents (scope TEXT NOT NULL, id TEXT NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (scope, id), FOREIGN KEY (scope) REFERENCES chat_scopes(scope) ON DELETE CASCADE)",
+            "DROP TABLE chat_artifact_items",
+            "DROP TABLE chat_artifact_catalogs",
+            "DROP TABLE chat_related_resources",
+            "ALTER TABLE project_scopes DROP COLUMN hasArchiveMetadata",
+            "PRAGMA user_version = 2",
+        )
 
         val upgraded = cache(root)
-        upgraded
-            .open(identity) { true }
-            .use {
-                val chats = checkNotNull(it.load())
-                assertEquals(original, chats.checkpoint)
-                assertEquals(1234L, chats.confirmedAt)
-                val savedProjects = checkNotNull(it.loadProjects())
-                assertEquals(projects, savedProjects.checkpoint)
-                assertEquals(2345L, savedProjects.confirmedAt)
-                assertFalse(savedProjects.hasArchiveMetadata)
-            }
+        upgraded.withLease {
+            val chats = checkNotNull(it.load())
+            assertEquals(original, chats.checkpoint)
+            assertEquals(1234L, chats.confirmedAt)
+            val savedProjects = checkNotNull(it.loadProjects())
+            assertEquals(projects, savedProjects.checkpoint)
+            assertEquals(2345L, savedProjects.confirmedAt)
+            assertFalse(savedProjects.hasArchiveMetadata)
+        }
         upgraded.close()
     }
 
@@ -220,16 +220,14 @@ class ChatCacheStoreTest {
             val workflows =
                 ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
             val store = cache(root)
-            store
-                .open(identity) { true }
-                .use { lease ->
-                    assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                    lease.saveArtifactCatalog(CHAT_PERSONAL, prefix, appendedTo = null)
-                    lease.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
-                    lease.saveArtifactCatalog(CHAT_PROJECT, empty, appendedTo = null)
-                    lease.saveRelatedResources(CHAT_PERSONAL, relations)
-                    lease.saveWorkflowResources(CHAT_PERSONAL, workflows)
-                }
+            store.withLease { lease ->
+                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
+                lease.saveArtifactCatalog(CHAT_PERSONAL, prefix, appendedTo = null)
+                lease.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
+                lease.saveArtifactCatalog(CHAT_PROJECT, empty, appendedTo = null)
+                lease.saveRelatedResources(CHAT_PERSONAL, relations)
+                lease.saveWorkflowResources(CHAT_PERSONAL, workflows)
+            }
             store.close()
             val reopened = cache(root)
             for (owner in
@@ -238,34 +236,30 @@ class ChatCacheStoreTest {
                     identity.copy(userId = "different"),
                     identity.copy(authorizationScope = "different"),
                 )) {
-                reopened
-                    .open(owner) { true }
-                    .use { lease ->
-                        assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                        assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                        assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
-                    }
-            }
-            reopened
-                .open(identity.copy(sessionId = "new")) { true }
-                .use { lease ->
-                    assertEquals(all, lease.loadArtifactCatalog(CHAT_PERSONAL))
-                    assertEquals(relations, lease.loadRelatedResources(CHAT_PERSONAL))
-                    assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
-                    assertNull(lease.loadWorkflowResources(CHAT_PROJECT))
-                    lease.saveRelatedResources(CHAT_PERSONAL, null)
-                    assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                    assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
-                    lease.deleteRelatedResources(CHAT_PERSONAL)
+                reopened.withLease(owner) { lease ->
+                    assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
                     assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
                     assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
-                    assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
-                    lease.deleteArtifactCatalog(CHAT_PERSONAL)
-                    assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                    assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
-                    lease.deleteArtifactCatalog()
-                    assertNull(lease.loadArtifactCatalog(CHAT_PROJECT))
                 }
+            }
+            reopened.withLease(identity.copy(sessionId = "new")) { lease ->
+                assertEquals(all, lease.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(relations, lease.loadRelatedResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertNull(lease.loadWorkflowResources(CHAT_PROJECT))
+                lease.saveRelatedResources(CHAT_PERSONAL, null)
+                assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
+                lease.deleteRelatedResources(CHAT_PERSONAL)
+                assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
+                assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
+                lease.deleteArtifactCatalog(CHAT_PERSONAL)
+                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
+                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
+                lease.deleteArtifactCatalog()
+                assertNull(lease.loadArtifactCatalog(CHAT_PROJECT))
+            }
         }
 
     @Test
@@ -275,35 +269,27 @@ class ChatCacheStoreTest {
         val workflows =
             ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
         val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 6_000))
-        store.open(identity) { true }.use { it.saveWorkflowResources(CHAT_PERSONAL, workflows) }
+        store.withLease { it.saveWorkflowResources(CHAT_PERSONAL, workflows) }
         store.close()
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use {
-            it.execSQL("UPDATE chat_related_resources SET payload = '{'")
-        }
+        execSql(root, "UPDATE chat_related_resources SET payload = '{'")
 
         val reopened = cache(root)
-        reopened
-            .open(identity) { true }
-            .use {
-                it.saveRelatedResources(CHAT_PERSONAL, related)
-                it.saveWorkflowResources(CHAT_PERSONAL, workflows)
-            }
+        reopened.withLease {
+            it.saveRelatedResources(CHAT_PERSONAL, related)
+            it.saveWorkflowResources(CHAT_PERSONAL, workflows)
+        }
         reopened.close()
-        cache(root)
-            .open(identity) { true }
-            .use {
-                assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, it.loadWorkflowResources(CHAT_PERSONAL))
-            }
+        cache(root).withLease {
+            assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
+            assertEquals(workflows, it.loadWorkflowResources(CHAT_PERSONAL))
+        }
     }
 
     @Test
     fun unreadSnapshotReopensOnlyForTheSameAuthorizedWorkspaceAndAccount() = runTest {
         val root = temporary.newFolder()
         val snapshot = CachedUnread(1_000L, mapOf(CHAT_PERSONAL to CHAT_DATE))
-        val original = cache(root).open(identity) { true }
-        assertTrue(original.saveUnread(snapshot))
-        original.close()
+        cache(root).withLease { assertTrue(it.saveUnread(snapshot)) }
         val reopened = cache(root)
         val returning = reopened.open(identity.copy(sessionId = "session-b")) { true }
         assertEquals(snapshot, returning.loadUnread())
@@ -315,29 +301,27 @@ class ChatCacheStoreTest {
                 identity.copy(authorizationScope = "admin"),
                 identity.copy(apiOrigin = "https://other.okou.ai/"),
             )) {
-            reopened.open(replacement) { true }.use { assertNull(it.loadUnread()) }
+            reopened.withLease(replacement) { assertNull(it.loadUnread()) }
         }
         assertTrue(
             runCatching { returning.saveUnread(snapshot) }.exceptionOrNull()
                 is CancellationException,
         )
-        reopened.open(identity) { true }.use { assertEquals(snapshot, it.loadUnread()) }
+        reopened.withLease { assertEquals(snapshot, it.loadUnread()) }
     }
 
     @Test
     fun corruptUnreadSnapshotCanBeReplacedByAConfirmedSnapshot() = runTest {
         val root = temporary.newFolder().resolve("chat-list")
         val snapshot = CachedUnread(1_000L, mapOf(CHAT_PERSONAL to CHAT_DATE))
-        cache(root)
-            .open(identity) { true }
-            .use { lease ->
-                assertTrue(lease.saveUnread(snapshot))
-                checkNotNull(root.listFiles()).single().writeText("{")
-                assertNull(lease.loadUnread())
+        cache(root).withLease { lease ->
+            assertTrue(lease.saveUnread(snapshot))
+            checkNotNull(root.listFiles()).single().writeText("{")
+            assertNull(lease.loadUnread())
 
-                assertTrue(lease.saveUnread(snapshot))
-                assertEquals(snapshot, lease.loadUnread())
-            }
+            assertTrue(lease.saveUnread(snapshot))
+            assertEquals(snapshot, lease.loadUnread())
+        }
     }
 
     @Test
@@ -361,33 +345,25 @@ class ChatCacheStoreTest {
                         )
                         .events,
             )
-        store
-            .open(identity) { true }
-            .use {
-                assertTrue(it.saveProjects(snapshot, 1234))
-                assertTrue(it.saveProjects(renamed, 2345))
-                assertFalse(it.saveProjects(snapshot, 1234))
-                assertNull(it.load())
-            }
+        store.withLease {
+            assertTrue(it.saveProjects(snapshot, 1234))
+            assertTrue(it.saveProjects(renamed, 2345))
+            assertFalse(it.saveProjects(snapshot, 1234))
+            assertNull(it.load())
+        }
         store.close()
-        cache(root)
-            .open(identity.copy(sessionId = "renewed")) { true }
-            .use {
-                val saved = checkNotNull(it.loadProjects())
-                assertEquals(renamed, saved.checkpoint)
-                assertEquals(2345L, saved.confirmedAt)
-                assertEquals("After", replayProjects(saved.checkpoint).single().name)
-            }
-        store
-            .open(identity.copy(workspaceId = "other")) { true }
-            .use { assertNull(it.loadProjects()) }
-        store
-            .open(identity.copy(authorizationScope = "restricted")) { true }
-            .use {
-                assertNull(it.loadProjects())
-                it.saveProjects(snapshot, 3456)
-                assertEquals(snapshot, checkNotNull(it.loadProjects()).checkpoint)
-            }
+        cache(root).withLease(identity.copy(sessionId = "renewed")) {
+            val saved = checkNotNull(it.loadProjects())
+            assertEquals(renamed, saved.checkpoint)
+            assertEquals(2345L, saved.confirmedAt)
+            assertEquals("After", replayProjects(saved.checkpoint).single().name)
+        }
+        store.withLease(identity.copy(workspaceId = "other")) { assertNull(it.loadProjects()) }
+        store.withLease(identity.copy(authorizationScope = "restricted")) {
+            assertNull(it.loadProjects())
+            it.saveProjects(snapshot, 3456)
+            assertEquals(snapshot, checkNotNull(it.loadProjects()).checkpoint)
+        }
     }
 
     @Test
@@ -398,61 +374,53 @@ class ChatCacheStoreTest {
             checkpoint(
                 chatEventWire(kind = "project_updated", extra = ",\"projectId\":\"$CHAT_PROJECT\""),
             )
-        first.open(identity) { true }.use { it.save(deferred, 1234) }
+        first.withLease { it.save(deferred, 1234) }
         first.close()
         val reopened = cache(root)
-        reopened
-            .open(identity.copy(sessionId = "renewed-session")) { true }
-            .use { lease ->
-                val saved = checkNotNull(lease.load())
-                assertEquals(deferred.cursor, saved.checkpoint.cursor)
-                assertEquals(1234L, saved.confirmedAt)
-                ChatListApiFixture().use { fixture ->
-                    fixture.events = {
-                        jsonResponse(
-                            """{"events":[${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23)}],"hasMore":false}""",
-                        )
-                    }
-                    val confirmed =
-                        ChatListSync(fixture.service).synchronize(saved.checkpoint).checkpoint
-                    assertEquals(CHAT_PROJECT, replayChats(confirmed).single().projectId)
-                    assertEquals(CHAT_PERSONAL, replayChats(confirmed).single().id)
-                    lease.save(confirmed, 2345)
+        reopened.withLease(identity.copy(sessionId = "renewed-session")) { lease ->
+            val saved = checkNotNull(lease.load())
+            assertEquals(deferred.cursor, saved.checkpoint.cursor)
+            assertEquals(1234L, saved.confirmedAt)
+            ChatListApiFixture().use { fixture ->
+                fixture.events = {
+                    jsonResponse(
+                        """{"events":[${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23)}],"hasMore":false}""",
+                    )
                 }
+                val confirmed =
+                    ChatListSync(fixture.service).synchronize(saved.checkpoint).checkpoint
+                assertEquals(CHAT_PROJECT, replayChats(confirmed).single().projectId)
+                assertEquals(CHAT_PERSONAL, replayChats(confirmed).single().id)
+                lease.save(confirmed, 2345)
             }
+        }
         reopened.close()
-        cache(root)
-            .open(identity) { true }
-            .use { assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId) }
+        cache(root).withLease { assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId) }
     }
 
     @Test
     fun scopesStayIndependentAndAuthorizationChangesRequireCanonicalRebuild() = runTest {
         val store = cache(temporary.newFolder())
-        store.open(identity) { true }.use { it.save(checkpoint(), 1234) }
+        store.withLease { it.save(checkpoint(), 1234) }
         for (other in
             listOf(
                 identity.copy(apiOrigin = "https://preview.okou.ai"),
                 identity.copy(userId = "user-b"),
                 identity.copy(workspaceId = "org-b"),
             )) {
-            store
-                .open(other) { true }
-                .use {
-                    assertNull(it.load())
-                    it.save(checkpoint(), 2345)
-                }
-        }
-        store.open(identity) { true }.use { assertEquals(1234L, it.load()?.confirmedAt) }
-        store
-            .open(identity.copy(authorizationScope = "restricted")) { true }
-            .use {
+            store.withLease(other) {
                 assertNull(it.load())
-                val rebuilt =
-                    checkpoint(chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23))
-                it.save(rebuilt, 3456)
-                assertEquals(rebuilt, checkNotNull(it.load()).checkpoint)
+                it.save(checkpoint(), 2345)
             }
+        }
+        store.withLease { assertEquals(1234L, it.load()?.confirmedAt) }
+        store.withLease(identity.copy(authorizationScope = "restricted")) {
+            assertNull(it.load())
+            val rebuilt =
+                checkpoint(chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23))
+            it.save(rebuilt, 3456)
+            assertEquals(rebuilt, checkNotNull(it.load()).checkpoint)
+        }
     }
 
     @Test
@@ -467,27 +435,22 @@ class ChatCacheStoreTest {
             )
         val full = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor("last", 2))
         val visible = full.copy(rows = rows.takeLast(1))
-        store.open(identity) { true }.use { it.saveHistory(full, 1234) }
-        store
-            .open(restricted) { true }
-            .use {
-                assertNull(it.loadHistory(CHAT_PERSONAL))
-                it.saveHistory(visible, 2345)
-                assertEquals(visible, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
-            }
-        store.close()
-        BundledSQLiteDriver().open(root.resolve("chats.db").path).use {
-            it.execSQL(
-                "UPDATE history_scopes SET eventVersion = ${ApiHeaders.CHAT_EVENT_SCHEMA_VERSION - 1}",
-            )
+        store.withLease { it.saveHistory(full, 1234) }
+        store.withLease(restricted) {
+            assertNull(it.loadHistory(CHAT_PERSONAL))
+            it.saveHistory(visible, 2345)
+            assertEquals(visible, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
         }
-        store
-            .open(restricted) { true }
-            .use {
-                assertNull(it.loadHistory(CHAT_PERSONAL))
-                it.saveHistory(full, 3456)
-                assertEquals(full, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
-            }
+        store.close()
+        execSql(
+            root,
+            "UPDATE history_scopes SET eventVersion = ${ApiHeaders.CHAT_EVENT_SCHEMA_VERSION - 1}",
+        )
+        store.withLease(restricted) {
+            assertNull(it.loadHistory(CHAT_PERSONAL))
+            it.saveHistory(full, 3456)
+            assertEquals(full, it.loadHistory(CHAT_PERSONAL)?.checkpoint)
+        }
     }
 
     @Test
@@ -496,93 +459,71 @@ class ChatCacheStoreTest {
         val store = cache(root)
         val original = checkpoint()
         val unread = CachedUnread(1234, mapOf(CHAT_PERSONAL to CHAT_DATE))
-        store
-            .open(identity) { true }
-            .use {
-                it.save(original, 1234)
-                assertTrue(it.saveUnread(unread))
-            }
+        store.withLease {
+            it.save(original, 1234)
+            assertTrue(it.saveUnread(unread))
+        }
         store.close()
         root.resolve("chats.db").writeText("This is not a SQLite database.")
         root.resolve("chats.db-wal").writeText("stale wal")
         root.resolve("chats.db-shm").writeText("stale shm")
         root.resolve("chats.db-journal").writeText("stale journal")
 
-        store
-            .open(identity) { true }
-            .use {
-                assertNull(it.load())
-                assertFalse(root.resolve("chats.db-journal").exists())
-                assertEquals(unread, it.loadUnread())
-                assertTrue(it.save(original, 2345))
-            }
+        store.withLease {
+            assertNull(it.load())
+            assertFalse(root.resolve("chats.db-journal").exists())
+            assertEquals(unread, it.loadUnread())
+            assertTrue(it.save(original, 2345))
+        }
         store.close()
-        store
-            .open(identity) { true }
-            .use {
-                assertEquals(original, it.load()?.checkpoint)
-                assertEquals(2345L, it.load()?.confirmedAt)
-            }
+        store.withLease {
+            assertEquals(original, it.load()?.checkpoint)
+            assertEquals(2345L, it.load()?.confirmedAt)
+        }
     }
 
     @Test
     fun retiredLeaseCannotOverwriteReplacementEvenForTheSameDurableScope() = runTest {
         val store = cache(temporary.newFolder())
         val old = store.open(identity) { true }
-        store
-            .open(identity.copy(sessionId = "new-session")) { true }
-            .use { replacement ->
-                val newer =
-                    checkpoint(chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23))
-                replacement.save(newer, 2345)
-                assertTrue(
-                    runCatching { old.save(checkpoint(), 1234) }.exceptionOrNull()
-                        is CancellationException,
-                )
-                assertEquals(newer.cursor, checkNotNull(replacement.load()).checkpoint.cursor)
-            }
+        store.withLease(identity.copy(sessionId = "new-session")) { replacement ->
+            val newer =
+                checkpoint(chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23))
+            replacement.save(newer, 2345)
+            assertTrue(
+                runCatching { old.save(checkpoint(), 1234) }.exceptionOrNull()
+                    is CancellationException,
+            )
+            assertEquals(newer.cursor, checkNotNull(replacement.load()).checkpoint.cursor)
+        }
         old.close()
     }
 
     @Test
     fun olderSyncCannotReplaceNewerTailAndRebaseReplacesTheSnapshotAndTailTogether() = runTest {
         val store = cache(temporary.newFolder())
-        store
-            .open(identity) { true }
-            .use { lease ->
-                val original = checkpoint()
-                assertTrue(lease.save(original, 1234))
-                val newer =
-                    checkpoint(
-                        chatEventWire() +
-                            "," +
-                            chatEventWire(
-                                id = "77777777-7777-4777-8777-777777777777",
-                                seq = 23,
-                                kind = "renamed",
-                                title = "New title",
-                            ),
-                    )
-                assertTrue(lease.save(newer, 2345))
-                assertFalse(lease.save(original, 1234))
-                assertEquals(newer, checkNotNull(lease.load()).checkpoint)
-                val rebased =
-                    ChatCheckpoint(
-                        ChatArchive(replayChats(newer)),
-                        newer.cursor,
-                        emptyList(),
-                        newer.cursor,
-                    )
-                assertTrue(lease.save(rebased, 3456))
-                store.close()
-                store
-                    .open(identity) { true }
-                    .use {
-                        val saved = checkNotNull(it.load())
-                        assertEquals(rebased, saved.checkpoint)
-                        assertEquals("New title", replayChats(saved.checkpoint).single().title)
-                    }
+        store.withLease { lease ->
+            val original = checkpoint()
+            assertTrue(lease.save(original, 1234))
+            val newer = checkpoint(chatEventWire() + "," + renamedEvent())
+            assertTrue(lease.save(newer, 2345))
+            assertFalse(lease.save(original, 1234))
+            assertEquals(newer, checkNotNull(lease.load()).checkpoint)
+            val rebased =
+                ChatCheckpoint(
+                    ChatArchive(replayChats(newer)),
+                    newer.cursor,
+                    emptyList(),
+                    newer.cursor,
+                )
+            assertTrue(lease.save(rebased, 3456))
+            store.close()
+            store.withLease {
+                val saved = checkNotNull(it.load())
+                assertEquals(rebased, saved.checkpoint)
+                assertEquals("New title", replayChats(saved.checkpoint).single().title)
             }
+        }
     }
 
     @Test
@@ -590,39 +531,23 @@ class ChatCacheStoreTest {
         val root = temporary.newFolder()
         val store = cache(root)
         val original = checkpoint()
-        store.open(identity) { true }.use { it.save(original, 1234) }
+        store.withLease { it.save(original, 1234) }
         store.close()
         // Fault at the real disk boundary after the transaction has begun replacing its snapshot.
-        SQLiteDatabase.openDatabase(
-                root.resolve("chats.db").path,
-                null,
-                SQLiteDatabase.OPEN_READWRITE,
-            )
-            .use {
-                it.execSQL(
-                    "CREATE TRIGGER fail_event BEFORE INSERT ON chat_thread_events BEGIN SELECT RAISE(ABORT, 'disk failure fixture'); END",
-                )
-            }
-        store
-            .open(identity) { true }
-            .use { lease ->
-                val cursor = original.cursor
-                val tail =
-                    checkpoint(
-                        chatEventWire(
-                            id = "77777777-7777-4777-8777-777777777777",
-                            seq = 23,
-                            kind = "renamed",
-                            title = "New title",
-                        ),
-                    )
-                val replacement =
-                    tail.copy(archive = ChatArchive(replayChats(original)), snapshotCursor = cursor)
-                assertTrue(runCatching { lease.save(replacement, 2345) }.isFailure)
-                val saved = checkNotNull(lease.load())
-                assertEquals(original, saved.checkpoint)
-                assertEquals(1234L, saved.confirmedAt)
-            }
+        execSql(
+            root,
+            "CREATE TRIGGER fail_event BEFORE INSERT ON chat_thread_events BEGIN SELECT RAISE(ABORT, 'disk failure fixture'); END",
+        )
+        store.withLease { lease ->
+            val cursor = original.cursor
+            val replacement =
+                checkpoint(renamedEvent())
+                    .copy(archive = ChatArchive(replayChats(original)), snapshotCursor = cursor)
+            assertTrue(runCatching { lease.save(replacement, 2345) }.isFailure)
+            val saved = checkNotNull(lease.load())
+            assertEquals(original, saved.checkpoint)
+            assertEquals(1234L, saved.confirmedAt)
+        }
     }
 
     @Test
@@ -725,18 +650,15 @@ class ChatCacheStoreTest {
                     }
                 }
             entered.await()
-            store
-                .open(identity.copy(sessionId = "replacement")) { true }
-                .use { replacement ->
-                    withContext(Dispatchers.IO) {
-                        val reading =
-                            async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
-                        assertFalse(reading.isCompleted)
-                        release.countDown()
-                        assertTrue(writer.await().exceptionOrNull() is CancellationException)
-                        assertEquals(original, checkNotNull(reading.await()).checkpoint)
-                    }
+            store.withLease(identity.copy(sessionId = "replacement")) { replacement ->
+                withContext(Dispatchers.IO) {
+                    val reading = async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
+                    assertFalse(reading.isCompleted)
+                    release.countDown()
+                    assertTrue(writer.await().exceptionOrNull() is CancellationException)
+                    assertEquals(original, checkNotNull(reading.await()).checkpoint)
                 }
+            }
         } finally {
             release.countDown()
             old.close()
@@ -748,21 +670,14 @@ class ChatCacheStoreTest {
         val root = temporary.newFolder()
         val store = cache(root)
         val original = checkpoint()
-        store.open(identity) { true }.use { it.save(original, 1234) }
+        store.withLease { it.save(original, 1234) }
         store.close()
-        SQLiteDatabase.openDatabase(
-                root.resolve("chats.db").path,
-                null,
-                SQLiteDatabase.OPEN_READWRITE,
-            )
-            .use { it.execSQL("UPDATE chat_thread_events SET payload = '{'") }
-        store
-            .open(identity) { true }
-            .use { lease ->
-                assertTrue(runCatching { lease.load() }.isFailure)
-                lease.save(original, 2345)
-                assertEquals(original, checkNotNull(lease.load()).checkpoint)
-            }
+        execSql(root, "UPDATE chat_thread_events SET payload = '{'")
+        store.withLease { lease ->
+            assertTrue(runCatching { lease.load() }.isFailure)
+            lease.save(original, 2345)
+            assertEquals(original, checkNotNull(lease.load()).checkpoint)
+        }
         store.close()
         SQLiteDatabase.openDatabase(
                 root.resolve("chats.db").path,
@@ -770,13 +685,11 @@ class ChatCacheStoreTest {
                 SQLiteDatabase.OPEN_READWRITE,
             )
             .use { it.version = 99 }
-        store
-            .open(identity) { true }
-            .use {
-                assertNull(it.load())
-                it.save(original, 3456)
-                assertEquals(original, checkNotNull(it.load()).checkpoint)
-            }
+        store.withLease {
+            assertNull(it.load())
+            it.save(original, 3456)
+            assertEquals(original, checkNotNull(it.load()).checkpoint)
+        }
     }
 
     @Test
@@ -792,30 +705,24 @@ class ChatCacheStoreTest {
                 )
             }
         val snapshot = ChatCheckpoint(ChatArchive(rows), ChatCursor(), emptyList(), ChatCursor())
-        store.open(identity) { true }.use { it.save(snapshot, 1234) }
-        store
-            .open(identity.copy(workspaceId = "org-b")) { true }
-            .use { it.save(checkpoint(), 2345) }
+        store.withLease { it.save(snapshot, 1234) }
+        store.withLease(identity.copy(workspaceId = "org-b")) { it.save(checkpoint(), 2345) }
         store.close()
-        store
-            .open(identity) { true }
-            .use {
-                val restored = checkNotNull(it.load()).checkpoint
-                assertEquals(rows.map { it.id }, restored.archive.chatThreads.map { it.id })
-                assertTrue(
-                    restored.archive.chatThreads.zip(rows).all { (saved, expected) ->
-                        saved == expected
-                    },
-                )
-            }
-        store
-            .open(identity.copy(workspaceId = "org-b")) { true }
-            .use {
-                assertEquals(
-                    "Personal chat",
-                    replayChats(checkNotNull(it.load()).checkpoint).single().title,
-                )
-            }
+        store.withLease {
+            val restored = checkNotNull(it.load()).checkpoint
+            assertEquals(rows.map { it.id }, restored.archive.chatThreads.map { it.id })
+            assertTrue(
+                restored.archive.chatThreads.zip(rows).all { (saved, expected) ->
+                    saved == expected
+                },
+            )
+        }
+        store.withLease(identity.copy(workspaceId = "org-b")) {
+            assertEquals(
+                "Personal chat",
+                replayChats(checkNotNull(it.load()).checkpoint).single().title,
+            )
+        }
     }
 
     @Test
@@ -834,46 +741,44 @@ class ChatCacheStoreTest {
         val historyRows =
             (1L..10L).map { seq ->
                 HistoryEvent.decode(
-                    ai.okou.android.historyEventWire(
+                    historyEventWire(
                         id = "00000000-0000-4000-8000-${seq.toString().padStart(12, '0')}",
                         seq = seq * 10,
                     ),
                 )
             }
-        store
-            .open(identity) { true }
-            .use { lease ->
-                assertTrue(lease.saveProjects(projects, 1_000))
-                val loadedProjects = checkNotNull(lease.loadProjects())
-                assertEquals(replayProjects(projects), loadedProjects.rows)
+        store.withLease { lease ->
+            assertTrue(lease.saveProjects(projects, 1_000))
+            val loadedProjects = checkNotNull(lease.loadProjects())
+            assertEquals(replayProjects(projects), loadedProjects.rows)
 
-                val initial =
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        historyRows.take(5),
-                        HistoryCursor(historyRows[4].id, historyRows[4].seqId),
-                        replaced = true,
-                    )
-                val firstSaved = checkNotNull(lease.saveHistory(initial, 1_000))
-                assertFalse(firstSaved.checkpoint.replaced)
-                // Re-saving at the same cursor writes zero rows cleanly.
-                val sameSaved =
-                    checkNotNull(lease.saveHistory(firstSaved.checkpoint, 1_500, firstSaved))
-                assertEquals(5, sameSaved.checkpoint.rows.size)
-
-                // Appending strictly newer rows writes only the tail suffix via binary search.
-                val appended =
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        historyRows,
-                        HistoryCursor(historyRows.last().id, historyRows.last().seqId),
-                    )
-                val secondSaved = checkNotNull(lease.saveHistory(appended, 2_000, sameSaved))
-                assertEquals(historyRows, secondSaved.checkpoint.rows)
-                assertEquals(
-                    historyRows,
-                    checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint.rows,
+            val initial =
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    historyRows.take(5),
+                    HistoryCursor(historyRows[4].id, historyRows[4].seqId),
+                    replaced = true,
                 )
-            }
+            val firstSaved = checkNotNull(lease.saveHistory(initial, 1_000))
+            assertFalse(firstSaved.checkpoint.replaced)
+            // Re-saving at the same cursor writes zero rows cleanly.
+            val sameSaved =
+                checkNotNull(lease.saveHistory(firstSaved.checkpoint, 1_500, firstSaved))
+            assertEquals(5, sameSaved.checkpoint.rows.size)
+
+            // Appending strictly newer rows writes only the tail suffix via binary search.
+            val appended =
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    historyRows,
+                    HistoryCursor(historyRows.last().id, historyRows.last().seqId),
+                )
+            val secondSaved = checkNotNull(lease.saveHistory(appended, 2_000, sameSaved))
+            assertEquals(historyRows, secondSaved.checkpoint.rows)
+            assertEquals(
+                historyRows,
+                checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint.rows,
+            )
+        }
     }
 }
