@@ -45,22 +45,25 @@ async function openComputer(
       ],
     });
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, {
-      hosts: [
-        computerUseHostSchema.parse({
-          id,
-          displayName,
-          status,
-          lastSeenAt,
-          createdAt: lastSeenAt,
-          appVersion: version,
-          osVersion: "macOS 15",
-          supportedCapabilities: [],
-          permissions: { accessibility: true, screenRecording: true },
-        }),
-      ],
-    });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === id
+      ? respond(
+          200,
+          computerUseHostSchema.parse({
+            id,
+            displayName,
+            status,
+            lastSeenAt,
+            createdAt: lastSeenAt,
+            appVersion: version,
+            osVersion: "macOS 15",
+            supportedCapabilities: [],
+            permissions: { accessibility: true, screenRecording: true },
+          }),
+        )
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });

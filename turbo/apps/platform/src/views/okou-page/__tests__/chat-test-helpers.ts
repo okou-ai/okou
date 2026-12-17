@@ -976,8 +976,10 @@ export function mockChatLifecycle(
       message: "Run cancelled",
     });
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [] });
+  context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+    });
   });
   // Thread activity summaries are generally available, so any active run now
   // demands this endpoint. Answer `ineligible` so a chat test that is not about

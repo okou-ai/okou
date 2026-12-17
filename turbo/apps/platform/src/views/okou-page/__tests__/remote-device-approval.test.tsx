@@ -524,8 +524,12 @@ test("Remote access shows the paired computer's online status independently of i
     permissions: { accessibility: true, screenRecording: true },
   });
   let current: ComputerUseHost = host;
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [current] });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === current.id
+      ? respond(200, current)
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await screen.findByText("Online");
@@ -535,6 +539,63 @@ test("Remote access shows the paired computer's online status independently of i
   current = { ...host, status: "offline" };
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Offline");
+});
+
+test("one computer's unavailable presence leaves other computers' presence visible", async () => {
+  const lastSeenAt = new Date(now()).toISOString();
+  const computers = [
+    { id: "d0000000-0000-4000-8000-000000000011", displayName: "Build Mac" },
+    { id: "d0000000-0000-4000-8000-000000000012", displayName: "Studio Mac" },
+  ];
+  const [reachable] = computers;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: computers.map((computer) => {
+        return {
+          ...computer,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              ...computer,
+              kind: "desktop" as const,
+              lastSeenAt,
+              sshDependencyIds: [],
+            },
+          ],
+        };
+      }),
+    });
+  });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    if (params.hostId !== reachable?.id) {
+      return respond(503, {
+        error: {
+          code: "PROVIDER_UNAVAILABLE",
+          message: "Computer presence is temporarily unavailable",
+        },
+      });
+    }
+    return respond(
+      200,
+      computerUseHostSchema.parse({
+        ...reachable,
+        status: "online",
+        lastSeenAt,
+        createdAt: lastSeenAt,
+        appVersion: "1.9.1",
+        osVersion: "macOS 15",
+        supportedCapabilities: [],
+        permissions: { accessibility: true, screenRecording: true },
+      }),
+    );
+  });
+
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+
+  await screen.findByText("Online");
+  expect(screen.getByText("Studio Mac")).toBeInTheDocument();
+  expect(screen.queryByText("Offline")).not.toBeInTheDocument();
 });
 
 test("the visible directory refreshes when a Desktop installation pairs", async () => {
@@ -1509,8 +1570,12 @@ function mockResourceHost() {
     permissions: { accessibility: true, screenRecording: true },
   });
   let current: ComputerUseHost = host;
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [current] });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === current.id
+      ? respond(200, current)
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   return () => {
     current = { ...host, status: "offline" };

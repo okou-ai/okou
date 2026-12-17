@@ -5,10 +5,8 @@ import { accept } from "../lib/accept.ts";
 import { pageVersion$ } from "./page-signal.ts";
 import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
-import {
-  invalidateRemoteDeviceDirectory$,
-  remoteHostStatus$,
-} from "./remote-devices.ts";
+import { computers$ } from "./computer-signals.ts";
+import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
 import { waitLoopUntil } from "./utils.ts";
 
 export const computerReleases$ = computed(async (get) => {
@@ -45,7 +43,7 @@ export const updateComputer$ = command(
       set(invalidateRemoteDeviceDirectory$);
       return false;
     }
-    // Registration and presence notifications invalidate this shared read.
+    // Registration and presence notifications invalidate this host's read.
     // Refresh once at the deadline in case a notification was missed.
     const deadline = now() + 180_000;
     let verified = false;
@@ -55,7 +53,8 @@ export const updateComputer$ = command(
         if (expired) {
           set(invalidateRemoteDeviceDirectory$);
         }
-        const host = (await get(remoteHostStatus$))?.get(deviceId);
+        const computer = (await get(computers$)).get(deviceId);
+        const host = computer ? await get(computer.host$) : null;
         signal.throwIfAborted();
         verified =
           host?.status === "online" &&

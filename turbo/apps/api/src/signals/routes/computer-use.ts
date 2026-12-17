@@ -1,25 +1,43 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 
+import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { listComputerUseHosts$ } from "../services/computer-use.service";
+import { pathParamsOf } from "../context/request";
+import {
+  listComputerUseHosts$,
+  readComputerUseHost$,
+} from "../services/computer-use.service";
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import type { RouteEntry } from "../route-entry";
 
-const hostsListInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+const hostOwner$ = computed((get) => {
   const auth = get(organizationAuthContext$);
-  const body = await set(
-    listComputerUseHosts$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...(auth.tokenType === "agent" ? { deviceRunId: auth.runId } : {}),
-    },
+  return {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    ...(auth.tokenType === "agent" ? { deviceRunId: auth.runId } : {}),
+  };
+});
+
+const hostsListInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const body = await set(listComputerUseHosts$, get(hostOwner$), signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
+
+const hostReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { hostId } = get(pathParamsOf(computerUseHostsContract.get));
+  const host = await set(
+    readComputerUseHost$,
+    { ...get(hostOwner$), hostId },
     signal,
   );
   signal.throwIfAborted();
-  return { status: 200 as const, body };
+  return host
+    ? { status: 200 as const, body: host }
+    : notFound("Computer-use host not found");
 });
 
 const computerUseAuthOptions = {
@@ -37,5 +55,9 @@ export const computerUseRoutes: readonly RouteEntry[] = [
   {
     route: computerUseHostsContract.list,
     handler: authRoute(computerUseHostListAuthOptions, hostsListInner$),
+  },
+  {
+    route: computerUseHostsContract.get,
+    handler: authRoute(computerUseHostListAuthOptions, hostReadInner$),
   },
 ];
