@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.165.0](https://github.com/okou-ai/okou/compare/android-v0.164.1...android-v0.165.0) (2026-12-17)
+
+
+### Features
+
+* **android:** add code and config file preview with syntax highlighting ([#57402](https://github.com/okou-ai/okou/issues/57402)) ([7952966](https://github.com/okou-ai/okou/commit/7952966e406f0cca686fd591166da77c5c63e45a))
+* **android:** remove connectors from chat options ([#57390](https://github.com/okou-ai/okou/issues/57390)) ([9dd8201](https://github.com/okou-ai/okou/commit/9dd82013188b1e61726f9d7e2065ef871411d978))
+* **node-tunnel:** add native iroh quic v3 transport and pure-browser iroh-wasm ([#57192](https://github.com/okou-ai/okou/issues/57192)) ([4e12160](https://github.com/okou-ai/okou/commit/4e121600cb6083f4cbd4b861ce2c432003045939))
+
+
+### Bug Fixes
+
+* **android:** align chat card sheets and resource cards with design rules ([#57407](https://github.com/okou-ai/okou/issues/57407)) ([1710cee](https://github.com/okou-ai/okou/commit/1710ceea4e1ce73fc89ea4ac11bb2d336b792691))
+* **android:** unify cache freshness and write predicates ([#57396](https://github.com/okou-ai/okou/issues/57396)) ([62db312](https://github.com/okou-ai/okou/commit/62db3122edf11e41d10a8706e848ae4891e708c2))
+
+
+### Refactoring
+
+* **android:** extract :core:network and decouple core modules from :core:api ([#57409](https://github.com/okou-ai/okou/issues/57409)) ([6cad0b2](https://github.com/okou-ai/okou/commit/6cad0b2cbdc2109eb8bee2e5e41eab1d0b509102))
+* remove expired deployment compatibility ([#57422](https://github.com/okou-ai/okou/issues/57422)) ([4a75395](https://github.com/okou-ai/okou/commit/4a75395690131780298aecae33520a853c8a1e44))
+
 ## [0.164.1](https://github.com/okou-ai/okou/compare/android-v0.164.0...android-v0.164.1) (2026-12-17)
 
 

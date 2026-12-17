@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.34.0](https://github.com/okou-ai/okou/compare/desktop-v1.33.1...desktop-v1.34.0) (2026-12-17)
+
+
+### Features
+
+* **node-tunnel:** add native iroh quic v3 transport and pure-browser iroh-wasm ([#57192](https://github.com/okou-ai/okou/issues/57192)) ([4e12160](https://github.com/okou-ai/okou/commit/4e121600cb6083f4cbd4b861ce2c432003045939))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.33.1](https://github.com/okou-ai/okou/compare/desktop-v1.33.0...desktop-v1.33.1) (2026-12-17)
 
 

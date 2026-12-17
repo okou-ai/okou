@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.28.0](https://github.com/okou-ai/okou/compare/okou-node-v1.27.1...okou-node-v1.28.0) (2026-12-17)
+
+
+### Features
+
+* **node-tunnel:** add native iroh quic v3 transport and pure-browser iroh-wasm ([#57192](https://github.com/okou-ai/okou/issues/57192)) ([4e12160](https://github.com/okou-ai/okou/commit/4e121600cb6083f4cbd4b861ce2c432003045939))
+
 ## [1.27.1](https://github.com/okou-ai/okou/compare/okou-node-v1.27.0...okou-node-v1.27.1) (2026-12-17)
 
 
