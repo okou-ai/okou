@@ -172,6 +172,10 @@ public actor HostRuntime {
       requestStateRefresh(generation: current, connection: connection)
     }
   }
+  public func refreshIrohRelay() async {
+    guard let connection, running, acceptingCommands else { return }
+    requestStateRefresh(generation: generation, connection: connection)
+  }
   private func advertisedFingerprint(_ payload: JSONValue) -> JSONValue {
     guard case .object(var fields) = payload else { return payload }
     if let transport = fields["irohTransport"],
@@ -316,6 +320,9 @@ public actor HostRuntime {
     await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
+    await executor.node.setRelayRefreshObserver { [weak self] in
+      await self?.refreshIrohRelay()
+    }
     await executor.node.setInstallationId(installationId)
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
@@ -405,7 +412,7 @@ public actor HostRuntime {
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
     if let relays = registration.irohRelays, !relays.isEmpty {
-      await executor.node.setIrohRelays(relays)
+      await executor.node.setIrohRelays(relays, token: registration.irohRelayToken)
     }
     lastAdvertisedState = advertisedFingerprint(advertised)
     state.hostId = connection.hostId
@@ -541,7 +548,10 @@ public actor HostRuntime {
         guard (200..<300).contains(response.status) else {
           throw DesktopFailure("network_error", "Host state synchronization failed (HTTP \(response.status))")
         }
-        _ = try response.decode(ComputerUseHostState.self)
+        let hostState = try response.decode(ComputerUseHostState.self)
+        if let relays = hostState.irohRelays, !relays.isEmpty {
+          await executor.node.setIrohRelays(relays, token: hostState.irohRelayToken)
+        }
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
         lastAdvertisedState = advertisedFingerprint(advertised)
         clearRecovery(.state)

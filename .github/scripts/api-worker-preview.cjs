@@ -41,7 +41,6 @@ function identities(ref) {
   return {
     worker: `okou-api-preview-${ref}`,
     pipe: `okou-pipe-preview-${ref}`,
-    pipeContainer: `okou-pipe-preview-${ref}-iroh-relay`,
     branch: `preview/${ref}`,
   };
 }
@@ -182,7 +181,6 @@ async function request(base, token, method, route, body, allowMissing = false) {
     throw new Error(
       `Control-plane ${operation} failed (HTTP ${response.status})`,
     );
-  if (response.status === 204) return null;
   try {
     return await response.json();
   } catch {
@@ -393,44 +391,6 @@ async function main(mode) {
     throw new Error("Invalid Hyperdrive ID");
 
   if (mode === "cleanup") {
-    // Delete the preview pipe Worker's Container application before deleting
-    // the Worker so no orphan Cloudflare Container app outlives the PR.
-    const containersResponse = await request(
-      `https://api.cloudflare.com/client/v4/accounts/${account}`,
-      cfToken,
-      "GET",
-      `/containers/applications?name=${encodeURIComponent(names.pipeContainer)}`,
-      undefined,
-      true,
-    );
-    let containerApps;
-    if (containersResponse === null) {
-      containerApps = [];
-    } else if (Array.isArray(containersResponse)) {
-      containerApps = containersResponse;
-    } else if (
-      containersResponse?.success === true &&
-      Array.isArray(containersResponse.result)
-    ) {
-      containerApps = containersResponse.result;
-    } else {
-      throw new Error("Invalid Cloudflare Containers inventory");
-    }
-    for (const app of containerApps) {
-      if (app?.name !== names.pipeContainer) continue;
-      if (typeof app.id !== "string" || !/^[a-f0-9-]+$/i.test(app.id))
-        throw new Error("Invalid Cloudflare Container application ID");
-      const deleted = await request(
-        `https://api.cloudflare.com/client/v4/accounts/${account}`,
-        cfToken,
-        "DELETE",
-        `/containers/applications/${app.id}`,
-        undefined,
-        true,
-      );
-      if (deleted && deleted.success === false)
-        throw new Error("Cloudflare control-plane operation rejected");
-    }
     // Shared Neon branch cleanup belongs exclusively to the existing DB owner.
     await cf("DELETE", `/workers/scripts/${names.pipe}`, undefined, true);
     await cf("DELETE", `/workers/scripts/${names.worker}`, undefined, true);

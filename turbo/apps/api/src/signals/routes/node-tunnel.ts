@@ -26,7 +26,6 @@ import {
 } from "../external/realtime";
 import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
-import { now } from "../../lib/time";
 import {
   listLocalBridgeHosts$,
   resolveBrowserNodeAccess$,
@@ -35,6 +34,7 @@ import {
 } from "../services/computer-use.service";
 import {
   isTunnelV3Enabled,
+  resolveIrohRelaySession,
   resolveTargetRelayUrls,
 } from "../services/iroh-transport";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -46,7 +46,6 @@ import {
   signNodeTicket,
 } from "../services/node-ticket";
 import {
-  admitIrohRelayEndpoints,
   createPipeGrant,
   pipeRelayUrl,
   nodeRequest,
@@ -438,17 +437,40 @@ function v3IrohTransportUnavailable() {
   };
 }
 
-function v3IrohRelayAdmissionFailed() {
+function v3IrohRelayUnavailable() {
   return {
     status: 503 as const,
     body: {
       error: {
-        code: "IROH_RELAY_ADMISSION_FAILED",
+        code: "IROH_RELAY_UNAVAILABLE",
         message:
-          "Unable to admit Tunnel v3 endpoints on the configured iroh relay.",
+          "Unable to resolve Okou iroh relays or issue a relay auth token.",
       },
     },
   };
+}
+
+async function resolveV3RelayTarget(
+  hostRelayUrls: readonly string[],
+  identity: { readonly userId: string; readonly orgId: string },
+  signal: AbortSignal,
+): Promise<{
+  readonly relayUrls: string[];
+  readonly relayToken: string;
+} | null> {
+  const relaySession = await resolveIrohRelaySession(identity, signal);
+  signal.throwIfAborted();
+  if (!relaySession) {
+    return null;
+  }
+  const relayUrls = resolveTargetRelayUrls(
+    hostRelayUrls,
+    relaySession.relayUrls,
+  );
+  if (relayUrls.length === 0) {
+    return null;
+  }
+  return { relayUrls, relayToken: relaySession.relayToken };
 }
 
 function signLocalBridges(params: {
@@ -462,6 +484,7 @@ function signLocalBridges(params: {
   orgId: string;
   userId: string;
   relayUrls: string[];
+  relayToken: string;
   directAddrs: string[];
 }) {
   return params.bridgeHosts.map((candidate) => {
@@ -471,6 +494,7 @@ function signLocalBridges(params: {
       orgId: params.orgId,
       userId: params.userId,
       relayUrls: params.relayUrls,
+      relayToken: params.relayToken,
       directAddrs: params.directAddrs,
     });
     return {
@@ -533,7 +557,15 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const targetEndpointId = access.irohTransport.endpointId;
-  const relayUrls = resolveTargetRelayUrls(access.irohTransport.relayUrls);
+  const relayTarget = await resolveV3RelayTarget(
+    access.irohTransport.relayUrls,
+    { userId: auth.userId, orgId: auth.orgId },
+    signal,
+  );
+  if (!relayTarget) {
+    return v3IrohRelayUnavailable();
+  }
+  const { relayUrls, relayToken } = relayTarget;
   const directAddrs = [...access.irohTransport.directAddrs];
   const managed = access.managed === true;
   const thread =
@@ -576,24 +608,9 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     orgId: auth.orgId,
     userId: auth.userId,
     relayUrls,
+    relayToken,
     directAddrs,
   });
-
-  const admission = await admitIrohRelayEndpoints(
-    [
-      targetEndpointId,
-      body.data.clientEndpointId,
-      ...bridgeHosts.map((candidate) => {
-        return candidate.endpointId;
-      }),
-    ],
-    Math.max(3600, ticketExp - Math.floor(now() / 1000) + 60),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (admission === "failed") {
-    return v3IrohRelayAdmissionFailed();
-  }
 
   return {
     status: 200 as const,
@@ -605,6 +622,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         nodeId: access.hostId,
         endpointId: targetEndpointId,
         relayUrls,
+        relayToken,
         directAddrs,
       },
       localBridges,

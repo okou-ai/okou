@@ -15,7 +15,8 @@ use crate::directories::DirectoryBrowser;
 use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, wait_relay_online,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, is_home_relay_connected,
+    validate_relay_url, wait_home_relay_disconnected, wait_relay_online,
 };
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
@@ -26,9 +27,8 @@ use crate::runtime::{NodeIrohOptions, build_iroh_registration, resolve_iroh_rela
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
-/// Periodically re-signs the Ed25519 endpoint proof well inside the API's 300 s
-/// clock-skew window so Okou Desktop state/heartbeat calls never fail with 403.
-const IROH_PROOF_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
+/// Minimum cooldown between `irohRelayRefresh` requests emitted to Okou Desktop.
+const IROH_RELAY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
@@ -58,6 +58,8 @@ enum ControlMessage {
         native_screen: bool,
         #[serde(default)]
         iroh_relays: Vec<String>,
+        #[serde(default)]
+        iroh_relay_token: Option<String>,
     },
     RefreshIrohTransport,
     DevPipeWake {
@@ -94,19 +96,82 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         identity: IrohIdentity,
         endpoint: iroh::Endpoint,
         relay_urls: Vec<String>,
+        relay_token: Option<String>,
+        relay_only: bool,
         server: IrohServerHandle,
         bridge: Option<LocalBridge>,
         shutdown: CancellationToken,
+        relay_watch_task: tokio::task::JoinHandle<()>,
+        relay_failure_rx: tokio::sync::mpsc::Receiver<String>,
+        relay_refresh_pending: bool,
+        last_relay_refresh_at: Option<tokio::time::Instant>,
+    }
+
+    fn spawn_relay_watcher(
+        endpoint: iroh::Endpoint,
+        cancel: CancellationToken,
+    ) -> (
+        tokio::task::JoinHandle<()>,
+        tokio::sync::mpsc::Receiver<String>,
+    ) {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let task = tokio::spawn(async move {
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                reason = wait_home_relay_disconnected(&endpoint, Duration::from_secs(2)) => {
+                    if let Some(reason) = reason {
+                        let _ = tx.send(reason).await;
+                    }
+                }
+            }
+        });
+        (task, rx)
     }
 
     impl DesktopIrohRuntime {
+        async fn rebind_endpoint(
+            &mut self,
+            ctx: &Arc<NodeContext>,
+            relay_urls: Vec<String>,
+            relay_token: Option<String>,
+        ) -> Result<(), String> {
+            let new_ep = build_endpoint(
+                &self.identity,
+                &IrohEndpointConfig {
+                    relay_urls: relay_urls.clone(),
+                    relay_auth_token: relay_token.clone(),
+                    relay_only: self.relay_only,
+                    bind_addr: None,
+                    accept_inbound: true,
+                },
+            )
+            .await?;
+            let new_server = spawn_server(new_ep.clone(), ctx.clone(), self.shutdown.clone());
+            let old_server = std::mem::replace(&mut self.server, new_server);
+            if let Some(bridge) = &self.bridge {
+                bridge.update_endpoint(new_ep.clone());
+            }
+            self.relay_watch_task.abort();
+            let old_ep = std::mem::replace(&mut self.endpoint, new_ep.clone());
+            old_server.shutdown().await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
+            let (watch_task, failure_rx) = spawn_relay_watcher(new_ep, self.shutdown.clone());
+            self.relay_watch_task = watch_task;
+            self.relay_failure_rx = failure_rx;
+            self.relay_urls = relay_urls;
+            self.relay_token = relay_token;
+            self.relay_refresh_pending = false;
+            Ok(())
+        }
+
         async fn shutdown(self) {
             self.shutdown.cancel();
+            self.relay_watch_task.abort();
             if let Some(bridge) = self.bridge {
                 bridge.shutdown().await;
             }
             self.server.shutdown().await;
-            self.endpoint.close().await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), self.endpoint.close()).await;
         }
     }
 
@@ -121,6 +186,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             &identity,
             &IrohEndpointConfig {
                 relay_urls: relay_urls.clone(),
+                relay_auth_token: None,
                 relay_only: options.iroh.relay_only,
                 bind_addr: None,
                 accept_inbound: true,
@@ -160,13 +226,21 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             None
         };
 
+        let (relay_watch_task, relay_failure_rx) =
+            spawn_relay_watcher(endpoint.clone(), shutdown.clone());
         Some(DesktopIrohRuntime {
             identity,
             endpoint,
             relay_urls,
+            relay_token: None,
+            relay_only: options.iroh.relay_only,
             server,
             bridge,
             shutdown,
+            relay_watch_task,
+            relay_failure_rx,
+            relay_refresh_pending: false,
+            last_relay_refresh_at: None,
         })
     } else {
         None
@@ -238,7 +312,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
-    let mut proof_refresh = tokio::time::interval(IROH_PROOF_REFRESH_INTERVAL);
+    let mut proof_refresh = tokio::time::interval(Duration::from_secs(120));
     proof_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Skip the immediate tick; initial transport is emitted above once installation_id is set.
     proof_refresh.tick().await;
@@ -249,6 +323,35 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
                     stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+                continue;
+            }
+            relay_err = async {
+                match iroh_runtime.as_mut() {
+                    Some(rt) => rt.relay_failure_rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let (Some(reason), Some(rt)) = (relay_err, iroh_runtime.as_mut()) {
+                    let now_inst = tokio::time::Instant::now();
+                    let cooled_down = rt.last_relay_refresh_at.is_none_or(|prev| {
+                        now_inst.duration_since(prev) >= IROH_RELAY_REFRESH_COOLDOWN
+                    });
+                    if cooled_down {
+                        rt.relay_refresh_pending = true;
+                        rt.last_relay_refresh_at = Some(now_inst);
+                        let msg = serde_json::json!({
+                            "type": "irohRelayRefresh",
+                            "reason": reason,
+                        });
+                        stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                        stdout.flush().await.map_err(|e| e.to_string())?;
+                    }
+                    // Rearm watcher in case Desktop cannot immediately reach the API.
+                    let (watch_task, failure_rx) =
+                        spawn_relay_watcher(rt.endpoint.clone(), rt.shutdown.clone());
+                    rt.relay_watch_task = watch_task;
+                    rt.relay_failure_rx = failure_rx;
                 }
                 continue;
             }
@@ -314,6 +417,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 permissions,
                 native_screen,
                 iroh_relays,
+                iroh_relay_token,
             } => {
                 let enabled =
                     native_screen && permissions.screen_recording && permissions.accessibility;
@@ -340,26 +444,74 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 if !iroh_relays.is_empty()
                     && let Some(rt) = iroh_runtime.as_mut()
                 {
-                    match apply_relay_urls(&rt.endpoint, &iroh_relays).await {
-                        Ok(applied) => {
-                            let mut relays_changed = false;
-                            for relay in applied {
-                                if !rt.relay_urls.contains(&relay) {
-                                    rt.relay_urls.push(relay);
-                                    relays_changed = true;
+                    let mut validated_relays = Vec::with_capacity(iroh_relays.len());
+                    let mut relays_valid = true;
+                    for raw in &iroh_relays {
+                        match validate_relay_url(raw) {
+                            Ok(parsed) => {
+                                let normalized = parsed.as_str().trim_end_matches('/').to_string();
+                                if !validated_relays.contains(&normalized) {
+                                    validated_relays.push(normalized);
                                 }
                             }
-                            if relays_changed {
-                                let _ =
-                                    wait_relay_online(&rt.endpoint, Duration::from_secs(2)).await;
-                                should_emit_transport = true;
+                            Err(err) => {
+                                tracing::warn!(
+                                    error = %err,
+                                    "Ignoring invalid API-delivered iroh relay URLs in desktop configure"
+                                );
+                                relays_valid = false;
+                                break;
                             }
                         }
-                        Err(err) => {
-                            tracing::warn!(
-                                error = %err,
-                                "Ignoring invalid API-delivered iroh relay URLs in desktop configure"
-                            );
+                    }
+                    if relays_valid && !validated_relays.is_empty() {
+                        if rt.relay_urls.is_empty() {
+                            match apply_relay_urls(
+                                &rt.endpoint,
+                                &validated_relays,
+                                iroh_relay_token.as_deref(),
+                            )
+                            .await
+                            {
+                                Ok(applied) => {
+                                    rt.relay_urls = applied;
+                                    rt.relay_token = iroh_relay_token;
+                                    let _ = wait_relay_online(&rt.endpoint, Duration::from_secs(2))
+                                        .await;
+                                    should_emit_transport = true;
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "Failed applying initial API-delivered iroh relays"
+                                    );
+                                }
+                            }
+                        } else if rt.relay_refresh_pending
+                            || !is_home_relay_connected(&rt.endpoint)
+                            || rt.relay_urls != validated_relays
+                        {
+                            // Rebuild with the same IrohIdentity ONLY when disconnected/errored
+                            // or when the relay list itself changed (never on a timer while connected).
+                            match rt
+                                .rebind_endpoint(&ctx, validated_relays, iroh_relay_token)
+                                .await
+                            {
+                                Ok(()) => {
+                                    let _ = wait_relay_online(&rt.endpoint, Duration::from_secs(2))
+                                        .await;
+                                    should_emit_transport = true;
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "Failed rebinding desktop iroh endpoint after relay refresh"
+                                    );
+                                }
+                            }
+                        } else {
+                            // Relay is already connected; keep the active connection untouched.
+                            rt.relay_token = iroh_relay_token;
                         }
                     }
                 }

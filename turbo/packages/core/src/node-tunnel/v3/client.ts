@@ -32,8 +32,6 @@ export interface PureBrowserIrohDialParams {
   readonly ticket: string;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
-  /** Optional 32-byte hex Ed25519 seed whose public EndpointId was admitted on the relay. */
-  readonly clientIdentitySeedHex?: string;
 }
 
 /**
@@ -55,8 +53,6 @@ export interface ConnectNodeTunnelV3Options {
   readonly preferWebTransport?: boolean;
   readonly bridgeProbeBudgetMs?: number;
   readonly pureBrowserDialer?: PureBrowserIrohDialer;
-  /** Optional 32-byte hex Ed25519 seed matching `clientEndpointId` sent to the API. */
-  readonly clientIdentitySeedHex?: string;
   readonly storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   readonly origin?: string;
   readonly nowSeconds?: () => number;
@@ -304,9 +300,6 @@ export async function connectNodeTunnelV3(
       ticket: connect.ticket,
       client,
       signal,
-      ...(options.clientIdentitySeedHex
-        ? { clientIdentitySeedHex: options.clientIdentitySeedHex }
-        : {}),
     });
     const session = await startTunnelSession(dialed.link, {
       ticket: connect.ticket,

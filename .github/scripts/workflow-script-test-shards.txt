@@ -147,7 +147,6 @@
 6 runner-attribution-ansible-test.sh
 6 vm0-monitoring-home-image-cache-collect-test.sh
 6 rollback-api-worker-production-test.sh
-6 rollback-pipe-worker-production-test.sh
 6 workflow-script-test-shards-test.sh
 6 deploy-discord-gateway-test.sh
 6 crates-coverage-workflow-test.sh

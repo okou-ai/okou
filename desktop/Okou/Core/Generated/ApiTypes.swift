@@ -9,14 +9,20 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
   public let irohRelays: [String]?
+  public let irohRelayToken: String?
   public let rendezvous: Bool
 
   public init(
-    connectionGeneration: Int, hostId: String, irohRelays: [String]? = nil, rendezvous: Bool
+    connectionGeneration: Int,
+    hostId: String,
+    irohRelays: [String]? = nil,
+    irohRelayToken: String? = nil,
+    rendezvous: Bool
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.irohRelays = irohRelays
+    self.irohRelayToken = irohRelayToken
     self.rendezvous = rendezvous
   }
 }
@@ -25,10 +31,16 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
 public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
+  public let irohRelays: [String]?
+  public let irohRelayToken: String?
 
-  public init(ok: Bool, hostId: String) {
+  public init(
+    ok: Bool, hostId: String, irohRelays: [String]? = nil, irohRelayToken: String? = nil
+  ) {
     self.ok = ok
     self.hostId = hostId
+    self.irohRelays = irohRelays
+    self.irohRelayToken = irohRelayToken
   }
 }
 

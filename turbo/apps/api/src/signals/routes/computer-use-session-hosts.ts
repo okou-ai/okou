@@ -1,8 +1,8 @@
+import { nodeCredentials } from "../services/pipe-grant";
 import {
-  admitIrohRelayEndpoints,
-  nodeCredentials,
-} from "../services/pipe-grant";
-import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+  NODE_RENDEZVOUS_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
@@ -52,7 +52,7 @@ import {
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
-import { configuredIrohRelayUrls } from "../services/iroh-transport";
+import { resolveIrohRelaySession } from "../services/iroh-transport";
 import {
   listHostWorkspaceTargets$,
   syncOwnedSkills$,
@@ -400,14 +400,18 @@ const register$ = command(
     if (result.status === "invalid_iroh_transport") {
       return invalidIrohTransport;
     }
-    const irohRelays = configuredIrohRelayUrls();
-    if (body.data.irohTransport?.endpointId) {
-      await admitIrohRelayEndpoints(
-        [body.data.irohTransport.endpointId],
-        24 * 60 * 60,
-        signal,
-      );
-      signal.throwIfAborted();
+    const wantsIrohRelay =
+      Boolean(body.data.irohTransport) ||
+      supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
+    const relaySession = wantsIrohRelay
+      ? await resolveIrohRelaySession(
+          { userId: auth.identity.userId, orgId: auth.identity.orgId },
+          signal,
+        )
+      : null;
+    signal.throwIfAborted();
+    if (relaySession) {
+      set(setResHeader$, "Cache-Control", "private, no-store");
     }
     return {
       status: 200 as const,
@@ -421,7 +425,12 @@ const register$ = command(
           : {}),
         connectionGeneration: result.connectionGeneration,
         ...(rendezvous ? { rendezvous: true } : {}),
-        ...(irohRelays.length > 0 ? { irohRelays } : {}),
+        ...(relaySession
+          ? {
+              irohRelays: [...relaySession.relayUrls],
+              irohRelayToken: relaySession.relayToken,
+            }
+          : {}),
         commandNotifications: {
           channelName: computerUseHostChannelName(
             auth.identity.userId,
@@ -456,13 +465,18 @@ function createHeartbeatHandler(
       if (result.status === "invalid_iroh_transport") {
         return invalidIrohTransport;
       }
-      if (body.irohTransport?.endpointId) {
-        await admitIrohRelayEndpoints(
-          [body.irohTransport.endpointId],
-          24 * 60 * 60,
-          signal,
-        );
-        signal.throwIfAborted();
+      const wantsIrohRelay =
+        Boolean(body.irohTransport) ||
+        body.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
+      const relaySession = wantsIrohRelay
+        ? await resolveIrohRelaySession(
+            { userId: auth.identity.userId, orgId: auth.identity.orgId },
+            signal,
+          )
+        : null;
+      signal.throwIfAborted();
+      if (relaySession) {
+        set(setResHeader$, "Cache-Control", "private, no-store");
       }
       if (publishHostsChanged) {
         await publishUserSignal(
@@ -477,6 +491,12 @@ function createHeartbeatHandler(
           ok: true as const,
           hostId: result.hostId,
           hasPendingCommands: result.hasPendingCommands,
+          ...(relaySession
+            ? {
+                irohRelays: [...relaySession.relayUrls],
+                irohRelayToken: relaySession.relayToken,
+              }
+            : {}),
         },
       };
     },

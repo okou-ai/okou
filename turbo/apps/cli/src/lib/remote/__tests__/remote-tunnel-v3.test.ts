@@ -95,7 +95,8 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
           target: {
             nodeId: NODE_ID,
             endpointId: ENDPOINT_ID,
-            relayUrls: ["https://relay.okou.ai"],
+            relayUrls: ["https://wnam.relay.okou.site"],
+            relayToken: "okr1.cli-payload.sig",
             directAddrs: ["192.168.1.50:51820"],
           },
           localBridges: [],
@@ -130,7 +131,8 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
         target: {
           nodeId: NODE_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://relay.okou.ai"],
+          relayUrls: ["https://wnam.relay.okou.site"],
+          relayToken: "okr1.cli-payload.sig",
           directAddrs: ["192.168.1.50:51820"],
         },
       }),
@@ -146,6 +148,11 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
       503,
       "IROH_TRANSPORT_UNAVAILABLE",
       "Host advertises Tunnel v3 without a verified iroh transport",
+    ],
+    [
+      503,
+      "IROH_RELAY_UNAVAILABLE",
+      "Unable to resolve Okou iroh relays or issue a relay auth token.",
     ],
     [503, "SERVICE_UNAVAILABLE", "Relay unavailable"],
   ])(
@@ -245,7 +252,8 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             target: {
               nodeId: NODE_ID,
               endpointId: ENDPOINT_ID,
-              relayUrls: ["https://relay.okou.ai"],
+              relayUrls: ["https://wnam.relay.okou.site"],
+              relayToken: "okr1.sandbox-payload.sig",
               directAddrs: ["127.0.0.1:41234"],
             },
             localBridges: [],
@@ -265,7 +273,8 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
         target: {
           nodeId: NODE_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://relay.okou.ai"],
+          relayUrls: ["https://wnam.relay.okou.site"],
+          relayToken: "okr1.sandbox-payload.sig",
           directAddrs: ["127.0.0.1:41234"],
         },
       }),

@@ -289,6 +289,9 @@ BASE_REPO_SECRETS_JSON="$(jq -cn '{
   FINICITY_APP_KEY: "github-finicity-app-key",
   FINICITY_APP_SECRET: "github-finicity-app-secret",
   OKOU_MACHINE_SECRET_KEY: "github-atom-machine-secret",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW: "relay-token-preview-fixture",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING: "relay-token-staging-fixture",
+  OKOU_RELAY_TOKEN_PRIVATE_KEY_PRODUCTION: "relay-token-production-fixture",
   MICROSOFT_TEAMS_BOT_APP_PASSWORD: "github-teams-bot-app-password",
   VERCEL_AUTOMATION_BYPASS_SECRET: "github-vercel-bypass-secret",
   STRIPE_WEBHOOK_SECRET: "github-stripe-billing-webhook-secret",
@@ -704,11 +707,14 @@ assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fix
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
-assert_env_value "$production_api_env_file" OKOU_IROH_RELAY_URLS "https://pipe.okou.site"
+assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
+assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"
 assert_env_key_absent "$production_api_env_file" OKOU_TUNNEL_V3_ENABLED
-assert_env_key_absent "$success_env_file" OKOU_IROH_RELAY_URLS
+assert_env_value "$success_env_file" OKOU_RELAY_ENV "preview"
+assert_env_value "$success_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-preview-fixture"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
-  assert_env_key_absent "$web_file" OKOU_IROH_RELAY_URLS
+  assert_env_key_absent "$web_file" OKOU_RELAY_ENV
+  assert_env_key_absent "$web_file" OKOU_RELAY_TOKEN_PRIVATE_KEY
   for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
     assert_env_key_absent "$web_file" "$key"
   done
@@ -855,6 +861,8 @@ clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_
   fail "staging must render a configured Clerk webhook signing secret"
 assert_no_fixture_secret_values "$clerk_staging_output"
 assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_ENV "staging"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-staging-fixture"
 
 # Both default API renders have no Doppler Discord config.
 for discord_env_file in "$success_env_file" "$production_api_env_file"; do

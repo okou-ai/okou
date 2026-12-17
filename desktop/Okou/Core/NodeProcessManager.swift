@@ -8,7 +8,7 @@ import Foundation
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false,
-    installationId: String? = nil, irohRelays: [String] = [])
+    installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
   case rendezvous(JSONValue)
   case prepareUpdate
@@ -20,7 +20,7 @@ public enum NodeControlMessage: Sendable, Equatable {
     switch self {
     case .configure(
       let hostId, let workspaces, let permissions, let nativeScreen, let installationId,
-      let irohRelays):
+      let irohRelays, let irohRelayToken):
       var fields: [String: JSONValue] = [
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
@@ -39,6 +39,9 @@ public enum NodeControlMessage: Sendable, Equatable {
       }
       if !irohRelays.isEmpty {
         fields["irohRelays"] = .strings(irohRelays)
+      }
+      if let irohRelayToken, !irohRelayToken.isEmpty {
+        fields["irohRelayToken"] = .string(irohRelayToken)
       }
       value = .object(fields)
     case .refreshIrohTransport:
@@ -141,11 +144,13 @@ public actor NodeProcessManager {
   private var hostId: String?
   private var installationId: String?
   private var irohRelays: [String] = []
+  private var irohRelayToken: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
   private var readinessObserver: (@Sendable () async -> Void)?
+  private var relayRefreshObserver: (@Sendable () async -> Void)?
 
   private static func tunnelV3EnvEnabled() -> Bool {
     guard let raw = ProcessInfo.processInfo.environment["OKOU_TUNNEL_V3"]?
@@ -277,6 +282,7 @@ public actor NodeProcessManager {
     supportsTunnelV3 = false
     irohTransport = nil
     irohRelays = []
+    irohRelayToken = nil
     nodeEvents?.finish()
     nodeEvents = nil
     hostId = nil
@@ -299,6 +305,10 @@ public actor NodeProcessManager {
     readinessObserver = observer
   }
 
+  public func setRelayRefreshObserver(_ observer: @escaping @Sendable () async -> Void) {
+    relayRefreshObserver = observer
+  }
+
   public var nativeScreenEnabled: Bool {
     hostId != nil && permissions["accessibility"].bool == true
       && permissions["screenRecording"].bool == true
@@ -316,9 +326,10 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
-  public func setIrohRelays(_ relays: [String]) {
-    guard irohRelays != relays else { return }
+  public func setIrohRelays(_ relays: [String], token: String? = nil) {
+    guard irohRelays != relays || irohRelayToken != token else { return }
     irohRelays = relays
+    irohRelayToken = token
     sendConfiguration()
   }
 
@@ -379,6 +390,10 @@ public actor NodeProcessManager {
       }
       return
     }
+    if value["type"].string == "irohRelayRefresh" {
+      notifyRelayRefreshObserver()
+      return
+    }
     if value["type"].string == "irohTransport" {
       let transport = value["irohTransport"]
       if transport != .null {
@@ -416,6 +431,7 @@ public actor NodeProcessManager {
     supportsRendezvous = false
     supportsTunnelV3 = false
     irohTransport = nil
+    irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }
@@ -444,7 +460,7 @@ public actor NodeProcessManager {
       .configure(
         hostId: hostId, workspaces: workspaces, permissions: permissions,
         nativeScreen: nativeScreenEnabled, installationId: installationId,
-        irohRelays: irohRelays))
+        irohRelays: irohRelays, irohRelayToken: irohRelayToken))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
@@ -459,6 +475,11 @@ public actor NodeProcessManager {
 
   private func notifyReadinessObserver() {
     guard let observer = readinessObserver else { return }
+    Task { await observer() }
+  }
+
+  private func notifyRelayRefreshObserver() {
+    guard let observer = relayRefreshObserver else { return }
     Task { await observer() }
   }
 

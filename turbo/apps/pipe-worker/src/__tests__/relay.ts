@@ -95,17 +95,18 @@ function observe(socket: WebSocket) {
 // Miniflare runs workerd in a separate process. In this case only, move
 // its wall clock to a specified instant when the platform receives an alarm
 // for that instant. workerd still owns delivery, cancellation and storage.
-function workerSource(advanceTo?: number, mockContainer = false) {
+function workerSource(advanceTo?: number) {
   const dist = fileURLToPath(new URL("../../dist/", import.meta.url).href);
   const path = join(dist, "index.js");
-  if (advanceTo === undefined && !mockContainer) {
-    return { scriptPath: path, modules: true };
-  }
-  const clockOverride =
-    advanceTo === undefined
-      ? `export { PipeRendezvous } from "./index.js";`
-      : `
+  if (advanceTo === undefined) return { scriptPath: path, modules: true };
+  return {
+    modules: [
+      {
+        type: "ESModule" as const,
+        path: join(dist, "clock.mjs"),
+        contents: `
           import { PipeRendezvous as Relay } from "./index.js";
+          export { default, NodeRendezvous } from "./index.js";
           const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
@@ -127,67 +128,6 @@ function workerSource(advanceTo?: number, mockContainer = false) {
               }
             }
           }
-      `;
-  const containerOverride = mockContainer
-    ? `
-          import { DurableObject } from "cloudflare:workers";
-          export class IrohRelayContainer extends DurableObject {
-            constructor(state, env) {
-              super(state, env);
-              this.activeSockets = new Set();
-              this.destroyCalls = 0;
-              this.unexpectedControlCalls = 0;
-              this.lastHeaders = {};
-            }
-            async destroy() {
-              this.destroyCalls += 1;
-              for (const ws of this.activeSockets) {
-                try { ws.close(1012, "destroyed"); } catch {}
-              }
-              this.activeSockets.clear();
-            }
-            async fetch(request) {
-              const url = new URL(request.url);
-              if (url.pathname === "/internal/mock-state") {
-                return Response.json({
-                  destroyCalls: this.destroyCalls,
-                  unexpectedControlCalls: this.unexpectedControlCalls,
-                  activeSockets: this.activeSockets.size,
-                  lastHeaders: this.lastHeaders,
-                });
-              }
-              if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
-                this.lastHeaders = Object.fromEntries(request.headers.entries());
-                const pair = new WebSocketPair();
-                const [client, server] = Object.values(pair);
-                server.accept();
-                this.activeSockets.add(server);
-                server.addEventListener("message", (event) => {
-                  server.send(event.data);
-                });
-                server.addEventListener("close", () => {
-                  this.activeSockets.delete(server);
-                });
-                const protocol = request.headers.get("Sec-WebSocket-Protocol")?.split(",")[0]?.trim();
-                const headers = new Headers();
-                if (protocol) headers.set("Sec-WebSocket-Protocol", protocol);
-                return new Response(null, { status: 101, webSocket: client, headers });
-              }
-              this.unexpectedControlCalls += 1;
-              return new Response("Not found", { status: 404 });
-            }
-          }
-      `
-    : `export { IrohRelayContainer } from "./index.js";`;
-  return {
-    modules: [
-      {
-        type: "ESModule" as const,
-        path: join(dist, "test-harness.mjs"),
-        contents: `
-          export { default, ContainerProxy, IrohRelay, NodeRendezvous } from "./index.js";
-          ${clockOverride}
-          ${containerOverride}
         `,
       },
       { type: "ESModule" as const, path },
@@ -195,75 +135,10 @@ function workerSource(advanceTo?: number, mockContainer = false) {
   };
 }
 
-interface IrohRelayTestOptions {
-  enabled?: boolean;
-  canonicalUrls?: string;
-  staticEids?: string;
-  rateLimitBps?: number;
-  rateLimitBurst?: number;
-  maxConnPerIp?: number;
-  mockContainer?: boolean;
-}
-
-function buildRelayBindings(
-  workerSecret: string | null,
-  irohRelay: IrohRelayTestOptions | undefined,
-): Record<string, string> {
-  const bindings: Record<string, string> = {};
-  if (workerSecret !== null) {
-    bindings.PIPE_SIGNING_SECRET = workerSecret;
-  }
-  if (!irohRelay) {
-    return bindings;
-  }
-  if (irohRelay.enabled) {
-    bindings.IROH_RELAY_ENABLED = "true";
-  }
-  if (irohRelay.canonicalUrls) {
-    bindings.IROH_RELAY_CANONICAL_URLS = irohRelay.canonicalUrls;
-  }
-  if (irohRelay.staticEids) {
-    bindings.IROH_RELAY_STATIC_EIDS = irohRelay.staticEids;
-  }
-  if (irohRelay.rateLimitBps !== undefined) {
-    bindings.IROH_RELAY_RATE_LIMIT_BPS = String(irohRelay.rateLimitBps);
-  }
-  if (irohRelay.rateLimitBurst !== undefined) {
-    bindings.IROH_RELAY_RATE_LIMIT_BURST = String(irohRelay.rateLimitBurst);
-  }
-  if (irohRelay.maxConnPerIp !== undefined) {
-    bindings.IROH_RELAY_MAX_CONN_PER_IP = String(irohRelay.maxConnPerIp);
-  }
-  return bindings;
-}
-
-function buildRelayDurableObjects(
-  irohRelay: IrohRelayTestOptions | undefined,
-): Record<string, { className: string; useSQLite: boolean }> {
-  const durableObjects: Record<
-    string,
-    { className: string; useSQLite: boolean }
-  > = {
-    NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
-    PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
-  };
-  if (irohRelay?.enabled) {
-    durableObjects.IROH_RELAY = { className: "IrohRelay", useSQLite: true };
-    if (irohRelay.mockContainer !== false) {
-      durableObjects.IROH_RELAY_CONTAINER = {
-        className: "IrohRelayContainer",
-        useSQLite: true,
-      };
-    }
-  }
-  return durableObjects;
-}
-
 export function useRelay(
   options: {
     advanceTo?: number;
     secret?: string | null;
-    irohRelay?: IrohRelayTestOptions;
   } = {},
 ) {
   const defaultSecret = Buffer.from(randomBytes(32)).toString("hex");
@@ -280,25 +155,21 @@ export function useRelay(
   let teardown: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
-    const bindings = buildRelayBindings(workerSecret, options.irohRelay);
-    const durableObjects = buildRelayDurableObjects(options.irohRelay);
     const instance = new Miniflare(
       convertV4MiniflareOptions({
         name: "pipe-relay-test",
         host: "127.0.0.1",
-        ...workerSource(
-          options.advanceTo,
-          Boolean(
-            options.irohRelay?.enabled &&
-            options.irohRelay.mockContainer !== false,
-          ),
-        ),
+        ...workerSource(options.advanceTo),
         compatibilityDate: "2026-09-03",
         telemetry: { enabled: false },
         cacheAPI: false,
         cf: false,
-        bindings,
-        durableObjects,
+        bindings:
+          workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
+        durableObjects: {
+          NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+        },
         handleStructuredLogs(log) {
           for (const listener of logListeners) {
             listener(log.message);
@@ -448,8 +319,6 @@ export function useRelay(
     }
     return {
       ticket,
-      origin: activeOrigin,
-      signingSecret,
       request,
       connect,
       pair,

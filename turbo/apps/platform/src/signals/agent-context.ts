@@ -19,7 +19,6 @@ import {
   connectNodeTunnelV3,
   type PureBrowserIrohDialer,
 } from "@okouai/core/node-tunnel/v3/client";
-import { generateEphemeralIrohIdentity } from "@okouai/core/node-tunnel/v3/crypto";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -42,21 +41,13 @@ async function readContext(
       readonly v3?: SandboxV3Connect;
     };
     readonly pureBrowserDialer: PureBrowserIrohDialer;
-    readonly clientIdentitySeedHex?: string;
     readonly progress: boolean;
     readonly activity: boolean;
     readonly update: (snapshot: LiveRunDiagnostics) => void;
   },
   signal: AbortSignal,
 ) {
-  const {
-    issued,
-    pureBrowserDialer,
-    clientIdentitySeedHex,
-    progress,
-    activity,
-    update,
-  } = options;
+  const { issued, pureBrowserDialer, progress, activity, update } = options;
   const session = issued.v3
     ? (
         await connectNodeTunnelV3({
@@ -69,7 +60,6 @@ async function readContext(
           client: { kind: "web", version: __OKOU_APP_VERSION__ },
           signal,
           pureBrowserDialer,
-          ...(clientIdentitySeedHex ? { clientIdentitySeedHex } : {}),
         })
       ).session
     : await openRelayTunnel({
@@ -180,7 +170,7 @@ function createDiagnosticsFrames(target$: Computed<string | null>) {
 async function connectLiveDiagnosticsOnce(
   options: {
     readonly openTicket: (
-      body: { readonly runId: string; readonly clientEndpointId?: string },
+      body: { readonly runId: string },
       signal: AbortSignal,
     ) => Promise<
       | {
@@ -191,7 +181,7 @@ async function connectLiveDiagnosticsOnce(
             readonly v3?: SandboxV3Connect;
           };
         }
-      | { readonly status: 400 | 403 | 404 | 409 }
+      | { readonly status: 400 | 403 | 404 | 409 | 503 }
     >;
     readonly readProgressFlag: () => Promise<boolean>;
     readonly pureBrowserDialer: PureBrowserIrohDialer;
@@ -201,17 +191,7 @@ async function connectLiveDiagnosticsOnce(
   },
   signal: AbortSignal,
 ): Promise<number> {
-  const clientIdentity = await generateEphemeralIrohIdentity();
-  signal.throwIfAborted();
-  const response = await options.openTicket(
-    {
-      runId: options.runId,
-      ...(clientIdentity
-        ? { clientEndpointId: clientIdentity.endpointId }
-        : {}),
-    },
-    signal,
-  );
+  const response = await options.openTicket({ runId: options.runId }, signal);
   signal.throwIfAborted();
   if (response.status !== 200) {
     return response.status;
@@ -222,9 +202,6 @@ async function connectLiveDiagnosticsOnce(
     {
       issued: response.body,
       pureBrowserDialer: options.pureBrowserDialer,
-      ...(clientIdentity
-        ? { clientIdentitySeedHex: clientIdentity.seedHex }
-        : {}),
       progress,
       activity: options.activity,
       update: options.update,
@@ -281,7 +258,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
                     body,
                     fetchOptions: { signal: abortSignal },
                   }),
-                  [200, 400, 403, 404, 409],
+                  [200, 400, 403, 404, 409, 503],
                   abortSignal,
                   { showErrorToast: false },
                 );

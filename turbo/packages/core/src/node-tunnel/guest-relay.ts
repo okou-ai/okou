@@ -174,6 +174,7 @@ export function dialGuestRelay(runId: string): RelayDial {
 export interface IrohV3Target {
   readonly endpointId: string;
   readonly relayUrls: readonly string[];
+  readonly relayToken?: string;
   readonly directAddrs: readonly string[];
 }
 
@@ -183,8 +184,6 @@ export interface IrohV3DialOptions {
   readonly expectedNodeId: string;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
-  /** Optional 32-byte hex Ed25519 seed whose EndpointId was admitted on the relay. */
-  readonly identitySeedHex?: string;
 }
 
 export type IrohV3Dial = (
@@ -235,6 +234,9 @@ export function dialGuestIrohV3(runId: string): IrohV3Dial {
       await channel.sendHeader({
         endpointId: options.target.endpointId,
         relayUrls: [...options.target.relayUrls],
+        ...(options.target.relayToken
+          ? { relayToken: options.target.relayToken }
+          : {}),
         directAddrs: [...options.target.directAddrs],
       });
       const { path } = object({ path: string() }).parse(
@@ -287,10 +289,10 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
     }
     const child = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: options.identitySeedHex
+      env: options.target.relayToken
         ? {
             ...process.env,
-            OKOU_IROH_IDENTITY_SEED_HEX: options.identitySeedHex,
+            OKOU_IROH_RELAY_TOKEN: options.target.relayToken,
           }
         : process.env,
     });

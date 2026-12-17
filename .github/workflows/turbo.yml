@@ -52,6 +52,10 @@ on:
         required: false
       OKOU_MACHINE_SECRET_KEY:
         required: false
+      OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW:
+        required: false
+      OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING:
+        required: false
       OPENAI_API_KEY:
         required: false
       OPENROUTER_API_KEY:
@@ -1180,28 +1184,6 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
-  test-iroh-relay-container:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.33.4
-      - uses: ./.github/actions/toolchain-init
-      - name: Build pipe-worker bundle for Container interop
-        working-directory: turbo
-        run: pnpm --filter @okouai/pipe-worker run build
-      - name: Build upstream iroh-relay Docker image
-        run: docker build -t okou-iroh-relay:ci turbo/apps/pipe-worker
-      - name: Test Containerized iroh-relay interop and unauthorized rejection
-        run: node turbo/apps/pipe-worker/scripts/interop-iroh-test.mjs --docker-image okou-iroh-relay:ci
-
   test-wechat-gateway:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
@@ -1332,44 +1314,6 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
-  # Build and push the official upstream iroh-relay Container image on native
-  # ubuntu-latest Docker so deploy-api (running inside vm0-toolchain) can deploy
-  # the Worker + Container without nested Docker.
-  build-iroh-relay-image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: [prepare]
-    if: |
-      (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.prepare.outputs.job-ref != '' && (
-        needs.prepare.outputs.api-changed == 'true' ||
-        needs.prepare.outputs.pipe-worker-changed == 'true' ||
-        needs.prepare.outputs.cli-changed == 'true' ||
-        needs.prepare.outputs.platform-changed == 'true' ||
-        needs.prepare.outputs.crates-changed == 'true' ||
-        needs.prepare.outputs.ci-changed == 'true' ||
-        needs.prepare.outputs.e2e-changed == 'true'
-      )
-    permissions:
-      contents: read
-    outputs:
-      image-uri: ${{ steps.push.outputs.image-uri }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.33.4
-      - uses: ./.github/actions/toolchain-init
-      - name: Build and push iroh-relay Container image
-        id: push
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-        run: bash .github/scripts/build-iroh-relay-image.sh
-
   # Deploy both API targets with one toolchain and prepared preview database.
   deploy-api:
     runs-on: ubuntu-latest
@@ -1381,7 +1325,7 @@ jobs:
       cancel-in-progress: true
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    needs: [prepare, build-iroh-relay-image]
+    needs: [prepare]
     # Deploy if job-ref is set (PR or main), not a release-please commit, and anything
     # that needs a live API preview or E2E API token changed.
     # Runs in merge queue too, but skips GitHub Deployment creation (the bobheadxi/deployments action
@@ -1571,7 +1515,6 @@ jobs:
           CF_WORKERS_SUBDOMAIN: ${{ vars.CF_WORKERS_SUBDOMAIN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-          IROH_RELAY_IMAGE_URI: ${{ needs.build-iroh-relay-image.outputs.image-uri }}
           SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
         run: bash .github/scripts/deploy-pipe-worker.sh preview
 
@@ -3226,9 +3169,7 @@ jobs:
       - test-discord-gateway
       - test-link-approval
       - test-pipe-worker
-      - test-iroh-relay-container
       - test-wechat-gateway
-      - build-iroh-relay-image
       - deploy-api
       - deploy-app
       - deploy-stripe-listener
@@ -3384,14 +3325,12 @@ jobs:
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-pipe-worker" "${{ needs.test-pipe-worker.result }}" "$TS_CHECK_SKIP_ALLOWED"
-          check_result "test-iroh-relay-container" "${{ needs.test-iroh-relay-container.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-wechat-gateway" "${{ needs.test-wechat-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           # Staging reuses the protected merge group compatibility check.
           check_result "lint-runtime-api-compat" "${{ needs.lint-runtime-api-compat.result }}" "$RUNTIME_API_COMPAT_SKIP_ALLOWED"
 
           # May-skip: 'success' or 'skipped' are both acceptable
           check_result "test-migrate" "${{ needs.test-migrate.result }}" "true"
-          check_result "build-iroh-relay-image" "${{ needs.build-iroh-relay-image.result }}" "true"
           check_result "deploy-api" "${{ needs.deploy-api.result }}" "true"
           check_result "deploy-app" "${{ needs.deploy-app.result }}" "$CF_APP_SKIP_ALLOWED"
           check_result "deploy-stripe-listener" "${{ needs.deploy-stripe-listener.result }}" "true"

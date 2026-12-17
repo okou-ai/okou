@@ -30,6 +30,7 @@ use tokio::{
 pub(super) struct DialV3Target {
     pub endpoint_id: String,
     pub relay_urls: Vec<String>,
+    pub relay_token: Option<String>,
     pub direct_addrs: Vec<String>,
 }
 
@@ -44,6 +45,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         &identity,
         &IrohEndpointConfig {
             relay_urls: target.relay_urls.clone(),
+            relay_auth_token: target.relay_token.clone(),
             relay_only: false,
             bind_addr: None,
             accept_inbound: false,

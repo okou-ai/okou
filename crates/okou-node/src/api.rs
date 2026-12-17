@@ -149,6 +149,8 @@ pub struct HostRegisterResponse {
     pub connection_generation: i64,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
+    #[serde(default)]
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -156,6 +158,10 @@ pub struct HostRegisterResponse {
 pub struct HostStateResponse {
     pub ok: bool,
     pub host_id: String,
+    #[serde(default)]
+    pub iroh_relays: Vec<String>,
+    #[serde(default)]
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -81,6 +81,8 @@ export const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
   endpointId: irohEndpointIdSchema,
   relayUrls: array(irohRelayUrlSchema),
+  /** Short-lived signed Ed25519 token (`okr1.`) for authenticating to `*.relay.okou.site`. */
+  relayToken: string().min(1).optional(),
   directAddrs: array(string().min(1)),
 });
 
@@ -186,8 +188,10 @@ const sandboxOfferSchema = object({
   grant: nodeTunnelPipeGrantSchema
     .omit({ clientSig: true })
     .extend({ hostSig: pipeTokenSchema }),
-  /** Server-configured self-hosted Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+  /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
   irohRelays: array(irohRelayUrlSchema).optional(),
+  /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
+  irohRelayToken: string().min(1).optional(),
 });
 
 export const nodeTunnelContract = initContract().router({
@@ -213,7 +217,6 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       runId: uuid(),
       port: number().int().min(1).max(65535),
-      clientEndpointId: irohEndpointIdSchema.optional(),
     }).strict(),
     responses: {
       200: object({
@@ -222,6 +225,7 @@ export const nodeTunnelContract = initContract().router({
         v3: sandboxV3ConnectSchema.optional(),
       }),
       ...sandboxErrors,
+      503: apiErrorSchema,
     },
     summary: "Claim one published loopback port on another running Sandbox",
   },
@@ -231,7 +235,6 @@ export const nodeTunnelContract = initContract().router({
     headers: authHeadersSchema,
     body: object({
       runId: uuid(),
-      clientEndpointId: irohEndpointIdSchema.optional(),
     }).strict(),
     responses: {
       200: object({
@@ -240,6 +243,7 @@ export const nodeTunnelContract = initContract().router({
         v3: sandboxV3ConnectSchema.optional(),
       }),
       ...sandboxErrors,
+      503: apiErrorSchema,
     },
     summary:
       "Claim read-only context as a browser session or the agent service as a peer Run",
@@ -435,7 +439,6 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       connectionId: uuid(),
       services: nodeTunnelServicesSchema,
-      clientEndpointId: irohEndpointIdSchema.optional(),
     }).strict(),
     responses: {
       200: nodeTunnelV3ConnectResponseSchema,

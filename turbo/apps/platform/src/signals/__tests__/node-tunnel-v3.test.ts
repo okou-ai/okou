@@ -146,6 +146,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     [404, "NOT_FOUND"],
     [409, "HOST_OFFLINE"],
     [503, "IROH_TRANSPORT_UNAVAILABLE"],
+    [503, "IROH_RELAY_UNAVAILABLE"],
     [503, "SERVICE_UNAVAILABLE"],
   ] as const)(
     "fails closed without V2 fallback when connectV3 returns %s (%s)",
@@ -197,7 +198,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         target: {
           nodeId: HOST_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://relay.okou.ai"],
+          relayUrls: ["https://wnam.relay.okou.site"],
+          relayToken: "okr1.browser-payload.sig",
           directAddrs: [],
         },
         localBridges: [],
@@ -255,7 +257,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       expect.objectContaining({
         target: expect.objectContaining({
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://relay.okou.ai"],
+          relayUrls: ["https://wnam.relay.okou.site"],
+          relayToken: "okr1.browser-payload.sig",
         }),
       }),
     );
@@ -297,7 +300,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         target: {
           nodeId: HOST_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://relay.okou.ai"],
+          relayUrls: ["https://wnam.relay.okou.site"],
+          relayToken: "okr1.browser-payload.sig",
           directAddrs: [],
         },
         localBridges: [],

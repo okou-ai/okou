@@ -13,6 +13,7 @@ use iroh::endpoint::VarInt;
 use iroh::{Endpoint, EndpointId};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -67,7 +68,7 @@ pub struct WebTransportBridge {
 impl WebTransportBridge {
     pub fn start(
         cert: &BridgeCert,
-        iroh_endpoint: Endpoint,
+        iroh_endpoint: watch::Receiver<Endpoint>,
         auth: Arc<BridgeAuth>,
         shutdown: CancellationToken,
     ) -> Result<Self, String> {
@@ -91,7 +92,7 @@ impl WebTransportBridge {
                     _ = loop_cancel.cancelled() => break,
                     incoming = loop_server.accept() => incoming,
                 };
-                let iroh_ep = iroh_endpoint.clone();
+                let iroh_ep = iroh_endpoint.borrow().clone();
                 let auth_conn = auth.clone();
                 let conn_cancel = loop_cancel.child_token();
                 tokio::spawn(async move {
@@ -246,13 +247,24 @@ async fn handle_incoming(
         }
     };
     if !claims.relay_urls.is_empty() {
-        let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls).await;
+        let _ = apply_relay_urls(
+            &iroh_endpoint,
+            &claims.relay_urls,
+            claims.relay_token.as_deref(),
+        )
+        .await;
         let _ = wait_relay_online(&iroh_endpoint, Duration::from_secs(3)).await;
     }
 
     let (iroh_conn, loopback_ep) = match timeout(
         DIAL_TIMEOUT,
-        dial_iroh_target(&iroh_endpoint, target_id, target_addr),
+        dial_iroh_target(
+            &iroh_endpoint,
+            target_id,
+            target_addr,
+            &claims.relay_urls,
+            claims.relay_token.as_deref(),
+        ),
     )
     .await
     {

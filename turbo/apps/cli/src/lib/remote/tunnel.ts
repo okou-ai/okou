@@ -7,7 +7,6 @@ import {
   dialProcessIrohV3,
   type IrohV3Dial,
 } from "@okouai/core/node-tunnel/guest-relay";
-import { generateEphemeralIrohIdentity } from "@okouai/core/node-tunnel/v3/crypto";
 import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
@@ -108,16 +107,14 @@ async function openCliTunnelV3(options: {
   readonly body: {
     readonly connectionId: string;
     readonly services: NodeTunnelService[];
-    readonly clientEndpointId?: string;
   };
   readonly issuedV3: NodeTunnelV3ConnectResponse;
   readonly runId: string | undefined;
-  readonly identitySeedHex?: string;
   readonly started: number;
   readonly log?: (message: string) => void;
   readonly dialV3?: IrohV3Dial;
 }): Promise<CliTunnel> {
-  const { issuedV3, runId, identitySeedHex, started, body } = options;
+  const { issuedV3, runId, started, body } = options;
   if (issuedV3.service !== options.service) {
     throw new Error("Service session negotiation failed");
   }
@@ -129,7 +126,6 @@ async function openCliTunnelV3(options: {
     expectedNodeId: issuedV3.target.nodeId,
     client: CLIENT,
     signal: new AbortController().signal,
-    ...(identitySeedHex ? { identitySeedHex } : {}),
   });
   if (
     options.service &&
@@ -181,23 +177,17 @@ export async function openCliTunnel(options: {
     services: options.services,
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
-  const clientIdentity = runId ? null : await generateEphemeralIrohIdentity();
-  const v3Body = {
-    ...body,
-    ...(clientIdentity ? { clientEndpointId: clientIdentity.endpointId } : {}),
-  };
 
   // Probe Tunnel v3 first. Only explicit `409 HOST_UNSUPPORTED` selects legacy V2;
   // any other V3 error or native QUIC dial failure fails closed with zero V2 fallback.
-  const probed = await tryConnectNodeTunnelV3(v3Body, options.service);
+  const probed = await tryConnectNodeTunnelV3(body, options.service);
   if (probed.supported) {
     return openCliTunnelV3({
       service: options.service,
       connectionId: options.connectionId,
-      body: v3Body,
+      body,
       issuedV3: probed.response,
       runId,
-      identitySeedHex: clientIdentity?.seedHex,
       started,
       log: options.log,
       dialV3: options.dialV3,

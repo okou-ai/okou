@@ -1,14 +1,6 @@
-import { ContainerProxy } from "@cloudflare/containers";
-import {
-  IrohRelay,
-  IrohRelayContainer,
-  irohRelayRequest,
-  isIrohRelayRoute,
-  type IrohRelayEnv,
-} from "./iroh/relay";
 import { NodeRendezvous, nodeRequest } from "./node";
 import { DurableObject } from "cloudflare:workers";
-export { ContainerProxy, IrohRelay, IrohRelayContainer, NodeRendezvous };
+export { NodeRendezvous };
 
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
@@ -28,7 +20,7 @@ export { ContainerProxy, IrohRelay, IrohRelayContainer, NodeRendezvous };
 // and rolls them into DO storage on socket disconnect, emitting
 // one structured `pipe.closed` JSON log when the pipe terminates.
 
-interface Env extends IrohRelayEnv {
+interface Env {
   readonly NODE_RENDEZVOUS: DurableObjectNamespace<NodeRendezvous>;
   readonly PIPE_RENDEZVOUS: DurableObjectNamespace<PipeRendezvous>;
   /** Dedicated 256-bit HMAC-SHA256 signing subkey, encoded as 64 hex digits. */
@@ -752,14 +744,6 @@ async function verifyPipeGrant(
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (isIrohRelayRoute(url.pathname)) {
-      return irohRelayRequest(
-        request,
-        env,
-        await getSigningKey(env.PIPE_SIGNING_SECRET),
-        bytesFromBase64Url,
-      );
-    }
     if (url.pathname.startsWith("/v1/nodes/")) {
       return nodeRequest(
         request,

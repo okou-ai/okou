@@ -6,7 +6,7 @@ use super::{
     iroh::{
         endpoint::{
             IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-            wait_relay_online,
+            is_home_relay_connected, ordered_host_relay_urls, wait_relay_online,
         },
         identity::IrohIdentity,
         server::spawn_server_sandbox,
@@ -17,9 +17,7 @@ use super::{
     ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
 use crate::{
-    directories::DirectoryBrowser,
-    pipe_host::parse_pipe_wake_payload,
-    runtime::{NodeIrohOptions, resolve_iroh_relay_urls},
+    directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload, runtime::NodeIrohOptions,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -232,6 +230,8 @@ struct Offer {
     keys: PublicKeySet,
     #[serde(default)]
     iroh_relays: Vec<String>,
+    #[serde(default)]
+    iroh_relay_token: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -241,6 +241,8 @@ enum Request {
         endpoint_id: String,
         #[serde(default)]
         relay_urls: Vec<String>,
+        #[serde(default)]
+        relay_token: Option<String>,
         #[serde(default)]
         direct_addrs: Vec<String>,
     },
@@ -278,6 +280,7 @@ impl Node {
             Request::DialV3 {
                 endpoint_id,
                 relay_urls,
+                relay_token,
                 direct_addrs,
             } => {
                 return tokio::select! {
@@ -287,6 +290,7 @@ impl Node {
                         super::sandbox_client::DialV3Target {
                             endpoint_id,
                             relay_urls,
+                            relay_token,
                             direct_addrs,
                         },
                     ) => result,
@@ -351,11 +355,12 @@ impl Node {
         let mut previous: Option<String> = None;
         let mut v3_relay_urls = self.iroh_relay_urls.clone();
         let v3_identity = self.tunnel_v3.then(IrohIdentity::ephemeral);
-        let v3_endpoint = if let Some(identity) = &v3_identity {
+        let mut v3_endpoint = if let Some(identity) = &v3_identity {
             let ep = build_endpoint(
                 identity,
                 &IrohEndpointConfig {
                     relay_urls: v3_relay_urls.clone(),
+                    relay_auth_token: None,
                     relay_only: false,
                     bind_addr: None,
                     accept_inbound: true,
@@ -387,7 +392,7 @@ impl Node {
                         "endpointId": identity.endpoint_id_hex(),
                         "endpointProof": proof,
                         "proofTimestamp": proof_ts,
-                        "relayUrls": v3_relay_urls,
+                        "relayUrls": ordered_host_relay_urls(endpoint, &v3_relay_urls),
                         "directAddrs": endpoint_direct_addrs(endpoint),
                     }),
                 );
@@ -448,18 +453,38 @@ impl Node {
             let first = previous.is_none();
             previous = Some(wake.pipe_id);
             while sessions.try_join_next().is_some() {}
-            if let Some(endpoint) = &v3_endpoint {
-                if !offer.iroh_relays.is_empty()
-                    && let Ok(applied) = apply_relay_urls(endpoint, &offer.iroh_relays).await
-                {
-                    let mut relays_changed = false;
-                    for relay in applied {
-                        if !v3_relay_urls.contains(&relay) {
-                            v3_relay_urls.push(relay);
-                            relays_changed = true;
+            if let (Some(identity), Some(endpoint)) = (&v3_identity, v3_endpoint.as_mut()) {
+                if !offer.iroh_relays.is_empty() {
+                    if v3_relay_urls.is_empty() {
+                        if let Ok(applied) = apply_relay_urls(
+                            endpoint,
+                            &offer.iroh_relays,
+                            offer.iroh_relay_token.as_deref(),
+                        )
+                        .await
+                        {
+                            v3_relay_urls = applied;
+                            let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                         }
-                    }
-                    if relays_changed {
+                    } else if !is_home_relay_connected(endpoint)
+                        && let Ok(rebound) = build_endpoint(
+                            identity,
+                            &IrohEndpointConfig {
+                                relay_urls: offer.iroh_relays.clone(),
+                                relay_auth_token: offer.iroh_relay_token.clone(),
+                                relay_only: false,
+                                bind_addr: None,
+                                accept_inbound: true,
+                            },
+                        )
+                        .await
+                    {
+                        if let Some(old_server) = v3_server.take() {
+                            old_server.shutdown().await;
+                        }
+                        let old_ep = std::mem::replace(endpoint, rebound);
+                        let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
+                        v3_relay_urls = offer.iroh_relays.clone();
                         let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                     }
                 }
@@ -536,7 +561,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         token,
         run_id,
         tunnel_v3: NodeIrohOptions::env_enabled(),
-        iroh_relay_urls: resolve_iroh_relay_urls(&[]),
+        iroh_relay_urls: Vec::new(),
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;

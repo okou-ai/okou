@@ -20,7 +20,6 @@ import {
   connectNodeTunnelV3,
   type PureBrowserIrohDialer,
 } from "@okouai/core/node-tunnel/v3/client";
-import { generateEphemeralIrohIdentity } from "@okouai/core/node-tunnel/v3/crypto";
 import {
   NodeTunnelError,
   type NodeTunnelSession,
@@ -427,18 +426,11 @@ async function acquireControlV3(params: {
     existing,
     pureBrowserDialer,
   } = params;
-  const clientIdentity = existing
-    ? null
-    : await generateEphemeralIrohIdentity();
-  owner.throwIfAborted();
   const v3Response = await accept(
     api.connectV3({
       body: {
         connectionId,
         services: controlServices(),
-        ...(clientIdentity
-          ? { clientEndpointId: clientIdentity.endpointId }
-          : {}),
       },
       query: { service: "control" },
       fetchOptions: { signal: owner },
@@ -471,9 +463,6 @@ async function acquireControlV3(params: {
     client: TUNNEL_CLIENT,
     signal: owner,
     pureBrowserDialer,
-    ...(clientIdentity
-      ? { clientIdentitySeedHex: clientIdentity.seedHex }
-      : {}),
   });
   if (
     connected.session.welcome.services.length !== 1 ||

@@ -76,6 +76,7 @@ pub struct BridgeTokenClaims {
     pub exp: u64,
     pub jti: String,
     pub relay_urls: Vec<String>,
+    pub relay_token: Option<String>,
     pub direct_addrs: Vec<String>,
 }
 
@@ -148,6 +149,8 @@ struct BridgePayload {
     #[serde(default)]
     relay_urls: Vec<String>,
     #[serde(default)]
+    relay_token: Option<String>,
+    #[serde(default)]
     direct_addrs: Vec<String>,
 }
 
@@ -215,6 +218,7 @@ pub fn verify_bridge_token_with_keys(
         exp: payload.exp,
         jti: payload.jti,
         relay_urls: payload.relay_urls,
+        relay_token: payload.relay_token,
         direct_addrs: payload.direct_addrs,
     })
 }

@@ -4,10 +4,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
 use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
+    Watcher,
 };
 use serde::Serialize;
 
@@ -47,6 +49,9 @@ pub fn relay_ca_tls_config() -> CaTlsConfig {
 pub struct IrohEndpointConfig {
     /// Self-hosted Okou relay URLs (empty means relay disabled; never uses n0 defaults).
     pub relay_urls: Vec<String>,
+    /// Optional short-lived signed relay auth token (`okr1.`) attached natively via
+    /// `iroh`'s `RelayMap::with_auth_token` (`Authorization: Bearer <token>` on native).
+    pub relay_auth_token: Option<String>,
     /// Disable direct IP/UDP transports so traffic MUST traverse the configured relay.
     pub relay_only: bool,
     /// Optional explicit IP bind address (useful for isolated loopback tests).
@@ -175,8 +180,12 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
-/// Parses validated relay URLs into an `iroh::RelayMap`.
-pub fn parse_relay_map(urls: &[String]) -> Result<Option<RelayMap>, String> {
+/// Parses validated relay URLs into an `iroh::RelayMap`, optionally attaching
+/// an upstream `iroh` native `auth_token` (`Authorization: Bearer <token>`).
+pub fn parse_relay_map(
+    urls: &[String],
+    auth_token: Option<&str>,
+) -> Result<Option<RelayMap>, String> {
     if urls.is_empty() {
         return Ok(None);
     }
@@ -185,13 +194,22 @@ pub fn parse_relay_map(urls: &[String]) -> Result<Option<RelayMap>, String> {
         let url = validate_relay_url(raw)?;
         parsed.push(RelayUrl::from(url));
     }
-    Ok(Some(RelayMap::from_iter(parsed)))
+    let mut map = RelayMap::from_iter(parsed);
+    if let Some(token) = auth_token.filter(|t| !t.is_empty()) {
+        map = map.with_auth_token(token);
+    }
+    Ok(Some(map))
 }
 
-/// Dynamically validates and inserts API-delivered relay URLs into a running `iroh::Endpoint`.
+/// Dynamically validates and inserts API-delivered relay URLs (and optional native
+/// `auth_token`) into a running `iroh::Endpoint`.
 ///
 /// Returns the deduplicated, normalized relay origin URLs that were inserted.
-pub async fn apply_relay_urls(endpoint: &Endpoint, urls: &[String]) -> Result<Vec<String>, String> {
+pub async fn apply_relay_urls(
+    endpoint: &Endpoint,
+    urls: &[String],
+    auth_token: Option<&str>,
+) -> Result<Vec<String>, String> {
     let mut normalized = Vec::with_capacity(urls.len());
     for raw in urls {
         let url = validate_relay_url(raw)?;
@@ -201,12 +219,111 @@ pub async fn apply_relay_urls(endpoint: &Endpoint, urls: &[String]) -> Result<Ve
             continue;
         }
         let relay_url = RelayUrl::from(url);
-        endpoint
-            .insert_relay(relay_url.clone(), Arc::new(RelayConfig::from(relay_url)))
-            .await;
+        let mut cfg = RelayConfig::from(relay_url.clone());
+        if let Some(token) = auth_token.filter(|t| !t.is_empty()) {
+            cfg = cfg.with_auth_token(token);
+        }
+        endpoint.insert_relay(relay_url, Arc::new(cfg)).await;
         normalized.push(origin);
     }
     Ok(normalized)
+}
+
+/// Returns `true` if the endpoint currently has at least one connected home relay.
+pub fn is_home_relay_connected(endpoint: &Endpoint) -> bool {
+    endpoint
+        .home_relay_status()
+        .get()
+        .iter()
+        .any(|status| status.is_connected())
+}
+
+/// Returns the host's currently selected home relay origin(s) first, followed by
+/// any remaining configured relay origins (deduplicated). Putting the active home
+/// relay first lets dialers target the host's actual regional relay immediately.
+pub fn ordered_host_relay_urls(endpoint: &Endpoint, configured_relays: &[String]) -> Vec<String> {
+    let mut ordered = Vec::with_capacity(configured_relays.len() + 1);
+    for relay_url in endpoint.addr().relay_urls() {
+        if let Ok(parsed) = url::Url::parse(relay_url.as_str())
+            && let Some(origin) = normalized_origin(&parsed)
+            && !ordered.contains(&origin)
+        {
+            ordered.push(origin);
+        }
+    }
+    for raw in configured_relays {
+        if let Ok(parsed) = validate_relay_url(raw)
+            && let Some(origin) = normalized_origin(&parsed)
+            && !ordered.contains(&origin)
+        {
+            ordered.push(origin);
+        }
+    }
+    ordered
+}
+
+fn describe_home_relay_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<(String, bool)> {
+    if statuses.is_empty() || statuses.iter().any(|s| s.is_connected()) {
+        return None;
+    }
+    for status in statuses {
+        if let Some(reason) = status.auth_denied_reason() {
+            return Some((format!("auth denied ({reason})"), true));
+        }
+        if let Some(err) = status.last_error() {
+            let msg = format!("{err:#}");
+            let is_auth = msg.contains("401")
+                || msg.contains("Unauthorized")
+                || msg.contains("auth denied")
+                || msg.contains("denied our auth");
+            return Some((msg, is_auth));
+        }
+    }
+    None
+}
+
+/// Watches `endpoint.home_relay_status()` and resolves ONLY when the home relay
+/// disconnects and fails to reconnect (for example, HTTP 401 after a 10-minute
+/// relay token expires). Never triggers on a timer while connected.
+///
+/// Auth rejections (HTTP 401 / `auth_denied_reason`) return immediately so the
+/// caller can fetch a fresh token and rebuild the endpoint; generic transport
+/// errors wait `debounce` first so transient blips with a still-valid token can
+/// recover in-place without rebuilding the endpoint.
+///
+/// Returns `None` if the endpoint closes before any relay failure occurs.
+pub async fn wait_home_relay_disconnected(
+    endpoint: &Endpoint,
+    debounce: Duration,
+) -> Option<String> {
+    let mut watcher = endpoint.home_relay_status().stream();
+    let mut pending_error: Option<String> = None;
+    let sleep = tokio::time::sleep(Duration::from_secs(3600));
+    tokio::pin!(sleep);
+
+    loop {
+        tokio::select! {
+            _ = &mut sleep, if pending_error.is_some() => {
+                return pending_error.take();
+            }
+            next = watcher.next() => {
+                let statuses = next?;
+                if statuses.iter().any(|s| s.is_connected()) {
+                    pending_error = None;
+                    continue;
+                }
+                if let Some((reason, immediate)) = describe_home_relay_failure(&statuses) {
+                    if immediate || debounce.is_zero() {
+                        return Some(reason);
+                    }
+                    if pending_error.is_none() {
+                        sleep.as_mut().reset(tokio::time::Instant::now() + debounce);
+                    }
+                    pending_error = Some(reason);
+                }
+            }
+        }
+    }
 }
 
 /// Waits until the endpoint's built-in `iroh` relay transport has established a home relay
@@ -230,7 +347,8 @@ pub async fn build_endpoint(
     identity: &IrohIdentity,
     config: &IrohEndpointConfig,
 ) -> Result<Endpoint, String> {
-    let relay_mode = match parse_relay_map(&config.relay_urls)? {
+    let relay_mode = match parse_relay_map(&config.relay_urls, config.relay_auth_token.as_deref())?
+    {
         Some(map) => RelayMode::Custom(map),
         None => {
             if config.relay_only {

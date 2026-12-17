@@ -577,7 +577,7 @@ test("Worker reuses API setup, environment and sole shared database owner", () =
 });
 
 test("existing E2E consumers wait for the complete API job", () => {
-  assert.deepEqual(dependencies(deploy), ["prepare", "build-iroh-relay-image"]);
+  assert.deepEqual(dependencies(deploy), ["prepare"]);
   for (const [name, expected] of [
     ["cli-e2e-02-browser", ["prepare", "deploy-api", "deploy-app"]],
     [

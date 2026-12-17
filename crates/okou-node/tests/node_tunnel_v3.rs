@@ -25,11 +25,13 @@ use okou_node::node::bridge::{BridgeConfig, LocalBridge};
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use okou_node::node::frame::{ClientInfo, Control, OpenPayload, read_json, write_json};
 use okou_node::node::iroh::client::IrohSession;
-#[cfg(feature = "dev-relay")]
-use okou_node::node::iroh::endpoint::apply_relay_urls;
 use okou_node::node::iroh::endpoint::{
     IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs,
     wait_relay_online,
+};
+#[cfg(feature = "dev-relay")]
+use okou_node::node::iroh::endpoint::{
+    apply_relay_urls, is_home_relay_connected, wait_home_relay_disconnected,
 };
 use okou_node::node::iroh::identity::{
     IrohIdentity, verify_bridge_descriptor, verify_ws_challenge,
@@ -158,6 +160,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -172,6 +175,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -261,6 +265,7 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -276,6 +281,7 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -356,6 +362,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![relay_url.clone()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: true,
@@ -374,6 +381,7 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![relay_url.clone()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: false,
@@ -456,6 +464,7 @@ async fn webtransport_local_bridge_e2e_and_security_negatives() {
         &target_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -473,6 +482,7 @@ async fn webtransport_local_bridge_e2e_and_security_negatives() {
         &local_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -650,6 +660,7 @@ async fn websocket_local_bridge_ed25519_proof_9b_mux_and_security_negatives() {
         &target_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -667,6 +678,7 @@ async fn websocket_local_bridge_ed25519_proof_9b_mux_and_security_negatives() {
         &local_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -1036,6 +1048,7 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
         &client_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -1147,6 +1160,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -1154,7 +1168,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
     )
     .await
     .unwrap();
-    let applied = apply_relay_urls(&server_ep, &[relay.url().to_string()])
+    let applied = apply_relay_urls(&server_ep, &[relay.url().to_string()], None)
         .await
         .unwrap();
     assert_eq!(applied, vec![relay.url().to_string()]);
@@ -1171,6 +1185,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![relay.url().to_string()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: false,
@@ -1238,6 +1253,7 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -1249,6 +1265,7 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -1263,6 +1280,7 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -1300,313 +1318,6 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
     client_ep.close().await;
     server_ep.close().await;
     let _ = echo_task.await;
-}
-
-/// Real `iroh 1.7.0` interop test against an externally hosted `iroh-relay`
-/// (used by `turbo/apps/pipe-worker/scripts/interop-iroh-test.mjs` to prove
-/// real `iroh::Endpoint` <-> Cloudflare `pipe-worker` v3 relay compatibility).
-#[cfg(feature = "dev-relay")]
-#[tokio::test]
-#[ignore = "requires OKOU_TEST_EXTERNAL_IROH_RELAY_URL and OKOU_TEST_ADMITTED_SERVER_SEED_HEX"]
-async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
-    use aws_lc_rs::digest::{SHA256, digest};
-
-    ensure_crypto_provider();
-    let relay_url = std::env::var("OKOU_TEST_EXTERNAL_IROH_RELAY_URL")
-        .expect("OKOU_TEST_EXTERNAL_IROH_RELAY_URL must be set");
-    let seed_hex = std::env::var("OKOU_TEST_ADMITTED_SERVER_SEED_HEX")
-        .expect("OKOU_TEST_ADMITTED_SERVER_SEED_HEX must be set");
-    let server_id = IrohIdentity::from_seed_hex(&seed_hex)
-        .expect("OKOU_TEST_ADMITTED_SERVER_SEED_HEX must be 64 hex chars");
-    let client_id = match std::env::var("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX") {
-        Ok(hex) if !hex.trim().is_empty() => IrohIdentity::from_seed_hex(hex.trim())
-            .expect("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX must be 64 hex chars"),
-        _ => IrohIdentity::ephemeral(),
-    };
-
-    let signer = TestSigner::new([77u8; 32], "k-cf-relay");
-    let temp = tempfile::tempdir().unwrap();
-    let payload: Vec<u8> = (0..(512 * 1024))
-        .map(|i| ((i * 31 + 7) % 251) as u8)
-        .collect();
-    let expected_sha = digest(&SHA256, &payload);
-    let test_file = temp.path().join("interop.bin");
-    std::fs::write(&test_file, &payload).unwrap();
-
-    let ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-        node_id: Some("node-cf-interop".into()),
-    });
-    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
-
-    let server_ep = build_endpoint(
-        &server_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![relay_url.clone()],
-            relay_only: true,
-            bind_addr: None,
-            accept_inbound: true,
-        },
-    )
-    .await
-    .unwrap();
-    assert!(
-        wait_relay_online(&server_ep, Duration::from_secs(10)).await,
-        "admitted server endpoint should connect to pipe-worker /relay"
-    );
-    let shutdown = CancellationToken::new();
-    let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
-
-    let client_ep = build_endpoint(
-        &client_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![relay_url.clone()],
-            relay_only: true,
-            bind_addr: None,
-            accept_inbound: false,
-        },
-    )
-    .await
-    .unwrap();
-    assert!(
-        wait_relay_online(&client_ep, Duration::from_secs(10)).await,
-        "admitted client endpoint should connect to pipe-worker /relay"
-    );
-
-    let ticket = signer.sign_node_ticket(
-        "node-cf-interop",
-        Some(&server_id.endpoint_id_hex()),
-        &[SCOPE_META, SCOPE_FS, SCOPE_EXEC],
-    );
-    let addr = build_endpoint_addr(
-        server_id.endpoint_id(),
-        std::slice::from_ref(&relay_url),
-        &[],
-    )
-    .unwrap();
-
-    let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
-        .await
-        .expect("real iroh 1.7.0 session should establish through pipe-worker /relay");
-    let path_info = session.path_info();
-    assert_eq!(path_info.transport_path, "relay", "{path_info:?}");
-    assert!(!path_info.is_direct, "{path_info:?}");
-
-    // 1. svc:meta
-    let (meta_status, meta_body) = session
-        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
-        .await
-        .unwrap();
-    assert_eq!(meta_status, 200);
-    let meta_json: Value = serde_json::from_slice(&meta_body).unwrap();
-    assert_eq!(meta_json["nodeId"], "node-cf-interop");
-
-    // 2. svc:exec
-    let exec_out = session
-        .exec_script(&ticket, "printf 'okou-cf-iroh-relay-ok'")
-        .await
-        .unwrap();
-    assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
-    assert_eq!(exec_out.stdout, "okou-cf-iroh-relay-ok");
-
-    // 3. svc:fs 512 KiB SHA-256 verification
-    let encoded_path: String =
-        url::form_urlencoded::byte_serialize(test_file.to_string_lossy().as_bytes()).collect();
-    let (fs_status, fs_body) = session
-        .http_request(
-            SCOPE_FS,
-            "GET",
-            &format!("/v1/fs/read?path={encoded_path}"),
-            &ticket,
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    assert_eq!(fs_status, 200);
-    assert_eq!(fs_body.len(), payload.len());
-    assert_eq!(digest(&SHA256, &fs_body).as_ref(), expected_sha.as_ref());
-
-    // 4. Negative check: two non-admitted endpoints MUST NOT be able to connect through the relay.
-    let rogue_server_id = IrohIdentity::ephemeral();
-    let rogue_ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-        node_id: Some("node-rogue".into()),
-    });
-    rogue_ctx.update_state(|s| s.endpoint_id = Some(rogue_server_id.endpoint_id_hex()));
-    let rogue_server_ep = build_endpoint(
-        &rogue_server_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![relay_url.clone()],
-            relay_only: true,
-            bind_addr: None,
-            accept_inbound: true,
-        },
-    )
-    .await
-    .unwrap();
-    let rogue_shutdown = CancellationToken::new();
-    let rogue_server = spawn_server(rogue_server_ep.clone(), rogue_ctx, rogue_shutdown.clone());
-
-    let rogue_client_ep = build_endpoint(
-        &IrohIdentity::ephemeral(),
-        &IrohEndpointConfig {
-            relay_urls: vec![relay_url.clone()],
-            relay_only: true,
-            bind_addr: None,
-            accept_inbound: false,
-        },
-    )
-    .await
-    .unwrap();
-    let rogue_ticket = signer.sign_node_ticket(
-        "node-rogue",
-        Some(&rogue_server_id.endpoint_id_hex()),
-        &[SCOPE_META],
-    );
-    let rogue_addr = build_endpoint_addr(
-        rogue_server_id.endpoint_id(),
-        std::slice::from_ref(&relay_url),
-        &[],
-    )
-    .unwrap();
-    let rogue_attempt = tokio::time::timeout(
-        Duration::from_secs(3),
-        IrohSession::connect(&rogue_client_ep, rogue_addr, &rogue_ticket, "cli"),
-    )
-    .await;
-    assert!(
-        rogue_attempt.is_err() || rogue_attempt.unwrap().is_err(),
-        "two non-admitted endpoints must NOT relay traffic through pipe-worker"
-    );
-
-    // 4b. Negative check: an unadmitted client dialing the ADMITTED server must also be rejected
-    // when client admission is active (strict no-open-relay allowlist on both host and client).
-    if std::env::var("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX")
-        .is_ok_and(|value| !value.trim().is_empty())
-    {
-        let admitted_addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            std::slice::from_ref(&relay_url),
-            &[],
-        )
-        .unwrap();
-        let unauth_client_attempt = tokio::time::timeout(
-            Duration::from_secs(3),
-            IrohSession::connect(&rogue_client_ep, admitted_addr, &ticket, "cli"),
-        )
-        .await;
-        assert!(
-            unauth_client_attempt.is_err() || unauth_client_attempt.unwrap().is_err(),
-            "unadmitted client endpoint must NOT relay traffic to an admitted host"
-        );
-    }
-
-    // 4c. Revocation semantics aligned with still.fail (connection-time admission):
-    // When another device is revoked via /v1/iroh/revoke, (a) already-established
-    // sessions of other users stay intact without restarting iroh-relay, and (b)
-    // the revoked device is rejected when attempting to reconnect to the relay.
-    if let (Ok(revoked_seed), Ok(revoke_url), Ok(revoke_body)) = (
-        std::env::var("OKOU_TEST_REVOKED_HOST_SEED_HEX"),
-        std::env::var("OKOU_TEST_REVOKE_HOST_URL"),
-        std::env::var("OKOU_TEST_REVOKE_HOST_BODY"),
-    ) && !revoked_seed.trim().is_empty()
-    {
-        let revoked_id = IrohIdentity::from_seed_hex(revoked_seed.trim())
-            .expect("OKOU_TEST_REVOKED_HOST_SEED_HEX must be 64 hex chars");
-
-        // Before revoke, the second host is admitted and connects cleanly.
-        let before_ep = build_endpoint(
-            &revoked_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url.clone()],
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(
-            wait_relay_online(&before_ep, Duration::from_secs(10)).await,
-            "second host should connect to iroh-relay before revocation"
-        );
-        before_ep.close().await;
-
-        // Revoke the second host via signed POST /v1/iroh/revoke.
-        let revoke_res = reqwest::Client::new()
-            .post(&revoke_url)
-            .header("Content-Type", "application/json")
-            .body(revoke_body)
-            .send()
-            .await
-            .expect("POST /v1/iroh/revoke failed");
-        assert_eq!(revoke_res.status().as_u16(), 204);
-
-        // (a) Existing session of other users stays alive with zero drop/restart.
-        let (post_status, post_body) = session
-            .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
-            .await
-            .expect("existing relay session of other users must remain intact after revoke");
-        assert_eq!(post_status, 200);
-        let post_json: Value = serde_json::from_slice(&post_body).unwrap();
-        assert_eq!(post_json["nodeId"], "node-cf-interop");
-
-        // (b) Negative check: revoked host attempting to reconnect to iroh-relay is rejected.
-        let after_ep = build_endpoint(
-            &revoked_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url.clone()],
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let reconnected = wait_relay_online(&after_ep, Duration::from_secs(3)).await;
-        assert!(
-            !reconnected,
-            "revoked device must be rejected by iroh-relay [access.http] on reconnect"
-        );
-        let revoked_dial = tokio::time::timeout(
-            Duration::from_secs(3),
-            IrohSession::connect(
-                &after_ep,
-                build_endpoint_addr(
-                    server_id.endpoint_id(),
-                    std::slice::from_ref(&relay_url),
-                    &[],
-                )
-                .unwrap(),
-                &ticket,
-                "cli",
-            ),
-        )
-        .await;
-        assert!(
-            revoked_dial.is_err() || revoked_dial.unwrap().is_err(),
-            "revoked device must NOT establish a new relayed session after revoke"
-        );
-        after_ep.close().await;
-    }
-
-    rogue_shutdown.cancel();
-    rogue_server.shutdown().await;
-    rogue_client_ep.close().await;
-    rogue_server_ep.close().await;
-
-    session.close();
-    shutdown.cancel();
-    server.shutdown().await;
-    client_ep.close().await;
-    server_ep.close().await;
 }
 
 /// Proves two critical invariants of upstream `iroh` built-in `RelayTransport`:
@@ -1651,6 +1362,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![relay_url_str.clone()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: true,
@@ -1737,6 +1449,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
         &direct_server_id,
         &IrohEndpointConfig {
             relay_urls: vec![relay_url_str.clone()],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -1756,6 +1469,7 @@ async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![relay_url_str.clone()],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -1888,6 +1602,7 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![https_relay_url_str.clone()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: false,
@@ -2770,6 +2485,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         &server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -2783,6 +2499,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         &IrohIdentity::ephemeral(),
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,
@@ -2889,6 +2606,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         &exp_server_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: true,
@@ -2948,6 +2666,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             &wan_server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
                 accept_inbound: true,
@@ -2970,6 +2689,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             &IrohIdentity::ephemeral(),
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: false,
@@ -3195,6 +2915,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: true,
@@ -3215,6 +2936,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &IrohIdentity::ephemeral(),
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: false,
@@ -3278,6 +3000,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![relay_url.clone()],
+                relay_auth_token: None,
                 relay_only: true,
                 bind_addr: None,
                 accept_inbound: true,
@@ -3299,6 +3022,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &IrohIdentity::ephemeral(),
             &IrohEndpointConfig {
                 relay_urls: vec![relay_url],
+                relay_auth_token: None,
                 relay_only: true,
                 bind_addr: None,
                 accept_inbound: false,
@@ -3359,6 +3083,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
                 accept_inbound: true,
@@ -3388,6 +3113,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &IrohIdentity::ephemeral(),
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: false,
@@ -3461,6 +3187,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
                 accept_inbound: true,
@@ -3485,6 +3212,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &IrohIdentity::ephemeral(),
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: false,
@@ -3545,6 +3273,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             &server_id,
             &IrohEndpointConfig {
                 relay_urls: vec![],
+                relay_auth_token: None,
                 relay_only: false,
                 bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                 accept_inbound: true,
@@ -3581,6 +3310,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
                 &IrohIdentity::ephemeral(),
                 &IrohEndpointConfig {
                     relay_urls: vec![],
+                    relay_auth_token: None,
                     relay_only: false,
                     bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
                     accept_inbound: false,
@@ -3631,7 +3361,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
 }
 
 /// Verifies that production `okou-node` (`relay_ca_tls_config()` -> `CaTlsConfig::system()`)
-/// dials an external HTTPS relay (e.g. `https://okou-pipe-preview-pr-<N>.vm0.workers.dev`)
+/// dials an external HTTPS relay (e.g. `https://wnam.relay.okou.site`)
 /// without passing any extra CA overrides and without hitting `UnknownIssuer` under a
 /// sandbox/enterprise MITM proxy whose CA is installed in the OS trust store.
 #[tokio::test]
@@ -3644,7 +3374,7 @@ async fn external_https_relay_tls_uses_system_ca_without_unknown_issuer() {
 
     ensure_crypto_provider();
     let relay_url = std::env::var("OKOU_TEST_EXTERNAL_IROH_RELAY_URL")
-        .unwrap_or_else(|_| "https://okou-pipe-preview-pr-57192.vm0.workers.dev".to_string());
+        .unwrap_or_else(|_| "https://wnam.relay.okou.site".to_string());
     assert!(
         relay_url.starts_with("https://"),
         "expected https:// relay URL, got {relay_url}"
@@ -3711,6 +3441,7 @@ async fn external_https_relay_tls_uses_system_ca_without_unknown_issuer() {
         &id,
         &IrohEndpointConfig {
             relay_urls: vec![relay_url.clone()],
+            relay_auth_token: None,
             relay_only: true,
             bind_addr: None,
             accept_inbound: false,
@@ -3755,16 +3486,349 @@ async fn external_https_relay_tls_uses_system_ca_without_unknown_issuer() {
     }
     assert!(
         !online,
-        "unadmitted ephemeral endpoint must still be rejected fail-closed by {relay_url}"
+        "unauthenticated ephemeral endpoint must still be rejected fail-closed by {relay_url}"
     );
     assert!(
         captured.iter().any(|line| {
-            line.contains("403")
+            line.contains("401")
+                || line.contains("Unauthorized")
+                || line.contains("403")
                 || line.contains("Forbidden")
-                || line.contains("No admitted endpoints")
                 || line.contains("HTTP")
         }),
-        "expected iroh_relay to complete TLS handshake and receive HTTP response (403 fail-closed) from {relay_url}; captured {} lines",
+        "expected iroh_relay to complete TLS handshake and receive HTTP 401/403 from {relay_url}; captured {} lines",
         captured.len()
     );
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn host_recovers_relay_after_token_expiry_and_disconnect() {
+    use iroh::Watcher as _;
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let signer = TestSigner::new([91u8; 32], "k-recovery");
+    let temp = tempfile::tempdir().unwrap();
+
+    // Bind the token-gating proxy first so `iroh-relay`'s `relay_urls` matches the public
+    // proxy URL (required by iroh-relay-v3's URL-bound ClientAuth signature, matching how
+    // Cloudflare Worker fronts the `iroh-relay` Container).
+    let proxy_listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .await
+        .unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let proxy_url = format!("http://{proxy_addr}");
+
+    let relay_std_listener =
+        std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+    let upstream_addr = relay_std_listener.local_addr().unwrap();
+    let mut relay_cfg = iroh_relay::server::RelayConfig::from_http_listener(relay_std_listener)
+        .expect("init upstream iroh-relay config");
+    relay_cfg.relay_urls = Some(
+        iroh_relay::server::RelayUrls::new([proxy_url.parse::<iroh::RelayUrl>().unwrap()])
+            .expect("set proxy relay url"),
+    );
+    let mut server_cfg = iroh_relay::server::ServerConfig::default();
+    server_cfg.relay = Some(relay_cfg);
+    let upstream_relay = iroh_relay::server::Server::spawn(server_cfg)
+        .await
+        .expect("spawn upstream iroh-relay");
+
+    // Front upstream `iroh-relay` with a token-gating proxy that mirrors `okou-relay`
+    // Worker's `/relay` check: validates `Authorization: Bearer <token>`, returns 401 on
+    // expired/unknown tokens, keeps already-established sockets alive after token expiry,
+    // and lets the test force-drop active relay sockets to simulate a network blip.
+    let valid_tokens: Arc<Mutex<HashSet<String>>> =
+        Arc::new(Mutex::new(HashSet::from(["okr1.token-v1".to_string()])));
+    let active_tunnels: Arc<Mutex<Vec<CancellationToken>>> = Arc::new(Mutex::new(Vec::new()));
+    let rejected_401 = Arc::new(AtomicUsize::new(0));
+    let proxy_shutdown = CancellationToken::new();
+
+    let proxy_tokens = valid_tokens.clone();
+    let proxy_tunnels = active_tunnels.clone();
+    let proxy_rejected = rejected_401.clone();
+    let proxy_cancel = proxy_shutdown.clone();
+    let proxy_task = tokio::spawn(async move {
+        loop {
+            let accepted = tokio::select! {
+                _ = proxy_cancel.cancelled() => break,
+                res = proxy_listener.accept() => res,
+            };
+            let Ok((mut client, _)) = accepted else {
+                break;
+            };
+            let tokens = proxy_tokens.clone();
+            let tunnels = proxy_tunnels.clone();
+            let rejected = proxy_rejected.clone();
+            let conn_parent = proxy_cancel.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(2048);
+                let mut chunk = [0u8; 1024];
+                let header_end = loop {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                    let Ok(n) = client.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 || buf.len() > 16 * 1024 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                };
+                let head = String::from_utf8_lossy(&buf[..header_end]);
+                let request_line = head.lines().next().unwrap_or("");
+                let is_relay_upgrade = request_line.starts_with("GET /relay");
+
+                if is_relay_upgrade {
+                    let bearer = head
+                        .lines()
+                        .skip(1)
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            if name.eq_ignore_ascii_case("authorization") {
+                                value.trim().strip_prefix("Bearer ").map(str::trim)
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or("");
+                    let allowed = tokens.lock().unwrap().contains(bearer);
+                    if !allowed {
+                        rejected.fetch_add(1, Ordering::SeqCst);
+                        let _ = client
+                            .write_all(
+                                b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 13\r\nConnection: close\r\n\r\ntoken expired",
+                            )
+                            .await;
+                        let _ = client.shutdown().await;
+                        return;
+                    }
+                }
+
+                let Ok(mut upstream) = tokio::net::TcpStream::connect(upstream_addr).await else {
+                    return;
+                };
+                if upstream.write_all(&buf).await.is_err() {
+                    return;
+                }
+                if is_relay_upgrade {
+                    let tunnel_cancel = conn_parent.child_token();
+                    tunnels.lock().unwrap().push(tunnel_cancel.clone());
+                    tokio::select! {
+                        _ = tunnel_cancel.cancelled() => {
+                            let _ = client.shutdown().await;
+                            let _ = upstream.shutdown().await;
+                        }
+                        _ = tokio::io::copy_bidirectional(&mut client, &mut upstream) => {}
+                    }
+                } else {
+                    let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                }
+            });
+        }
+    });
+
+    // 1. Host boots with token v1 and serves Client 1 over relay.
+    let host_id = IrohIdentity::ephemeral();
+    let original_endpoint_id = host_id.endpoint_id_hex();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-relay-recovery".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(original_endpoint_id.clone()));
+
+    let host_ep_v1 = build_endpoint(
+        &host_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![proxy_url.clone()],
+            relay_auth_token: Some("okr1.token-v1".into()),
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        wait_relay_online(&host_ep_v1, Duration::from_secs(5)).await,
+        "host must come online with initial v1 relay token; status={:?}",
+        host_ep_v1
+            .home_relay_status()
+            .get()
+            .iter()
+            .map(|s| format!(
+                "{}: connected={} err={:?}",
+                s.url(),
+                s.is_connected(),
+                s.last_error()
+            ))
+            .collect::<Vec<_>>()
+    );
+    assert!(is_home_relay_connected(&host_ep_v1));
+
+    let server_shutdown = CancellationToken::new();
+    let server_v1 = spawn_server(host_ep_v1.clone(), ctx.clone(), server_shutdown.clone());
+
+    let client1_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![proxy_url.clone()],
+            relay_auth_token: Some("okr1.token-v1".into()),
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&client1_ep, Duration::from_secs(5)).await);
+    let ticket = signer.sign_node_ticket(
+        "node-relay-recovery",
+        Some(&original_endpoint_id),
+        &[SCOPE_META],
+    );
+    let addr = build_endpoint_addr(host_ep_v1.id(), std::slice::from_ref(&proxy_url), &[]).unwrap();
+    let session1 = IrohSession::connect(&client1_ep, addr.clone(), &ticket, "cli")
+        .await
+        .expect("client1 should connect via token-gated relay");
+    assert_eq!(session1.path_info().transport_path, "relay");
+    let (status, _) = session1
+        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status, 200);
+
+    // 2. Expire token v1 (past 10-min TTL) while connected: already-established relay
+    //    socket stays alive, `wait_home_relay_disconnected` MUST NOT fire, and active
+    //    sessions keep serving without interruption.
+    {
+        let mut tokens = valid_tokens.lock().unwrap();
+        tokens.clear();
+        tokens.insert("okr1.token-v2".to_string());
+    }
+    let premature = tokio::time::timeout(
+        Duration::from_millis(400),
+        wait_home_relay_disconnected(&host_ep_v1, Duration::from_millis(150)),
+    )
+    .await;
+    assert!(
+        premature.is_err(),
+        "connected relay must NOT trigger recovery merely because token expired"
+    );
+    assert!(is_home_relay_connected(&host_ep_v1));
+    let (status_after_expiry, _) = session1
+        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status_after_expiry, 200);
+    session1.close();
+    let _ = tokio::time::timeout(Duration::from_secs(2), client1_ep.close()).await;
+
+    // 3. Force-drop active relay TCP sockets (simulating network blip after token expiry).
+    //    Host reconnect attempts reuse expired token v1 -> proxy returns HTTP 401 ->
+    //    `wait_home_relay_disconnected` wakes promptly so host refreshes its token.
+    let watcher_ep = host_ep_v1.clone();
+    let disconnect_watch = tokio::spawn(async move {
+        wait_home_relay_disconnected(&watcher_ep, Duration::from_secs(2)).await
+    });
+    for token in active_tunnels.lock().unwrap().drain(..) {
+        token.cancel();
+    }
+    let failure_reason = tokio::time::timeout(Duration::from_secs(8), disconnect_watch)
+        .await
+        .expect("host must detect relay disconnect + 401 failure promptly")
+        .unwrap()
+        .expect("expected Some(failure_reason)");
+    assert!(
+        rejected_401.load(Ordering::SeqCst) >= 1,
+        "expected expired-token reconnect to hit HTTP 401; reason={failure_reason}"
+    );
+
+    // 4. Host fetches fresh token v2 and rebuilds Endpoint with the SAME IrohIdentity
+    //    (same EndpointId!), swapping server and closing the stuck v1 endpoint.
+    let host_ep_v2 = build_endpoint(
+        &host_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![proxy_url.clone()],
+            relay_auth_token: Some("okr1.token-v2".into()),
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(host_ep_v2.id(), host_ep_v1.id());
+    let server_v2 = spawn_server(host_ep_v2.clone(), ctx.clone(), server_shutdown.clone());
+    server_v1.shutdown().await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), host_ep_v1.close()).await;
+
+    assert!(
+        wait_relay_online(&host_ep_v2, Duration::from_secs(5)).await,
+        "rebound host endpoint must reconnect to relay with fresh v2 token"
+    );
+    assert!(is_home_relay_connected(&host_ep_v2));
+
+    // Client 2 connects to the SAME original EndpointId using fresh token v2.
+    let client2_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![proxy_url.clone()],
+            relay_auth_token: Some("okr1.token-v2".into()),
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&client2_ep, Duration::from_secs(5)).await);
+    let session2 = IrohSession::connect(&client2_ep, addr, &ticket, "cli")
+        .await
+        .expect("client2 should connect to recovered host via token v2");
+    assert_eq!(session2.path_info().transport_path, "relay");
+    let (status2, _) = session2
+        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status2, 200);
+
+    // 5. Negative check: a client carrying expired token v1 is rejected by the relay.
+    let bad_client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![proxy_url],
+            relay_auth_token: Some("okr1.token-v1".into()),
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    let bad_err = tokio::time::timeout(
+        Duration::from_secs(5),
+        wait_home_relay_disconnected(&bad_client_ep, Duration::from_secs(1)),
+    )
+    .await
+    .expect("expired-token client should report relay failure")
+    .expect("expected failure reason for expired-token client");
+    assert!(!bad_err.is_empty());
+    assert!(!is_home_relay_connected(&bad_client_ep));
+
+    session2.close();
+    let _ = tokio::time::timeout(Duration::from_secs(2), bad_client_ep.close()).await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), client2_ep.close()).await;
+    server_shutdown.cancel();
+    server_v2.shutdown().await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), host_ep_v2.close()).await;
+    proxy_shutdown.cancel();
+    let _ = proxy_task.await;
+    let _ = upstream_relay.shutdown().await;
 }

@@ -59,6 +59,9 @@ pub enum IrohCommand {
         /// Self-hosted `iroh-relay` URLs (repeatable).
         #[arg(long = "relay")]
         relay_urls: Vec<String>,
+        /// Optional signed relay auth token (`okr1.`, falls back to `OKOU_IROH_RELAY_TOKEN`).
+        #[arg(long = "relay-token")]
+        relay_token: Option<String>,
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
@@ -74,8 +77,7 @@ pub enum IrohCommand {
     },
     /// Dial a target node over native `iroh` QUIC and optionally run meta/exec/throughput checks.
     Dial {
-        /// Optional path to load or create the client Ed25519 identity key (falls back to
-        /// `OKOU_IROH_IDENTITY_SEED_HEX` env var, then ephemeral).
+        /// Optional path to load or create the client Ed25519 identity key (ephemeral if omitted).
         #[arg(long)]
         identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
@@ -90,6 +92,9 @@ pub enum IrohCommand {
         /// Self-hosted `iroh-relay` URLs (repeatable).
         #[arg(long = "relay")]
         relay_urls: Vec<String>,
+        /// Optional signed relay auth token (`okr1.`, falls back to `OKOU_IROH_RELAY_TOKEN`).
+        #[arg(long = "relay-token")]
+        relay_token: Option<String>,
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
@@ -109,8 +114,7 @@ pub enum IrohCommand {
     /// Dial a target node over native `iroh` QUIC and expose each QUIC bidi stream on a private Unix socket.
     #[cfg(unix)]
     Mux {
-        /// Optional path to load or create the client Ed25519 identity key (falls back to
-        /// `OKOU_IROH_IDENTITY_SEED_HEX` env var, then ephemeral).
+        /// Optional path to load or create the client Ed25519 identity key (ephemeral if omitted).
         #[arg(long)]
         identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
@@ -122,6 +126,9 @@ pub enum IrohCommand {
         /// Self-hosted `iroh-relay` URLs (repeatable).
         #[arg(long = "relay")]
         relay_urls: Vec<String>,
+        /// Optional signed relay auth token (`okr1.`, falls back to `OKOU_IROH_RELAY_TOKEN`).
+        #[arg(long = "relay-token")]
+        relay_token: Option<String>,
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
@@ -138,6 +145,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             identity,
             home,
             relay_urls,
+            relay_token,
             relay_only,
             bind_addr,
             bridge_origins,
@@ -149,6 +157,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
                 identity,
                 home,
                 relay_urls,
+                relay_token,
                 relay_only,
                 bind_addr,
                 bridge_origins,
@@ -162,6 +171,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             ticket,
             direct_addrs,
             relay_urls,
+            relay_token,
             relay_only,
             wait_direct_ms,
             meta,
@@ -174,6 +184,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
                 ticket,
                 direct_addrs,
                 relay_urls,
+                relay_token,
                 relay_only,
                 wait_direct_ms,
                 meta,
@@ -188,8 +199,19 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             endpoint_id,
             direct_addrs,
             relay_urls,
+            relay_token,
             relay_only,
-        } => run_mux(identity, endpoint_id, direct_addrs, relay_urls, relay_only).await,
+        } => {
+            run_mux(
+                identity,
+                endpoint_id,
+                direct_addrs,
+                relay_urls,
+                relay_token,
+                relay_only,
+            )
+            .await
+        }
     }
 }
 
@@ -224,6 +246,7 @@ async fn run_serve(
     identity_path: Option<PathBuf>,
     home: Option<PathBuf>,
     relay_urls: Vec<String>,
+    relay_token: Option<String>,
     relay_only: bool,
     bind_addr: Option<SocketAddr>,
     bridge_origins: Vec<String>,
@@ -249,10 +272,12 @@ async fn run_serve(
         state.endpoint_id = Some(identity.endpoint_id_hex());
     });
 
+    let relay_token = resolve_relay_token(relay_token);
     let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
             relay_urls: relay_urls.clone(),
+            relay_auth_token: relay_token,
             relay_only,
             bind_addr,
             accept_inbound: true,
@@ -308,14 +333,19 @@ async fn run_serve(
     Ok(())
 }
 
+fn resolve_relay_token(explicit: Option<String>) -> Option<String> {
+    explicit
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("OKOU_IROH_RELAY_TOKEN")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+}
+
 fn load_client_identity(identity_path: Option<PathBuf>) -> Result<IrohIdentity, String> {
     if let Some(path) = identity_path {
         return IrohIdentity::load_or_create(&path);
-    }
-    if let Ok(seed_hex) = std::env::var("OKOU_IROH_IDENTITY_SEED_HEX")
-        && !seed_hex.trim().is_empty()
-    {
-        return IrohIdentity::from_seed_hex(&seed_hex);
     }
     Ok(IrohIdentity::ephemeral())
 }
@@ -327,6 +357,7 @@ async fn run_dial(
     ticket: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
+    relay_token: Option<String>,
     relay_only: bool,
     wait_direct_ms: u64,
     do_meta: bool,
@@ -336,10 +367,12 @@ async fn run_dial(
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
     let identity = load_client_identity(identity_path)?;
+    let relay_token = resolve_relay_token(relay_token);
     let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
             relay_urls: relay_urls.clone(),
+            relay_auth_token: relay_token,
             relay_only,
             bind_addr: None,
             accept_inbound: false,
@@ -466,15 +499,18 @@ async fn run_mux(
     endpoint_id_hex: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
+    relay_token: Option<String>,
     relay_only: bool,
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
     let identity = load_client_identity(identity_path)?;
+    let relay_token = resolve_relay_token(relay_token);
     let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
             relay_urls: relay_urls.clone(),
+            relay_auth_token: relay_token,
             relay_only,
             bind_addr: None,
             accept_inbound: false,

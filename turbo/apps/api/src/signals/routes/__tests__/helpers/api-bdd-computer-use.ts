@@ -299,6 +299,8 @@ export function createComputerUseBddApi(
       readonly ok: true;
       readonly hostId: string;
       readonly hasPendingCommands: boolean;
+      readonly irohRelays?: readonly string[];
+      readonly irohRelayToken?: string;
     }> {
       return await run(async () => {
         const response = await accept(

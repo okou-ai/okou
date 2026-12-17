@@ -29,11 +29,10 @@ ts_checks = [
     'lint-style', 'lint-types', 'lint-type-app', 'lint-type-api',
     'lint-format', 'lint-knip', 'test-cli', 'test-app', 'test-api', 'test-other',
     'test-browser-extension-package', 'test-browser-extension',
-    'test-iroh-relay-container',
 ]
 validation = ts_checks + ['file-size-check', 'test-migrate', 'lint-runtime-api-compat', 'test-subscription-usage-cli-parity']
 deployed = [
-    'build-iroh-relay-image', 'deploy-api', 'deploy-app', 'prepare-cli', 'select-runner-placement', 'deploy-runner-prepare', 'deploy-runner-start',
+    'deploy-api', 'deploy-app', 'prepare-cli', 'select-runner-placement', 'deploy-runner-prepare', 'deploy-runner-start',
     'cli-e2e-01-serial', 'cli-e2e-02-browser', 'cli-e2e-02-playwright',
 ]
 finalizers = ['cli-e2e-02-playwright-finalize', 'cli-e2e-03-runner-cleanup']

@@ -446,11 +446,21 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertNil(timedOut)
     XCTAssertEqual(node.messageTypes.filter { $0 == "refreshIrohTransport" }.count, 2)
 
-    // API-delivered irohRelays are encoded in configure and omitted when empty.
-    await manager.setIrohRelays(["https://relay.okou.ai"])
+    // API-delivered irohRelays + irohRelayToken are encoded in configure and omitted when empty.
+    await manager.setIrohRelays(["https://wnam.relay.okou.site"], token: "okr1.payload.sig")
     let lastConfigure = try XCTUnwrap(node.messages.last)
     XCTAssertEqual(lastConfigure["type"].string, "configure")
-    XCTAssertEqual(lastConfigure["irohRelays"].array?.compactMap(\.string), ["https://relay.okou.ai"])
+    XCTAssertEqual(
+      lastConfigure["irohRelays"].array?.compactMap(\.string),
+      ["https://wnam.relay.okou.site"])
+    XCTAssertEqual(lastConfigure["irohRelayToken"].string, "okr1.payload.sig")
+
+    // Child `irohRelayRefresh` event triggers the relayRefreshObserver so HostRuntime fetches a new token.
+    let relayRefreshes = LockedCounter()
+    await manager.setRelayRefreshObserver { relayRefreshes.increment() }
+    node.output(#"{"type":"irohRelayRefresh","reason":"HTTP 401 Unauthorized"}"#)
+    await waitUntil { relayRefreshes.value == 1 }
+    XCTAssertEqual(relayRefreshes.value, 1)
 
     await manager.stop()
   }

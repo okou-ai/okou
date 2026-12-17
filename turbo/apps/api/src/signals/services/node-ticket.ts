@@ -170,6 +170,7 @@ export function signBridgeToken(
     readonly orgId: string;
     readonly userId: string;
     readonly relayUrls: readonly string[];
+    readonly relayToken?: string;
     readonly directAddrs: readonly string[];
     readonly tokenId?: string;
   },
@@ -190,6 +191,7 @@ export function signBridgeToken(
     exp,
     jti: params.tokenId ?? randomUUID(),
     relayUrls: [...params.relayUrls],
+    ...(params.relayToken ? { relayToken: params.relayToken } : {}),
     directAddrs: [...params.directAddrs],
   })}`;
   const signature = sign(

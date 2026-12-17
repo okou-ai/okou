@@ -4,11 +4,7 @@ import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
-import {
-  irohPipeRelayControlOrigin,
-  nodeRequest,
-  revokeIrohRelayEndpoint,
-} from "./pipe-grant";
+import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
@@ -989,28 +985,6 @@ export const revokeNodeComputerUseHost$ = command(
   ): Promise<StopComputerUseHostResult> => {
     const db = set(writeDb$);
     const now = nowDate();
-    let revokedIrohEndpointId: string | null = null;
-    if (irohPipeRelayControlOrigin()) {
-      const [existing] = await db
-        .select({ irohTransport: computerUseHosts.irohTransport })
-        .from(computerUseHosts)
-        .where(
-          and(
-            eq(computerUseHosts.id, params.hostId),
-            eq(computerUseHosts.orgId, params.orgId),
-            eq(computerUseHosts.userId, params.userId),
-            isNull(computerUseHosts.revokedAt),
-            params.credentialHash
-              ? eq(computerUseHosts.nodeCredentialHash, params.credentialHash)
-              : params.sessionId
-                ? eq(computerUseHosts.sessionId, params.sessionId)
-                : undefined,
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      revokedIrohEndpointId = existing?.irohTransport?.endpointId ?? null;
-    }
     const [revoked] = await db
       .update(computerUseHosts)
       .set({
@@ -1050,10 +1024,6 @@ export const revokeNodeComputerUseHost$ = command(
     signal.throwIfAborted();
     if (!revoked) {
       return { status: "invalid_connection" };
-    }
-    if (revokedIrohEndpointId) {
-      await revokeIrohRelayEndpoint(revokedIrohEndpointId, signal);
-      signal.throwIfAborted();
     }
     await set(
       clearHostSharesAndRevokePipes$,
@@ -1567,10 +1537,6 @@ export const stopComputerUseHost$ = command(
     signal.throwIfAborted();
     if (!stopped) {
       return { status: "invalid_connection" };
-    }
-    if (host.irohTransport?.endpointId) {
-      await revokeIrohRelayEndpoint(host.irohTransport.endpointId, signal);
-      signal.throwIfAborted();
     }
     await publishComputerUseHostsChanged(stopped.userId);
     signal.throwIfAborted();

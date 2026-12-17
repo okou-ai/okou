@@ -20,7 +20,9 @@ use websocket::WebSocketBridge;
 use webtransport::WebTransportBridge;
 
 use crate::node::iroh::TUNNEL_V3_ALPN;
-use crate::node::iroh::endpoint::{IrohEndpointConfig, build_endpoint};
+use crate::node::iroh::endpoint::{
+    IrohEndpointConfig, build_endpoint, is_home_relay_connected, wait_relay_online,
+};
 use crate::node::iroh::identity::{IrohIdentity, SignedBridgeDescriptor, UnsignedBridgeDescriptor};
 use crate::node::ticket::TicketKeys;
 
@@ -28,6 +30,7 @@ use crate::node::ticket::TicketKeys;
 pub struct LocalBridge {
     wt: WebTransportBridge,
     ws: WebSocketBridge,
+    endpoint_tx: watch::Sender<Endpoint>,
     descriptor: Arc<RwLock<SignedBridgeDescriptor>>,
     descriptor_tx: watch::Sender<SignedBridgeDescriptor>,
     rotation_cancel: CancellationToken,
@@ -50,15 +53,12 @@ impl LocalBridge {
             keys,
             &config.extra_allowed_origins,
         ));
+        let (endpoint_tx, endpoint_rx) = watch::channel(iroh_endpoint);
 
-        let wt = WebTransportBridge::start(
-            &cert,
-            iroh_endpoint.clone(),
-            auth.clone(),
-            shutdown.clone(),
-        )?;
+        let wt =
+            WebTransportBridge::start(&cert, endpoint_rx.clone(), auth.clone(), shutdown.clone())?;
         let ws =
-            WebSocketBridge::start(identity.clone(), iroh_endpoint, auth, shutdown.clone()).await?;
+            WebSocketBridge::start(identity.clone(), endpoint_rx, auth, shutdown.clone()).await?;
 
         let initial = identity.sign_bridge_descriptor(&UnsignedBridgeDescriptor {
             wt_port: wt.port(),
@@ -116,11 +116,23 @@ impl LocalBridge {
         Ok(Self {
             wt,
             ws,
+            endpoint_tx,
             descriptor,
             descriptor_tx,
             rotation_cancel,
             rotation_task,
         })
+    }
+
+    /// Swaps the underlying `iroh::Endpoint` used for future outbound bridge dials without
+    /// restarting the local `127.0.0.1` WebTransport/WebSocket listeners or rotating certs.
+    pub fn update_endpoint(&self, endpoint: Endpoint) {
+        self.endpoint_tx.send_replace(endpoint);
+    }
+
+    /// Returns a sender handle that updates the bridge's active `iroh::Endpoint`.
+    pub fn endpoint_updater(&self) -> watch::Sender<Endpoint> {
+        self.endpoint_tx.clone()
     }
 
     pub fn wt_port(&self) -> u16 {
@@ -163,13 +175,53 @@ pub(super) async fn dial_iroh_target(
     iroh_endpoint: &Endpoint,
     target_id: EndpointId,
     mut target_addr: EndpointAddr,
+    relay_urls: &[String],
+    relay_token: Option<&str>,
 ) -> Result<(iroh::endpoint::Connection, Option<Endpoint>), String> {
     if target_id != iroh_endpoint.id() {
-        let conn = iroh_endpoint
-            .connect(target_addr, TUNNEL_V3_ALPN)
-            .await
-            .map_err(|err| format!("Failed to dial target iroh endpoint: {err}"))?;
-        return Ok((conn, None));
+        // Prefer the warm local endpoint when it already has an active home relay (or no
+        // relays are configured); if dialing with a signed relay token fails or the host's
+        // relay is offline, dial via a fresh ephemeral endpoint carrying `relay_token`.
+        let should_try_shared = relay_urls.is_empty()
+            || relay_token.is_none()
+            || is_home_relay_connected(iroh_endpoint);
+        if should_try_shared {
+            match iroh_endpoint
+                .connect(target_addr.clone(), TUNNEL_V3_ALPN)
+                .await
+            {
+                Ok(conn) => return Ok((conn, None)),
+                Err(err) if relay_token.is_none() || relay_urls.is_empty() => {
+                    return Err(format!("Failed to dial target iroh endpoint: {err}"));
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "Shared local bridge endpoint dial failed; retrying with fresh relay-token endpoint"
+                    );
+                }
+            }
+        }
+        let dial_id = IrohIdentity::ephemeral();
+        let dial_ep = build_endpoint(
+            &dial_id,
+            &IrohEndpointConfig {
+                relay_urls: relay_urls.to_vec(),
+                relay_auth_token: relay_token.map(str::to_string),
+                relay_only: false,
+                bind_addr: None,
+                accept_inbound: false,
+            },
+        )
+        .await?;
+        let _ = wait_relay_online(&dial_ep, std::time::Duration::from_secs(3)).await;
+        return match dial_ep.connect(target_addr, TUNNEL_V3_ALPN).await {
+            Ok(conn) => Ok((conn, Some(dial_ep))),
+            Err(err) => {
+                dial_ep.close().await;
+                Err(format!("Failed to dial target iroh endpoint: {err}"))
+            }
+        };
     }
 
     for sock in iroh_endpoint.bound_sockets() {
@@ -185,6 +237,7 @@ pub(super) async fn dial_iroh_target(
         &loopback_id,
         &IrohEndpointConfig {
             relay_urls: vec![],
+            relay_auth_token: None,
             relay_only: false,
             bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
             accept_inbound: false,

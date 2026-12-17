@@ -120,7 +120,7 @@ function operationEnvironment(t, values) {
   });
 }
 
-test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without managing shared exports", async (t) => {
+test("closed-PR cleanup releases its Worker and Hyperdrive without managing shared exports", async (t) => {
   operationEnvironment(t, {
     JOB_REF: "pr-123",
     CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -130,7 +130,6 @@ test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without 
     NEON_API_KEY: undefined,
     NEON_PROJECT_ID: undefined,
   });
-  const containerId = "11111111-2222-3333-4444-555555555555";
   const requests = [];
   server.use(
     http.get(prUrl, () => HttpResponse.json({ state: "closed" })),
@@ -140,18 +139,7 @@ test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without 
         result: [{ name: "okou-api-preview-pr-123", id: "b".repeat(32) }],
       }),
     ),
-    http.get(`${cfBase}/containers/applications`, ({ request: incoming }) => {
-      assert.equal(
-        new URL(incoming.url).searchParams.get("name"),
-        "okou-pipe-preview-pr-123-iroh-relay",
-      );
-      return HttpResponse.json([
-        { id: containerId, name: "okou-pipe-preview-pr-123-iroh-relay" },
-        { id: "99999999-9999-9999-9999-999999999999", name: "other-container" },
-      ]);
-    }),
     ...[
-      `${cfBase}/containers/applications/${containerId}`,
       `${cfBase}/workers/scripts/okou-pipe-preview-pr-123`,
       `${cfBase}/workers/scripts/okou-api-preview-pr-123`,
       `${cfBase}/hyperdrive/configs/${"b".repeat(32)}`,
@@ -162,9 +150,7 @@ test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without 
           "Bearer test-token",
         );
         requests.push([incoming.method, new URL(incoming.url).pathname]);
-        return url.includes("/containers/applications/")
-          ? new HttpResponse(null, { status: 204 })
-          : HttpResponse.json({ success: true, result: null });
+        return HttpResponse.json({ success: true, result: null });
       }),
     ),
   );
@@ -172,10 +158,6 @@ test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without 
   assert.deepEqual(
     requests.filter(([method]) => method === "DELETE"),
     [
-      [
-        "DELETE",
-        `/client/v4/accounts/${"a".repeat(32)}/containers/applications/${containerId}`,
-      ],
       [
         "DELETE",
         `/client/v4/accounts/${"a".repeat(32)}/workers/scripts/okou-pipe-preview-pr-123`,
@@ -190,58 +172,6 @@ test("closed-PR cleanup releases its Container, Workers, and Hyperdrive without 
       ],
     ],
   );
-});
-
-test("closed-PR cleanup handles Cloudflare v4 envelope and 404 for Container inventory", async (t) => {
-  operationEnvironment(t, {
-    JOB_REF: "pr-123",
-    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-    CLOUDFLARE_API_TOKEN: "test-token",
-    GH_TOKEN: "test-token",
-    GITHUB_REPOSITORY: "example/repository",
-    NEON_API_KEY: undefined,
-    NEON_PROJECT_ID: undefined,
-  });
-  const containerId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  const deleted = [];
-  server.use(
-    http.get(prUrl, () => HttpResponse.json({ state: "closed" })),
-    http.get(`${cfBase}/hyperdrive/configs`, () =>
-      HttpResponse.json({ success: true, result: [] }),
-    ),
-    http.get(`${cfBase}/containers/applications`, () =>
-      HttpResponse.json({
-        success: true,
-        result: [
-          { id: containerId, name: "okou-pipe-preview-pr-123-iroh-relay" },
-        ],
-      }),
-    ),
-    http.delete(`${cfBase}/containers/applications/${containerId}`, () => {
-      deleted.push("container");
-      return HttpResponse.json({ success: true, result: {} });
-    }),
-    http.delete(`${cfBase}/workers/scripts/okou-pipe-preview-pr-123`, () => {
-      deleted.push("pipe");
-      return HttpResponse.json({ success: true, result: null });
-    }),
-    http.delete(`${cfBase}/workers/scripts/okou-api-preview-pr-123`, () => {
-      deleted.push("api");
-      return HttpResponse.json({ success: true, result: null });
-    }),
-  );
-  await main("cleanup");
-  assert.deepEqual(deleted, ["container", "pipe", "api"]);
-
-  deleted.length = 0;
-  server.use(
-    http.get(
-      `${cfBase}/containers/applications`,
-      () => new HttpResponse(null, { status: 404 }),
-    ),
-  );
-  await main("cleanup");
-  assert.deepEqual(deleted, ["pipe", "api"]);
 });
 
 test("a superseded PR revision is rejected before database or Cloudflare operations", async (t) => {

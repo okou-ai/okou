@@ -918,6 +918,25 @@ describe("Node tunnel grants", () => {
       );
     });
 
+    const { privateKey: relaySigningPrivateKey } =
+      generateKeyPairSync("ed25519");
+    const relaySigningSeed = relaySigningPrivateKey
+      .export({ format: "der", type: "pkcs8" })
+      .subarray(-32)
+      .toString("base64url");
+    mockOptionalEnv("OKOU_RELAY_ENV", "preview");
+    mockOptionalEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", relaySigningSeed);
+    server.use(
+      http.get("https://relay.okou.site/v1/relays", () => {
+        return HttpResponse.json({
+          relays: [
+            "https://wnam.relay.okou.site/",
+            "https://apac.relay.okou.site/",
+          ],
+        });
+      }),
+    );
+
     const nodeId = randomUUID();
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const rawPub = publicKey
@@ -927,7 +946,7 @@ describe("Node tunnel grants", () => {
     const proofTimestamp = Math.floor(now() / 1000);
     const signSandboxTransport = (
       subject: string,
-      relayUrls: string[] = ["https://relay.okou.ai"],
+      relayUrls: string[] = ["https://wnam.relay.okou.site"],
     ): IrohSandboxTransport => {
       const endpointProof = sign(
         null,
@@ -1025,16 +1044,26 @@ describe("Node tunnel grants", () => {
       [200],
     );
 
+    expect(onContextOffer.body.irohRelays).toStrictEqual([
+      "https://wnam.relay.okou.site",
+      "https://apac.relay.okou.site",
+    ]);
+    expect(onContextOffer.body.irohRelayToken).toMatch(/^okr1\./u);
+
     const onContext = await accept(
       tunnel.openAgentContext({ headers: sessionHeaders, body: { runId } }),
       [200],
     );
-    expect(onContext.body.v3?.target).toStrictEqual({
+    expect(onContext.body.v3?.target).toMatchObject({
       nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.grant.pipeId}`,
       endpointId,
-      relayUrls: ["https://relay.okou.ai"],
+      relayUrls: [
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ],
       directAddrs: ["127.0.0.1:41234"],
     });
+    expect(onContext.body.v3?.target.relayToken).toMatch(/^okr1\./u);
     const onClaims: unknown = JSON.parse(
       Buffer.from(
         onContext.body.authorization.ticket.split(".")[1] ?? "",
@@ -1082,12 +1111,16 @@ describe("Node tunnel grants", () => {
       }),
       [200],
     );
-    expect(onPort.body.v3?.target).toStrictEqual({
+    expect(onPort.body.v3?.target).toMatchObject({
       nodeId: `sandbox:${runId}:${portNodeId}`,
       endpointId,
-      relayUrls: ["https://relay.okou.ai"],
+      relayUrls: [
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ],
       directAddrs: ["127.0.0.1:41234"],
     });
+    expect(onPort.body.v3?.target.relayToken).toMatch(/^okr1\./u);
     const portClaims: unknown = JSON.parse(
       Buffer.from(
         onPort.body.authorization.ticket.split(".")[1] ?? "",

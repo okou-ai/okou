@@ -60,54 +60,6 @@ export function bytesToHex(bytes: Uint8Array): string {
   return hex;
 }
 
-export interface EphemeralIrohIdentity {
-  /** 32-byte raw Ed25519 seed (64 lowercase hex chars). */
-  readonly seedHex: string;
-  /** 32-byte raw Ed25519 public key / `iroh::EndpointId` (64 lowercase hex chars). */
-  readonly endpointId: string;
-}
-
-/**
- * Generates a fresh Ed25519 identity via WebCrypto so CLI and pure-browser
- * Tunnel v3 dialers can submit their `clientEndpointId` for strict relay
- * allowlist admission before dialing the upstream `iroh-relay` Container.
- *
- * Returns `null` if the host runtime lacks WebCrypto Ed25519 key generation.
- */
-export async function generateEphemeralIrohIdentity(): Promise<EphemeralIrohIdentity | null> {
-  try {
-    const generated = await globalThis.crypto.subtle.generateKey(
-      { name: "Ed25519" },
-      true,
-      ["sign", "verify"],
-    );
-    if (
-      typeof generated !== "object" ||
-      generated === null ||
-      !("privateKey" in generated) ||
-      !("publicKey" in generated)
-    ) {
-      return null;
-    }
-    const [pkcs8Buf, rawPubBuf] = await Promise.all([
-      globalThis.crypto.subtle.exportKey("pkcs8", generated.privateKey),
-      globalThis.crypto.subtle.exportKey("raw", generated.publicKey),
-    ]);
-    const pkcs8 = new Uint8Array(pkcs8Buf);
-    const rawPub = new Uint8Array(rawPubBuf);
-    // RFC 8410 Ed25519 PKCS#8 PrivateKeyInfo is 48 bytes with the 32-byte seed at offset 16.
-    if (pkcs8.byteLength !== 48 || rawPub.byteLength !== 32) {
-      return null;
-    }
-    return {
-      seedHex: bytesToHex(pkcs8.subarray(16)),
-      endpointId: bytesToHex(rawPub),
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function generateNonceBase64Url(byteLength = 32): string {
   const bytes = new Uint8Array(byteLength);
   globalThis.crypto.getRandomValues(bytes);

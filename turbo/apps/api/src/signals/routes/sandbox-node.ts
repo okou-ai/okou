@@ -42,13 +42,12 @@ import {
 } from "../services/node-ticket";
 import { listLocalBridgeHosts$ } from "../services/computer-use.service";
 import {
-  configuredIrohRelayUrls,
   isTunnelV3Enabled,
+  resolveIrohRelaySession,
   resolveTargetRelayUrls,
   verifySandboxIrohTransport,
 } from "../services/iroh-transport";
 import {
-  admitIrohRelayEndpoints,
   sandboxClientGrant,
   createHostPipeGrant,
   pipeRelayUrl,
@@ -95,6 +94,22 @@ const invalidSandboxIroh = {
   },
 } as const;
 
+const irohRelayUnavailable = {
+  status: 503,
+  body: {
+    error: {
+      code: "IROH_RELAY_UNAVAILABLE",
+      message:
+        "Unable to resolve Okou iroh relays or issue a relay auth token.",
+    },
+  },
+} as const;
+
+type SandboxV3ConnectResult =
+  | { readonly status: "disabled" }
+  | { readonly status: "relay_unavailable" }
+  | { readonly status: "ready"; readonly connect: SandboxV3Connect };
+
 type StoredSandboxIroh = NonNullable<
   ReturnType<typeof verifySandboxIrohTransport>
 >;
@@ -130,14 +145,12 @@ const buildSandboxV3Connect$ = command(
       readonly nodeId: string;
       readonly includeLocalBridges: boolean;
       readonly transport: StoredSandboxIroh | null;
-      readonly clientEndpointId?: string;
     },
     signal: AbortSignal,
-  ): Promise<SandboxV3Connect | undefined> => {
-    const { auth, nodeId, includeLocalBridges, transport, clientEndpointId } =
-      params;
+  ): Promise<SandboxV3ConnectResult> => {
+    const { auth, nodeId, includeLocalBridges, transport } = params;
     if (!transport) {
-      return undefined;
+      return { status: "disabled" };
     }
     const featureFlags = await set(
       loadUserFeatureSwitchContext$,
@@ -147,9 +160,23 @@ const buildSandboxV3Connect$ = command(
     );
     signal.throwIfAborted();
     if (!isTunnelV3Enabled(featureFlags)) {
-      return undefined;
+      return { status: "disabled" };
     }
-    const relayUrls = resolveTargetRelayUrls(transport.relayUrls);
+    const relaySession = await resolveIrohRelaySession(
+      { userId: auth.userId, orgId: auth.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!relaySession) {
+      return { status: "relay_unavailable" };
+    }
+    const relayUrls = resolveTargetRelayUrls(
+      transport.relayUrls,
+      relaySession.relayUrls,
+    );
+    if (relayUrls.length === 0) {
+      return { status: "relay_unavailable" };
+    }
     const directAddrs = [...transport.directAddrs];
     const bridgeHosts =
       includeLocalBridges && auth.tokenType === "session"
@@ -167,6 +194,7 @@ const buildSandboxV3Connect$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         relayUrls,
+        relayToken: relaySession.relayToken,
         directAddrs,
       });
       return {
@@ -181,26 +209,18 @@ const buildSandboxV3Connect$ = command(
         bridgeToken,
       };
     });
-    await admitIrohRelayEndpoints(
-      [
-        transport.endpointId,
-        clientEndpointId,
-        ...bridgeHosts.map((candidate) => {
-          return candidate.endpointId;
-        }),
-      ],
-      3600,
-      signal,
-    );
-    signal.throwIfAborted();
     return {
-      target: {
-        nodeId,
-        endpointId: transport.endpointId,
-        relayUrls,
-        directAddrs,
+      status: "ready",
+      connect: {
+        target: {
+          nodeId,
+          endpointId: transport.endpointId,
+          relayUrls,
+          relayToken: relaySession.relayToken,
+          directAddrs,
+        },
+        localBridges,
       },
-      localBridges,
     };
   },
 );
@@ -302,12 +322,12 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!result.rowCount) {
     return occupied;
   }
-  const irohRelays = configuredIrohRelayUrls();
-  await admitIrohRelayEndpoints(
-    [irohCheck.transport?.endpointId],
-    RELAY_SECONDS + 120,
-    signal,
-  );
+  const relaySession = irohCheck.transport
+    ? await resolveIrohRelaySession(
+        { userId: auth.userId, orgId: auth.orgId },
+        signal,
+      )
+    : null;
   signal.throwIfAborted();
   return {
     status: 200 as const,
@@ -325,7 +345,12 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
         exp,
         relayUrl: pipeRelayUrl(),
       },
-      ...(irohRelays.length > 0 ? { irohRelays } : {}),
+      ...(relaySession
+        ? {
+            irohRelays: [...relaySession.relayUrls],
+            irohRelayToken: relaySession.relayToken,
+          }
+        : {}),
     },
   };
 });
@@ -420,17 +445,20 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   const nodeId = `sandbox:${runId}:${offer.nodeId}`;
-  const v3 = await set(
+  const v3Result = await set(
     buildSandboxV3Connect$,
     {
       auth,
       nodeId,
       includeLocalBridges: false,
       transport: offer.irohTransport,
-      clientEndpointId: body.data.clientEndpointId,
     },
     signal,
   );
+  if (v3Result.status === "relay_unavailable") {
+    return irohRelayUnavailable;
+  }
+  const v3 = v3Result.status === "ready" ? v3Result.connect : undefined;
   const ticket = signNodeTicket(
     {
       nodeId,
@@ -549,17 +577,20 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     offer.targets[0] === "svc:agent:context"
       ? `context:${runId}:${offer.nodeId}:${offer.pipeId}`
       : `sandbox:${runId}:${offer.nodeId}`;
-  const v3 = await set(
+  const v3Result = await set(
     buildSandboxV3Connect$,
     {
       auth,
       nodeId,
       includeLocalBridges: true,
       transport: offer.irohTransport,
-      clientEndpointId: body.data.clientEndpointId,
     },
     signal,
   );
+  if (v3Result.status === "relay_unavailable") {
+    return irohRelayUnavailable;
+  }
+  const v3 = v3Result.status === "ready" ? v3Result.connect : undefined;
   const ticket = signNodeTicket(
     {
       nodeId,

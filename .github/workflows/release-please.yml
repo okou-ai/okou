@@ -1663,10 +1663,12 @@ jobs:
        (needs.release-please.outputs.runner_rs_release_created != 'true' &&
         needs.promote-runner-production.result == 'skipped'))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     concurrency:
       group: deploy-pipe-worker-production
       cancel-in-progress: false
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     permissions:
       contents: read
     environment: production
@@ -1675,9 +1677,6 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.release_target }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.33.4
       - uses: ./.github/actions/toolchain-init
 
       - name: Notify Slack - Starting
@@ -1707,23 +1706,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
           CF_PIPE_LOGS_DESTINATION: ${{ vars.CF_PIPE_LOGS_DESTINATION }}
-          RELEASE_COMMIT_SHA: ${{ needs.release-please.outputs.release_target }}
         run: bash .github/scripts/deploy-pipe-worker.sh production
 
       - name: Verify Pipe Worker health
         shell: bash
         run: |
           set -euo pipefail
-          health_body="$(curl -fsS --retry 5 --retry-delay 2 --retry-all-errors https://pipe.okou.site/healthz)"
-          if [[ "$health_body" != "ok" ]]; then
-            echo "Unexpected /healthz response: $health_body" >&2
-            exit 1
-          fi
-          relay_status="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://pipe.okou.site/relay)"
-          if [[ "$relay_status" != "404" ]]; then
-            echo "Production /relay must stay default-disabled (expected HTTP 404, got $relay_status)" >&2
-            exit 1
-          fi
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors \
+            https://pipe.okou.site/healthz >/dev/null
 
       - name: Calculate duration
         id: duration

@@ -262,24 +262,24 @@ describe("createIrohWasmDialer", () => {
       connectFn,
     });
 
-    const clientSeedHex = "c".repeat(64);
+    const relayToken = "okr1.eyJlbnYiOiJwcmV2aWV3In0.sig";
     const result = await dialer({
       target: {
         nodeId: "node-1",
         endpointId: ENDPOINT_ID,
-        relayUrls: ["https://relay.enterprise.example/"],
+        relayUrls: ["https://wnam.relay.okou.site/"],
+        relayToken,
         directAddrs: [],
       },
       ticket: "ticket-1",
       client: CLIENT,
       signal: new AbortController().signal,
-      clientIdentitySeedHex: clientSeedHex,
     });
 
     expect(connectFn).toHaveBeenCalledWith(
       ENDPOINT_ID,
-      ["https://relay.enterprise.example"],
-      clientSeedHex,
+      ["https://wnam.relay.okou.site"],
+      relayToken,
     );
     result.link.close("done");
   });

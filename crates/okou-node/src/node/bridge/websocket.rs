@@ -23,7 +23,7 @@ use iroh::{Endpoint, EndpointId};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_tungstenite::accept_hdr_async;
@@ -107,7 +107,7 @@ pub struct WebSocketBridge {
 impl WebSocketBridge {
     pub async fn start(
         identity: IrohIdentity,
-        iroh_endpoint: Endpoint,
+        iroh_endpoint: watch::Receiver<Endpoint>,
         auth: Arc<BridgeAuth>,
         shutdown: CancellationToken,
     ) -> Result<Self, String> {
@@ -133,7 +133,7 @@ impl WebSocketBridge {
                 };
                 let _ = tcp.set_nodelay(true);
                 let id_conn = identity.clone();
-                let ep_conn = iroh_endpoint.clone();
+                let ep_conn = iroh_endpoint.borrow().clone();
                 let auth_conn = auth.clone();
                 let conn_cancel = loop_cancel.child_token();
                 tokio::spawn(async move {
@@ -305,13 +305,24 @@ async fn handle_connection(
         }
     };
     if !claims.relay_urls.is_empty() {
-        let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls).await;
+        let _ = apply_relay_urls(
+            &iroh_endpoint,
+            &claims.relay_urls,
+            claims.relay_token.as_deref(),
+        )
+        .await;
         let _ = wait_relay_online(&iroh_endpoint, Duration::from_secs(3)).await;
     }
 
     let (iroh_conn, loopback_ep) = match timeout(
         DIAL_TIMEOUT,
-        dial_iroh_target(&iroh_endpoint, target_id, target_addr),
+        dial_iroh_target(
+            &iroh_endpoint,
+            target_id,
+            target_addr,
+            &claims.relay_urls,
+            claims.relay_token.as_deref(),
+        ),
     )
     .await
     {
