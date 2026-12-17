@@ -1,0 +1,107 @@
+name: One-time publication of five poster styles
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/one-time-publish-poster-five.yml"
+      - ".github/scripts/release/publish-poster-five.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-poster-five-17ce4505
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'okou-ai/okou' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'chore/publish-poster-five-17ce4505' &&
+      github.event.pull_request.user.login == 'bingjiez666'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: 17ce4505ee4e9a75c1991a28f4d1aab17a60c239
+          path: .poster-source
+          sparse-checkout: |
+            illustration-template/ukiyo-e-poster
+            illustration-template/surrealism-poster
+            illustration-template/dark-gothic-poster
+            illustration-template/kinetic-type-poster
+            illustration-template/cyanotype-poster
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Check the five source folders and immutable pins
+        run: node .github/scripts/release/publish-poster-five.mjs verify .poster-source
+
+  publish:
+    # Opening or editing the draft only verifies the source. Production
+    # also requires a deliberate ready transition and environment review.
+    if: github.event.action == 'ready_for_review' && github.actor == 'bingjiez666'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the main-owned reader floor and release tooling
+        run: |
+          set -euo pipefail
+          git diff --exit-code a04f470b8073f93c9fb4227f2029baa9ddd29704 HEAD -- \
+            .github/scripts/release/presentation-template-release \
+            .github/scripts/release/verify-registry-publisher-cutover.sh
+          bash .github/scripts/release/verify-registry-publisher-cutover.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: 17ce4505ee4e9a75c1991a28f4d1aab17a60c239
+          path: .poster-source
+          sparse-checkout: |
+            illustration-template/ukiyo-e-poster
+            illustration-template/surrealism-poster
+            illustration-template/dark-gothic-poster
+            illustration-template/kinetic-type-poster
+            illustration-template/cyanotype-poster
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Prepare the existing registry publisher
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/poster-five"
+          mkdir -p "$tools"
+          cp .github/scripts/release/publish-poster-five.mjs "$tools/"
+          cp -R .github/scripts/release/presentation-template-release "$tools/"
+          cd "$tools"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund @aws-sdk/client-s3@3.1116.0 postgres@3.4.9
+      - name: Rebuild, verify, publish and read back only the five packages
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: ${{ vars.R2_PRIVATE_ARTIFACTS_BUCKET_NAME }}
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: ${{ secrets.R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID }}
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY }}
+        run: node "$RUNNER_TEMP/poster-five/publish-poster-five.mjs" publish .poster-source
