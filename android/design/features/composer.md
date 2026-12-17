@@ -177,7 +177,9 @@ is covered, whichever comes later. Size the surface to the full window
 from the start so the receding keyboard cannot expose the editor again.
 On early release, dismiss the keyboard and stop expanding as soon as
 the finger lifts, even while the recorder finishes. Fade only the visible
-area out over 150ms.
+area out over 150ms. During that fade, keep the popup mic only while it
+aligns with the composer button. Once the composer moves, show just its
+own button.
 
 Interpolate the target colors over 150ms without moving the circles.
 Change the release action and provide haptic feedback immediately on
@@ -958,7 +960,7 @@ position throughout.
   final heights, editor focus, and that only current controls are available.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
-  Watch the area behind the retracting keyboard for a second mic.
+  Watch for a second mic as the keyboard retracts and during the exit fade.
   Release before the circle reaches the targets and check for a draft
   without a full-window flash.
   Reverse a slide across both targets and release during the color change.

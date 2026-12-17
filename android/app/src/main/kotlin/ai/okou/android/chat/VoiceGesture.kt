@@ -148,9 +148,14 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
 // A press can end before the popup is positioned or the recorder returns its result.
 internal class VoiceHold(
     val capture: VoiceCapture,
-    val micOnScreen: Offset,
     private var keyboard: SoftwareKeyboardController?,
+    private val buttonCenter: () -> Offset,
 ) {
+    val micOnScreen = buttonCenter()
+
+    // Once the finger lifts, a moved composer can show through the fading popup.
+    fun showPopupMic(pressed: Boolean) = pressed || buttonCenter() == micOnScreen
+
     fun hideKeyboard() {
         keyboard?.hide()
         keyboard = null
@@ -252,7 +257,8 @@ private fun Modifier.voiceGesture(
                 // The IME moves the button. Freeze its center, but keep translating
                 // local pointer events with the live corner.
                 val hold = session?.let {
-                    VoiceHold(it, corner + Offset(size.width / 2f, size.height / 2f), keyboard)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    VoiceHold(it, keyboard) { corner + center }
                 }
                 if (hold != null) {
                     onHold(hold)
@@ -492,13 +498,15 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 R.string.composer_send,
                 capture.action == VoiceAction.Send,
             )
-            Box(
-                Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
-                    .size(MicDiameter)
-                    .background(colors.primary, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_mic), null, tint = colors.onPrimary)
+            if (hold.showPopupMic(pressed = held != null)) {
+                Box(
+                    Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
+                        .size(MicDiameter)
+                        .background(colors.primary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_mic), null, tint = colors.onPrimary)
+                }
             }
         }
     }

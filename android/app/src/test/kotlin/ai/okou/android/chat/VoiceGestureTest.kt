@@ -239,6 +239,20 @@ class VoiceGestureTest {
     }
 
     @Test
+    fun popupMicStaysUnderTheFingerAndYieldsToAMovedButtonOnExit() {
+        val anchor = Offset(280f, 360f)
+        var button = anchor
+        val hold = VoiceHold(VoiceCapture(holding = true), keyboard) { button }
+        assertTrue(hold.showPopupMic(pressed = false))
+
+        // The keyboard can retract either during the press or during the exit fade.
+        button += Offset(0f, 132f)
+        assertEquals(anchor, hold.micOnScreen)
+        assertTrue(hold.showPopupMic(pressed = true))
+        assertFalse(hold.showPopupMic(pressed = false))
+    }
+
+    @Test
     fun targetsStayAtTheOriginalMicAsTheKeyboardRetracts() {
         inset = 132
         val mic = holdMic()
@@ -418,7 +432,7 @@ class VoiceGestureTest {
     fun narrowWindowWithLargeTextKeepsBothTargetsAndStableTimer() {
         val capture = VoiceCapture(holding = true).apply { seconds = 8 }
         val density = compose.density.density
-        val hold = VoiceHold(capture, Offset(280f * density, 480f * density), keyboard)
+        val hold = VoiceHold(capture, keyboard) { Offset(280f * density, 480f * density) }
         compose.setContent {
             OkouTheme(true) {
                 CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
