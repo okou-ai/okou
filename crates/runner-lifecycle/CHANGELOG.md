@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.31](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.30...runner-lifecycle-v0.20.31) (2026-12-17)
+
+
+### Refactoring
+
+* **runner:** read slim home cache metadata and tolerant storage hints ([#57162](https://github.com/okou-ai/okou/issues/57162)) ([c69d942](https://github.com/okou-ai/okou/commit/c69d9423b1d33b1b9c52759b8e08aa599351a94e))
+* **runner:** write slim home cache metadata and remove legacy fields ([#57187](https://github.com/okou-ai/okou/issues/57187)) ([53f404f](https://github.com/okou-ai/okou/commit/53f404fc454206459bf229baf82df50e751d35d9))
+
 ## [0.20.30](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.29...runner-lifecycle-v0.20.30) (2026-12-16)
 
 
