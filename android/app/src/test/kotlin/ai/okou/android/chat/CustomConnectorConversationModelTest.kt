@@ -650,8 +650,6 @@ class CustomConnectorConversationModelTest {
         history: MutableStateFlow<ConversationUiState>? = null,
         verify: suspend (ConnectorCardStores, ConversationConnectorAuthorization) -> Unit,
     ) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = TestModels()
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
@@ -663,6 +661,8 @@ class CustomConnectorConversationModelTest {
                     allowLoopbackCleartext = true,
                 )
             api.use {
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = TestModels()
                 try {
                     val service = ConnectorService(api)
                     val auth =

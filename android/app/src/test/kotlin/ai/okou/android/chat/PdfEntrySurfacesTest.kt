@@ -596,8 +596,8 @@ internal class PdfEntrySurfacesTest {
             val owners = ViewModelStore()
             val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
             owners.put("catalog", model)
-            model.setActive(true, showCatalog = false)
             try {
+                model.setActive(true, showCatalog = false)
                 block(fixture, model)
             } finally {
                 owners.clear()

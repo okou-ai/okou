@@ -1518,8 +1518,8 @@ abstract class MailReviewPanelFixture {
                 singleMemberBatch = singleMemberBatch,
                 bounceEnabled = bounceEnabled,
             )
-        configure(fixture)
         try {
+            configure(fixture)
             if (mount) {
                 content(
                     fixture,

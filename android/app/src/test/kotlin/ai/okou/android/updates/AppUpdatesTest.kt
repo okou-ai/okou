@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.AndroidUpdatesRelease
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -685,34 +686,20 @@ class AppUpdatesTest {
         service: ControlledUpdates = ControlledUpdates(),
         store: MemoryUpdateStore = MemoryUpdateStore(),
         installedVersion: String = "0.12.0",
-        now: (() -> Long)? = null,
+        now: () -> Long = System::currentTimeMillis,
         withClock: Boolean = false,
         block: suspend (AppUpdates) -> Unit,
     ) {
-        val dispatcher = StandardTestDispatcher(testScheduler)
         val owner =
-            when {
-                now != null && withClock ->
-                    AppUpdates(
-                        service,
-                        store,
-                        installedVersion,
-                        35,
-                        dispatcher,
-                        now,
-                        clock = testScheduler.timeSource,
-                    )
-                withClock ->
-                    AppUpdates(
-                        service,
-                        store,
-                        installedVersion,
-                        35,
-                        dispatcher,
-                        clock = testScheduler.timeSource,
-                    )
-                else -> AppUpdates(service, store, installedVersion, 35, dispatcher)
-            }
+            AppUpdates(
+                service,
+                store,
+                installedVersion,
+                35,
+                StandardTestDispatcher(testScheduler),
+                now = now,
+                clock = if (withClock) testScheduler.timeSource else TimeSource.Monotonic,
+            )
         try {
             block(owner)
         } finally {
