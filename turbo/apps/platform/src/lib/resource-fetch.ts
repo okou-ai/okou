@@ -35,6 +35,24 @@ export function fetchAppAsset(
   return fetch(new URL(url, location.href), { mode: "same-origin", signal });
 }
 
+function classifyNetwork(
+  event: StorageUploadObservation["request_event"],
+  status: number,
+  online: boolean,
+): StorageUploadObservation["network_observation"] {
+  if (status > 0) {
+    return "http_response";
+  }
+  if (event === "timeout") {
+    return "timeout";
+  }
+  if (online === false) {
+    return "browser_offline";
+  }
+  // XHR hides both CORS-blocked responses and transport failures behind zero.
+  return status === 0 ? "no_readable_response" : "unknown";
+}
+
 /** Transfer a presigned object with native upload progress and no app credentials. */
 export async function uploadResource(
   url: string | URL,
@@ -45,7 +63,7 @@ export async function uploadResource(
     readonly onProgress?: (bytes: number) => void;
   },
   signal: AbortSignal,
-): Promise<number> {
+): Promise<StorageUploadObservation> {
   signal.throwIfAborted();
   const target = new URL(url, location.href);
   // XHR cannot omit same-origin cookies, so presigned uploads must be external.
@@ -60,10 +78,15 @@ export async function uploadResource(
   const startedAt = monotonicNow();
   const request = new XMLHttpRequest();
   let reportedBytes = 0;
+  let uploadCompleted = false;
+  const uploaded = () => {
+    uploadCompleted = true;
+  };
   const observe = (
     requestEvent: StorageUploadObservation["request_event"],
   ): StorageUploadObservation => {
     const responseStatus = request.status;
+    const online = navigator.onLine;
     return {
       file_id: context.file_id,
       file_size: context.file_size,
@@ -71,14 +94,23 @@ export async function uploadResource(
       part_count: context.part_count,
       attempt: context.attempt,
       request_event: requestEvent,
-      target_origin: target.origin,
+      target_origin: target.hostname.endsWith(".r2.cloudflarestorage.com")
+        ? "cloudflare_r2"
+        : "other",
+      target_protocol: target.protocol === "https:" ? "https" : "http",
+      network_observation: classifyNetwork(
+        requestEvent,
+        responseStatus,
+        online,
+      ),
+      upload_completed: uploadCompleted,
       response_status: responseStatus,
       ready_state: request.readyState,
       reported_bytes: reportedBytes,
       total_bytes: body.size,
       elapsed_ms: Math.round(Math.max(0, monotonicNow() - startedAt)),
       timeout_ms: request.timeout,
-      online: navigator.onLine,
+      online,
       with_credentials: request.withCredentials,
     };
   };
@@ -89,18 +121,19 @@ export async function uploadResource(
     }
   };
   request.upload.addEventListener("progress", progress);
+  request.upload.addEventListener("load", uploaded);
   request.open("PUT", target.href);
   request.withCredentials = false;
   for (const [name, value] of Object.entries(headers)) {
     request.setRequestHeader(name, value);
   }
-  const completion = createDeferredPromise<number>(
+  const completion = createDeferredPromise<StorageUploadObservation>(
     { rejection: "owner" },
     signal,
   );
   const loaded = () => {
     if (!completion.settled()) {
-      completion.resolve(request.status);
+      completion.resolve(observe("load"));
     }
   };
   const failed = (event: Event) => {
@@ -135,6 +168,7 @@ export async function uploadResource(
   request.removeEventListener("timeout", failed);
   request.removeEventListener("abort", aborted);
   request.upload.removeEventListener("progress", progress);
+  request.upload.removeEventListener("load", uploaded);
   signal.removeEventListener("abort", cancel);
   if (result.status === "rejected") {
     if (!completion.settled()) {
