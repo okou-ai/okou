@@ -359,7 +359,7 @@ internal fun ConversationShareSheet(
                 )
             ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
             ConversationSharePanel.Access ->
-                listOf(R.string.instructions_save, R.string.settings_saving)
+                listOf(UiR.string.instructions_save, UiR.string.settings_saving)
         }
     val statusLabels =
         when (panel) {
@@ -396,7 +396,7 @@ internal fun ConversationShareSheet(
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating
             panel == ConversationSharePanel.Access &&
-                state.progress == ConversationShareProgress.Saving -> R.string.settings_saving
+                state.progress == ConversationShareProgress.Saving -> UiR.string.settings_saving
             else -> actionLabels.first()
         }
     SettingsSheet(

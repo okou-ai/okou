@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.159.0](https://github.com/okou-ai/okou/compare/android-v0.158.0...android-v0.159.0) (2026-12-17)
+
+
+### Features
+
+* **android:** add csv/tsv table and formatted json document previews ([#57200](https://github.com/okou-ai/okou/issues/57200)) ([53d4b95](https://github.com/okou-ai/okou/commit/53d4b95dac273ef0f4629153ec07f6651d0c9143))
+
+
+### Refactoring
+
+* **android:** extract :feature:connectors module ([#57191](https://github.com/okou-ai/okou/issues/57191)) ([e880e4d](https://github.com/okou-ai/okou/commit/e880e4d67d5aff601cd41b91a22c511584b039d7))
+
+## [0.158.0](https://github.com/okou-ai/okou/compare/android-v0.157.1...android-v0.158.0) (2026-12-17)
+
+
+### Features
+
+* **android:** animate anchored workspace menus and composer suggestion popups ([#57175](https://github.com/okou-ai/okou/issues/57175)) ([eab5365](https://github.com/okou-ai/okou/commit/eab536528be3aee7914f6130cb51b1f9d5216b0d))
+
+
+### Bug Fixes
+
+* **android:** align chat card progress, copy, focus, and motion with design spec ([#57185](https://github.com/okou-ai/okou/issues/57185)) ([481ff7f](https://github.com/okou-ai/okou/commit/481ff7f922541ee4f34d960b1205ffc0b133bda8))
+* **android:** align preview feedback, states, accessibility, and draft routing ([#57138](https://github.com/okou-ai/okou/issues/57138)) ([5e38616](https://github.com/okou-ai/okou/commit/5e386163732710206b52c4e8343b3d58de69a800))
+* **android:** hide the keyboard on voice hold and animate the mic and send icons ([#57158](https://github.com/okou-ai/okou/issues/57158)) ([0323e6a](https://github.com/okou-ai/okou/commit/0323e6a6d438b5110609a9f0c42b8e6b43959f70))
+* **android:** propagate voice session failures and reject upgrade required in chat row edits ([#57188](https://github.com/okou-ai/okou/issues/57188)) ([d1c9a11](https://github.com/okou-ai/okou/commit/d1c9a1126aaf05a5a09a823ee75e695a2d6be262))
+
+
+### Refactoring
+
+* **android:** extract :core:push module ([#57168](https://github.com/okou-ai/okou/issues/57168)) ([fce0e54](https://github.com/okou-ai/okou/commit/fce0e542b7fc9cfabc0abaa8efd227da9114a422))
+
+
+### Performance Improvements
+
+* **android:** run build and lint checks in parallel ([#57174](https://github.com/okou-ai/okou/issues/57174)) ([e7fa0cb](https://github.com/okou-ai/okou/commit/e7fa0cb8ca5654b31732dc4a63119b928c6d02ee))
+
 ## [0.157.1](https://github.com/okou-ai/okou/compare/android-v0.157.0...android-v0.157.1) (2026-12-16)
 
 

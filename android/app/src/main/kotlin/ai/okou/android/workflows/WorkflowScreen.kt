@@ -32,6 +32,7 @@ import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.contentFade
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
@@ -300,8 +301,8 @@ internal fun WorkflowDetailHost(
         (discard || pendingDiscardAction != null) && editing != null && detail != null
     if (interactive && showDiscardDialog) {
         OkouConfirmationDialog(
-            title = stringResource(R.string.workflow_discard_title),
-            confirm = stringResource(R.string.workflow_discard),
+            title = stringResource(UiR.string.workflow_discard_title),
+            confirm = stringResource(UiR.string.workflow_discard),
             dismissLabel = stringResource(R.string.workflow_keep_editing),
             onDismiss = {
                 discard = false
@@ -317,7 +318,7 @@ internal fun WorkflowDetailHost(
         ) {
             Text(
                 stringResource(
-                    R.string.workflow_discard_detail,
+                    UiR.string.workflow_discard_detail,
                     workflowDisplayTitle(detail.name, detail.displayName),
                 ),
             )
@@ -1564,7 +1565,7 @@ internal fun WorkflowInitialReadError(label: Int) {
 @Composable
 internal fun WorkflowReadFailureContent(modifier: Modifier) {
     ContentReadFailure(
-        R.string.chat_list_first_load_failed,
+        UiR.string.chat_list_first_load_failed,
         modifier.fillMaxWidth().testTag("workflow_read_failure"),
     )
 }

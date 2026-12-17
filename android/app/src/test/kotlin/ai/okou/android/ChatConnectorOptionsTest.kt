@@ -21,6 +21,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.workflows.WorkflowService
 import android.os.Looper
 import android.os.SystemClock
@@ -1076,7 +1077,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         waitPolicy(primaryPolicy)
 
         val accountRowHeading = accountHeading.getUnclippedBoundsInRoot()
-        val scopeNote = compose.activity.getString(R.string.connector_access_scope)
+        val scopeNote = compose.activity.getString(ConnectorsR.string.connector_access_scope)
         val scopeFeedback =
             compose.onNodeWithText(scopeNote, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(scopeFeedback.left, accountRowHeading.left)

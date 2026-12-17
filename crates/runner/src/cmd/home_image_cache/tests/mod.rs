@@ -49,13 +49,7 @@ fn test_inspection() -> HomeImageCacheInspection {
                 reason: None,
                 cache_scope: Some("vm0/production".into()),
                 profile_name: Some("vm0/default".into()),
-                rootfs_hash: Some("a".repeat(64)),
-                working_dir: Some("/home/user/workspace".into()),
                 last_completed_at: Some("2026-06-02T15:17:08.716Z".into()),
-                last_used_at: Some("2026-06-02T15:17:28.682Z".into()),
-                last_terminal_status: Some(
-                    crate::home_image_cache::HomeCacheTerminalStatus::Success,
-                ),
                 allocated_bytes: 256,
                 logical_image_size_bytes: 1024,
                 temporary_path_count: 1,
@@ -69,11 +63,7 @@ fn test_inspection() -> HomeImageCacheInspection {
                 reason: Some("missing metadata".into()),
                 cache_scope: None,
                 profile_name: None,
-                rootfs_hash: None,
-                working_dir: None,
                 last_completed_at: None,
-                last_used_at: None,
-                last_terminal_status: None,
                 allocated_bytes: 128,
                 logical_image_size_bytes: 512,
                 temporary_path_count: 0,
@@ -98,11 +88,7 @@ fn test_inspection_with_locked_entry() -> HomeImageCacheInspection {
         reason: Some("entry lock is held".into()),
         cache_scope: None,
         profile_name: None,
-        rootfs_hash: None,
-        working_dir: None,
         last_completed_at: None,
-        last_used_at: None,
-        last_terminal_status: None,
         allocated_bytes: 0,
         logical_image_size_bytes: 0,
         temporary_path_count: 0,
@@ -164,11 +150,7 @@ fn list_json_preserves_locked_entry_placeholders() {
     assert_eq!(entry["artifactCount"], 0);
     assert!(entry.get("cacheScope").unwrap().is_null());
     assert!(entry.get("profileName").unwrap().is_null());
-    assert!(entry.get("rootfsHash").unwrap().is_null());
-    assert!(entry.get("workingDir").unwrap().is_null());
     assert!(entry.get("lastCompletedAt").unwrap().is_null());
-    assert!(entry.get("lastUsedAt").unwrap().is_null());
-    assert!(entry.get("lastTerminalStatus").unwrap().is_null());
 }
 
 #[test]
@@ -230,27 +212,33 @@ fn text_list_distinguishes_empty_limit_from_empty_cache() {
 }
 
 #[test]
-fn list_displays_full_rootfs_identity_without_fingerprints_or_history() {
+fn list_displays_core_metadata_without_fingerprints_or_history() {
     let value = serde_json::to_value(list_output(test_inspection(), None)).unwrap();
-    assert_eq!(value["entries"][1]["rootfsHash"], "a".repeat(64));
+    assert_eq!(value["entries"][1]["cacheScope"], "vm0/production");
+    assert_eq!(value["entries"][1]["profileName"], "vm0/default");
+    assert_eq!(
+        value["entries"][1]["lastCompletedAt"],
+        "2026-06-02T15:17:08.716Z"
+    );
     assert!(value["entries"][1].get("historyProof").is_none());
+    assert!(value["entries"][1].get("storageFingerprints").is_none());
     let text = format_list_text(&list_output(test_inspection(), None));
-    assert!(text.contains(&format!("rootfs={}", "a".repeat(64))));
+    assert!(text.contains(
+        "scope=vm0/production profile=vm0/default lastCompletedAt=2026-06-02T15:17:08.716Z"
+    ));
 }
 
 #[test]
-fn list_sorts_reusable_entries_by_last_completed_at_when_last_used_at_is_absent() {
+fn list_sorts_reusable_entries_by_last_completed_at() {
     let mut inspection = test_inspection();
     let older = HomeImageCacheInspectionEntry {
         cache_key: "c".repeat(64),
         last_completed_at: Some("2026-06-01T15:17:08.716Z".into()),
-        last_used_at: None,
         ..inspection.entries[0].clone()
     };
     let newer = HomeImageCacheInspectionEntry {
         cache_key: "d".repeat(64),
         last_completed_at: Some("2026-06-03T15:17:08.716Z".into()),
-        last_used_at: None,
         ..inspection.entries[0].clone()
     };
     inspection.entries = vec![older, newer];

@@ -2,7 +2,6 @@ import {
   startClipboard,
   type ClipboardEvents,
 } from "../lib/desktop/clipboard.ts";
-import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
 import {
@@ -211,7 +210,6 @@ function listenWorker(
 type DesktopOptions = (
   | {
       readonly authorization: NodeTunnelTicket;
-      readonly rtc?: PreparedRtc;
       readonly grant: NodeTunnelPipeGrant;
     }
   | {

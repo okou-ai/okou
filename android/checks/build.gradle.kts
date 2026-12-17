@@ -11,7 +11,9 @@ val testRoots =
     rootProject.subprojects
         .filter { it != project }
         .flatMap { module ->
-            listOf("test", "sharedTest", "androidTest").map { module.file("src/$it") }
+            listOf("test", "sharedTest", "androidTest", "testFixtures").map {
+                module.file("src/$it")
+            }
         }
 
 tasks.test {

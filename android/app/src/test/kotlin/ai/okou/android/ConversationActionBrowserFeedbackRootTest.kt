@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -62,7 +63,7 @@ internal class ConversationActionBrowserFeedbackRootTest : ChatListRootTestFixtu
         val card = compose.onNodeWithTag("conversation_handoff")
         val cardHeight = card.getUnclippedBoundsInRoot().height
         val feedback =
-            hasText(app.getString(R.string.browser_unavailable)) and
+            hasText(app.getString(UiR.string.browser_unavailable)) and
                 hasAnyAncestor(hasTestTag("conversation_feedback"))
 
         val android = shadowOf(app)

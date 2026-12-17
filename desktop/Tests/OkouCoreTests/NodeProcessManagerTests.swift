@@ -50,19 +50,15 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready(trickle: Bool = false, tunnelV3: Bool = false) {
+  func ready(tunnelV3: Bool = false) {
     if tunnelV3 {
       onOutputLine(
         Data(
-          #"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+          #"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true,"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
             .utf8))
       return
     }
-    if trickle {
-      onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"trickle":true}"#.utf8))
-      return
-    }
-    onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8))
+    onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#.utf8))
   }
 
   func output(_ line: String) {
@@ -178,13 +174,6 @@ final class NodeProcessManagerTests: XCTestCase {
       #"{"hostId":"00000000-0000-0000-0000-000000000001","nativeScreen":false,"permissions":{"accessibility":true,"screenRecording":false},"type":"configure","workspaces":[{"id":"ws-a","path":"/Users/test/a"},{"id":"ws-b","path":"/Users/test/b"}]}"#
     )
 
-    // Ably delivers numbers as doubles; the node parses integral JSON numbers.
-    let wake = NodeControlMessage.pipeWake(
-      .object(["mode": .string("tunnel"), "port": .number(43_127), "exp": .number(1_767_225_600)])
-    ).line
-    XCTAssertEqual(
-      String(decoding: wake.dropLast(), as: UTF8.self),
-      #"{"payload":{"exp":1767225600,"mode":"tunnel","port":43127},"type":"pipeWake"}"#)
     XCTAssertEqual(
       String(decoding: NodeControlMessage.accessRevoked.line, as: UTF8.self),
       "{\"type\":\"accessRevoked\"}\n")
@@ -196,7 +185,7 @@ final class NodeProcessManagerTests: XCTestCase {
   func testReadyLineParsing() {
     XCTAssertTrue(
       NodeControlMessage.isReady(
-        Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8)))
+        Data(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#.utf8)))
     XCTAssertFalse(
       NodeControlMessage.isReady(
         Data(#"{"type":"ready","protocol":{"min":1,"max":1}}"#.utf8)))
@@ -313,26 +302,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testTrickleSignalsAreForwardedOnlyToACapableNode() async throws {
-    let recorder = NodeLaunchRecorder(automaticallyReady: false)
-    let manager = makeManager(recorder)
-    let executor = CommandExecutor(node: manager)
-    let starting = Task { await manager.start() }
-    await waitUntil { !recorder.processes.isEmpty }
-    let node = try XCTUnwrap(recorder.processes.first)
-    node.ready(trickle: true)
-    _ = await starting.value
-    let capabilities = await executor.supportedCapabilities()
-    XCTAssertTrue(capabilities.contains("node.webrtc.trickle.v1"))
-    let offer = JSONValue.object(["kind": .string("offer")])
-    await manager.forwardRtcSignal(pipeId: "pipe", data: offer)
-    XCTAssertEqual(
-      node.messages.last,
-      .object(["type": .string("rtcSignal"), "pipeId": .string("pipe"), "data": offer]))
-    await manager.stop()
-  }
-
-  func testExecutorForwardsWakesAndAdvertisesTunnelOnceTheNodeIsReady() async throws {
+  func testExecutorAdvertisesTunnelOnceTheNodeIsReady() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
     let executor = CommandExecutor(node: manager)
@@ -352,16 +322,6 @@ final class NodeProcessManagerTests: XCTestCase {
         "node.terminal.v1",
       ])
 
-    let forwarded = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))
-    XCTAssertTrue(forwarded)
-    let unknown = await executor.handlePipeWake(.object(["mode": .string("other")]))
-    XCTAssertFalse(unknown)
-    XCTAssertEqual(
-      node.messages.filter { $0["type"].string == "pipeWake" }.compactMap {
-        $0["payload"]["mode"].string
-      },
-      ["tunnel"])
-
     // Revocation ends every session inside the node.
     await executor.terminateActivePipes()
     XCTAssertEqual(node.messageTypes.last, "accessRevoked")
@@ -373,8 +333,6 @@ final class NodeProcessManagerTests: XCTestCase {
     let executor = CommandExecutor()
     let capabilities = await executor.supportedCapabilities()
     XCTAssertEqual(capabilities, [])
-    let started = await executor.handlePipeWake(.object(["mode": .string("tunnel")]))
-    XCTAssertFalse(started)
   }
 
   func testRaiseOpenFileLimitSucceeds() throws {

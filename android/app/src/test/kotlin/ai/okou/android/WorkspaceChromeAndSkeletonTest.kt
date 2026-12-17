@@ -1079,7 +1079,7 @@ class WorkspaceChromeAndSkeletonTest {
                 val toolbarUnfocused = toolbarHost.captureToImage().toPixelMap()
                 val more =
                     compose.onNodeWithContentDescription(
-                        compose.activity.getString(R.string.chat_more_actions),
+                        compose.activity.getString(UiR.string.chat_more_actions),
                     )
                 more.performSemanticsAction(SemanticsActions.RequestFocus)
                 more.assertIsFocused()

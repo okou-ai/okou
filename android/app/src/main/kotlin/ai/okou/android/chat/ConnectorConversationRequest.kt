@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
+import ai.okou.android.connectors.PermissionDuration
 import java.util.UUID
 
 internal fun connectorConversationId(
@@ -53,10 +54,3 @@ internal sealed interface ConnectorConversationAction {
 }
 
 internal data class Permission(val slug: String, val name: String)
-
-internal enum class PermissionDuration(val wireValue: String) {
-    Hour("1h"),
-    Day("24h"),
-    Week("7d"),
-    Always("always"),
-}

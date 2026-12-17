@@ -15,6 +15,7 @@ import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-i
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
+import { computers$ } from "../computer-signals.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
 export function createRunActivitySync(
@@ -130,10 +131,13 @@ export function createRunActivity(
       if (!ids?.length) {
         return [];
       }
-      return (await get(remoteDeviceDirectory$)).filter((device) => {
-        return device.connections.some((c) => {
+      const computers = await get(computers$);
+      return (await get(remoteDeviceDirectory$)).flatMap((device) => {
+        const desktop = device.connections.find((c) => {
           return c.kind === "desktop" && ids.includes(c.id);
         });
+        const computer = desktop && computers.get(desktop.id);
+        return computer ? [computer] : [];
       });
     });
     // The thread catalog has timestamps but no run id. Show only changes

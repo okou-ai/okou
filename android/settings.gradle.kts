@@ -35,3 +35,5 @@ include(":core:markdown")
 include(":core:push")
 
 include(":core:ui")
+
+include(":feature:connectors")

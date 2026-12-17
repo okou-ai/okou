@@ -27,6 +27,7 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
@@ -236,7 +237,7 @@ internal fun WorkflowRuleRow(
                         !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
             val pendingStatus =
                 when (pendingToggle?.phase) {
-                    WorkflowTogglePhase.Submitting -> R.string.settings_saving
+                    WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
                     WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
@@ -559,7 +560,7 @@ internal fun WorkflowEditor(
                     )
                 }
                 val saveLabel = stringResource(R.string.workflow_save)
-                val savingLabel = stringResource(R.string.settings_saving)
+                val savingLabel = stringResource(UiR.string.settings_saving)
                 val pendingSemantics =
                     if (state.writing)
                         Modifier.clearAndSetSemantics {
@@ -654,7 +655,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
 }
 
 internal fun WorkflowState.connectionAccessFeedback(): Int? =
-    R.string.connector_accounts_failed.takeIf {
+    ConnectorsR.string.connector_accounts_failed.takeIf {
         connectionsFailure == WorkflowReadFailure.Unavailable
     }
 

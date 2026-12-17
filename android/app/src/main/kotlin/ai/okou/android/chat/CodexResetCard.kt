@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.CodexResetModel.Phase
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,8 +56,10 @@ internal fun CodexResetCard(
                 accountStatus
                     ?: if (account == null) R.string.conversation_reset_unsupported else null
             Phase.Reading -> accountStatus
-            Phase.ReadFailed -> R.string.recovery_read_failed
-            Phase.Applying -> R.string.recovery_checking_reset
+            Phase.ReadFailed -> R.string.conversation_action_check_failed
+            Phase.Applying ->
+                if (entry.retryingApply) R.string.recovery_checking_reset
+                else R.string.conversation_reset_applying
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
                 when (entry.outcome) {
@@ -104,7 +105,8 @@ internal fun CodexResetCard(
             }
         if (action != null) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(action),
                     onClick = {
                         if (entry.phase == Phase.RetryApply) model.retryReset(request)
                         else if (canReset)
@@ -112,9 +114,8 @@ internal fun CodexResetCard(
                     },
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = canReset || entry.phase == Phase.RetryApply,
-                ) {
-                    Text(stringResource(action))
-                }
+                    retainDisabledFocus = entry.phase == Phase.Applying,
+                )
             }
         }
     }

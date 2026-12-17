@@ -1126,6 +1126,48 @@ class FormAndChoiceControlsTest {
         }
     }
 
+    @Test
+    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val enabled = mutableStateOf(true)
+            var calls = 0
+            val colors = lightColorScheme(error = Color(0xFFB3261E))
+            compose.setContent {
+                MaterialTheme(colorScheme = colors) {
+                    OkouActionButton(
+                        label = "Decline",
+                        onClick = { calls++ },
+                        enabled = enabled.value,
+                        treatment = OkouActionTreatment.Outline,
+                        retainDisabledFocus = true,
+                        destructive = true,
+                    )
+                }
+            }
+            val button = compose.onNodeWithText("Decline")
+            assertEquals(colors.error, textColor("Decline"))
+            button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            button.performClick()
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = false
+            }
+            button.assertIsNotEnabled().assertIsFocused()
+            button.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = true
+            }
+            button.assertIsEnabled().assertIsFocused().performClick()
+            compose.runOnIdle { assertEquals(2, calls) }
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
     private fun sameColor(actual: Color, expected: Color): Boolean =
         abs(expected.red - actual.red) <= 1.5f / 255 &&
             abs(expected.green - actual.green) <= 1.5f / 255 &&

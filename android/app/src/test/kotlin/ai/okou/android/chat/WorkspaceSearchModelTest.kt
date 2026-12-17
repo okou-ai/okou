@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
@@ -20,6 +19,7 @@ import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.workflows.WorkflowState
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
@@ -580,7 +580,7 @@ class WorkspaceSearchModelTest {
             )
         assertEquals(listOf("slack"), sections.connected.map { it.slug })
         assertEquals(listOf("discord"), sections.discover.map { it.slug })
-        assertEquals(R.string.connector_discover, sections.discoverHeading)
+        assertEquals(ConnectorsR.string.connector_discover, sections.discoverHeading)
     }
 
     @Test

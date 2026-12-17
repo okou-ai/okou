@@ -335,7 +335,7 @@ class UpdateRootTest {
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertIsEnabled()
-            updateDetailText(app.getString(R.string.updates_close))
+            updateDetailText(app.getString(UiR.string.updates_close))
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
@@ -887,7 +887,7 @@ class UpdateRootTest {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
         val settings = app.getString(R.string.settings)
-        val more = app.getString(R.string.chat_more_actions)
+        val more = app.getString(UiR.string.chat_more_actions)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithContentDescription(more).fetchSemanticsNodes().isNotEmpty()

@@ -1,5 +1,4 @@
-import { answerNode, prepareTrickle } from "@okouai/core/node-tunnel/trickle";
-import { rtcSignaling$ } from "./realtime.ts";
+import { answerNode } from "@okouai/core/node-tunnel/trickle";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
@@ -196,22 +195,17 @@ export const openTunnel$ = command(
     options: {
       readonly control?: boolean;
       readonly services?: NodeTunnelService[];
-      readonly rtc?: ReturnType<typeof prepareTrickle>;
       readonly onStage?: (stage: TunnelStage) => void;
     },
     signal: AbortSignal,
   ): Promise<{ readonly session: NodeTunnelSession } | ResolvedTunnel> => {
     // Older APIs issue only the ticket. Every retry needs a fresh wake.
     let firstGrant = ticket.grant;
-    let session = options.rtc?.session;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
         answerNode,
         onStage: options.onStage,
-        rtc: options.rtc,
         requestPipe: async () => {
-          const rtcSession = session;
-          session = undefined;
           if (firstGrant) {
             const grant = firstGrant;
             firstGrant = undefined;
@@ -225,7 +219,6 @@ export const openTunnel$ = command(
                   !options.control && globalThis.RTCPeerConnection
                     ? "1"
                     : undefined,
-                rtcSession,
               },
               body: { connectionId, services: options.services },
               fetchOptions: { signal },
@@ -315,7 +308,6 @@ const resolveTunnel$ = command(
       return { kind: "tunnel", tunnel: existing, reused: true };
     }
 
-    using rtc = prepareTrickle(get(rtcSignaling$), signal);
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
         body: { connectionId, services: [...TUNNEL_SERVICES] },
@@ -353,13 +345,7 @@ const resolveTunnel$ = command(
       set(dropTunnel$, connectionId, entry.session);
     }
 
-    const opened = await set(
-      openTunnel$,
-      connectionId,
-      ticket,
-      { rtc },
-      signal,
-    );
+    const opened = await set(openTunnel$, connectionId, ticket, {}, signal);
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened;

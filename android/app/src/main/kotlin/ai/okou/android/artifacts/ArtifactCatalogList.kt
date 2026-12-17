@@ -512,7 +512,7 @@ internal fun ArtifactInitialReadFailure(
     if (failure == ArtifactCatalogFailure.Initial) {
         BoxWithConstraints(area) {
             ContentReadFailure(
-                R.string.chat_list_first_load_failed,
+                UiR.string.chat_list_first_load_failed,
                 Modifier.fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = maxHeight)

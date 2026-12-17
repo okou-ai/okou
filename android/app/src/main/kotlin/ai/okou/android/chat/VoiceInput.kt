@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,8 @@ internal class VoiceInput(
 ) {
     private val model = editor.model
     private val target = editor.target
+    private val voiceService =
+        (service as? CanonicalVoiceService)?.withReadGate(model::isVoiceAuthorized) ?: service
     var capture by mutableStateOf<VoiceCapture?>(null)
         private set
 
@@ -192,21 +195,30 @@ internal class VoiceInput(
         recording: ByteArray?,
         clip: DraftChatAttachment?,
     ) {
+        if (!model.isVoiceAuthorized()) return
         playback?.active = null
         error = 0
         converting = true
         pending =
             model.viewModelScope.launch {
-                var inserted = false
+                var settled = false
                 try {
                     val wav =
                         recording
-                            ?: service.readClip(
+                            ?: voiceService.readClip(
                                 clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
                                 clip?.reference?.id,
                             )
+                    if (!model.isVoiceAuthorized()) {
+                        settled = true
+                        return@launch
+                    }
                     val range = input.selection
-                    val transcript = service.dictate(wav, input.text, range.min, range.max)
+                    val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
+                    if (!model.isVoiceAuthorized()) {
+                        settled = true
+                        return@launch
+                    }
                     if (transcript.isNullOrBlank()) {
                         error = R.string.voice_no_speech
                         return@launch
@@ -231,20 +243,34 @@ internal class VoiceInput(
                     editor.recordProgrammaticEdit(text)
                     if (clip != null) model.removeAttachment(clip.key)
                     insertions++
-                    inserted = true
+                    settled = true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error =
-                        if (
-                            failure is VoiceQuotaExceeded ||
-                                failure is ApiFailure.Http &&
-                                    (failure.status == 402 || failure.status == 429)
-                        )
-                            R.string.voice_quota
-                        else R.string.voice_dictation_failed
+                    if (!model.isVoiceAuthorized()) {
+                        settled = true
+                        return@launch
+                    }
+                    if (failure.isWorkspaceSessionFailure()) {
+                        if (recording != null) {
+                            save(recording)
+                            settled = true
+                        }
+                        model.reportVoiceFailure(failure)
+                    } else {
+                        error =
+                            if (
+                                failure is VoiceQuotaExceeded ||
+                                    failure is ApiFailure.Http &&
+                                        (failure.status == 402 || failure.status == 429)
+                            )
+                                R.string.voice_quota
+                            else R.string.voice_dictation_failed
+                    }
                 } finally {
-                    if (!inserted && recording != null) save(recording)
+                    if (!settled && recording != null && model.isVoiceAuthorized()) {
+                        save(recording)
+                    }
                     converting = false
                 }
             }

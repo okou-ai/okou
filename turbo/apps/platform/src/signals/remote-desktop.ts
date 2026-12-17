@@ -5,8 +5,6 @@ import type {
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
 import { reverify$ } from "./reverification.ts";
-import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
-import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command, computed, state, type Command, type State } from "ccstate";
 import { uuid } from "zod";
@@ -105,9 +103,6 @@ function desktopMount(
           update("connectionFailed");
           return;
         }
-        using rtc = pair.value
-          ? undefined
-          : prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
           pair.value ??
             accept(
@@ -115,7 +110,6 @@ function desktopMount(
                 query: {
                   rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
                   screen: "native",
-                  rtcSession: rtc?.session,
                 },
                 body: { connectionId },
                 fetchOptions: { signal },
@@ -150,7 +144,6 @@ function desktopMount(
         await runDesktopClient(
           {
             ...issued.body,
-            rtc,
             watching:
               preference?.connectionId === connectionId && preference.watching,
             resolution:

@@ -13,6 +13,7 @@
     <string name="recovery_billing">Okou クレジット</string>
     <string name="recovery_no_credit">前回のリセット時に利用可能なクレジットはありませんでした。</string>
     <string name="recovery_submitted">続行を受け付けました。会話履歴の確認を待っています。</string>
+    <string name="recovery_reset_newer_message">使用量をリセットしました。送信済みのメッセージは通常どおり続行されます。</string>
     <string name="recovery_failed">復旧が完了しませんでした。再試行の前に元の操作を確認してください。</string>
     <string name="recovery_credits">リセット可能回数</string>
     <string name="recovery_account">モデルのアカウント</string>

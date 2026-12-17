@@ -32,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -43,9 +42,7 @@ import kotlinx.coroutines.launch
 internal fun ImageViewerGroup(
     pager: PagerState,
     wide: Boolean,
-    back: () -> Unit,
     activeUnavailable: Boolean,
-    overlayStart: Dp? = null,
     mixedTypes: Boolean = false,
     keepNeighbors: Boolean = false,
     lockPaging: Boolean = false,
@@ -105,8 +102,6 @@ internal fun ImageViewerGroup(
         wide,
         expanded,
         { expanded = it },
-        back,
-        overlayStart,
         toolbar = toolbar,
     ) { modifier ->
         if (count == 1 && !keepNeighbors) {

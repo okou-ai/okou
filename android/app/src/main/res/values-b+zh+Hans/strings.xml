@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">创建工作区</string>
     <string name="auth_create_workspace_pending">正在创建工作区</string>
     <string name="auth_create_workspace_failed">暂时无法创建工作区。</string>
-    <string name="browser_unavailable">未能打开浏览器</string>
     <string name="mail_app_unavailable">未能打开邮件应用</string>
     <string name="preference_color_theme">配色主题</string>
     <string name="preference_language">语言</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">无法清除本地草稿。</string>
     <string name="instructions_save_rejected">未能保存，修改已保留。</string>
     <string name="instructions_invalid">文本含有不支持的字符。</string>
-    <string name="instructions_save">保存</string>
     <string name="instructions_discard">放弃更改</string>
     <string name="composer_new">新聊天</string>
     <string name="composer_new_project">在项目中新建聊天</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">检查中</string>
     <string name="updates_version">新版本 %1$s</string>
     <string name="updates_open_settings">前往设置</string>
-    <string name="updates_close">关闭</string>
     <string name="updates_error_check">暂时无法检查更新。</string>
     <string name="updates_error_download">下载未完成。</string>
     <string name="updates_error_integrity">无法验证安装包。</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">暂未找到适用的更新。</string>
     <string name="updates_android_unsupported">需更高版本的 Android。更新系统后再检查。</string>
     <string name="settings_account">账户</string>
-    <string name="settings_saving">正在保存…</string>
     <string name="settings_sign_out_title">退出登录？</string>
     <string name="settings_sign_out_body">再次使用 Okou 时需要登录。草稿保留在原账号下。</string>
     <string name="updates_waiting_to_install">等待安装</string>
@@ -156,7 +152,7 @@
     <string name="conversation_action_checking">正在检查请求…</string>
     <string name="conversation_action_check_failed">无法检查此请求。</string>
     <string name="chat_remote_approving">正在授权…</string>
-    <string name="chat_remote_approval_failed">无法连接 Okou。</string>
+    <string name="chat_remote_approval_failed">无法允许访问。</string>
     <string name="chat_remote_allowed">已授权访问</string>
     <string name="conversation_action_access_sending_followup">已授权访问。正在发送后续消息…</string>
     <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
@@ -164,7 +160,6 @@
     <string name="chat_followup_rejected">后续消息已被拒绝</string>
     <string name="chat_followup_revoked">后续消息已撤回</string>
     <string name="conversation_action_cancelled">已取消请求</string>
-    <string name="access_expired">访问已到期</string>
     <string name="conversation_browser_session_title">云端浏览器</string>
     <string name="conversation_browser_session_live">运行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
@@ -182,6 +177,8 @@
     <string name="banking_connect_start_failed">无法开始银行连接。请重试。</string>
     <string name="banking_revoke_failed">无法撤销银行访问权限。请重试。</string>
     <string name="banking_read_failed">无法加载银行访问权限。</string>
+    <string name="banking_connecting">正在开始银行连接…</string>
+    <string name="banking_revoking">正在撤销银行访问权限…</string>
     <string name="banking_pending">正在等待银行连接…</string>
     <string name="banking_connect_failed">银行连接失败。请重新连接以继续。</string>
     <string name="banking_repair_needed">银行连接需要修复。</string>
@@ -219,7 +216,6 @@
     <string name="browser_input_preflight_failed">无法检查网站。请重试。</string>
     <string name="browser_input_files_failed">无法使用这些文件。请检查文件限制或重新选择。</string>
     <string name="browser_input_fields_changed">网站上的部分字段已变更。请核对填写的内容，再应用输入。</string>
-    <string name="browser_input_required_label">%1$s（必填）</string>
     <string name="browser_input_field_invalid">请输入符合网站要求的值。</string>
     <string name="browser_input_show_password">显示密码</string>
     <string name="browser_input_hide_password">隐藏密码</string>

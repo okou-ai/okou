@@ -1,10 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ably_subscriber::TokenRequest;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::config::validate_https_or_loopback;
 
@@ -138,13 +136,6 @@ pub struct HostRuntimeBody {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CommandNotificationsInfo {
-    pub channel_name: String,
-    pub event_name: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct HostEnrollResponse {
     pub host_id: String,
     pub host_credential: String,
@@ -153,22 +144,16 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
-    #[serde(default)]
     pub rendezvous: bool,
     pub host_id: String,
     pub connection_generation: i64,
-    pub command_notifications: CommandNotificationsInfo,
-    #[serde(default)]
-    pub liveness_mode: Option<String>,
-    #[serde(default)]
-    pub presence_only: Option<bool>,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HostHeartbeatResponse {
+pub struct HostStateResponse {
     pub ok: bool,
     pub host_id: String,
 }
@@ -442,8 +427,6 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
-        // Older APIs discard this request field but persist the capabilities
-        // array verbatim. Advertise the active transport only after acceptance.
         #[derive(Serialize)]
         struct Registration<'a> {
             #[serde(flatten)]
@@ -465,21 +448,8 @@ impl ApiClient {
         &self,
         host_id: &str,
         body: &HostRuntimeBody,
-    ) -> Result<HostHeartbeatResponse, ApiError> {
+    ) -> Result<HostStateResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/{host_id}/state", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
-    }
-
-    pub async fn heartbeat_host(
-        &self,
-        host_id: &str,
-        body: &HostRuntimeBody,
-    ) -> Result<HostHeartbeatResponse, ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/heartbeat",
-            self.base_url
-        );
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
     }
@@ -497,51 +467,6 @@ impl ApiClient {
         )
         .await
     }
-    pub async fn fetch_realtime_token(
-        &self,
-        host_id: &str,
-        connection_generation: i64,
-    ) -> Result<TokenRequest, ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/realtime-token",
-            self.base_url
-        );
-        let payload = serde_json::json!({
-            "connectionGeneration": connection_generation,
-        });
-        self.authed_post_json(&url, &payload, Duration::from_secs(10))
-            .await
-    }
-
-    pub async fn report_connection_event(
-        &self,
-        host_id: &str,
-        connection_generation: i64,
-        event: &str,
-        reason_code: Option<i32>,
-    ) -> Result<(), ApiError> {
-        let url = format!(
-            "{}/api/computer-use/hosts/{host_id}/connection-events",
-            self.base_url
-        );
-        let mut payload = serde_json::json!({
-            "connectionGeneration": connection_generation,
-            "event": event,
-        });
-        if let Some(code) = reason_code
-            && let Some(map) = payload.as_object_mut()
-        {
-            map.insert("reasonCode".to_string(), Value::from(code));
-        }
-        let (status, bytes) = self
-            .authed_post_bytes(&url, &payload, Duration::from_secs(5))
-            .await?;
-        if status.is_success() {
-            return Ok(());
-        }
-        Err(classify_error(status, &bytes))
-    }
-
     pub async fn stop_host(
         &self,
         host_id: &str,

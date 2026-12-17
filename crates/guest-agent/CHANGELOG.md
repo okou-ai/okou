@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.4...guest-agent-v0.133.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** copy native session files intact on demand ([#57072](https://github.com/okou-ai/okou/issues/57072)) ([5e7da56](https://github.com/okou-ai/okou/commit/5e7da5616a8b6bae4de64b78c8885f8a4699b824))
+
 ## [0.132.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.3...guest-agent-v0.132.4) (2026-12-16)
 
 

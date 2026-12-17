@@ -15,6 +15,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -68,8 +69,8 @@ internal fun FeatureSwitchToolbar(
             modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
         ) {
             Icon(
-                painterResource(R.drawable.ic_more_horiz),
-                stringResource(R.string.chat_more_actions),
+                painterResource(UiR.drawable.okou_ic_more_horiz),
+                stringResource(UiR.string.chat_more_actions),
             )
         }
         WorkspaceMenu(

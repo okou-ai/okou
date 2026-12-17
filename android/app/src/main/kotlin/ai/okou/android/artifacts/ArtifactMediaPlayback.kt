@@ -357,6 +357,7 @@ internal fun MediaPlaybackControlBar(
     active: Boolean,
     modifier: Modifier = Modifier,
     showBuffering: Boolean = false,
+    bufferingTag: String = "artifact_audio_buffering",
 ) {
     val playbackLabel = stringResource(R.string.artifact_play_media)
     val bufferingLabel = stringResource(R.string.artifact_preview_loading)
@@ -389,7 +390,7 @@ internal fun MediaPlaybackControlBar(
                                 contentDescription = bufferingLabel
                                 if (interactive) liveRegion = LiveRegionMode.Polite
                             }
-                            .testTag("artifact_audio_buffering"),
+                            .testTag(bufferingTag),
                     strokeWidth = 2.dp,
                     reducedMotion = reducedMotion,
                 )

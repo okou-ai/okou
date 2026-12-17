@@ -224,7 +224,7 @@ jobs:
         run: >-
           bash scripts/check.sh --app-lint-first --no-daemon --parallel
           --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
-      - name: Check core JVM test class size
+      - name: Check core and feature JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
           android/core/api/build/test-results/test
@@ -232,6 +232,7 @@ jobs:
           android/core/markdown/build/test-results/testDebugUnitTest
           android/core/push/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
+          android/feature/connectors/build/test-results/testDebugUnitTest
 
   instrumentation:
     needs: detect

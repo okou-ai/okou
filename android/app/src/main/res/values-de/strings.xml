@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">Arbeitsbereich erstellen</string>
     <string name="auth_create_workspace_pending">Arbeitsbereich wird erstellt</string>
     <string name="auth_create_workspace_failed">Arbeitsbereich konnte nicht erstellt werden.</string>
-    <string name="browser_unavailable">Browser konnte nicht geöffnet werden</string>
     <string name="mail_app_unavailable">E-Mail-App konnte nicht geöffnet werden</string>
     <string name="preference_color_theme">Farbthema</string>
     <string name="preference_language">Sprache</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">Der lokale Entwurf konnte nicht gelöscht werden.</string>
     <string name="instructions_save_rejected">Speichern nicht möglich. Deine Änderungen bleiben erhalten.</string>
     <string name="instructions_invalid">Der Text enthält ein nicht unterstütztes Zeichen.</string>
-    <string name="instructions_save">Speichern</string>
     <string name="instructions_discard">Änderungen verwerfen</string>
     <string name="composer_new">Neuer Chat</string>
     <string name="composer_new_project">Neuer Chat in diesem Projekt</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">Wird geprüft…</string>
     <string name="updates_version">Neue Version: %1$s</string>
     <string name="updates_open_settings">Einstellungen öffnen</string>
-    <string name="updates_close">Schließen</string>
     <string name="updates_error_check">Updates konnten nicht geprüft werden.</string>
     <string name="updates_error_download">Der Download wurde nicht abgeschlossen.</string>
     <string name="updates_error_integrity">Das Paket konnte nicht überprüft werden.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">Ein passendes Update ist noch nicht verfügbar.</string>
     <string name="updates_android_unsupported">Aktualisiere Android und prüfe danach erneut.</string>
     <string name="settings_account">Konto</string>
-    <string name="settings_saving">Wird gespeichert…</string>
     <string name="settings_sign_out_title">Abmelden?</string>
     <string name="settings_sign_out_body">Um Okou auf diesem Gerät erneut zu nutzen, melde dich wieder an. Entwürfe bleiben bei diesem Konto.</string>
     <string name="updates_waiting_to_install">Warte auf Installation</string>
@@ -157,7 +153,7 @@
     <string name="conversation_action_checking">Anfrage wird geprüft…</string>
     <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
     <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
-    <string name="chat_remote_approval_failed">Okou konnte nicht erreicht werden.</string>
+    <string name="chat_remote_approval_failed">Zugriff konnte nicht erlaubt werden.</string>
     <string name="chat_remote_allowed">Zugriff erlaubt</string>
     <string name="conversation_action_access_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
     <string name="conversation_action_access_followup_failed">Zugriff erlaubt. Die Folgenachricht konnte nicht gesendet werden.</string>
@@ -165,7 +161,6 @@
     <string name="chat_followup_rejected">Folgenachricht abgelehnt</string>
     <string name="chat_followup_revoked">Folgenachricht zurückgezogen</string>
     <string name="conversation_action_cancelled">Anfrage abgebrochen</string>
-    <string name="access_expired">Zugriff abgelaufen</string>
     <string name="conversation_browser_session_title">Cloud-Browser</string>
     <string name="conversation_browser_session_live">Aktiv</string>
     <string name="conversation_browser_session_stopped">Gestoppt</string>
@@ -183,6 +178,8 @@
     <string name="banking_connect_start_failed">Bankverbindung konnte nicht gestartet werden. Bitte erneut versuchen.</string>
     <string name="banking_revoke_failed">Bankzugriff konnte nicht widerrufen werden. Bitte erneut versuchen.</string>
     <string name="banking_read_failed">Bankzugriff konnte nicht geladen werden.</string>
+    <string name="banking_connecting">Bankverbindung wird gestartet…</string>
+    <string name="banking_revoking">Bankzugriff wird widerrufen…</string>
     <string name="banking_pending">Warten auf Bankverbindung…</string>
     <string name="banking_connect_failed">Bankverbindung fehlgeschlagen. Bitte erneut verbinden.</string>
     <string name="banking_repair_needed">Bankverbindung muss repariert werden.</string>
@@ -220,7 +217,6 @@
     <string name="browser_input_preflight_failed">Die Website konnte nicht geprüft werden. Versuche es erneut.</string>
     <string name="browser_input_files_failed">Diese Dateien konnten nicht verwendet werden. Prüfe die Dateigrenzen oder wähle die Dateien erneut aus.</string>
     <string name="browser_input_fields_changed">Einige Felder auf der Website haben sich geändert. Überprüfe deine Eingaben vor dem Übernehmen.</string>
-    <string name="browser_input_required_label">%1$s (Pflichtfeld)</string>
     <string name="browser_input_field_invalid">Gib einen Wert ein, der die Anforderungen der Website erfüllt.</string>
     <string name="browser_input_show_password">Passwort anzeigen</string>
     <string name="browser_input_hide_password">Passwort ausblenden</string>

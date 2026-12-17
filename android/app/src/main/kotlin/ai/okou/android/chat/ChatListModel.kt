@@ -11,6 +11,7 @@ import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -405,14 +406,6 @@ internal sealed interface ThreadResolution {
     data object Missing : ThreadResolution
 
     data object ReadFailed : ThreadResolution
-}
-
-internal sealed interface ConnectorPermissionInvalidation {
-    data object Refresh : ConnectorPermissionInvalidation
-
-    data object EditorSaved : ConnectorPermissionInvalidation
-
-    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
 }
 
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */

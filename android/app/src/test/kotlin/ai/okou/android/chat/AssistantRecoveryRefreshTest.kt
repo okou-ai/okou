@@ -6,6 +6,8 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -636,6 +638,79 @@ class AssistantRecoveryRefreshTest {
             foreground.value = true
             val ready = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
             assertEquals(RecoveryApiFixture.FAILURE, ready.selection?.failureId)
+        }
+    }
+
+    private suspend fun Fixture.idle() {
+        composer.uiState.first {
+            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
+        }
+    }
+
+    @Test
+    fun confirmedResetSkipsContinuationWhenAQueuedAutomationExists() = runTest {
+        withRecovery(
+            before = { _, remote ->
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    historyEventWire(
+                        "33333333-3333-4333-8333-333333333333",
+                        3,
+                        type = "input.automation",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+                        run = null,
+                    ),
+                )
+            },
+        ) { f ->
+            val selection = checkNotNull(f.recovery.selection())
+            assertTrue(checkNotNull(f.recovery.uiState.value.data).hasQueuedMessage)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.idle()
+            assertEquals(1, f.remote.resets.size)
+            assertTrue(f.remote.inputs.isEmpty())
+            assertEquals(
+                ResetSubscriptionResultOutcome.RESET,
+                f.composer.uiState.value.entry(target).recovery!!.outcome,
+            )
+            assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
+            assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
+        }
+    }
+
+    @Test
+    fun confirmedResetDetectsNewerServerPromptBeforeForegroundHistoryRefresh() = runTest {
+        withRecovery { f ->
+            val selection = checkNotNull(f.recovery.selection())
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            f.remote.reset = {
+                entered.complete(Unit)
+                release.await()
+                jsonResponse("""{"outcome":"reset"}""")
+            }
+            try {
+                f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+                entered.await()
+                f.remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    RecoveryApiFixture.input(3),
+                )
+                release.countDown()
+                f.idle()
+                assertEquals(1, f.remote.resets.size)
+                assertTrue(f.remote.inputs.isEmpty())
+                assertEquals(
+                    selection,
+                    f.composer.uiState.value.recoveryResetNewerMessage[target.key],
+                )
+                assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
+            } finally {
+                release.countDown()
+            }
         }
     }
 }

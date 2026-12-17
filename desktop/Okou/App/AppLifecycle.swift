@@ -507,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
-    // Permission polls and heartbeats only need to update the existing menu items.
+    // Permission changes only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
       NSApplication.shared.mainMenu = main
     }

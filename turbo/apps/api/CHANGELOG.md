@@ -11,6 +11,40 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.65.1](https://github.com/okou-ai/okou/compare/api-v3.65.0...api-v3.65.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/db bumped to 3.31.1
+    * @okouai/pi-agent-runtime bumped to 1.57.20
+
+## [3.65.0](https://github.com/okou-ai/okou/compare/api-v3.64.0...api-v3.65.0) (2026-12-17)
+
+
+### Features
+
+* gate workspace security controls on team entitlements and highlight team on upgrade ([#57160](https://github.com/okou-ai/okou/issues/57160)) ([6a7506a](https://github.com/okou-ai/okou/commit/6a7506a2496792fcd2515de230cc80e2fec1b489))
+
+
+### Refactoring
+
+* **subscription-usage:** clean up retired ephemeral-task and feature-switch leftovers ([#57179](https://github.com/okou-ai/okou/issues/57179)) ([ccb11ee](https://github.com/okou-ai/okou/commit/ccb11eeaf235356525f8e2b851a26e48690098fc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.1
+    * @okouai/core bumped to 8.986.1
+    * @okouai/db bumped to 3.31.0
+    * @okouai/pi-agent-runtime bumped to 1.57.19
+
 ## [3.64.0](https://github.com/okou-ai/okou/compare/api-v3.63.1...api-v3.64.0) (2026-12-16)
 
 

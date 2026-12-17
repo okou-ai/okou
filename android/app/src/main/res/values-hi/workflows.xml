@@ -14,9 +14,6 @@
     <string name="workflow_creation_prompt">एक निजी वर्कफ़्लो बनाने में मेरी मदद करें। workflow-setup स्किल का उपयोग करें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
     <string name="workflow_daily">हर दिन</string>
     <string name="workflow_daily_schedule">हर दिन %1$s बजे</string>
-    <string name="workflow_discard">छोड़ें</string>
-    <string name="workflow_discard_title">बिना सहेजे बदलाव छोड़ दें?</string>
-    <string name="workflow_discard_detail">इस डिवाइस पर “%1$s” में किए गए बिना सहेजे बदलाव छोड़ दिए जाएँगे।</string>
     <string name="workflow_draft_unavailable">नया चैट ड्राफ़्ट नहीं खुल सका। आपका मौजूदा ड्राफ़्ट सुरक्षित है।</string>
     <string name="workflow_edit">संपादित करें</string>
     <string name="workflow_edit_automation">ऑटोमेशन संपादित करें</string>

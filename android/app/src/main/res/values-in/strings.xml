@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">Buat ruang kerja</string>
     <string name="auth_create_workspace_pending">Membuat ruang kerja</string>
     <string name="auth_create_workspace_failed">Tidak dapat membuat ruang kerja.</string>
-    <string name="browser_unavailable">Browser tidak dapat dibuka</string>
     <string name="mail_app_unavailable">Aplikasi email tidak dapat dibuka</string>
     <string name="preference_color_theme">Tema warna</string>
     <string name="preference_language">Bahasa</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">Tidak dapat menghapus draf lokal.</string>
     <string name="instructions_save_rejected">Gagal menyimpan. Perubahan Anda masih ada.</string>
     <string name="instructions_invalid">Teks berisi karakter yang tidak didukung.</string>
-    <string name="instructions_save">Simpan</string>
     <string name="instructions_discard">Buang perubahan</string>
     <string name="composer_new">Chat baru</string>
     <string name="composer_new_project">Chat baru di Proyek ini</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">Memeriksa…</string>
     <string name="updates_version">Versi baru: %1$s</string>
     <string name="updates_open_settings">Buka Setelan</string>
-    <string name="updates_close">Tutup</string>
     <string name="updates_error_check">Tidak dapat memeriksa pembaruan.</string>
     <string name="updates_error_download">Unduhan belum selesai.</string>
     <string name="updates_error_integrity">Paket tidak dapat diverifikasi.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">Pembaruan yang sesuai belum tersedia.</string>
     <string name="updates_android_unsupported">Perbarui Android ke versi yang lebih baru, lalu periksa lagi.</string>
     <string name="settings_account">Akun</string>
-    <string name="settings_saving">Menyimpan…</string>
     <string name="settings_sign_out_title">Keluar?</string>
     <string name="settings_sign_out_body">Masuk lagi untuk menggunakan Okou di perangkat ini. Draf tetap tersimpan di akun ini.</string>
     <string name="updates_waiting_to_install">Menunggu pemasangan</string>
@@ -156,7 +152,7 @@
     <string name="conversation_action_checking">Memeriksa permintaan…</string>
     <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>
     <string name="chat_remote_approving">Memberikan akses…</string>
-    <string name="chat_remote_approval_failed">Tidak dapat terhubung ke Okou.</string>
+    <string name="chat_remote_approval_failed">Tidak dapat mengizinkan akses.</string>
     <string name="chat_remote_allowed">Akses diizinkan</string>
     <string name="conversation_action_access_sending_followup">Akses diizinkan. Mengirim pesan tindak lanjut…</string>
     <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
@@ -164,7 +160,6 @@
     <string name="chat_followup_rejected">Pesan tindak lanjut ditolak</string>
     <string name="chat_followup_revoked">Pesan tindak lanjut ditarik</string>
     <string name="conversation_action_cancelled">Permintaan dibatalkan</string>
-    <string name="access_expired">Akses kedaluwarsa</string>
     <string name="conversation_browser_session_title">Browser Cloud</string>
     <string name="conversation_browser_session_live">Aktif</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
@@ -182,6 +177,8 @@
     <string name="banking_connect_start_failed">Tidak dapat memulai koneksi bank. Coba lagi.</string>
     <string name="banking_revoke_failed">Tidak dapat mencabut akses perbankan. Coba lagi.</string>
     <string name="banking_read_failed">Akses bank tidak dapat dimuat.</string>
+    <string name="banking_connecting">Memulai koneksi bank…</string>
+    <string name="banking_revoking">Mencabut akses perbankan…</string>
     <string name="banking_pending">Menunggu koneksi bank…</string>
     <string name="banking_connect_failed">Koneksi bank gagal. Hubungkan kembali.</string>
     <string name="banking_repair_needed">Koneksi bank perlu diperbaiki.</string>
@@ -219,7 +216,6 @@
     <string name="browser_input_preflight_failed">Situs web tidak dapat diperiksa. Coba lagi.</string>
     <string name="browser_input_files_failed">File ini tidak dapat digunakan. Periksa batas file atau pilih kembali.</string>
     <string name="browser_input_fields_changed">Beberapa kolom situs web telah berubah. Tinjau input sebelum menerapkannya.</string>
-    <string name="browser_input_required_label">%1$s (wajib)</string>
     <string name="browser_input_field_invalid">Masukkan nilai yang memenuhi persyaratan situs web.</string>
     <string name="browser_input_show_password">Tampilkan kata sandi</string>
     <string name="browser_input_hide_password">Sembunyikan kata sandi</string>

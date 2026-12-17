@@ -409,10 +409,6 @@ internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
         mutableStateOf(null)
     }
 
-@Composable
-internal fun rememberConnectorPermissionsOpen(slug: String): MutableState<Boolean> =
-    rememberSaveable(slug) { mutableStateOf(false) }
-
 internal enum class ComposerOptionsPage {
     Closed,
     Options,

@@ -6,71 +6,29 @@ import Foundation
 
 /// `POST /api/computer-use/hosts/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
-  public struct CommandNotifications: Codable, Equatable, Sendable {
-    public let channelName: String
-    public let eventName: String
-
-    public init(channelName: String, eventName: String) {
-      self.channelName = channelName
-      self.eventName = eventName
-    }
-  }
-
-  /// Known wire values are constants; unknown values decode with their raw string.
-  public struct LivenessMode: RawRepresentable, Codable, Hashable, Sendable {
-    public let rawValue: String
-
-    public init(rawValue: String) {
-      self.rawValue = rawValue
-    }
-
-    public static let heartbeat = Self(rawValue: "heartbeat")
-    public static let presence = Self(rawValue: "presence")
-
-    /// Every value the contract declared when this file was generated.
-    public static let knownValues: [LivenessMode] = [
-      .heartbeat,
-      .presence,
-    ]
-  }
-
   public let connectionGeneration: Int
   public let hostId: String
-  public let commandNotifications: CommandNotifications
-  public let rendezvous: Bool?
-  public let livenessMode: LivenessMode?
-  public let presenceOnly: Bool?
   public let irohRelays: [String]?
+  public let rendezvous: Bool
 
   public init(
-    connectionGeneration: Int,
-    hostId: String,
-    commandNotifications: CommandNotifications,
-    rendezvous: Bool? = nil,
-    livenessMode: LivenessMode? = nil,
-    presenceOnly: Bool? = nil,
-    irohRelays: [String]? = nil
+    connectionGeneration: Int, hostId: String, irohRelays: [String]? = nil, rendezvous: Bool
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
-    self.commandNotifications = commandNotifications
-    self.rendezvous = rendezvous
-    self.livenessMode = livenessMode
-    self.presenceOnly = presenceOnly
     self.irohRelays = irohRelays
+    self.rendezvous = rendezvous
   }
 }
 
-/// `POST /api/computer-use/hosts/:hostId/heartbeat` success body.
-public struct ComputerUseHostHeartbeat: Codable, Equatable, Sendable {
+/// `POST /api/computer-use/hosts/:hostId/state` success body.
+public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
-  public let hasPendingCommands: Bool
 
-  public init(ok: Bool, hostId: String, hasPendingCommands: Bool) {
+  public init(ok: Bool, hostId: String) {
     self.ok = ok
     self.hostId = hostId
-    self.hasPendingCommands = hasPendingCommands
   }
 }
 

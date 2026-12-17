@@ -9,6 +9,7 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.AndroidUpdatesRelease
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
@@ -358,7 +359,7 @@ internal fun UpdateSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ActionText(
-                        stringResource(R.string.updates_close),
+                        stringResource(UiR.string.updates_close),
                         close,
                         Modifier.width(actions.dismissWidth).heightIn(min = actions.height),
                     )
@@ -830,7 +831,7 @@ private data class UpdateActionSize(val dismissWidth: Dp, val height: Dp)
 @Composable
 private fun updateActionSizer(required: Boolean): (Dp) -> UpdateActionSize {
     val measurer = rememberTextMeasurer(cacheSize = 16)
-    val dismissLabel = if (required) null else stringResource(R.string.updates_close)
+    val dismissLabel = if (required) null else stringResource(UiR.string.updates_close)
     val horizontalPadding =
         if (required) requiredUpdateActionHorizontalPadding else updateActionHorizontalPadding
     val mainLabels =

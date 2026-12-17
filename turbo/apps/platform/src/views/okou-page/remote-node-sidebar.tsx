@@ -11,12 +11,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@okouai/ui";
-import {
-  useGet,
-  useSet,
-  useLastResolved,
-  useLastLoadable,
-} from "ccstate-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
   Activity,
   Check,
@@ -35,7 +30,6 @@ import { usedPercent } from "../../signals/node-resources.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   remoteDeviceDirectory$,
-  remoteHostStatus$,
   mountRemoteHostStatus$,
 } from "../../signals/remote-devices.ts";
 import type {
@@ -151,20 +145,13 @@ function TerminalTab({
 
 function NodeStats({
   signals,
-  connectionId,
   resourceId,
 }: {
   readonly signals: NodeSidebarSignals;
-  readonly connectionId: string;
   readonly resourceId?: string;
 }) {
   const { t } = useTranslation();
-  const hosts = useLastLoadable(remoteHostStatus$);
-  const host =
-    hosts.state === "hasData" ? hosts.data?.get(connectionId) : undefined;
-  const { latency } = useGet(signals.terminal.terminalView$);
-  const ms =
-    latency ?? (host?.status === "online" ? host.ablyLatencyMs : undefined);
+  const { latency: ms } = useGet(signals.terminal.terminalView$);
   const mount = useSet(signals.dashboard.mountResources$);
   const data = useGet(signals.dashboard.sample$);
   return (
@@ -383,7 +370,6 @@ function NodePanel({
           {title}
         </h2>
         <NodeStats
-          connectionId={connectionId}
           resourceId={device?.supportsResources ? device.id : undefined}
           signals={panel}
         />

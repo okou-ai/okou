@@ -611,10 +611,17 @@ filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
 Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
 open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown or selectable
-plain text, and Save and Share actions).
+phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
+tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
+and Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
+Previewable staged draft attachments in workspace composers (existing chats,
+New Chat, and For You) open in the shared full-screen / detail-pane preview
+route with standard/image transitions, predictive back, an interactive wide
+list pane, and in-place expand/collapse; previewable draft attachments inside
+the modal [reply fork](#reply-forks) sheet open full-window over that sheet
+without an expand toggle.
 Unpreviewable ephemeral local files (such as `.zip`, unknown binaries, text
 files above 256 KiB, or unavailable local files without an uploaded reference)
 remain in the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)

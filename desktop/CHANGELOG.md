@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.31.1](https://github.com/okou-ai/okou/compare/desktop-v1.31.0...desktop-v1.31.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.31.0](https://github.com/okou-ai/okou/compare/desktop-v1.30.0...desktop-v1.31.0) (2026-12-16)
 
 

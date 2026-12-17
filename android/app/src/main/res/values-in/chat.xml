@@ -7,7 +7,6 @@
     <string name="chat_undo">Urungkan</string>
     <string name="chat_action_connection_failed">Tidak dapat terhubung. Periksa koneksi dan coba lagi.</string>
     <string name="chat_undo_failed">Perubahan tidak dapat diurungkan.</string>
-    <string name="chat_list_first_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="chat_list_title">Chat</string>
     <string name="chat_loading">Memuat chat…</string>
     <string name="chat_refresh_failed">Status belum dibaca tidak dapat diperbarui.</string>
@@ -17,7 +16,6 @@
     <string name="chat_mark_all_read_failed">Chat tidak dapat ditandai sudah dibaca.</string>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Kembali ke Kotak Masuk</string>
-    <string name="chat_more_actions">Tindakan lainnya</string>
     <string name="chat_unread">Belum dibaca</string>
     <string name="chat_has_draft">Ada draf</string>
     <string name="chat_archived">Diarsipkan</string>
@@ -82,7 +80,6 @@
     <string name="chat_project_delete_rejected">Proyek tidak dapat dihapus.</string>
     <string name="chat_row_action_rejected_named">Tidak dapat menyelesaikan “%1$s”.</string>
     <string name="chat_row_action_offline_named">Tidak dapat menyelesaikan “%1$s”. Periksa koneksi dan coba lagi.</string>
-    <string name="chat_rename_save_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
     <string name="chat_rename_required">Masukkan nama.</string>
     <string name="inline_image_loading">Memuat gambar…</string>
     <string name="inline_image_loading_short">Memuat</string>
@@ -93,4 +90,9 @@
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
     <string name="chat_list_sync_failed">Tidak dapat menyinkronkan chat.</string>
+    <string name="chat_options_title">Opsi chat</string>
+    <string name="chat_options_settings">Setelan percakapan</string>
+    <string name="chat_options_model">Model</string>
+    <string name="chat_connector_manage">Kelola konektor</string>
+    <string name="chat_connector_policies_failed">Kebijakan akses tidak dapat dimuat.</string>
 </resources>

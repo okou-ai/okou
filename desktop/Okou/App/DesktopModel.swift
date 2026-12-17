@@ -155,7 +155,6 @@ final class DesktopModel: ObservableObject {
     host = HostRuntime(
       api: api, executor: executor, installationId: installationId, hostName: deviceName,
       version: version,
-      notifications: AblyCommandNotifications(),
       enableWorkspaceIndexing: true,
       enableRemoteAccessSync: true,
       requestUpdate: remoteUpdate,

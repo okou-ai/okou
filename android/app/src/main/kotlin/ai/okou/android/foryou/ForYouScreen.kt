@@ -742,6 +742,7 @@ private fun ForYouDirectionEditor(
                     else R.drawable.ic_chat_bubble,
                     endInset = closeSize,
                 ),
+            hostDraftPreviewInRoute = true,
         )
     }
 }

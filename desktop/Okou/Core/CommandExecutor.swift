@@ -49,13 +49,6 @@ public actor CommandExecutor {
     return capabilities
   }
 
-  /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.
-  @discardableResult
-  public func handlePipeWake(_ payload: JSONValue) async -> Bool {
-    guard node.isAvailable, payload["mode"].string == "tunnel" else { return false }
-    return await node.forwardPipeWake(payload)
-  }
-
   public func terminateActivePipes() async {
     await node.revokeAccess()
   }

@@ -36,6 +36,7 @@ data class FailureRecoveryData(
     val billing: RecoveryBilling? = null,
     val resetTimes: List<String> = emptyList(),
     val hasEligibleReplacement: Boolean = false,
+    val hasQueuedMessage: Boolean = false,
 ) {
     val canSend: Boolean
         get() =
@@ -58,6 +59,9 @@ data class FailureRecoveryState(
 )
 
 class RecoveryUnavailable : Exception("The original recovery context is no longer eligible")
+
+internal class RecoverySupersededByNewerMessage :
+    Exception("A newer message already supersedes recovery continuation")
 
 /** Owns replaceable failure reads only. The shared composer owns every business mutation. */
 class AssistantRecoveryModel(
@@ -248,6 +252,13 @@ class AssistantRecoveryModel(
             throw RecoveryUnavailable()
     }
 
+    internal suspend fun hasNewerMessage(selected: RecoverySelection): Boolean {
+        val checkpoint = history.checkpoint(selected.threadId) ?: return false
+        return withContext(dispatcher) {
+            hasNewerMessageAfterFailure(checkpoint, failureId = selected.failureId)
+        }
+    }
+
     internal suspend fun validate(
         selected: RecoverySelection,
         generation: Long = revision,
@@ -265,18 +276,30 @@ class AssistantRecoveryModel(
             }
         }
 
+    private data class FailureSnapshot(
+        val failure: AssistantFailure,
+        val initial: FailureClassification,
+        val capturedModel: HistoryModelSelection?,
+        val hasQueuedMessage: Boolean,
+    )
+
     private suspend fun resources(
         selected: RecoverySelection,
         checkpoint: HistoryCheckpoint,
         generation: Long,
     ): FailureRecoveryData {
-        val (failure, initial, capturedModel) =
+        val (failure, initial, capturedModel, hasQueuedMessage) =
             withContext(dispatcher) {
                 val transcript = projectHistory(checkpoint)
                 val failure =
                     latestAssistantFailure(checkpoint, transcript)?.takeIf {
                         it.id == selected.failureId
-                    } ?: throw RecoveryUnavailable()
+                    }
+                        ?: throw if (
+                            hasNewerMessageAfterFailure(checkpoint, transcript, selected.failureId)
+                        )
+                            RecoverySupersededByNewerMessage()
+                        else RecoveryUnavailable()
                 val classification = classifyFailure(failure, null)
                 val captured =
                     if (classification.kind == FailureKind.Unavailable) {
@@ -288,7 +311,12 @@ class AssistantRecoveryModel(
                                 ?.runModel
                         }
                     } else null
-                Triple(failure, classification, captured)
+                FailureSnapshot(
+                    failure,
+                    classification,
+                    captured,
+                    transcript.messages.any { it.queued },
+                )
             }
         requireCurrent(selected, generation)
         if (initial.kind == FailureKind.Billing)
@@ -297,14 +325,25 @@ class AssistantRecoveryModel(
                 failure,
                 initial,
                 billing = service.recoveryBilling(),
+                hasQueuedMessage = hasQueuedMessage,
             )
         if (!initial.canContinue && initial.kind != FailureKind.Unknown)
-            return FailureRecoveryData(selected, failure, initial)
+            return FailureRecoveryData(
+                selected,
+                failure,
+                initial,
+                hasQueuedMessage = hasQueuedMessage,
+            )
         if (
             initial.kind == FailureKind.Unknown &&
                 (failure is AssistantFailure.Run || selected.model == null)
         )
-            return FailureRecoveryData(selected, failure, initial)
+            return FailureRecoveryData(
+                selected,
+                failure,
+                initial,
+                hasQueuedMessage = hasQueuedMessage,
+            )
         val userModels = service.userModels()
         requireCurrent(selected, generation)
         val route =
@@ -392,6 +431,7 @@ class AssistantRecoveryModel(
             account,
             resetTimes = times,
             hasEligibleReplacement = hasEligibleReplacement,
+            hasQueuedMessage = hasQueuedMessage,
         )
     }
 
