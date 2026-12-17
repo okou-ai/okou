@@ -93,10 +93,17 @@ internal data class ElicitationEditor(
     override fun toString() = "ElicitationEditor"
 }
 
+internal enum class ElicitationPendingAction {
+    Submit,
+    Decline,
+    Cancel,
+}
+
 internal data class ElicitationCardState(
     val entry: FollowupState,
     val editor: ElicitationEditor?,
     val inlineDraft: Map<String, JsonElement> = emptyMap(),
+    val pendingAction: ElicitationPendingAction? = null,
 )
 
 class ElicitationActionModel
@@ -111,6 +118,7 @@ internal constructor(
         val entries: Map<ElicitationReceiptKey, FollowupState> = emptyMap(),
         val editor: ElicitationEditor? = null,
         val inlineChoices: Map<ElicitationReceiptKey, Map<String, JsonElement>> = emptyMap(),
+        val pendingActions: Map<ElicitationReceiptKey, ElicitationPendingAction> = emptyMap(),
     )
 
     private val continuation = ChatActionContinuation(composer, history)
@@ -146,6 +154,9 @@ internal constructor(
             if (entry.isReceipt) null
             else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
             inlineDraft,
+            pendingAction =
+                if (entry == FollowupState.Sending) state.pendingActions[request.receiptKey]
+                else null,
         )
     }
 
@@ -346,7 +357,10 @@ internal constructor(
             return
         }
         val staleEditor = state.value.editor?.request?.receiptKey == key
-        val hasRetained = key in state.value.entries || key in state.value.inlineChoices
+        val hasRetained =
+            key in state.value.entries ||
+                key in state.value.inlineChoices ||
+                key in state.value.pendingActions
         if (!staleEditor && !hasRetained) return
         val evicted = cards.keyToEvict(key, retain = hasRetained)
         if (evicted == null && !staleEditor) return
@@ -358,13 +372,20 @@ internal constructor(
                 entries = if (evicted != null) current.entries - evicted else current.entries,
                 inlineChoices =
                     if (evicted != null) current.inlineChoices - evicted else current.inlineChoices,
+                pendingActions =
+                    if (evicted != null) current.pendingActions - evicted
+                    else current.pendingActions,
                 editor = if (dropEditor) null else current.editor,
             )
         }
         removedEditor?.clearTextInputs()
     }
 
-    private fun setEntry(key: ElicitationReceiptKey, entry: FollowupState) {
+    private fun setEntry(
+        key: ElicitationReceiptKey,
+        entry: FollowupState,
+        pendingAction: ElicitationPendingAction? = null,
+    ) {
         var removedEditor: ElicitationEditor? = null
         mutable.update { current ->
             val dropEditor = entry.isReceipt && current.editor?.request?.receiptKey == key
@@ -373,6 +394,12 @@ internal constructor(
                 entries = current.entries + (key to entry),
                 inlineChoices =
                     if (entry.isReceipt) current.inlineChoices - key else current.inlineChoices,
+                pendingActions =
+                    if (entry == FollowupState.Sending && pendingAction != null) {
+                        current.pendingActions + (key to pendingAction)
+                    } else {
+                        current.pendingActions - key
+                    },
                 editor = if (dropEditor) null else current.editor,
             )
         }
@@ -382,9 +409,15 @@ internal constructor(
     private fun respond(request: ElicitationActionRequest, response: ElicitationResponse) {
         val key = request.receiptKey
         if (retired || !effectiveEntry(key).canSend) return
+        val pendingAction =
+            when (response) {
+                is ElicitationResponse.Accept -> ElicitationPendingAction.Submit
+                ElicitationResponse.Decline -> ElicitationPendingAction.Decline
+                ElicitationResponse.Cancel -> ElicitationPendingAction.Cancel
+            }
         cards.launchExclusive(
             key = key,
-            onStarted = { setEntry(key, FollowupState.Sending) },
+            onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
             onFinally = {
                 if (!retired) {
                     if (state.value.entries[key] == FollowupState.Sending) {

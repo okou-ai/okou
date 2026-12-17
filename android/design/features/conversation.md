@@ -2366,7 +2366,7 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
 - In assistant replies with `markdownHtmlPreview` enabled, reserve a 96dp
-  `SurfaceContainerLow` placeholder for an open `html-preview` fence while
+  `SurfaceContainerHigh` placeholder for an open `html-preview` fence while
   streaming. Do not load partial HTML. Show the native conversation before
   starting the web engine. Prepare closed blocks individually when visible on
   the active screen, even if more prose is arriving. During scrolling, start

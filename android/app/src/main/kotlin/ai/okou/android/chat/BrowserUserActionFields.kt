@@ -325,7 +325,12 @@ private fun BrowserSelect(
             BrowserClearButton(enabled) { change(BrowserFieldEdit.Select(emptySet())) }
         }
     }
-    if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
+    if (options.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_options),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 }
 
 @Composable
@@ -355,7 +360,12 @@ private fun BrowserRadio(
             }
         }
     }
-    if (options.isEmpty()) Text(stringResource(R.string.browser_input_no_options))
+    if (options.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_options),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     if (!field.isRequired && current != -1L && options.none { it.selected && it.disabled }) {
         BrowserClearButton(enabled) { change(BrowserFieldEdit.Radio(-1)) }
     }
@@ -504,7 +514,12 @@ private fun BrowserFileField(
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (shown.isEmpty()) Text(stringResource(R.string.browser_input_no_files))
+    if (shown.isEmpty())
+        Text(
+            stringResource(R.string.browser_input_no_files),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     else for (name in shown) Text(name, style = MaterialTheme.typography.bodyMedium)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),

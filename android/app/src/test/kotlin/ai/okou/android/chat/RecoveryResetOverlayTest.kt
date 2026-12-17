@@ -34,6 +34,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -201,6 +202,7 @@ class RecoveryResetOverlayTest {
         harness: Harness,
         showPanel: State<Boolean> = mutableStateOf(true),
         includeOverlay: Boolean = true,
+        onOpenModelAccounts: ((Boolean) -> Unit)? = null,
         onOpenCredits: (() -> Unit)? = null,
     ) {
         compose.setContent {
@@ -208,22 +210,14 @@ class RecoveryResetOverlayTest {
                 CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
                     if (includeOverlay) ConversationCardOverlayHost(harness.cards)
                     if (showPanel.value) {
-                        if (onOpenCredits != null) {
-                            AssistantRecoveryPanel(
-                                harness.recovery,
-                                harness.composer,
-                                harness.target,
-                                harness.failure,
-                                onOpenCredits = onOpenCredits,
-                            )
-                        } else {
-                            AssistantRecoveryPanel(
-                                harness.recovery,
-                                harness.composer,
-                                harness.target,
-                                harness.failure,
-                            )
-                        }
+                        AssistantRecoveryPanel(
+                            harness.recovery,
+                            harness.composer,
+                            harness.target,
+                            harness.failure,
+                            onOpenModelAccounts = onOpenModelAccounts,
+                            onOpenCredits = onOpenCredits,
+                        )
                     }
                 }
             }
@@ -382,11 +376,20 @@ class RecoveryResetOverlayTest {
                     val checkResetButton = hasText("Check original reset") and hasClickAction()
                     focusAndClick(checkResetButton)
                     awaitIdle { enteredRetry.count == 0L }
-                    compose.waitUntilAtLeastOneExists(
-                        hasText("Checking the original request…"),
-                        10_000,
+                    val checkingButton =
+                        hasText("Checking the original request…") and hasClickAction()
+                    compose.waitUntilAtLeastOneExists(checkingButton, 10_000)
+                    compose.onNode(checkingButton).assertIsNotEnabled().assertIsFocused()
+                    compose
+                        .onNodeWithText("The original reset is still unconfirmed.")
+                        .assertDoesNotExist()
+                    assertEquals(
+                        1,
+                        compose
+                            .onAllNodesWithText("Checking the original request…")
+                            .fetchSemanticsNodes()
+                            .size,
                     )
-                    compose.onNode(checkResetButton).assertIsNotEnabled().assertIsFocused()
                     releaseRetry.countDown()
                     awaitIdle { harness.remote.inputs.size == 1 }
                 }
@@ -513,13 +516,99 @@ class RecoveryResetOverlayTest {
                     confirmResetDialog()
 
                     awaitIdle { enteredReset.count == 0L }
-                    compose.waitUntilAtLeastOneExists(hasText("Preparing to continue…"), 10_000)
-                    compose.onNode(panelResetButton).assertIsNotEnabled().assertIsFocused()
+                    val workingButton =
+                        hasText("Preparing to continue…") and
+                            hasClickAction() and
+                            !hasAnyAncestor(isDialog())
+                    compose.waitUntilAtLeastOneExists(workingButton, 10_000)
+                    compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
+                    assertEquals(
+                        1,
+                        compose
+                            .onAllNodesWithText("Preparing to continue…")
+                            .fetchSemanticsNodes()
+                            .size,
+                    )
                     compose
                         .onNode(hasText("Continue") and hasClickAction())
                         .assertIsNotEnabled()
                         .assert(isNotFocusable())
                     releaseReset.countDown()
+                    awaitIdle { harness.remote.inputs.size == 1 }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun openModelAccountsGuardsAgainstStaleFailureSelection() {
+        withHarness(failureReason = "reconnect_required") { harness ->
+            val opens = mutableListOf<Boolean>()
+            mountRecovery(harness, onOpenModelAccounts = { opens += it })
+            val button = hasText("Open Model accounts") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(button, 10_000)
+
+            compose.onNode(button).performClick()
+            assertEquals(1, opens.size)
+
+            val clickAction =
+                checkNotNull(
+                    compose
+                        .onNode(button)
+                        .fetchSemanticsNode()
+                        .config[SemanticsActions.OnClick]
+                        .action,
+                )
+            compose.runOnUiThread {
+                harness.history.close()
+                clickAction()
+            }
+            compose.waitForIdle()
+            assertEquals(1, opens.size)
+        }
+    }
+
+    @Test
+    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() {
+        withKeyboardMode {
+            withLatchGate { enteredValidate, releaseValidate ->
+                var gateValidate = false
+                withHarness(
+                    setup = { remote ->
+                        remote.reset = { jsonResponse("""{"outcome":"noCredit"}""") }
+                    },
+                    wrapApi = { api ->
+                        val previous = api.commandResponse
+                        api.commandResponse = { request ->
+                            if (
+                                gateValidate &&
+                                    request.requestUrl?.encodedPath ==
+                                        "/api/me/3rd-party-subscriptions"
+                            ) {
+                                enteredValidate.countDown()
+                                check(releaseValidate.await(5, TimeUnit.SECONDS))
+                            }
+                            previous(request)
+                        }
+                    },
+                ) { harness ->
+                    mountRecovery(harness)
+                    openResetDialog()
+                    confirmResetDialog()
+
+                    val noCredits = "The previous reset found no available credit."
+                    compose.waitUntilAtLeastOneExists(hasText(noCredits), 10_000)
+                    compose.onNodeWithText(noCredits).assertIsDisplayed()
+
+                    gateValidate = true
+                    focusAndClick(hasText("Continue") and hasClickAction())
+                    awaitIdle { enteredValidate.count == 0L }
+                    val workingButton = hasText("Preparing to continue…") and hasClickAction()
+                    compose.waitUntilAtLeastOneExists(workingButton, 10_000)
+                    compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
+                    compose.onNodeWithText(noCredits).assertDoesNotExist()
+
+                    releaseValidate.countDown()
                     awaitIdle { harness.remote.inputs.size == 1 }
                 }
             }

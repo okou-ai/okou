@@ -114,7 +114,6 @@
     <string name="chat_remote_approving">正在授权…</string>
     <string name="chat_remote_approval_failed">无法允许访问。</string>
     <string name="chat_remote_allowed">已授权访问</string>
-    <string name="conversation_action_access_sending_followup">已授权访问。正在发送后续消息…</string>
     <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
     <string name="conversation_action_followup_sent">后续消息已发送</string>
     <string name="chat_followup_rejected">后续消息已被拒绝</string>

@@ -63,41 +63,53 @@ internal fun ElicitationActionCard(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
-        ElicitationStatus(entry)
+        val sending = entry == FollowupState.Sending
+        val submitPending =
+            !opensSheet && sending && state.pendingAction == ElicitationPendingAction.Submit
+        val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
+        val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
+        val inlinePendingButtonShown =
+            !entry.isReceipt && (submitPending || declinePending || cancelPending)
+        if (!inlinePendingButtonShown) ElicitationStatus(entry)
         if (!entry.isReceipt) {
-            val sending = entry == FollowupState.Sending
+            val submittingLabel = stringResource(R.string.elicitation_submitting)
+            val primaryLabel =
+                stringResource(
+                    if (opensSheet) R.string.elicitation_answer else R.string.elicitation_submit,
+                )
+            val declineLabel =
+                stringResource(
+                    if (form) R.string.elicitation_decline_answer else R.string.elicitation_decline,
+                )
+            val cancelLabel = stringResource(R.string.elicitation_cancel_request)
             ConversationActionButtons {
                 OkouActionButton(
-                    label =
-                        stringResource(
-                            if (opensSheet) R.string.elicitation_answer
-                            else R.string.elicitation_submit,
-                        ),
+                    label = if (submitPending) submittingLabel else primaryLabel,
                     onClick = {
                         if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
                         else model.submit(request)
                     },
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
-                    retainDisabledFocus = !opensSheet && sending,
+                    layoutLabels =
+                        if (opensSheet) emptyList() else listOf(primaryLabel, submittingLabel),
+                    retainDisabledFocus = submitPending,
                 )
                 OkouActionButton(
-                    label =
-                        stringResource(
-                            if (form) R.string.elicitation_decline_answer
-                            else R.string.elicitation_decline,
-                        ),
+                    label = if (declinePending) submittingLabel else declineLabel,
                     onClick = { model.decline(request) },
                     enabled = actionsEnabled,
                     treatment = OkouActionTreatment.Outline,
-                    retainDisabledFocus = sending,
+                    layoutLabels = listOf(declineLabel, submittingLabel),
+                    retainDisabledFocus = declinePending,
                 )
                 OkouActionButton(
-                    label = stringResource(R.string.elicitation_cancel_request),
+                    label = if (cancelPending) submittingLabel else cancelLabel,
                     onClick = { model.cancelRequest(request) },
                     enabled = actionsEnabled,
                     treatment = OkouActionTreatment.Text,
-                    retainDisabledFocus = sending,
+                    layoutLabels = listOf(cancelLabel, submittingLabel),
+                    retainDisabledFocus = cancelPending,
                 )
             }
         }

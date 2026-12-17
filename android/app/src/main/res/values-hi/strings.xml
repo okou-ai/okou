@@ -115,7 +115,6 @@
     <string name="chat_remote_approving">ऐक्सेस की अनुमति दी जा रही है…</string>
     <string name="chat_remote_approval_failed">ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
-    <string name="conversation_action_access_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
     <string name="conversation_action_access_followup_failed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश नहीं भेजा जा सका।</string>
     <string name="conversation_action_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
     <string name="chat_followup_rejected">फ़ॉलो-अप संदेश अस्वीकार कर दिया गया</string>

@@ -84,6 +84,7 @@
         <item quantity="other">已选 %d 封</item>
     </plurals>
     <string name="mail_review_discard">丢弃</string>
+    <string name="mail_review_discarding">正在丢弃…</string>
     <plurals name="mail_review_send_count">
         <item quantity="other">发送 %d 封</item>
     </plurals>

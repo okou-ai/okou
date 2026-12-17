@@ -98,6 +98,7 @@
         <item quantity="other">%d seleccionados</item>
     </plurals>
     <string name="mail_review_discard">Descartar</string>
+    <string name="mail_review_discarding">Descartando…</string>
     <plurals name="mail_review_send_count">
         <item quantity="one">Enviar %d</item>
         <item quantity="many">Enviar %d</item>

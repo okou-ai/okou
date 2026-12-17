@@ -56,9 +56,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
     val notice =
         when {
-            entry.followup == FollowupState.Sending ->
-                ActionStatusNote(R.string.chat_connector_sending)
-            entry.busy -> ActionStatusNote(R.string.conversation_action_checking)
+            entry.busy && entry.followup != FollowupState.Sending ->
+                ActionStatusNote(R.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)
             (entry.failed && status == null && !entry.isSettled) || canOpenProviderWithoutStatus ->
@@ -115,9 +114,13 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 else -> R.string.handoff_wallet_open_link
             }
         if (buttonLabel != null) {
+            val isContinueAction = buttonLabel == R.string.conversation_action_continue
+            val idleLabel = stringResource(buttonLabel)
+            val sendingLabel = stringResource(R.string.composer_sending)
+            val sending = entry.followup == FollowupState.Sending
             ConversationActionButtons {
                 OkouActionButton(
-                    label = stringResource(buttonLabel),
+                    label = if (isContinueAction && sending) sendingLabel else idleLabel,
                     onClick = {
                         if (
                             status == HandoffStatus.Authorized &&
@@ -129,7 +132,9 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                         }
                     },
                     enabled = !entry.busy,
-                    retainDisabledFocus = entry.followup == FollowupState.Sending,
+                    layoutLabels =
+                        if (isContinueAction) listOf(idleLabel, sendingLabel) else emptyList(),
+                    retainDisabledFocus = isContinueAction && sending,
                 )
             }
         }
