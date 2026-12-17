@@ -4577,7 +4577,7 @@ async fn background_fill_flush_start_reports_joins_before_shutdown_when_open_or_
         let reporter = new_telemetry_for_api_url(&api.url()).reporter();
         let submission_token = coordinator.lifecycle.inner.classifiers.token();
 
-        let mut shutdown = if close_before_flush {
+        let shutdown = if close_before_flush {
             let mut shutdown = Box::pin(coordinator.shutdown());
             assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
             assert!(coordinator.is_closed_for_test());
@@ -4604,15 +4604,29 @@ async fn background_fill_flush_start_reports_joins_before_shutdown_when_open_or_
         let actions = telemetry_request_action_types(&request);
         assert_eq!(actions, vec![STORAGE_CACHE_BACKGROUND_FILL_FILLED]);
 
-        if shutdown.is_none() {
-            let mut pending = Box::pin(coordinator.shutdown());
-            assert!(futures_util::poll!(pending.as_mut()).is_pending());
-            shutdown = Some(pending);
+        let mut shutdown = match shutdown {
+            Some(shutdown) => shutdown,
+            None => {
+                let mut pending = Box::pin(coordinator.shutdown());
+                assert!(futures_util::poll!(pending.as_mut()).is_pending());
+                pending
+            }
+        };
+        // Advance shutdown past supervisor command processing and exit so both
+        // open (`reports`) and closing (`classifiers`) branches prove the held
+        // telemetry response keeps shutdown pending until released.
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+            assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
+        }
+        if close_before_flush {
+            assert_eq!(coordinator.lifecycle.inner.classifiers.len(), 1);
         }
         release.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(5), shutdown.unwrap())
+        tokio::time::timeout(Duration::from_secs(5), shutdown)
             .await
             .expect("shutdown should join start-flushed telemetry report");
+        assert_eq!(coordinator.lifecycle.inner.classifiers.len(), 0);
         api.assert_finished().await;
     }
 }
