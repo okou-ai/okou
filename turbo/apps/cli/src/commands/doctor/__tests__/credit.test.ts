@@ -37,6 +37,7 @@ function stubBillingStatus(
       creditExpiry: { expiringNextCycle: 0, nextExpiryDate: null },
       creditBreakdown: [],
       creditGrants: [],
+      proPlanConcurrencyLimit: 3,
       concurrencyLimit: 1,
       concurrencySubscriptions: [],
     });

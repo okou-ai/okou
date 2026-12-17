@@ -1006,6 +1006,7 @@ async function startMeteredVoiceInput(
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
       supportsFreeMembers: true,
+      teamBasePriceUsd: 160,
       usagePacks: [
         {
           usagePackUsd: 20,

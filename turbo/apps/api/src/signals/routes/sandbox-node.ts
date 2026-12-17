@@ -505,8 +505,6 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
         gt(nodes.leaseUntil, new Date(instant)),
         gt(nodes.pipeExp, Math.floor(instant / 1000)),
-        // Old API instances can still issue hour-long manual offers.
-        lte(nodes.pipeExp, Math.floor(instant / 1000) + RELAY_SECONDS),
         exists(
           db
             .select({ id: runs.runId })

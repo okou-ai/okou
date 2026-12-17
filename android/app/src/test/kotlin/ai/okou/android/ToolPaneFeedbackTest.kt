@@ -249,6 +249,7 @@ class ToolPaneFeedbackTest {
                 updatedAt = "2026-04-01T12:00:00.000Z",
                 instruction = "Check release notes.",
                 files = emptyList(),
+                recap = null,
                 fileContents = emptyList(),
                 automations = listOf(gmailRule),
             )

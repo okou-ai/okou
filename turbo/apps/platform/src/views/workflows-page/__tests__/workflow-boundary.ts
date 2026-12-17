@@ -30,6 +30,7 @@ export function salesWorkflow(
     importSource: null,
     instruction: "Review the pipeline",
     files: [{ path: "notes.md", size: 9 }],
+    recap: null,
     fileContents: [{ path: "notes.md", content: "Keep notes" }],
     automations: [],
     ...overrides,

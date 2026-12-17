@@ -89,6 +89,7 @@ describe("okou workflow view command", () => {
               }),
               instruction: "Read the official instructions by ID.",
               files: [],
+              recap: null,
               fileContents: [],
               automations: [],
             });
@@ -172,6 +173,7 @@ describe("okou workflow view command", () => {
               }),
               instruction: "Tell one short joke.",
               files: [],
+              recap: null,
               fileContents: [],
               automations: [],
             });

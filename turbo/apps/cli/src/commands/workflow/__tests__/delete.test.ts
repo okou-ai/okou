@@ -29,6 +29,7 @@ function detailResponse(overrides: Record<string, unknown> = {}) {
     canPublish: true,
     instruction: "# Workflow",
     files: [],
+    recap: null,
     fileContents: [],
     automations: [],
     ...overrides,

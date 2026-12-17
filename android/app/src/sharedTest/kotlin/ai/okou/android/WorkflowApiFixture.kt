@@ -305,7 +305,7 @@ internal class WorkflowApiFixture(
 
     private fun detail(summary: String, instruction: String, automations: String) =
         summary.dropLast(1) +
-            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":null,"fileContents":null,"automations":$automations}"""
+            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":null,"recap":null,"fileContents":null,"automations":$automations}"""
 
     private fun schedule(
         id: String = "weekday",

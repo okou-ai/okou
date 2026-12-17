@@ -1856,6 +1856,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     updatedAt = MENU_TEST_DATE,
                     instruction = null,
                     files = null,
+                    recap = null,
                     fileContents = null,
                     automations = emptyList(),
                 )

@@ -51,6 +51,7 @@ function stubBillingStatus(
       },
       creditBreakdown: [],
       creditGrants: [],
+      proPlanConcurrencyLimit: 3,
       concurrencyLimit: 1,
       concurrencySubscriptions: [],
     });

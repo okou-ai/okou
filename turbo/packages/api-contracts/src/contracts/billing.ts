@@ -119,7 +119,7 @@ const billingStatusResponseSchema = object({
   creditExpiry: creditExpirySchema,
   creditBreakdown: array(creditBreakdownSegmentSchema),
   creditGrants: array(creditGrantSchema),
-  proPlanConcurrencyLimit: number().int().nonnegative().optional(),
+  proPlanConcurrencyLimit: number().int().nonnegative(),
   concurrencyLimit: number().int().nonnegative(),
   concurrencySubscriptions: array(concurrencySubscriptionSchema),
 });
@@ -203,7 +203,7 @@ const usagePackCatalogItemSchema = object({
 });
 
 const usagePackCatalogResponseSchema = object({
-  teamBasePriceUsd: number().positive().optional(),
+  teamBasePriceUsd: number().positive(),
   usagePacks: array(usagePackCatalogItemSchema),
   supportsFreeMembers: literal(true),
 });

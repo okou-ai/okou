@@ -95,6 +95,7 @@ export function defaultBillingStatus(): BillingStatusResponse {
     },
     creditBreakdown: [],
     creditGrants: [],
+    proPlanConcurrencyLimit: 3,
     concurrencyLimit: 3,
     concurrencySubscriptions: [],
   };

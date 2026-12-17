@@ -50,6 +50,7 @@ test("A confirmed usage-pack purchase displays its confirmation", async () => {
   });
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
+      teamBasePriceUsd: 160,
       usagePacks: [
         {
           usagePackUsd: 20,
