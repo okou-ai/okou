@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
                     notificationReconciler = app.notificationReconciler,
                     appEntries = app.appEntries,
                     dynamicShortcuts = app.dynamicShortcuts,
+                    widgetSnapshot = app.widgetSnapshotPublisher,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },

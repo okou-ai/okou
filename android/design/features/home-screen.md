@@ -115,7 +115,7 @@ screen (`widgetCategory="home_screen|keyguard"`).
 A resizable home-screen widget summarizing active and recent conversations
 from the confirmed workspace snapshot. To prevent private titles from leaking
 on the lock screen, it is restricted to the home screen
-(`WIDGET_CATEGORY_NOT_KEYGUARD` / `widgetCategory="home_screen"`).
+(`widgetCategory="home_screen"`, excluding `keyguard`).
 
 - **Shared chat list filtering and ordering** (shared by dynamic App
   Shortcuts and the Status and Chats widget):

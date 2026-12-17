@@ -11,4 +11,23 @@
     <string name="qs_tile_new_chat_subtitle">新しいチャット</string>
     <string name="qs_tile_voice_label">Okou 音声</string>
     <string name="qs_tile_voice_subtitle">音声入力</string>
+    <string name="widget_quick_capture_label">クイック入力</string>
+    <string name="widget_quick_capture_description">ホーム画面やロック画面から新しいチャット、音声入力、写真撮影、検索をすばやく開始します。</string>
+    <string name="widget_status_chats_label">ステータスとチャット</string>
+    <string name="widget_status_chats_description">未読の結果や実行中のチャットを確認し、最近の会話へすぐに戻れます。</string>
+    <string name="widget_prompt_placeholder">何かお手伝いできますか？</string>
+    <string name="widget_action_photos">写真</string>
+    <string name="widget_action_files">ファイル</string>
+    <string name="widget_action_search">検索</string>
+    <string name="widget_nothing_running">実行中のタスクはありません</string>
+    <string name="widget_summary_unread">未読 %1$d 件</string>
+    <string name="widget_summary_working">実行中 %1$d 件</string>
+    <string name="widget_summary_unread_working">未読 %1$d 件 · 実行中 %2$d 件</string>
+    <string name="widget_updated_at">%1$s に更新</string>
+    <string name="widget_empty_chats">チャットを始めるとここに更新が表示されます</string>
+    <string name="widget_signed_out_title">Okou にサインイン</string>
+    <string name="widget_signed_out_subtitle">チャットがここに表示されます</string>
+    <string name="widget_open_okou">Okou を開く</string>
+    <string name="widget_status_unread_row">未読</string>
+    <string name="widget_status_working_row">実行中</string>
 </resources>

@@ -23,6 +23,7 @@ import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidNotificationTray
+import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.CanonicalAndroidPushService
@@ -40,6 +41,10 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.widget.DataStoreWidgetSnapshotStore
+import ai.okou.android.widget.StatusChatsWidgetProvider
+import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.widget.WidgetSnapshotStore
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -225,6 +230,23 @@ open class OkouApplication :
             untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
         )
     }
+    open val widgetSnapshotStore: WidgetSnapshotStore by lazy {
+        DataStoreWidgetSnapshotStore.create(applicationScope) {
+            noBackupFilesDir.resolve("status-chats-widget.preferences_pb")
+        }
+    }
+    open val widgetSnapshotPublisher: StatusChatsWidgetPublisher by lazy {
+        StatusChatsWidgetPublisher(
+            store = widgetSnapshotStore,
+            untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
+            onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
+        )
+    }
+
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+        widgetSnapshotPublisher.onRunPushReceived(payload)
+    }
+
     val runControlOwners by lazy { RunControlOwners() }
     override val authentication by lazy { createAuthentication() }
     override val pushForeground = PushForegroundTracker()

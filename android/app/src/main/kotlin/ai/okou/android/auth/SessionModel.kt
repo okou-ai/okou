@@ -20,6 +20,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.draftThreadIdsForList
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.entry.AppEntryAction
@@ -41,6 +42,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.share.IncomingShareInbox
+import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.workflows.WorkflowModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -303,6 +305,7 @@ class SessionModel(
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val appEntries: AppEntryInbox? = null,
     private val dynamicShortcuts: OkouDynamicShortcutPublisher? = null,
+    private val widgetSnapshot: StatusChatsWidgetPublisher? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     internal val verification = SessionVerificationPrompt()
@@ -609,7 +612,9 @@ class SessionModel(
     }
 
     private fun syncDynamicShortcuts(state: SessionUiState) {
-        val publisher = dynamicShortcuts ?: return
+        val shortcutPublisher = dynamicShortcuts
+        val snapshotPublisher = widgetSnapshot
+        if (shortcutPublisher == null && snapshotPublisher == null) return
         val activeIdentity = state.ready?.identity ?: state.opening?.identity
         val shouldClear =
             state.signingOut ||
@@ -622,7 +627,10 @@ class SessionModel(
             shortcutSyncJob?.cancel()
             shortcutSyncJob = null
             shortcutSyncIdentity = null
-            publisher.clear()
+            shortcutPublisher?.clear()
+            if (snapshotPublisher != null) {
+                viewModelScope.launch { snapshotPublisher.clear() }
+            }
             return
         }
         if (activeIdentity == null) {
@@ -634,7 +642,10 @@ class SessionModel(
             shortcutSyncJob?.cancel()
             shortcutSyncJob = null
             shortcutSyncIdentity = null
-            publisher.clear()
+            shortcutPublisher?.clear()
+            if (snapshotPublisher != null) {
+                viewModelScope.launch { snapshotPublisher.clear() }
+            }
         }
         val ready = state.ready ?: return
         if (shortcutSyncIdentity == ready.identity && shortcutSyncJob?.isActive == true) return
@@ -642,8 +653,25 @@ class SessionModel(
         shortcutSyncIdentity = ready.identity
         val targetIdentity = ready.identity
         val chats = ready.chats
+        val composer = ready.composer
         shortcutSyncJob = viewModelScope.launch {
-            chats.uiState.collect { chatState -> publisher.publish(targetIdentity, chatState) }
+            if (snapshotPublisher == null) {
+                chats.uiState.collect { chatState ->
+                    shortcutPublisher?.publish(targetIdentity, chatState)
+                }
+            } else {
+                combine(chats.uiState, composer.uiState) { chatState, composerState ->
+                        chatState to
+                            draftThreadIdsForList(
+                                chatState.draftThreadIds,
+                                composerState.journal?.drafts.orEmpty(),
+                            )
+                    }
+                    .collect { (chatState, draftIds) ->
+                        shortcutPublisher?.publish(targetIdentity, chatState)
+                        snapshotPublisher.publish(targetIdentity, chatState, draftIds)
+                    }
+            }
         }
     }
 
@@ -2288,6 +2316,7 @@ class SessionModel(
                     notificationTaps?.clear()
                     appEntries?.clear()
                     dynamicShortcuts?.clear()
+                    widgetSnapshot?.clear()
                     if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
                     currentCoroutineContext().ensureActive()

@@ -27,6 +27,9 @@ import ai.okou.android.entry.DynamicShortcutStore
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.entry.buildAppEntryIntent
 import ai.okou.android.entry.extractAppEntryRequest
+import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.widget.StatusChatsWidgetSnapshot
+import ai.okou.android.widget.WidgetSnapshotStore
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.SemanticsMatcher
@@ -87,6 +90,8 @@ class MainActivityAppEntryTest {
         app.appEntries.clear()
         app.notificationTaps.clear()
         app.dynamicShortcutsOverride = null
+        app.widgetSnapshotStoreOverride = null
+        app.widgetSnapshotPublisherOverride = null
         app.chatServicesByWorkspace = emptyMap()
     }
 
@@ -365,7 +370,15 @@ class MainActivityAppEntryTest {
     @Test
     fun confirmedChatsPublishDynamicShortcutsAndSignOutClearsThem() {
         val store = RecordingShortcutStore()
+        val widgetStore = RecordingWidgetSnapshotStore()
         app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
         app.chatServicesByWorkspace =
             mapOf(
                 "org-a" to
@@ -384,31 +397,70 @@ class MainActivityAppEntryTest {
             )
         withMainController { activity, _ ->
             waitUntilIdle {
-                store.latest.map { it.threadId } == listOf(THREAD_B, THREAD_A)
+                store.latest.map { it.threadId } == listOf(THREAD_B, THREAD_A) &&
+                    widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_B, THREAD_A)
             }
             assertEquals("Unread Chat", store.latest.first().title)
+            assertEquals(1, widgetStore.latest?.unreadCount)
 
             val model = sessionModel(activity)
             model.signOut(model.uiState.value.generation)
-            waitUntilIdle { store.clearCount > 0 && store.latest.isEmpty() }
+            waitUntilIdle {
+                store.clearCount > 0 &&
+                    store.latest.isEmpty() &&
+                    widgetStore.clearCount > 0 &&
+                    widgetStore.latest == null
+            }
             assertTrue(store.latest.isEmpty())
+            assertNull(widgetStore.latest)
         }
     }
 
     @Test
     fun restoringSessionDoesNotClearDynamicShortcutsUntilSignedOut() {
         val store = RecordingShortcutStore()
+        val widgetStore = RecordingWidgetSnapshotStore()
         app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
         val auth = app.authentication as TestAuthentication
         auth.state.value = AuthenticationState(initialized = false)
 
         withMainController { activity, _ ->
             waitUntilIdle { sessionModel(activity).uiState.value.stage == SessionStage.Restoring }
             assertEquals(0, store.clearCount)
+            assertEquals(0, widgetStore.clearCount)
 
             auth.state.value = AuthenticationState(initialized = true)
             waitUntilIdle { sessionModel(activity).uiState.value.stage == SessionStage.SignIn }
+            waitUntilIdle { widgetStore.clearCount == 1 }
             assertEquals(1, store.clearCount)
+            assertEquals(1, widgetStore.clearCount)
+        }
+    }
+
+    private class RecordingWidgetSnapshotStore : WidgetSnapshotStore {
+        @Volatile var latest: StatusChatsWidgetSnapshot? = null
+        @Volatile var clearCount: Int = 0
+
+        override val hasCachedValue: Boolean = true
+
+        override fun peekCached(): StatusChatsWidgetSnapshot? = latest
+
+        override suspend fun read(): StatusChatsWidgetSnapshot? = latest
+
+        override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+            latest = snapshot
+        }
+
+        override suspend fun clear() {
+            latest = null
+            clearCount++
         }
     }
 

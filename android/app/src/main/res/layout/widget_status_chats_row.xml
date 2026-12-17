@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget_sc_item_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
+    <ImageView
+        android:id="@+id/widget_sc_item_draft"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="6dp"
+        android:contentDescription="@string/chat_has_draft"
+        android:src="@drawable/ic_edit_note"
+        android:tint="@color/okou_widget_on_surface_variant"
+        android:visibility="gone"
+        tools:ignore="UseAppTint" />
+
+    <TextView
+        android:id="@+id/widget_sc_item_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/okou_widget_on_surface"
+        android:textSize="14sp" />
+
+    <ImageView
+        android:id="@+id/widget_sc_item_unread_dot"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginStart="8dp"
+        android:contentDescription="@string/widget_status_unread_row"
+        android:src="@drawable/bg_widget_unread_dot"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_sc_item_running"
+        android:layout_width="12dp"
+        android:layout_height="12dp"
+        android:layout_marginStart="8dp"
+        android:contentDescription="@string/widget_status_working_row"
+        android:src="@drawable/bg_widget_running_ring"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/widget_sc_item_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:maxLines="1"
+        android:textColor="@color/okou_widget_on_surface_variant"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

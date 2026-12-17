@@ -496,6 +496,66 @@ class OkouFirebaseMessagingServiceTest {
             ioScope.cancel()
         }
     }
+
+    @Test
+    fun handleRunNotificationInvokesHostHookForPostedAndBlockedButSkipsRejectedAndSuppressed() =
+        runTest {
+            val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
+            val shadowApp = shadowOf(app)
+            val nm = app.getSystemService(NotificationManager::class.java)
+            val received = mutableListOf<String>()
+            app.onRunNotificationHook = { received += it.runId }
+            try {
+                shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+                shadowOf(nm).setNotificationsEnabled(true)
+                app.fakeAuthentication.state.value =
+                    testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
+
+                // Posted -> triggers host hook.
+                assertTrue(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(runId = "run-posted"),
+                    ),
+                )
+
+                // Notifications blocked -> still invokes host hook for active user.
+                shadowOf(nm).setNotificationsEnabled(false)
+                assertFalse(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(runId = "run-blocked"),
+                    ),
+                )
+                shadowOf(nm).setNotificationsEnabled(true)
+
+                // Session rejected (wrong user) -> does not invoke host hook.
+                assertFalse(
+                    OkouFirebaseMessagingService.handleRunNotification(
+                        app,
+                        samplePayload(userId = "user-other", runId = "run-rejected"),
+                    ),
+                )
+
+                // Foreground suppressed -> does not invoke host hook.
+                val owner = Any()
+                app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a", true)
+                try {
+                    assertFalse(
+                        OkouFirebaseMessagingService.handleRunNotification(
+                            app,
+                            samplePayload(runId = "run-foreground"),
+                        ),
+                    )
+                } finally {
+                    app.pushForeground.clearOwner(owner)
+                }
+
+                assertEquals(listOf("run-posted", "run-blocked"), received)
+            } finally {
+                app.onRunNotificationHook = {}
+            }
+        }
 }
 
 private fun samplePayload(

@@ -11,4 +11,23 @@
     <string name="qs_tile_new_chat_subtitle">Neuer Chat</string>
     <string name="qs_tile_voice_label">Okou-Sprache</string>
     <string name="qs_tile_voice_subtitle">Spracheingabe</string>
+    <string name="widget_quick_capture_label">Schnellerfassung</string>
+    <string name="widget_quick_capture_description">Neuen Chat starten, Sprache aufnehmen, Foto machen oder suchen – direkt vom Start- oder Sperrbildschirm.</string>
+    <string name="widget_status_chats_label">Status &amp; Chats</string>
+    <string name="widget_status_chats_description">Ungelesene Ergebnisse und laufende Chats sehen und direkt zu aktuellen Gesprächen wechseln.</string>
+    <string name="widget_prompt_placeholder">Wobei kann ich helfen?</string>
+    <string name="widget_action_photos">Fotos</string>
+    <string name="widget_action_files">Dateien</string>
+    <string name="widget_action_search">Suche</string>
+    <string name="widget_nothing_running">Nichts aktiv</string>
+    <string name="widget_summary_unread">%1$d ungelesen</string>
+    <string name="widget_summary_working">%1$d aktiv</string>
+    <string name="widget_summary_unread_working">%1$d ungelesen · %2$d aktiv</string>
+    <string name="widget_updated_at">Aktualisiert %1$s</string>
+    <string name="widget_empty_chats">Starte einen Chat, um Updates hier zu sehen</string>
+    <string name="widget_signed_out_title">Bei Okou anmelden</string>
+    <string name="widget_signed_out_subtitle">Deine Chats erscheinen hier</string>
+    <string name="widget_open_okou">Okou öffnen</string>
+    <string name="widget_status_unread_row">Ungelesen</string>
+    <string name="widget_status_working_row">Aktiv</string>
 </resources>

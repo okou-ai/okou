@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_pill_surface"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingEnd="6dp">
+
+    <LinearLayout
+        android:id="@+id/widget_qc_new_chat"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:contentDescription="@string/shortcut_new_chat_long"
+        android:gravity="center_vertical"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@null"
+            android:src="@drawable/okou_logomark"
+            android:tint="@color/okou_widget_primary"
+            tools:ignore="UseAppTint" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_prompt_placeholder"
+            android:textColor="@color/okou_widget_on_surface_variant"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_qc_voice"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/shortcut_voice_long"
+        android:padding="12dp"
+        android:src="@drawable/ic_mic"
+        android:tint="@color/okou_widget_on_surface"
+        tools:ignore="UseAppTint" />
+
+    <ImageView
+        android:id="@+id/widget_qc_camera"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/shortcut_camera_long"
+        android:padding="12dp"
+        android:src="@drawable/ic_photo_camera"
+        android:tint="@color/okou_widget_on_surface"
+        tools:ignore="UseAppTint" />
+
+    <ImageView
+        android:id="@+id/widget_qc_photos"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/widget_action_photos"
+        android:padding="12dp"
+        android:src="@drawable/okou_ic_image"
+        android:tint="@color/okou_widget_on_surface"
+        tools:ignore="UseAppTint" />
+
+    <ImageView
+        android:id="@+id/widget_qc_files"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/widget_action_files"
+        android:padding="12dp"
+        android:src="@drawable/okou_ic_description"
+        android:tint="@color/okou_widget_on_surface"
+        tools:ignore="UseAppTint" />
+</LinearLayout>

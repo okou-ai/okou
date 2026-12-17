@@ -11,4 +11,23 @@
     <string name="qs_tile_new_chat_subtitle">Nova conversa</string>
     <string name="qs_tile_voice_label">Voz Okou</string>
     <string name="qs_tile_voice_subtitle">Entrada de voz</string>
+    <string name="widget_quick_capture_label">Captura rápida</string>
+    <string name="widget_quick_capture_description">Inicie um novo chat, grave voz, tire uma foto ou pesquise na tela inicial ou de bloqueio.</string>
+    <string name="widget_status_chats_label">Status e chats</string>
+    <string name="widget_status_chats_description">Veja resultados não lidos, chats em andamento e volte rapidamente às conversas recentes.</string>
+    <string name="widget_prompt_placeholder">Como posso ajudar?</string>
+    <string name="widget_action_photos">Fotos</string>
+    <string name="widget_action_files">Arquivos</string>
+    <string name="widget_action_search">Pesquisar</string>
+    <string name="widget_nothing_running">Nada em andamento</string>
+    <string name="widget_summary_unread">%1$d não lidos</string>
+    <string name="widget_summary_working">%1$d em andamento</string>
+    <string name="widget_summary_unread_working">%1$d não lidos · %2$d em andamento</string>
+    <string name="widget_updated_at">Atualizado às %1$s</string>
+    <string name="widget_empty_chats">Inicie um chat para ver atualizações aqui</string>
+    <string name="widget_signed_out_title">Entrar no Okou</string>
+    <string name="widget_signed_out_subtitle">Seus chats aparecerão aqui</string>
+    <string name="widget_open_okou">Abrir Okou</string>
+    <string name="widget_status_unread_row">Não lido</string>
+    <string name="widget_status_working_row">Em andamento</string>
 </resources>

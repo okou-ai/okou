@@ -16,6 +16,7 @@ RESOURCE = f"{{{ANDROID}}}resource"
 MANIFEST = "android/app/src/main/AndroidManifest.xml"
 ACTIVITY_RULE = "java.android.security.exported_activity.exported_activity"
 SERVICE_RULE = "java.android.security.exported_service.exported_service"
+RECEIVER_RULE = "java.android.security.exported_receiver.exported_receiver"
 RULE = ACTIVITY_RULE
 COMPONENTS = {"activity", "activity-alias", "service", "receiver", "provider"}
 LAUNCHER_ACTIVITY = ".MainActivity"
@@ -30,6 +31,14 @@ QS_TILE_SERVICES = (
 )
 QS_TILE_PERMISSION = "android.permission.BIND_QUICK_SETTINGS_TILE"
 QS_TILE_ACTION = "android.service.quicksettings.action.QS_TILE"
+WIDGET_PROVIDERS = {
+    ".widget.QuickCaptureWidgetProvider": "@xml/widget_quick_capture_info",
+    ".widget.StatusChatsWidgetProvider": "@xml/widget_status_chats_info",
+}
+WIDGET_UPDATE_ACTION = "android.appwidget.action.APPWIDGET_UPDATE"
+WIDGET_PROVIDER_METADATA_NAME = "android.appwidget.provider"
+WIDGET_REMOTE_VIEWS_SERVICE = ".widget.StatusChatsWidgetRemoteViewsService"
+WIDGET_REMOTE_VIEWS_PERMISSION = "android.permission.BIND_REMOTEVIEWS"
 SHARE_ACTIONS = {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
 ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
@@ -144,6 +153,45 @@ def _audit_qs_tile_service(service, relative):
         raise ValueError(f"{relative}: Quick Settings tile only permits action QS_TILE")
 
 
+def _audit_widget_provider(receiver, expected_resource, relative):
+    if receiver.get(EXPORTED) != "true" or len(receiver) != 2:
+        raise ValueError(
+            f"{relative}: widget provider {receiver.get(NAME)} must be exported with one "
+            "APPWIDGET_UPDATE intent filter and one appwidget provider meta-data"
+        )
+    intents = [child for child in receiver if child.tag == "intent-filter"]
+    metadata = [child for child in receiver if child.tag == "meta-data"]
+    if len(intents) != 1 or len(metadata) != 1:
+        raise ValueError(
+            f"{relative}: widget provider {receiver.get(NAME)} must declare one intent-filter "
+            "and one meta-data"
+        )
+    intent = intents[0]
+    if intent.attrib or len(intent) != 1 or any(len(child) for child in intent):
+        raise ValueError(f"{relative}: unexpected widget provider intent-filter shape")
+    if [child.attrib for child in intent.findall("action")] != [{NAME: WIDGET_UPDATE_ACTION}]:
+        raise ValueError(f"{relative}: widget provider only permits APPWIDGET_UPDATE")
+    provider_meta = metadata[0]
+    expected_meta = {NAME: WIDGET_PROVIDER_METADATA_NAME, RESOURCE: expected_resource}
+    if provider_meta.attrib != expected_meta or len(provider_meta):
+        raise ValueError(
+            f"{relative}: widget provider {receiver.get(NAME)} metadata must match "
+            f"{expected_resource}"
+        )
+
+
+def _audit_widget_remote_views_service(service, relative):
+    if (
+        service.get(EXPORTED) != "false"
+        or service.get(PERMISSION) != WIDGET_REMOTE_VIEWS_PERMISSION
+        or len(service) != 0
+    ):
+        raise ValueError(
+            f"{relative}: widget RemoteViewsService must stay private with BIND_REMOTEVIEWS "
+            "and no intent filters"
+        )
+
+
 def _audit_share_entry(activity, relative):
     if activity.get(EXPORTED) != "true" or len(activity) != 2:
         raise ValueError(
@@ -231,6 +279,8 @@ def reviewed_launcher(root):
         launchers = []
         share_entries = []
         qs_tile_services = []
+        widget_providers = []
+        widget_remote_services = []
         for component in manifest.iter():
             if component.tag not in COMPONENTS:
                 continue
@@ -252,6 +302,18 @@ def reviewed_launcher(root):
                 and component.get(NAME) in QS_TILE_SERVICES
             ):
                 qs_tile_services.append(component)
+            elif (
+                relative == MANIFEST
+                and component.tag == "receiver"
+                and component.get(NAME) in WIDGET_PROVIDERS
+            ):
+                widget_providers.append(component)
+            elif (
+                relative == MANIFEST
+                and component.tag == "service"
+                and component.get(NAME) == WIDGET_REMOTE_VIEWS_SERVICE
+            ):
+                widget_remote_services.append(component)
             elif component.get(EXPORTED) != "false":
                 raise ValueError(
                     f"{relative}: {component.tag} {component.get(NAME)} must explicitly "
@@ -274,12 +336,27 @@ def reviewed_launcher(root):
             raise ValueError(f"{relative}: expected each reviewed Quick Settings tile once")
         for service in qs_tile_services:
             _audit_qs_tile_service(service, relative)
+        if (
+            len(widget_providers) != len(WIDGET_PROVIDERS)
+            or {receiver.get(NAME) for receiver in widget_providers} != set(WIDGET_PROVIDERS)
+            or any(receiver not in application for receiver in widget_providers)
+        ):
+            raise ValueError(f"{relative}: expected each reviewed widget provider once")
+        for receiver in widget_providers:
+            _audit_widget_provider(receiver, WIDGET_PROVIDERS[receiver.get(NAME)], relative)
+        if (
+            len(widget_remote_services) != 1
+            or widget_remote_services[0] not in application
+        ):
+            raise ValueError(f"{relative}: expected one direct widget RemoteViewsService")
+        _audit_widget_remote_views_service(widget_remote_services[0], relative)
         reviewed = reviewed_component_lines(
             content,
             (
                 ("activity", LAUNCHER_ACTIVITY, ACTIVITY_RULE),
                 ("activity", SHARE_ACTIVITY, ACTIVITY_RULE),
                 *(("service", name, SERVICE_RULE) for name in QS_TILE_SERVICES),
+                *(("receiver", name, RECEIVER_RULE) for name in WIDGET_PROVIDERS),
             ),
         )
     if (root / MANIFEST).exists() and reviewed is None:
@@ -294,5 +371,5 @@ if __name__ == "__main__":
         sys.exit(f"Android launcher audit failed: {failure}")
     print(
         "Android source manifests audited; only reviewed MainActivity, ShareEntryActivity, "
-        "and Quick Settings tile services may be public"
+        "Quick Settings tile services, and AppWidget providers may be public"
     )
