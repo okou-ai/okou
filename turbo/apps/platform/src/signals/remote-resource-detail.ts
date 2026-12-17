@@ -16,9 +16,7 @@ export const remoteResource$ = computed((get) => {
   const [kind, id] = (get(searchParams$).get("remoteResource") ?? "").split(
     ":",
   );
-  return id && (kind === "desktop" || kind === "ios")
-    ? ({ kind, id } as const)
-    : undefined;
+  return id && kind === "desktop" ? ({ kind, id } as const) : undefined;
 });
 
 export const closeRemoteResource$ = command(({ get, set }) => {

@@ -266,7 +266,6 @@ export const clientDescriptorManifest = [
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
-      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGetStartedTasksContract",
@@ -620,10 +619,6 @@ export const clientDescriptorManifest = [
       "personalModelProvidersMainContract",
       "personalSubscriptionsContract",
     ],
-  },
-  {
-    module: "phone-use",
-    contracts: ["phoneUseContract"],
   },
   {
     module: "posthog-surveys",

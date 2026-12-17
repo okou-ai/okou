@@ -7,7 +7,7 @@ import { currentServiceAction } from "@okouai/api-contracts/validators/remote-de
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, surfaceVariants } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { ChevronDown, Laptop, Smartphone } from "lucide-react";
+import { ChevronDown, Laptop } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
@@ -299,16 +299,11 @@ function useDeviceRows(formatters: AuditFormatters) {
       if (!services.length) {
         return [];
       }
-      const Icon = device.connections.some((connection) => {
-        return connection.kind === "ios";
-      })
-        ? Smartphone
-        : Laptop;
       return [
         <PermissionRow
           key={device.id}
           name={device.displayName}
-          icon={<Icon className="size-4" />}
+          icon={<Laptop className="size-4" />}
           summary={services
             .map(({ label }) => {
               return label;

@@ -476,7 +476,7 @@ const sendNewThreadMessage$ = command(
       resolved.models,
     );
     const createFirst = requiresThreadBeforeSend(request, customDirection);
-    // Phone Use grants and explicit chat destinations require the Chat to
+    // Workspaces and custom follow-ups require the Chat to
     // exist before publishing or clearing the composer.
     if (createFirst) {
       await createNewThreadRecord(createClient, creation, signal);

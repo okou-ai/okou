@@ -19,7 +19,6 @@ interface SystemPromptVariables {
   readonly platform?: string;
   readonly computerUseContext?: string;
   readonly threadWorkspaceContext?: string;
-  readonly phoneUseContext?: string;
   readonly connectors?: string;
   readonly chatForms?: string;
   readonly codexImageUpload?: string;
@@ -139,7 +138,6 @@ export function renderRunPrompts(
       surfaceInstructions(surface, variables.platform),
       variables.computerUseContext,
       variables.threadWorkspaceContext,
-      variables.phoneUseContext,
       variables.connectors,
       variables.chatForms,
       variables.codexImageUpload,

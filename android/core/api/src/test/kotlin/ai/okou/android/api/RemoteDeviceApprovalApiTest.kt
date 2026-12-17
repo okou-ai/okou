@@ -19,7 +19,7 @@ import org.junit.Test
 class RemoteDeviceApprovalApiTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val deviceId = "11111111-1111-4111-8111-111111111111"
-    private val phoneId = "22222222-2222-4222-8222-222222222222"
+    private val legacyDeviceId = "22222222-2222-4222-8222-222222222222"
 
     @Test
     fun declinedReverificationStopsApprovalAfterCheckingPolicy() = runTest {
@@ -82,15 +82,15 @@ class RemoteDeviceApprovalApiTest {
                               "resourcePolicy": {"action": "ask", "expiresAt": null}
                             },
                             {
-                              "id": "$phoneId",
-                              "displayName": "Work Phone",
+                              "id": "$legacyDeviceId",
+                              "displayName": "Office Mac",
                               "accessAllowed": false,
                               "accessExpiresAt": null,
                               "connections": [
                                 {
-                                  "id": "$phoneId",
-                                  "kind": "ios",
-                                  "displayName": "Work Phone",
+                                  "id": "$legacyDeviceId",
+                                  "kind": "desktop",
+                                  "displayName": "Office Mac",
                                   "lastSeenAt": null,
                                   "sshDependencyIds": []
                                 }
@@ -148,11 +148,11 @@ class RemoteDeviceApprovalApiTest {
                         ),
                         desktop.resourcePolicy,
                     )
-                    val phone = directory.devices[1]
-                    assertEquals(phoneId, phone.id)
-                    assertNull(phone.unifiedAccess)
-                    assertNull(phone.services)
-                    assertNull(phone.resourcePolicy)
+                    val legacyDevice = directory.devices[1]
+                    assertEquals(legacyDeviceId, legacyDevice.id)
+                    assertNull(legacyDevice.unifiedAccess)
+                    assertNull(legacyDevice.services)
+                    assertNull(legacyDevice.resourcePolicy)
                 }
             val recorded = server.requireRequest()
             assertEquals("GET", recorded.method)

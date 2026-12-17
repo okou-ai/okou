@@ -241,7 +241,6 @@ import {
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
-  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGetStartedTasksContract as OriginalCronProcessGetStartedTasksContract,
@@ -277,7 +276,6 @@ import {
   cronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
-  cronPhoneUseCleanupContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
   cronProcessGetStartedTasksContract,
@@ -584,8 +582,6 @@ import {
   personalModelProvidersMainContract,
   personalSubscriptionsContract,
 } from "./personal-model-providers";
-import { phoneUseContract as OriginalPhoneUseContract } from "../contracts/phone-use";
-import { phoneUseContract } from "./phone-use";
 import { posthogSurveysContract as OriginalPosthogSurveysContract } from "../contracts/posthog-surveys";
 import { posthogSurveysContract } from "./posthog-surveys";
 import { prefillsContract as OriginalPrefillsContract } from "../contracts/prefills";
@@ -980,7 +976,6 @@ export const clientDescriptorContracts: readonly (readonly [
     cronMonitorChatEventQueueContract,
     OriginalCronMonitorChatEventQueueContract,
   ],
-  [cronPhoneUseCleanupContract, OriginalCronPhoneUseCleanupContract],
   [cronProactiveContract, OriginalCronProactiveContract],
   [
     cronProcessBackgroundJobsContract,
@@ -1260,7 +1255,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalPersonalModelProvidersMainContract,
   ],
   [personalSubscriptionsContract, OriginalPersonalSubscriptionsContract],
-  [phoneUseContract, OriginalPhoneUseContract],
   [posthogSurveysContract, OriginalPosthogSurveysContract],
   [prefillsContract, OriginalPrefillsContract],
   [presentationTemplatesContract, OriginalPresentationTemplatesContract],

@@ -205,10 +205,6 @@ const cronCleanupSuggestionsResponseSchema = object({
   deleted: number().int().nonnegative(),
 });
 
-const cronPhoneUseCleanupResponseSchema = object({
-  cleaned: number().int().nonnegative(),
-});
-
 const cronPruneMemoryVersionsResponseSchema = object({
   retired: number().int().nonnegative(),
 });
@@ -483,19 +479,6 @@ export const cronCleanupSuggestionsContract = c.router({
   },
 });
 
-export const cronPhoneUseCleanupContract = c.router({
-  cleanup: {
-    method: "GET",
-    path: "/api/cron/phone-use-cleanup",
-    headers: authHeadersSchema,
-    responses: {
-      200: cronPhoneUseCleanupResponseSchema,
-      401: apiErrorSchema,
-    },
-    summary: "Delete expired phone-use operations and screenshots",
-  },
-});
-
 export const cronPruneMemoryVersionsContract = c.router({
   prune: {
     method: "GET",
@@ -688,7 +671,6 @@ export type CronPruneStoragePresignedUrlsContract =
 export type CronTelegramCleanupContract = typeof cronTelegramCleanupContract;
 export type CronConnectorOauthStateCleanupContract =
   typeof cronConnectorOauthStateCleanupContract;
-export type CronPhoneUseCleanupContract = typeof cronPhoneUseCleanupContract;
 export type CronPruneMemoryVersionsContract =
   typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
@@ -711,7 +693,6 @@ export {
   cronReconcileBillingEntitlementsResponseSchema,
   cronTelegramCleanupResponseSchema,
   cronConnectorOauthStateCleanupResponseSchema,
-  cronPhoneUseCleanupResponseSchema,
   cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
   cronSyncSkillsResponseSchema,

@@ -5296,7 +5296,6 @@
     "empty": "Aucun appareil distant pour le moment.",
     "extendAccess": "Prolonger l’accès",
     "find": "Rechercher des appareils",
-    "ios": "iOS",
     "lastSeen": "Dernière connexion {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

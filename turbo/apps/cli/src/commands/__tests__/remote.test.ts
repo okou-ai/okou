@@ -15,7 +15,7 @@ import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
-const iosConnectionId = "c0000000-0000-4000-8000-000000000003";
+const buildConnectionId = "c0000000-0000-4000-8000-000000000003";
 const connections = [
   {
     id: desktopConnectionId,
@@ -26,27 +26,25 @@ const connections = [
     accessExpiresAt: null,
   },
   {
-    id: iosConnectionId,
-    kind: "ios",
-    displayName: "Work iPhone",
+    id: buildConnectionId,
+    kind: "desktop",
+    displayName: "Build Mac",
     lastSeenAt: null,
-    accessAllowed: false,
-    accessExpiresAt: null,
+    services: [{ service: "control", action: "ask", expiresAt: null }],
   },
 ];
-const devices = connections.map(
-  ({ id, kind, displayName, lastSeenAt, accessAllowed, accessExpiresAt }) => {
-    return {
-      id,
-      displayName,
-      accessAllowed,
-      accessExpiresAt,
-      connections: [
-        { id, kind, displayName, lastSeenAt, sshDependencyIds: [] },
-      ],
-    };
-  },
-);
+const devices = connections.map(({ id, kind, displayName, lastSeenAt }) => {
+  return {
+    id,
+    displayName,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    ...(id === buildConnectionId
+      ? { services: [{ service: "exec", action: "ask", expiresAt: null }] }
+      : {}),
+    connections: [{ id, kind, displayName, lastSeenAt, sshDependencyIds: [] }],
+  };
+});
 afterEach(() => {
   remoteCommand.commands
     .find((cmd) => {
@@ -74,7 +72,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   await remoteCommand.parseAsync(
     [
       "request-access",
-      iosConnectionId,
+      buildConnectionId,
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
@@ -90,8 +88,9 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname).toBe(`/chats/${chatThreadId}`);
   expect(url.searchParams.get("remoteConnectionApproval")).toBe(
-    iosConnectionId,
+    buildConnectionId,
   );
+  expect(url.searchParams.get("remoteService")).toBe("control");
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
   expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
@@ -117,7 +116,7 @@ it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
       createRemoteCommand().parseAsync(
         [
           "request-access",
-          iosConnectionId,
+          buildConnectionId,
           "--reason",
           "Deploy the test page",
           ...flags,
@@ -342,7 +341,7 @@ it("claims only the peer agent with chat-event:write and rejects ambiguous desti
   expect(requests).toEqual([{ runId: peer }]);
 });
 
-it("guides unapproved device access and rejects unsupported connection kinds", async () => {
+it("guides unapproved access and rejects unsupported computer services", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -386,12 +385,12 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
   );
 
   error.mockClear();
-  const approvedDevices = devices.map((d) => {
-    return { ...d, accessAllowed: true };
-  });
   server.use(
     http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
-      return HttpResponse.json({ chatThreadId, devices: approvedDevices });
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [{ ...devices[1], services: [] }],
+      });
     }),
   );
 
@@ -400,7 +399,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "pipe",
         "--connection-id",
-        iosConnectionId,
+        buildConnectionId,
         "--reason",
         "Forward dev server",
         "3000",
@@ -409,7 +408,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "only supported for Desktop/Node connections",
+    "forward is unavailable on Build Mac",
   );
 
   error.mockClear();
@@ -418,7 +417,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
       [
         "exec",
         "--connection-id",
-        iosConnectionId,
+        buildConnectionId,
         "--reason",
         "Echo greeting",
         "echo hi",
@@ -427,7 +426,7 @@ it("guides unapproved device access and rejects unsupported connection kinds", a
     ),
   ).rejects.toThrow("process.exit called");
   expect(error.mock.calls.flat().join("\n")).toContain(
-    "supported for Desktop connections",
+    "exec is unavailable on Build Mac",
   );
 
   // Verify --reason is required on exec, upload, download, and pipe.

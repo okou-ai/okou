@@ -241,10 +241,7 @@ private struct RemoteDeviceApprovalCardContent: View {
     if store.action.service == .network {
       return String(localized: "Forward TCP ports for 1 hour")
     }
-    if store.action.service == .control || device?.services != nil {
-      return String(localized: "Control this computer for 1 hour")
-    }
-    return String(localized: "1 hour · All connections on this device")
+    return String(localized: "Control this computer for 1 hour")
   }
 
   private var device: ChatRemoteDevice? {

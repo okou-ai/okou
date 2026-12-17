@@ -60,7 +60,7 @@ const device = object({
 });
 // Old move URLs are decoded only to return the retired operation response.
 const legacyMoveKind = zEnum(["desktop", "ios", "ssh", "vnc"]);
-export const remoteDeviceConnectionKindSchema = zEnum(["desktop", "ios"]);
+const remoteDeviceConnectionKindSchema = zEnum(["desktop"]);
 const connection = object({
   supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),

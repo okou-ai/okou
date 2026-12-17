@@ -17,19 +17,12 @@ import {
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
-  type RealtimeSubscription,
   type BrowserSessionChangedPayload,
   type SessionOutputDelta,
   type UserPreferenceChangedPayload,
 } from "@okouai/api-contracts/contracts/realtime";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
-import {
-  phoneUseChannel,
-  phoneUseResultChannel,
-  phoneUseResultChangedEvent,
-  phoneUseDevicesChangedEvent,
-} from "@okouai/api-contracts/contracts/phone-use";
 
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -306,7 +299,6 @@ function platformRealtimeCapability(
     capability[getOrgChannelName(orgId)] = ["subscribe"];
     capability[getUserOrgChannelName(userId, orgId)] = ["subscribe"];
     capability[sessionOutputChannelName(userId, orgId, "*")] = ["subscribe"];
-    capability[`phone-use:${orgId}:${userId}:*`] = ["subscribe"];
     capability[`${computerUseHostChannelScope(userId, orgId)}:*`] = [
       "subscribe",
     ];
@@ -965,102 +957,6 @@ export async function publishActiveInputToRunnerGroup(
   const channel = ablyClient().channels.get(`runner-group:${group}`);
   await channel.publish("active-input", { runId });
   L.debug(`Published active input ${runId} to runner-group:${group}`);
-}
-
-export async function createPhoneUseToken(
-  channel: string,
-  userId: string,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const result = await ablyClient().auth.createTokenRequest({
-    capability: { [channel]: ["subscribe", "presence"] },
-    ttl: 300_000,
-    clientId: userId,
-  });
-  signal.throwIfAborted();
-  return result;
-}
-export async function phoneUseDeviceIsPresent(
-  target: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly id: string;
-    readonly generation: number;
-  },
-  signal: AbortSignal,
-): Promise<boolean> {
-  const items = await queryChannelPresenceWithTimeout(
-    phoneUseChannel(target.orgId, target.userId, target.id, target.generation),
-    target.userId,
-    "Phone presence is temporarily unavailable",
-    signal,
-  );
-  return items.length > 0;
-}
-export function publishPhoneUseHint(
-  channel: string,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  publishChannelEventSafely(
-    channel,
-    "commands.changed",
-    {},
-    "Unable to publish phone command change",
-  );
-  return Promise.resolve();
-}
-
-export async function createPhoneUseResultSubscription(
-  target: { orgId: string; userId: string; id: string },
-  signal: AbortSignal,
-): Promise<RealtimeSubscription | undefined> {
-  const channelName = phoneUseResultChannel(
-    target.orgId,
-    target.userId,
-    target.id,
-  );
-  const request = (async () => {
-    return await ablyClient().auth.createTokenRequest({
-      capability: { [channelName]: ["subscribe"] },
-      clientId: target.userId,
-      ttl: 360_000,
-    });
-  })();
-  const token = await settle(awaitWithSignal(request, signal), signal);
-  if (!token.ok) {
-    // #38733: notification delivery is optional; the created operation remains readable.
-    L.warn("Unable to issue result subscription", {
-      channelName,
-    });
-    return undefined;
-  }
-  return {
-    channelName,
-    eventName: phoneUseResultChangedEvent,
-    tokenRequest: token.value,
-  };
-}
-
-export function publishPhoneUseResultChanged(target: {
-  orgId: string;
-  userId: string;
-  id: string;
-}): void {
-  publishChannelEventSafely(
-    phoneUseResultChannel(target.orgId, target.userId, target.id),
-    phoneUseResultChangedEvent,
-    null,
-    "Unable to publish phone result change",
-  );
-}
-
-export function publishPhoneUseDevicesChanged(target: {
-  orgId: string;
-  userId: string;
-}): Promise<void> {
-  return publishChatDatabaseSignal(target, phoneUseDevicesChangedEvent);
 }
 
 /** Invalidate the task read model after Stripe commits an offer, withdrawal or payment. */

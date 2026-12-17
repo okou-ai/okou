@@ -637,7 +637,6 @@ export const clientContractImportManifest = [
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
-      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGetStartedTasksContract",
@@ -1427,32 +1426,6 @@ export const clientContractImportManifest = [
       "personalSubscriptionsContract",
     ],
     bindings: [],
-  },
-  {
-    module: "phone-use",
-    contracts: ["phoneUseContract"],
-    bindings: [
-      {
-        name: "phoneUseChannel",
-        source: "validators/phone-use",
-        imported: "phoneUseChannel",
-      },
-      {
-        name: "phoneUseDevicesChangedEvent",
-        source: "validators/phone-use",
-        imported: "phoneUseDevicesChangedEvent",
-      },
-      {
-        name: "phoneUseResultChangedEvent",
-        source: "validators/phone-use",
-        imported: "phoneUseResultChangedEvent",
-      },
-      {
-        name: "phoneUseResultChannel",
-        source: "validators/phone-use",
-        imported: "phoneUseResultChannel",
-      },
-    ],
   },
   {
     module: "posthog-surveys",

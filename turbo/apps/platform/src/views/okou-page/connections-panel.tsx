@@ -4,7 +4,7 @@ import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import { ChevronDown, ChevronRight, Monitor, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Laptop, Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import {
@@ -22,9 +22,8 @@ import {
   NodeShortcut,
   useComposerDevices,
 } from "./composer-remote-devices.tsx";
-import { connectionIcons } from "./computer-identity.tsx";
 import {
-  connectionKindLabel,
+  computerUseLabel,
   ComputerGroups,
   deviceLink,
   matchesRemoteDevice,
@@ -59,7 +58,6 @@ function DeviceDetails({
         </p>
       )}
       {device.connections.map((connection) => {
-        const Icon = connectionIcons[connection.kind];
         return (
           <div key={connection.id} className="flex items-center gap-1">
             <Link
@@ -76,12 +74,12 @@ function DeviceDetails({
                 "min-w-0 flex-1 px-2 text-left font-normal text-foreground",
               )}
             >
-              <Icon size={16} className="shrink-0" aria-hidden />
+              <Laptop size={16} className="shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate">
                 {connection.displayName}
               </span>
               <span className="text-xs text-muted-foreground">
-                {connectionKindLabel(connection.kind)}
+                {computerUseLabel()}
               </span>
               <ChevronRight size={14} aria-hidden />
             </Link>
@@ -118,7 +116,6 @@ function DeviceRow({
   readonly toggle: (id: string) => void;
 }) {
   const enabled = deviceAccessAllowed(device, time);
-  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
   return (
     <Collapsible.Root
       className="@container"
@@ -139,7 +136,7 @@ function DeviceRow({
         >
           <span className="flex min-w-0 items-center gap-2 px-2">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-              <Icon aria-hidden />
+              <Laptop aria-hidden />
             </span>
             <span
               className="truncate text-sm font-medium"

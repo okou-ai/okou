@@ -5236,7 +5236,6 @@
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
     "extendAccess": "ऐक्सेस बढ़ाएँ",
     "find": "डिवाइस खोजें",
-    "ios": "iOS",
     "lastSeen": "पिछली बार ऑनलाइन {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

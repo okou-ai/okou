@@ -9,7 +9,6 @@ import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
 import { reconcileTerminalRunBilling$ } from "./agent-webhook-complete.service";
-import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 
 const L = logger("RunCancel");
 
@@ -75,9 +74,7 @@ export const dispatchCancelSideEffects$ = command(
     if (!shouldDispatchCancelSideEffects(result)) {
       return;
     }
-    // Independent realtime/phone-use notifications run concurrently.
     await Promise.all([
-      set(notifyPhoneUseOwner$, result, signal),
       result.chatThreadId !== null
         ? publishDesktopShellAuthorizationChangedSafely(result.userId)
         : Promise.resolve(),

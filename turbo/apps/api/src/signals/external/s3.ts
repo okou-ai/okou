@@ -621,26 +621,6 @@ export function deleteArtifactSnapshotObjects(
   );
 }
 
-/** Delete request-owned keys without constructing a request-scoped graph. */
-export const deleteS3Objects$ = command(
-  async (
-    { get },
-    bucket: string,
-    keys: readonly string[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (keys.length === 0) {
-      return;
-    }
-    await deleteS3ObjectBatches(
-      get(s3ClientForBucket(bucket)),
-      bucket,
-      keys,
-      signal,
-    );
-  },
-);
-
 function deleteS3ObjectsWithClient(
   client$: Computed<S3Client>,
   bucket: string,
