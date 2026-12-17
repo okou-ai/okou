@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1313.3](https://github.com/okou-ai/okou/compare/app-v0.1313.2...app-v0.1313.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **platform:** use a white outlined new chat button on computers ([#57234](https://github.com/okou-ai/okou/issues/57234)) ([3693e9f](https://github.com/okou-ai/okou/commit/3693e9f05a0136e76e4d5ccdba0e273698a497e7))
+
 ## [0.1313.2](https://github.com/okou-ai/okou/compare/app-v0.1313.1...app-v0.1313.2) (2026-12-17)
 
 

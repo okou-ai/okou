@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.65.3](https://github.com/okou-ai/okou/compare/api-v3.65.2...api-v3.65.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** drop per-run version discovery from connector catalog prune ([#57250](https://github.com/okou-ai/okou/issues/57250)) ([345b91d](https://github.com/okou-ai/okou/commit/345b91d449c3e184429499c4718e573bbaa79f53))
+
 ## [3.65.2](https://github.com/okou-ai/okou/compare/api-v3.65.1...api-v3.65.2) (2026-12-17)
 
 
