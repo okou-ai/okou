@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactDocumentFormat
+import ai.okou.android.artifacts.artifactDocumentFormat
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -274,6 +276,18 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("notes.txt", normalizeAttachmentFilename("notes", "text/plain"))
         assertEquals("Main.kt", normalizeAttachmentFilename("Main.kt", "text/plain"))
         assertEquals(
+            "local.properties",
+            normalizeAttachmentFilename("local.properties", "text/plain"),
+        )
+        assertEquals(".env", normalizeAttachmentFilename(".env", "text/plain"))
+        assertEquals("Dockerfile", normalizeAttachmentFilename("Dockerfile", "text/plain"))
+        assertEquals("Makefile", normalizeAttachmentFilename("Makefile", "text/plain"))
+        assertEquals("README", normalizeAttachmentFilename("README", "text/plain"))
+        assertEquals("deploy.yml", normalizeAttachmentFilename("deploy.yml", "text/yaml"))
+        assertEquals("deploy.yml", normalizeAttachmentFilename("deploy.yml", "application/x-yaml"))
+        assertEquals("app.mjs", normalizeAttachmentFilename("app.mjs", "text/javascript"))
+        assertEquals("data.json.xml", normalizeAttachmentFilename("data.json", "text/xml"))
+        assertEquals(
             "raw",
             normalizeAttachmentFilename("raw", "application/octet-stream"),
         )
@@ -281,6 +295,80 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         val normalizedLong = normalizeAttachmentFilename(longBase, "image/png")
         assertEquals(255, normalizedLong.length)
         assertTrue(normalizedLong.endsWith(".png"))
+    }
+
+    @Test
+    fun codeAndConfigAttachmentsResolveDocumentMimeWithoutMisclassifyingTypeScriptAsVideo() {
+        val tsAuthority = "com.external.meta.typescript"
+        registerMetadataProvider(
+            tsAuthority,
+            type = "application/octet-stream",
+            streamTypes = null,
+            displayName = "app.ts",
+            size = 64L,
+        )
+        val tsMeta = app.contentResolver.attachmentMetadata(Uri.parse("content://$tsAuthority/1"))
+        assertEquals("text/plain", tsMeta.contentType)
+        assertEquals("app.ts", tsMeta.filename)
+        assertEquals(
+            LocalFilePreviewKind.Document,
+            localFilePreviewKind(tsMeta.contentType, tsMeta.filename, tsMeta.size),
+        )
+        assertEquals(
+            ArtifactDocumentFormat.Code("ts"),
+            artifactDocumentFormat(tsMeta.contentType, tsMeta.filename),
+        )
+
+        val videoTsAuthority = "com.external.meta.mpegts"
+        registerMetadataProvider(
+            videoTsAuthority,
+            type = "video/mp2ts",
+            streamTypes = null,
+            displayName = "clip.ts",
+            size = 1024L,
+        )
+        val videoTsMeta =
+            app.contentResolver.attachmentMetadata(Uri.parse("content://$videoTsAuthority/1"))
+        assertEquals("video/mp2ts", videoTsMeta.contentType)
+        assertEquals("clip.ts", videoTsMeta.filename)
+        assertEquals(
+            LocalFilePreviewKind.Video,
+            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename, videoTsMeta.size),
+        )
+
+        val configCases =
+            listOf(
+                Triple("Dockerfile", "text/plain", ArtifactDocumentFormat.Code("dockerfile")),
+                Triple(
+                    "Makefile",
+                    "application/octet-stream",
+                    ArtifactDocumentFormat.Code("makefile"),
+                ),
+                Triple(".env", "text/plain", ArtifactDocumentFormat.Code("env")),
+                Triple("local.properties", "text/plain", ArtifactDocumentFormat.Code("properties")),
+                Triple(
+                    "deploy.yml",
+                    "application/octet-stream",
+                    ArtifactDocumentFormat.Code("yaml"),
+                ),
+            )
+        configCases.forEachIndexed { index, (name, providerType, expectedFormat) ->
+            val authority = "com.external.meta.config$index"
+            registerMetadataProvider(
+                authority,
+                type = providerType,
+                streamTypes = null,
+                displayName = name,
+                size = 64L,
+            )
+            val meta = app.contentResolver.attachmentMetadata(Uri.parse("content://$authority/1"))
+            assertEquals(name, meta.filename)
+            assertEquals(
+                LocalFilePreviewKind.Document,
+                localFilePreviewKind(meta.contentType, meta.filename, meta.size),
+            )
+            assertEquals(expectedFormat, artifactDocumentFormat(meta.contentType, meta.filename))
+        }
     }
 
     @Test

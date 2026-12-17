@@ -66,14 +66,164 @@ class ArtifactStructuredTextTest {
             artifactDocumentFormat("text/tab-separated-values", "a.csv"),
         )
         assertEquals(
-            ArtifactDocumentFormat.PlainText,
+            ArtifactDocumentFormat.Code("xml"),
             artifactDocumentFormat("application/xml", "a.json"),
         )
+        assertEquals(
+            ArtifactDocumentFormat.PlainText,
+            artifactDocumentFormat("application/x-custom", "a.json"),
+        )
+        assertEquals(
+            ArtifactDocumentFormat.Markdown,
+            artifactDocumentFormat("text/x-markdown", "README.txt"),
+        )
 
-        // text/json is recognized as a previewable document MIME type.
+        // text/json and code/config MIME types are recognized as previewable documents.
         assertTrue(isPreviewableDocument("text/json", "payload"))
         assertTrue(isPreviewableDocument("text/json; charset=utf-8", "payload.bin"))
+        assertTrue(isPreviewableDocument("text/x-markdown", "notes"))
         assertFalse(isPreviewableDocument("application/zip", "payload.json"))
+    }
+
+    @Test
+    fun codeAndConfigFormatsResolveMimeExtensionBasenameAndHtmlBoundary() {
+        // Explicit specific code/config MIME types override extensions and work extensionless.
+        val mimeCases =
+            listOf(
+                "application/xml" to "xml",
+                "text/xml; charset=utf-8" to "xml",
+                "text/yaml" to "yaml",
+                "text/x-yaml" to "yaml",
+                "application/yaml" to "yaml",
+                "application/x-yaml" to "yaml",
+                "application/toml" to "toml",
+                "text/css" to "css",
+                "text/javascript" to "js",
+                "application/javascript" to "js",
+                "text/typescript" to "ts",
+                "text/x-python" to "py",
+                "text/x-kotlin" to "kt",
+                "text/x-java-source" to "java",
+                "text/x-rust" to "rs",
+                "text/x-go" to "go",
+                "text/x-csharp" to "cs",
+                "text/x-ruby" to "rb",
+                "application/x-sh" to "sh",
+                "application/sql" to "sql",
+                "text/x-diff" to "diff",
+                "text/x-ini" to "ini",
+                "text/x-dockerfile" to "dockerfile",
+                "text/x-makefile" to "makefile",
+            )
+        for ((mime, expectedLang) in mimeCases) {
+            assertTrue("Expected previewable: $mime", isPreviewableDocument(mime, "artifact"))
+            assertEquals(
+                ArtifactDocumentFormat.Code(expectedLang),
+                artifactDocumentFormat(mime, "artifact.json"),
+            )
+        }
+
+        // Generic MIME falls back to code/config extensions and extensionless basenames.
+        val extensionCases =
+            listOf(
+                "deploy.yaml" to "yaml",
+                "deploy.YML" to "yaml",
+                "manifest.xml" to "xml",
+                "Cargo.toml" to "toml",
+                "settings.ini" to "ini",
+                "nginx.conf" to "conf",
+                "local.properties" to "properties",
+                ".env" to "env",
+                "styles.css" to "css",
+                "theme.scss" to "scss",
+                "app.mjs" to "js",
+                "App.tsx" to "tsx",
+                "Main.kt" to "kt",
+                "build.gradle" to "gradle",
+                "script.py" to "py",
+                "server.rs" to "rs",
+                "main.go" to "go",
+                "engine.hpp" to "cpp",
+                "Program.cs" to "cs",
+                "deploy.zsh" to "zsh",
+                "schema.sql" to "sql",
+                "fix.patch" to "diff",
+                "rules.mk" to "makefile",
+                "Dockerfile" to "dockerfile",
+                "v1.0/Makefile" to "makefile",
+            )
+        for ((filename, expectedLang) in extensionCases) {
+            for (generic in listOf("text/plain", "application/octet-stream", "")) {
+                assertTrue(
+                    "Expected previewable: $generic / $filename",
+                    isPreviewableDocument(generic, filename),
+                )
+                assertEquals(
+                    "Expected $expectedLang for $generic / $filename",
+                    ArtifactDocumentFormat.Code(expectedLang),
+                    artifactDocumentFormat(generic, filename),
+                )
+            }
+        }
+
+        // Extensionless plain-text docs are previewable as PlainText.
+        for (doc in listOf("README", "LICENSE", "CHANGELOG", "AUTHORS")) {
+            assertTrue(isPreviewableDocument("application/octet-stream", doc))
+            assertEquals(
+                ArtifactDocumentFormat.PlainText,
+                artifactDocumentFormat("application/octet-stream", doc),
+            )
+        }
+
+        // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
+        // video/mp2ts stays non-document.
+        assertEquals("text/plain", artifactFileType("application/octet-stream", "ts"))
+        assertTrue(isPreviewableDocument("application/octet-stream", "app.ts"))
+        assertFalse(isPreviewableDocument("video/mp2ts", "clip.ts"))
+
+        // Standalone .html/.htm remains excluded, while text-pipeline text/html or text/plain
+        // highlights HTML source (e.g. inside ZIP archives).
+        assertFalse(isPreviewableDocument("text/html", "index.html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "page.htm"))
+        assertEquals(
+            ArtifactDocumentFormat.Code("html"),
+            artifactDocumentFormat("text/html", "index.html"),
+        )
+        assertEquals(
+            ArtifactDocumentFormat.Code("html"),
+            artifactDocumentFormat("text/plain", "snippet.htm"),
+        )
+    }
+
+    @Test
+    fun prepareCodeForPreviewNormalizesDisplayPreservesCopyAndEnforcesBudgets() {
+        val raw = "fun main() {\r\n\tprintln(\"hi\")\r\n}\r\n"
+        val prepared =
+            checkNotNull(
+                parseArtifactStructuredText(ArtifactDocumentFormat.Code("kt"), raw)
+                    as? ArtifactStructuredText.Code,
+            )
+        assertEquals("kt", prepared.language)
+        assertEquals("Kotlin", prepared.label)
+        assertEquals("fun main() {\n    println(\"hi\")\n}", prepared.displayText)
+        assertEquals(raw, prepared.copyText)
+
+        // Blank inputs return null so callers fall back cleanly to raw text.
+        assertNull(prepareCodeForPreview("", "kt"))
+        assertNull(prepareCodeForPreview("   \r\n\t  ", "yaml"))
+
+        // Exact line budget: 10,000 lines passes, 10,001 lines returns null.
+        val linesExact = (1..MAX_CODE_PREVIEW_LINES).joinToString("\n") { "x" } + "\n"
+        val linesOver = (1..(MAX_CODE_PREVIEW_LINES + 1)).joinToString("\n") { "x" }
+        assertNotNull(prepareCodeForPreview(linesExact, "py"))
+        assertNull(prepareCodeForPreview(linesOver, "py"))
+
+        // Tab-expanded display char budget: 512 KiB passes, 512 KiB + 4 returns null.
+        val tabsExact = "\t".repeat(MAX_CODE_PREVIEW_CHARS / 4 - 1) + "a"
+        val tabsOver = "\t".repeat(MAX_CODE_PREVIEW_CHARS / 4) + "a"
+        assertNotNull(prepareCodeForPreview(tabsExact, "makefile"))
+        assertNull(prepareCodeForPreview(tabsOver, "makefile"))
     }
 
     @Test

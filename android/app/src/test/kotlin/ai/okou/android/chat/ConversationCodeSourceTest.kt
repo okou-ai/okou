@@ -5,6 +5,7 @@ import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
@@ -49,6 +50,24 @@ class ConversationCodeSourceTest {
                 "cpp" to "namespace app {}",
                 "diff" to "+added\n-removed\n unchanged",
                 "json" to "\"status\": \"ok\", \"delta\": -1.5e-3, \"live\": true",
+                "mjs" to "export const mode = 'esm'",
+                "cjs" to "const x = 1",
+                "htm" to "<p id=\"x\">ok</p>",
+                "scss" to "color: #abc;",
+                "h" to "#define OK 1",
+                "hpp" to "class Box {};",
+                "cc" to "namespace core {}",
+                "cxx" to "return 0;",
+                "zsh" to "export ZSH_THEME=\"clean\"",
+                "gradle" to "val version = \"1.0\"",
+                "rb" to "def greet(name) end",
+                "cs" to "public sealed class App {}",
+                "ini" to "[database]\nport = 5432",
+                "conf" to "timeout = 30",
+                "properties" to "app.port = 8080",
+                "env" to "APP_ENV=\"prod\"",
+                "dockerfile" to "FROM alpine:3.20\nRUN echo ok",
+                "makefile" to ".PHONY: build\nbuild: main.c",
             )
         val palettes =
             UserPreferencesColorTheme.entries.flatMap {
@@ -216,5 +235,80 @@ class ConversationCodeSourceTest {
         assertEquals(colors.onSurface, keyword.item.color)
         assertEquals(3, styled.spanStyles.size)
         assertTrue(codeHighlight(text, "unknown", colors, Color.White).spanStyles.isEmpty())
+    }
+
+    @Test
+    fun configAndBuildGrammarsHighlightCommentsSectionsKeysAndIgnoreMidLineColons() {
+        val colors = lightColorScheme()
+        val iniSample =
+            "; semicolon comment\n" +
+                "[service]\n" +
+                "app.port = 8080\n" +
+                "url = https://example.com\n" +
+                "enabled = true # inline"
+        val ini = codeHighlight(iniSample, "ini", colors, colors.surfaceContainerLow)
+        assertEquals(iniSample, ini.text)
+        val iniTokens =
+            ini.spanStyles.associate { ini.text.substring(it.start, it.end) to it.item.color }
+        assertTrue(iniTokens.containsKey("; semicolon comment"))
+        assertTrue(iniTokens.containsKey("[service]"))
+        assertTrue(iniTokens.containsKey("app.port"))
+        assertTrue(iniTokens.containsKey("8080"))
+        assertTrue(iniTokens.containsKey("url"))
+        assertFalse(iniTokens.containsKey("https"))
+        assertTrue(iniTokens.containsKey("enabled"))
+        assertTrue(iniTokens.containsKey("true"))
+        assertTrue(iniTokens.containsKey("# inline"))
+
+        val dockerSample = "from alpine:3.20\nWORKDIR /app\n# note"
+        val docker = codeHighlight(dockerSample, "dockerfile", colors, colors.surfaceContainerLow)
+        assertEquals(
+            listOf("from", "3.20", "WORKDIR", "# note"),
+            docker.spanStyles.map { docker.text.substring(it.start, it.end) },
+        )
+
+        val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
+        val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
+        assertEquals(
+            listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
+            make.spanStyles.map { make.text.substring(it.start, it.end) },
+        )
+
+        assertEquals("INI", codeLanguageName("ini"))
+        assertEquals("Config", codeLanguageName("conf"))
+        assertEquals("Properties", codeLanguageName("properties"))
+        assertEquals("Env", codeLanguageName("env"))
+        assertEquals("Dockerfile", codeLanguageName("dockerfile"))
+        assertEquals("Makefile", codeLanguageName("mk"))
+        assertEquals("C#", codeLanguageName("cs"))
+        assertEquals("Ruby", codeLanguageName("rb"))
+        assertEquals("Zsh", codeLanguageName("zsh"))
+        assertEquals("Gradle", codeLanguageName("gradle"))
+
+        // Language lookup and case-insensitive keywords must stay locale-independent (e.g. tr-TR).
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("INI", codeLanguageName("INI"))
+            val trDocker =
+                codeHighlight(
+                    "WORKDIR /app\nENTRYPOINT [\"/bin/app\"]",
+                    "DOCKERFILE",
+                    colors,
+                    colors.surface,
+                )
+            assertEquals(
+                listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
+                trDocker.spanStyles.map { trDocker.text.substring(it.start, it.end) },
+            )
+            val trSql =
+                codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
+            assertEquals(
+                listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
+                trSql.spanStyles.map { trSql.text.substring(it.start, it.end) },
+            )
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 }
