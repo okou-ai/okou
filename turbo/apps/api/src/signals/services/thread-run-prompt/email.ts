@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "../google-workspace-access";
 import { computed, type Computed } from "ccstate";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
@@ -32,7 +33,10 @@ export function createEmailThreadPrompt(
               }),
               mailboxes,
               "",
-              false,
+              {
+                includeHeaders: false,
+                mcpOnly: workspaceMcpOnly(await get(featureSwitches$)),
+              },
             ),
             channelUserIdentity: `Email sender: ${context.emailAddress}`,
           },
