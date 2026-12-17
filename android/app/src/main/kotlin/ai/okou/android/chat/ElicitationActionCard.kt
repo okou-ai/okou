@@ -64,7 +64,13 @@ internal fun ElicitationActionCard(
             )
         }
         val sending = entry == FollowupState.Sending
-        if (!sending) ElicitationStatus(entry)
+        val submitPending =
+            !opensSheet && sending && state.pendingAction == ElicitationPendingAction.Submit
+        val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
+        val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
+        val inlinePendingButtonShown =
+            !entry.isReceipt && (submitPending || declinePending || cancelPending)
+        if (!inlinePendingButtonShown) ElicitationStatus(entry)
         if (!entry.isReceipt) {
             val submittingLabel = stringResource(R.string.elicitation_submitting)
             val primaryLabel =
@@ -76,10 +82,6 @@ internal fun ElicitationActionCard(
                     if (form) R.string.elicitation_decline_answer else R.string.elicitation_decline,
                 )
             val cancelLabel = stringResource(R.string.elicitation_cancel_request)
-            val submitPending =
-                !opensSheet && sending && state.pendingAction == ElicitationPendingAction.Submit
-            val declinePending = sending && state.pendingAction == ElicitationPendingAction.Decline
-            val cancelPending = sending && state.pendingAction == ElicitationPendingAction.Cancel
             ConversationActionButtons {
                 OkouActionButton(
                     label = if (submitPending) submittingLabel else primaryLabel,

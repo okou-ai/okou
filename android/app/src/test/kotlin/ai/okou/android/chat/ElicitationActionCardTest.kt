@@ -557,6 +557,36 @@ class ElicitationActionCardTest {
         }
     }
 
+    @Test
+    fun sheetBackedSubmitRetainsCardStatusNoteWhenNoInlineButtonSwaps() {
+        val releaseSend = CompletableDeferred<Unit>()
+        try {
+            val form = elicitationFixtureRequest(""""owner":{"type":"string","title":"Owner"}""")
+            api.send = { releaseSend.await() }
+            render { ElicitationActionCard(form) }
+            await("Answer")
+            compose.onNodeWithText("Answer").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("ops")
+            val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+            val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
+            compose.onNode(hasText("Submit") and hasClickAction() and inSheet).performClick()
+
+            compose.waitUntilAtLeastOneExists(hasText("Submitting…") and inCard, 5_000)
+            compose
+                .onNode(hasText("Submitting…") and hasClickAction() and inCard)
+                .assertDoesNotExist()
+            compose.onNode(hasText("Answer") and hasClickAction() and inCard).assertIsNotEnabled()
+            compose
+                .onNode(hasText("Decline to answer") and hasClickAction() and inCard)
+                .assertIsNotEnabled()
+            compose
+                .onNode(hasText("Cancel request") and hasClickAction() and inCard)
+                .assertIsNotEnabled()
+        } finally {
+            releaseSend.complete(Unit)
+        }
+    }
+
     private fun render(
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         content: @Composable () -> Unit,
