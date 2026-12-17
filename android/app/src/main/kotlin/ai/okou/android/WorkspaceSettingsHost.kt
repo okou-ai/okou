@@ -24,7 +24,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -163,23 +162,21 @@ internal fun WorkspaceSettingsScreenHost(
 @Composable
 internal fun WorkspaceTwoPaneHost(
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    backNavigation: WorkspaceBackNavigation,
+    frame: WorkspaceFrameSnapshot,
+    workspaceAvatar: (@Composable () -> Unit)?,
     startupRecovery: (@Composable () -> Unit)?,
     fullCodeReader:
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
-    listPane: @Composable (Modifier) -> Unit,
-    hubDetail: @Composable (HubDetailKind, Boolean) -> Unit,
-    subpageDetail: @Composable (WorkspaceDetailPage, Boolean) -> Unit,
-    mainDetail: @Composable ColumnScope.(WorkspaceDetailPage.Main) -> Unit,
 ) {
-    val models = state.models
-    val hub = state.hub
-    val showList = state.showList
-    val listWidth = state.listWidth
-    val codeVisit = state.codeVisit
-    val managingChatConnectors = state.managingChatConnectors
+    val models = frame.models
+    val session = frame.session
+    val backNavigation = frame.backNavigation
+    val hub = frame.hub
+    val showList = frame.showList
+    val listWidth = frame.listWidth
+    val codeVisit = frame.codeVisit
+    val managingChatConnectors = frame.managingChatConnectors
     val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
     Column(Modifier.fillMaxSize()) {
         if (
@@ -196,53 +193,78 @@ internal fun WorkspaceTwoPaneHost(
                 hub.hubShowingDirectoryDetail ||
                     session.wideWelcome ||
                     codeVisit != null ||
-                    (!hub.workspaceSearchOpen && state.target != WorkspaceTarget.List) ||
+                    (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
                     (models.chats != null && listWidth != null && !managingChatConnectors),
             contextualHub = managingChatConnectors,
             hubDetail = hub.phoneHubDetailVisible,
             hubImagePreview =
                 hub.activeHubDetailKind == HubDetailKind.Artifact &&
-                    state.openingHubMode == ArtifactPreviewMode.Image,
+                    frame.openingHubMode == ArtifactPreviewMode.Image,
             composerKey =
-                if (managingChatConnectors) state.chatConnectorVisit?.composerKey
+                if (managingChatConnectors) frame.chatConnectorVisit?.composerKey
                 else session.activeComposerKey,
             showingFullCode = codeVisit != null,
-            animateNavigation = state.animateNavigation,
+            animateNavigation = frame.animateNavigation,
             predictiveBack = backNavigation.panePredictiveBack,
             expandedCodeContent = { modifier ->
-                val retainedCodeVisit = state.retainedCodeVisit
+                val retainedCodeVisit = frame.retainedCodeVisit
                 val listOwner = models.listOwner
+                // Check live paneCodeVisit so collapsing expanded code hands off ownership on the
+                // same frame the detail pane mounts FullCode.
                 if (retainedCodeVisit != null && state.paneCodeVisit == null && listOwner != null) {
                     Box(modifier) {
                         fullCodeReader(
                             listOwner.history,
-                            session.runPresentation()?.presentation,
+                            session.runPresentation(models.composer)?.presentation,
                             retainedCodeVisit,
                             true,
                         )
                     }
                 }
             },
-            list = listPane,
+            list = { listModifier ->
+                WorkspaceListPaneHost(
+                    state = state,
+                    frame = frame,
+                    workspaceAvatar = workspaceAvatar,
+                    startupRecovery = startupRecovery,
+                    modifier = listModifier,
+                )
+            },
             detail =
                 workspaceDetailContent(
                     backStack = backNavigation.detailBackStack,
                     animate =
-                        state.animateNavigation &&
-                            !state.expandedCode &&
+                        frame.animateNavigation &&
+                            !frame.expandedCode &&
                             !session.conversationMissing &&
-                            !state.lostInMemoryArtifactPreview,
+                            !frame.lostInMemoryArtifactPreview,
                     onBack = backNavigation.detailBackAction,
                 ) { page ->
                     val interactive = LocalDestinationInteractive.current
                     when (page) {
-                        is WorkspaceDetailPage.Hub -> hubDetail(page.kind, interactive)
+                        is WorkspaceDetailPage.Hub ->
+                            WorkspaceHubDetailHost(
+                                kind = page.kind,
+                                interactive = interactive,
+                                state = state,
+                                frame = frame,
+                                startupRecovery = startupRecovery,
+                            )
                         is WorkspaceDetailPage.FullCode,
                         is WorkspaceDetailPage.InlineArtifact,
                         is WorkspaceDetailPage.DraftPreview,
                         is WorkspaceDetailPage.Resources,
-                        is WorkspaceDetailPage.Find -> subpageDetail(page, interactive)
-                        is WorkspaceDetailPage.Main -> mainDetail(page)
+                        is WorkspaceDetailPage.Find ->
+                            WorkspaceConversationSubpageHost(
+                                page = page,
+                                interactive = interactive,
+                                state = state,
+                                frame = frame,
+                                fullCodeReader = fullCodeReader,
+                            )
+                        is WorkspaceDetailPage.Main ->
+                            WorkspaceMainDetailHost(page = page, state = state, frame = frame)
                     }
                 },
         )

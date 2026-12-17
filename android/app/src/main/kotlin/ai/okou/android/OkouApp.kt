@@ -25,7 +25,6 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -35,7 +34,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -259,64 +257,29 @@ private fun WorkspaceContentHost(
             state.actions::closeCodeReader,
             state.codeReading::toggleExpanded,
         )
-
-    val toolbarActions: @Composable () -> Unit = { WorkspaceToolbarActionsHost(state) }
-    val detailActions: @Composable () -> Unit = {
-        WorkspaceDetailActionsHost(state, session, queue)
-    }
-    val workspaceDetailBar: @Composable (Any) -> Unit = { transitionKey ->
-        WorkspaceDetailBarHost(transitionKey, state, session, detailBarMetrics, detailActions)
-    }
-    val listPane: @Composable (Modifier) -> Unit = { listModifier ->
-        WorkspaceListPaneHost(
+    val workspaceFrame =
+        snapshotWorkspaceFrame(
             state = state,
             session = session,
             detailBarMetrics = detailBarMetrics,
+            queue = queue,
             backNavigation = backNavigation,
-            toolbarActions = toolbarActions,
-            workspaceAvatar = workspaceAvatar,
-            startupRecovery = startupRecovery,
-            modifier = listModifier,
         )
-    }
-    val hubDetail: @Composable (HubDetailKind, Boolean) -> Unit = { kind, interactive ->
-        WorkspaceHubDetailHost(kind, interactive, state, backNavigation, startupRecovery)
-    }
-    val subpageDetail: @Composable (WorkspaceDetailPage, Boolean) -> Unit = { page, interactive ->
-        WorkspaceConversationSubpageHost(
-            page = page,
-            interactive = interactive,
-            state = state,
-            session = session,
-            backNavigation = backNavigation,
-            fullCodeReader = fullCodeReader,
-        )
-    }
-    val mainDetail: @Composable ColumnScope.(WorkspaceDetailPage.Main) -> Unit = { page ->
-        WorkspaceMainDetailHost(page, state, session, detailBarMetrics, queue, workspaceDetailBar)
-    }
-    val workspace: @Composable () -> Unit = {
-        WorkspaceTwoPaneHost(
-            state = state,
-            session = session,
-            backNavigation = backNavigation,
-            startupRecovery = startupRecovery,
-            fullCodeReader = fullCodeReader,
-            listPane = listPane,
-            hubDetail = hubDetail,
-            subpageDetail = subpageDetail,
-            mainDetail = mainDetail,
-        )
-    }
     val pageContent: @Composable (WorkspaceScreen) -> Unit = { page ->
         when (page) {
             is WorkspaceScreen.Workspace -> {
-                val content =
+                val retainedFrame =
                     retainLivePageContent(
                         backNavigation.screen is WorkspaceScreen.Workspace,
-                        workspace,
+                        workspaceFrame,
                     )
-                content()
+                WorkspaceTwoPaneHost(
+                    state = state,
+                    frame = retainedFrame,
+                    workspaceAvatar = workspaceAvatar,
+                    startupRecovery = startupRecovery,
+                    fullCodeReader = fullCodeReader,
+                )
             }
             is WorkspaceScreen.DirectConnector ->
                 WorkspaceDirectConnectorHost(page, state, startupRecovery)

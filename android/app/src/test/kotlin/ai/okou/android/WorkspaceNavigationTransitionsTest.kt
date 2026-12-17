@@ -692,7 +692,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 currentReturnDepth = 2,
                 restoreSource = true,
             )
-        assertEquals("wf-cur", restored.closedId)
         assertEquals(prevOrigin, restored.nextOrigin)
         assertEquals(prevRoute, restored.nextRoute)
         assertEquals(emptyList<WorkflowChatReturn>(), restored.nextReturns)

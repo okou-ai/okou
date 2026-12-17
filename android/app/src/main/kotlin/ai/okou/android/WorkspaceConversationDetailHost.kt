@@ -401,12 +401,10 @@ internal fun WorkspaceDraftPreviewPage(
 }
 
 @Composable
-internal fun WorkspaceDetailActionsHost(
-    state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    queue: WorkspaceQueueState,
-) {
-    val models = state.models
+internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
+    val models = frame.models
+    val session = frame.session
+    val queue = frame.queue
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
@@ -468,7 +466,7 @@ internal fun WorkspaceDetailActionsHost(
                 { restoreFocus -> actions.openFind(selected, restoreFocus) }
             },
         canShare = {
-            state.workspaceReady &&
+            frame.workspaceReady &&
                 actionableThread?.id?.let { models.chats?.canShareConversation(it) } == true
         },
         onShare =
@@ -489,16 +487,16 @@ internal fun WorkspaceDetailActionsHost(
 internal fun WorkspaceDetailBarHost(
     transitionKey: Any,
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    detailBarMetrics: WorkspaceDetailBarMetrics,
-    detailActions: @Composable () -> Unit,
+    frame: WorkspaceFrameSnapshot,
 ) {
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
-    val target = state.target
+    val target = frame.target
     val shareVisit = session.shareVisit
-    val findVisit = state.findVisit
+    val findVisit = frame.findVisit
     ConversationShareChrome(
         session.shareChromeConversation,
         shareVisit != null,
@@ -511,7 +509,7 @@ internal fun WorkspaceDetailBarHost(
         WorkspaceDetailTopBar(
             title =
                 if (sharing) stringResource(R.string.conversation_share_title)
-                else detailTitle(target, state.thread, session.wideWelcome),
+                else detailTitle(target, frame.thread, session.wideWelcome),
             titleTransitionKey =
                 transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
             titleActionModifier =
@@ -526,7 +524,7 @@ internal fun WorkspaceDetailBarHost(
                 else MaterialTheme.typography.titleLarge,
             onBack =
                 if (sharing) actions::finishShare
-                else if (state.showWorkspaceBack || findVisit?.target != null) {
+                else if (frame.showWorkspaceBack || findVisit?.target != null) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -537,8 +535,8 @@ internal fun WorkspaceDetailBarHost(
                 stringResource(
                     if (sharing) UiR.string.updates_close
                     else if (
-                        (state.hub.artifactSource != null ||
-                            state.linkedFrom?.fromPreview == true) && findVisit?.target == null
+                        (frame.hub.artifactSource != null ||
+                            frame.linkedFrom?.fromPreview == true) && findVisit?.target == null
                     )
                         R.string.artifact_return_preview
                     else UiR.string.back,
@@ -546,11 +544,11 @@ internal fun WorkspaceDetailBarHost(
             backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
             backModifier =
                 if (sharing) Modifier.focusRequester(chrome.shareCloseFocus) else Modifier,
-            horizontalInset = if (conversationTitle && state.windowWidthDp < 360) 8.dp else 12.dp,
-            noBackTitleStartInset = if (state.listWidth == 344) 40.dp else 32.dp,
+            horizontalInset = if (conversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
+            noBackTitleStartInset = if (frame.listWidth == 344) 40.dp else 32.dp,
             actions =
                 if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
-                else ({ detailActions() }),
+                else ({ WorkspaceDetailActionsHost(state, frame) }),
         )
     }
     LaunchedWhenInteractive(shareVisit) {
@@ -565,23 +563,25 @@ internal fun WorkspaceConversationSubpageHost(
     page: WorkspaceDetailPage,
     interactive: Boolean,
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    backNavigation: WorkspaceBackNavigation,
+    frame: WorkspaceFrameSnapshot,
     fullCodeReader:
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
 ) {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
     val chrome = state.chrome
     val actions = state.actions
-    val listWidth = state.listWidth
-    val detailBackAction = backNavigation.detailBackAction
+    val listWidth = frame.listWidth
+    val detailBackAction = frame.backNavigation.detailBackAction
     when (page) {
         is WorkspaceDetailPage.FullCode -> {
+            // Check live expandedCode so expanding full code hands off ownership on the same frame
+            // the expanded overlay mounts fullCodeReader.
             if (!state.expandedCode) {
                 fullCodeReader(
                     checkNotNull(models.listOwner).history,
-                    session.runPresentation()?.presentation,
+                    session.runPresentation(models.composer)?.presentation,
                     page.visit,
                     listWidth != null,
                 )
@@ -596,7 +596,7 @@ internal fun WorkspaceConversationSubpageHost(
             ) {
                 val close = { actions.closeResources(returnToCard = true) }
                 val allowSource =
-                    retainLivePageContent(LocalDestinationInteractive.current, state.thread != null)
+                    retainLivePageContent(LocalDestinationInteractive.current, frame.thread != null)
                 val inlineSource = actions::showArtifactSource.takeIf { allowSource }
                 if (page.visit != null) {
                     ChatArtifactSequence(
@@ -706,15 +706,15 @@ internal fun WorkspaceConversationSubpageHost(
 internal fun ColumnScope.WorkspaceMainDetailHost(
     page: WorkspaceDetailPage.Main,
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    detailBarMetrics: WorkspaceDetailBarMetrics,
-    queue: WorkspaceQueueState,
-    workspaceDetailBar: @Composable (Any) -> Unit,
+    frame: WorkspaceFrameSnapshot,
 ) {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
+    val queue = frame.queue
     val chrome = state.chrome
-    val target = state.target
-    val listWidth = state.listWidth
+    val target = frame.target
+    val listWidth = frame.listWidth
     val currentMain = page.target == target
     val chatTarget = page.target as? WorkspaceTarget.Chat
     val pageThread =
@@ -732,15 +732,15 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageTarget = page.target,
                 currentTarget = target,
                 wide = listWidth != null,
-                recoveryNewChatOrigin = state.recoveryNewChatOrigin,
-                linkReturns = state.linkReturns,
-                chatFromWorkflows = state.chatFromWorkflows,
+                recoveryNewChatOrigin = frame.recoveryNewChatOrigin,
+                linkReturns = frame.linkReturns,
+                chatFromWorkflows = frame.chatFromWorkflows,
             )
         } else null
     val pageShowsBack =
         retainLivePageContent(
             currentMain,
-            if (currentMain) state.showWorkspaceBack || state.findVisit?.target != null
+            if (currentMain) frame.showWorkspaceBack || frame.findVisit?.target != null
             else underlayBack?.showsBack == true,
         )
     val pageBackLabel =
@@ -748,8 +748,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             currentMain,
             if (currentMain) {
                 if (
-                    (state.hub.artifactSource != null || state.linkedFrom?.fromPreview == true) &&
-                        state.findVisit?.target == null
+                    (frame.hub.artifactSource != null || frame.linkedFrom?.fromPreview == true) &&
+                        frame.findVisit?.target == null
                 )
                     R.string.artifact_return_preview
                 else UiR.string.back
@@ -760,7 +760,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val liveChrome =
         if (currentMain) {
             WorkspaceDetailChromeSnapshot(
-                title = detailTitle(target, state.thread, session.wideWelcome),
+                title = detailTitle(target, frame.thread, session.wideWelcome),
                 barModel = detailBarMetrics.barModel.takeIf { liveBarActive },
                 projectSubtitle = detailBarMetrics.projectSubtitle.takeIf { liveBarActive },
                 queueCount = if (liveBarActive) queue.countState?.value ?: 0 else 0,
@@ -776,8 +776,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageTarget = page.target,
                 pageThread = pageThread,
                 pageDraft = pageDraft,
-                state = state,
-                session = session,
+                frame = frame,
                 pageShareVisit = pageShareVisit,
                 pageReplyShare = pageReplyShare,
             )
@@ -786,7 +785,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
     ) {
         if (currentMain) {
-            workspaceDetailBar(page.key)
+            WorkspaceDetailBarHost(page.key, state, frame)
         } else {
             WorkspaceDetailTopBar(
                 title = pageChrome.title,
@@ -799,7 +798,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 onBack = if (pageShowsBack) state.actions::back else null,
                 backLabel = stringResource(pageBackLabel),
                 horizontalInset =
-                    if (pageConversationTitle && state.windowWidthDp < 360) 8.dp else 12.dp,
+                    if (pageConversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 actions =
                     if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
@@ -828,7 +827,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     forYou,
                     forYouState,
                     composer,
-                    state.attachmentPicker,
+                    frame.attachmentPicker,
                     chrome.forYouPositions,
                     editorState = chrome.forYouEditorState,
                     wide = listWidth != null,
@@ -837,7 +836,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     appBarHeight =
                         if (detailBarMetrics.compactForYouEditor) 0.dp
                         else detailBarMetrics.appBarHeight,
-                    openUploadedAttachment = state.openComposerAttachment,
+                    openUploadedAttachment = frame.openComposerAttachment,
                     attachmentImages = models.chatArtifacts?.inlineImages,
                 )
             }
@@ -876,8 +875,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         WorkspaceConversationTranscriptHost(
             state = state,
-            session = session,
-            queue = queue,
+            frame = frame,
             pageContext = pageContext,
             onFollowup = { followup = it },
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -891,8 +889,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         }
         WorkspaceConversationBottomBar(
             state = state,
-            session = session,
-            detailBarMetrics = detailBarMetrics,
+            frame = frame,
             pageContext = pageContext,
             followup = followup,
             onFollowupInserted = { followup = null },
@@ -905,12 +902,12 @@ private fun rememberUnderlayChromeSnapshot(
     pageTarget: WorkspaceTarget,
     pageThread: ConfirmedChat?,
     pageDraft: ComposerTarget?,
-    state: WorkspaceState,
-    session: WorkspaceConversationSession,
+    frame: WorkspaceFrameSnapshot,
     pageShareVisit: ConversationShareVisit?,
     pageReplyShare: ConversationShareVisit?,
 ): WorkspaceDetailChromeSnapshot {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
     val underlayProjectId =
         (pageTarget as? WorkspaceTarget.NewChat)?.projectId ?: pageThread?.projectId
     val underlayProjectSubtitle = underlayProjectId?.let { id ->
@@ -936,7 +933,7 @@ private fun rememberUnderlayChromeSnapshot(
             )
             ?.takeIf {
                 pageTarget != WorkspaceTarget.ForYou &&
-                    state.workspaceReady &&
+                    frame.workspaceReady &&
                     it.visible &&
                     it.selectionKnown &&
                     (pageDraft != null || session.pendingNewChat == null)
@@ -958,7 +955,7 @@ private fun rememberUnderlayChromeSnapshot(
         hasToolbarActions = pageThread != null,
         forkSource =
             pageThread?.takeIf {
-                state.workspaceReady &&
+                frame.workspaceReady &&
                     session.draftsLoaded &&
                     pageShareVisit == null &&
                     pageReplyShare == null
@@ -969,13 +966,14 @@ private fun rememberUnderlayChromeSnapshot(
 @Composable
 private fun WorkspaceConversationTranscriptHost(
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    queue: WorkspaceQueueState,
+    frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
     onFollowup: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
+    val queue = frame.queue
     val chrome = state.chrome
     val actions = state.actions
     val currentMain = pageContext.currentMain
@@ -1009,17 +1007,17 @@ private fun WorkspaceConversationTranscriptHost(
                         }
                     }
                 val notificationPosition =
-                    state.linkPosition?.takeIf {
+                    frame.linkPosition?.takeIf {
                         currentMain &&
                             chatTarget != null &&
-                            state.linkedFrom == null &&
-                            state.hub.artifactSource == null &&
+                            frame.linkedFrom == null &&
+                            frame.hub.artifactSource == null &&
                             it.destination?.isRun == true
                     }
                 val activeListOwner = checkNotNull(models.listOwner)
                 val hasArtifactActions = chatTarget == null || pageThread != null
                 val chatArtifacts = models.chatArtifacts
-                val chatArtifactFocusKey = state.navigation.chatArtifactFocusKey
+                val chatArtifactFocusKey = frame.navigation.chatArtifactFocusKey
                 val artifactActions =
                     remember(
                         hasArtifactActions,
@@ -1055,7 +1053,7 @@ private fun WorkspaceConversationTranscriptHost(
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
                         else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
-                    controls = if (currentMain) session.runPresentation() else null,
+                    controls = if (currentMain) session.runPresentation(composer) else null,
                     workflowOverlay = chrome.workflowOverlay,
                     feedback =
                         session.conversationSnackbar.takeIf {
@@ -1070,8 +1068,8 @@ private fun WorkspaceConversationTranscriptHost(
                     queueOpenedFromKeyboard = queue.openedFromKeyboard,
                     queuePosition = queue.position,
                     dismissQueue = queue::dismiss,
-                    overlayDismissEpoch = state.deepLinkEpoch,
-                    codeReading = state.codeReading.takeIf { chatTarget != null },
+                    overlayDismissEpoch = frame.deepLinkEpoch,
+                    codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
                     modelOptions =
                         models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options,
@@ -1081,7 +1079,7 @@ private fun WorkspaceConversationTranscriptHost(
                     onShareReply =
                         if (
                             chatTarget != null &&
-                                state.workspaceReady &&
+                                frame.workspaceReady &&
                                 activeListOwner.conversationSharingAvailable
                         ) {
                             { replyId ->
@@ -1109,13 +1107,13 @@ private fun WorkspaceConversationTranscriptHost(
                                 }
                             }
                         } else null,
-                    usageAuthorized = state.workspaceReady,
+                    usageAuthorized = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     artifactActions = artifactActions,
-                    findTarget = state.findVisit?.target.takeIf { currentMain },
-                    linkPosition = state.linkPosition.takeIf { currentMain && chatTarget != null },
+                    findTarget = frame.findVisit?.target.takeIf { currentMain },
+                    linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
                         if (chatTarget != null) {
                             { link, source -> actions.openMessageLink(link, source) }
@@ -1137,14 +1135,14 @@ private fun WorkspaceConversationTranscriptHost(
                     onLinkUnavailable =
                         if (chatTarget == null) null
                         else
-                            state.linkedFrom
+                            frame.linkedFrom
                                 ?.takeIf { currentMain }
                                 ?.let { source ->
                                     { confirmed ->
                                         actions.returnFromUnavailableLink(source, confirmed)
                                     }
                                 }
-                                ?: state.hub.artifactSource
+                                ?: frame.hub.artifactSource
                                     ?.takeIf { currentMain }
                                     ?.let { sourceId ->
                                         { _ -> actions.returnFromUnavailableDocumentLink(sourceId) }
@@ -1160,7 +1158,7 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         },
                     searchMessageAnchor =
-                        state.searchMessageAnchor.takeIf { currentMain && chatTarget != null },
+                        frame.searchMessageAnchor.takeIf { currentMain && chatTarget != null },
                     onSearchMessageResolved = { anchor, found ->
                         actions.resolveSearchMessage(
                             chatTarget = chatTarget,
@@ -1226,13 +1224,14 @@ private fun WorkspaceConversationTranscriptHost(
 @Composable
 private fun WorkspaceConversationBottomBar(
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    detailBarMetrics: WorkspaceDetailBarMetrics,
+    frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
     followup: String?,
     onFollowupInserted: () -> Unit,
 ) {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
     val chrome = state.chrome
     val actions = state.actions
     val composer = models.composer
@@ -1268,9 +1267,9 @@ private fun WorkspaceConversationBottomBar(
                         }
                     },
                     sendAvailable =
-                        state.workspaceReady && (pageDraft != null || confirmedTarget != null),
-                    workspacePreparing = !state.workspaceReady,
-                    connectorOptions = state.composerConnectorOptions,
+                        frame.workspaceReady && (pageDraft != null || confirmedTarget != null),
+                    workspacePreparing = !frame.workspaceReady,
+                    connectorOptions = frame.composerConnectorOptions,
                     manageConnectors = { actions.manageChatConnectors(composerTarget, it) },
                     openConnectorPermissions = { slug ->
                         actions.manageChatConnectors(
@@ -1281,7 +1280,7 @@ private fun WorkspaceConversationBottomBar(
                     },
                     restoreConnectorPermissionFocus =
                         if (
-                            currentMain && state.connectorPermissionsReturnKey == composerTarget.key
+                            currentMain && frame.connectorPermissionsReturnKey == composerTarget.key
                         ) {
                             { state.connectorPermissionsReturnKey = null }
                         } else null,
@@ -1300,15 +1299,15 @@ private fun WorkspaceConversationBottomBar(
                         },
                     onOptionsFeedbackInOverlay = { chrome.conversationFeedbackInOptions = it },
                     onConnectorFeedbackInSheet = { chrome.connectorSheetVisible = it },
-                    attachmentPicker = state.attachmentPicker,
-                    openUploadedAttachment = state.openComposerAttachment,
+                    attachmentPicker = frame.attachmentPicker,
+                    openUploadedAttachment = frame.openComposerAttachment,
                     attachmentImages = models.chatArtifacts?.inlineImages,
                     workflowOverlay = chrome.workflowOverlay,
                     appBarHeight = detailBarMetrics.appBarHeight,
                     sendProjects = if (pageDraft != null) models.projectsState.value else null,
                     dismissOverlaysToken = chrome.composerOverlayDismiss,
                     dismissChatOptions =
-                        currentMain && composerTarget.key in state.dismissedComposerOptions,
+                        currentMain && composerTarget.key in frame.dismissedComposerOptions,
                     onChatOptionsDismissed = {
                         state.dismissedComposerOptions -= composerTarget.key
                     },

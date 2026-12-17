@@ -136,7 +136,6 @@ internal fun buildOpenWorkflowTransition(
 }
 
 internal data class CloseWorkflowTransition(
-    val closedId: String?,
     val nextOrigin: WorkspaceNavigation,
     val nextRoute: WorkflowsRoute,
     val nextReturns: List<WorkflowChatReturn>,
@@ -178,7 +177,6 @@ internal fun buildCloseWorkflowTransition(
         if (remainingReturns.isEmpty()) 0 else (currentReturnDepth - 1).coerceAtLeast(0)
     val nextRoute = previous?.route ?: WorkflowsRoute()
     return CloseWorkflowTransition(
-        closedId = closedId,
         nextOrigin = previous?.origin ?: currentOrigin,
         nextRoute = nextRoute,
         nextReturns = remainingReturns,
@@ -376,7 +374,7 @@ internal fun appendDismissedComposerOption(
     return ((current - composerKey) + composerKey).takeLast(limit)
 }
 
-internal fun settingsParentDestination(
+private fun settingsParentDestination(
     settings: SettingsDestination?,
     settingsReturnDirectly: Boolean,
 ): SettingsDestination? =
@@ -1063,7 +1061,6 @@ internal data class WorkspaceHubVisibility(
     val activeHubDetailKind: HubDetailKind?,
     val phoneHubDetailVisible: Boolean,
     val hubShowingDirectoryDetail: Boolean,
-    val workflowsDirectoryOpen: Boolean,
     val workflowsFullVisible: Boolean,
     val workflowsSearchVisible: Boolean,
     val connectorBrowseFilter: ConnectorBrowseFilter?,
@@ -1071,7 +1068,6 @@ internal data class WorkspaceHubVisibility(
     val artifactsCatalogOpen: Boolean,
     val artifactsHubActive: Boolean,
     val connectorsCatalogOpen: Boolean,
-    val connectorsAllSearchOpen: Boolean,
     val connectorsHubOpen: Boolean,
     val connectorsOpen: Boolean,
     val selectedConnector: String?,
@@ -1187,7 +1183,6 @@ internal fun computeWorkspaceHubVisibility(
         activeHubDetailKind = activeHubDetailKind,
         phoneHubDetailVisible = phoneHubDetailVisible,
         hubShowingDirectoryDetail = hubShowingDirectoryDetail,
-        workflowsDirectoryOpen = workflowsDirectoryOpen,
         workflowsFullVisible = workflowsFullVisible,
         workflowsSearchVisible = workflowsSearchVisible,
         connectorBrowseFilter = connectorBrowseFilter,
@@ -1195,7 +1190,6 @@ internal fun computeWorkspaceHubVisibility(
         artifactsCatalogOpen = artifactsCatalogOpen,
         artifactsHubActive = artifactsHubActive,
         connectorsCatalogOpen = connectorsCatalogOpen,
-        connectorsAllSearchOpen = connectorsAllSearchOpen,
         connectorsHubOpen = connectorsHubOpen,
         connectorsOpen = connectorsOpen,
         selectedConnector = selectedConnector,

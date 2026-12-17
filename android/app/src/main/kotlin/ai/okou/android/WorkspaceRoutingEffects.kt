@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
+import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
@@ -71,7 +72,6 @@ internal data class WorkspaceConversationSession(
     val controlThreadId: String?,
     val runControlModel: RunControlsModel?,
     val runHistory: ConversationHistoryModel?,
-    val runPresentation: @Composable () -> ConversationRunControls?,
     val conversationMissing: Boolean,
     val actionableThread: ConfirmedChat?,
     val detailPaneVisible: Boolean,
@@ -100,6 +100,14 @@ internal data class WorkspaceConversationSession(
             openModelDirectlyState.value = value
         }
 }
+
+@Composable
+internal fun WorkspaceConversationSession.runPresentation(
+    composer: ChatComposerModel?,
+): ConversationRunControls? =
+    if (runControlModel != null && runHistory != null && controlThreadId != null) {
+        conversationRunControls(runControlModel, runHistory, controlThreadId, composer)
+    } else null
 
 @Composable
 internal fun rememberWorkspaceConversationSession(
@@ -203,11 +211,6 @@ internal fun rememberWorkspaceConversationSession(
     val runHistory = chats?.history.takeIf { runControlModel != null }
     if (runControlModel != null && runHistory != null && controlThreadId != null) {
         ConversationRunControlVerification(runControlModel, runHistory, controlThreadId)
-    }
-    val runPresentation: @Composable () -> ConversationRunControls? = {
-        if (runControlModel != null && runHistory != null && controlThreadId != null) {
-            conversationRunControls(runControlModel, runHistory, controlThreadId, composer)
-        } else null
     }
     val navigationHistoryOwner =
         listOwner?.history.takeIf { target is WorkspaceTarget.Chat } ?: runHistory
@@ -337,7 +340,6 @@ internal fun rememberWorkspaceConversationSession(
         controlThreadId = controlThreadId,
         runControlModel = runControlModel,
         runHistory = runHistory,
-        runPresentation = runPresentation,
         conversationMissing = conversationMissing,
         actionableThread = actionableThread,
         detailPaneVisible = detailPaneVisible,

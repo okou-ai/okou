@@ -13,11 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
 @Composable
-internal fun WorkspaceToolbarActionsHost(state: WorkspaceState) {
-    val models = state.models
+internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
+    val models = frame.models
     val chrome = state.chrome
     val namePresentation = models.namePresentation
-    val updateToolbarAction = state.updateToolbarAction
+    val updateToolbarAction = frame.updateToolbarAction
     key(chrome.shareEpoch) {
         WorkspaceToolbarActions(
             showFilter = true,
@@ -53,15 +53,16 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState) {
 @Composable
 internal fun WorkspaceListSearchFieldHost(
     state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
     search: Boolean,
     listSearch: Boolean,
-    workflowGuards: WorkspaceWorkflowGuards?,
     modifier: Modifier = Modifier,
 ) {
     val chrome = state.chrome
+    val workflowGuards = frame.backNavigation.workflowGuards
     if (search) {
-        val connectorNavigation = state.connectorNavigation
-        val selectedHubDetail = state.hub.selectedHubDetail
+        val connectorNavigation = frame.connectorNavigation
+        val selectedHubDetail = frame.hub.selectedHubDetail
         val savingPermissions by
             remember(connectorNavigation, selectedHubDetail) {
                 derivedStateOf(structuralEqualityPolicy()) {
@@ -74,7 +75,7 @@ internal fun WorkspaceListSearchFieldHost(
             }
         WorkspaceHubSearchField(
             modifier,
-            retainLivePageContent(listSearch, state.activeHubSearch),
+            retainLivePageContent(listSearch, frame.activeHubSearch),
             chrome.searchInputFocus,
             enabled =
                 !savingPermissions && workflowGuards?.let { !it.editing && !it.writing } != false,
@@ -92,7 +93,7 @@ internal fun WorkspaceListSearchFieldHost(
             onSearchFocusChanged = { chrome.searchEntryFocused = it },
             openSearch = state.actions::openSearch,
         )
-        LaunchedWhenInteractive(state.chatFromWorkflows, chrome.restoreSearchFocus) {
+        LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
             if (chrome.restoreSearchFocus) {
                 chrome.restoreSearchFocus = false
                 chrome.searchEntryFocus.requestFocus()
@@ -104,33 +105,33 @@ internal fun WorkspaceListSearchFieldHost(
 @Composable
 internal fun WorkspaceListPaneHost(
     state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    detailBarMetrics: WorkspaceDetailBarMetrics,
-    backNavigation: WorkspaceBackNavigation,
-    toolbarActions: @Composable () -> Unit,
+    frame: WorkspaceFrameSnapshot,
     workspaceAvatar: (@Composable () -> Unit)?,
     startupRecovery: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val models = state.models
+    val models = frame.models
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
+    val backNavigation = frame.backNavigation
     val chrome = state.chrome
     val actions = state.actions
-    val hub = state.hub
-    val activeHubSearch = state.activeHubSearch
-    val listWidth = state.listWidth
+    val hub = frame.hub
+    val activeHubSearch = frame.activeHubSearch
+    val listWidth = frame.listWidth
     val interactive = LocalDestinationInteractive.current
     val listSearch =
         hub.workspaceSearchOpen ||
             !interactive &&
-                state.target != WorkspaceTarget.List &&
+                frame.target != WorkspaceTarget.List &&
                 hub.artifactSource == null &&
-                returnSearchRoute(state.navigation.search, listWidth != null).isOpen
+                returnSearchRoute(frame.navigation.search, listWidth != null).isOpen
     val transition =
         if (listSearch || detailBarMetrics.showHomeToolbar || !interactive) {
             rememberWorkspaceSearchTransition(
                 listSearch,
                 ownsBack = backNavigation.searchPredictiveBackEnabled,
-                animateNavigation = state.animateNavigation,
+                animateNavigation = frame.animateNavigation,
                 closeSearch = actions::closeSearch,
             )
         } else null
@@ -145,14 +146,14 @@ internal fun WorkspaceListPaneHost(
                         active =
                             interactive &&
                                 hub.hubSelectedArtifactId == null &&
-                                state.workflowRoute.id == null &&
+                                frame.workflowRoute.id == null &&
                                 hub.hubSelectedConnectorSlug == null,
                     )
                     .testTag("chat_search")
             } else modifier,
         toolbar = { searchTransition ->
             WorkspaceListSearchToolbar(
-                widthDp = state.windowWidthDp,
+                widthDp = frame.windowWidthDp,
                 listWidth = listWidth,
                 transition = searchTransition,
                 liveSearch = listSearch,
@@ -161,13 +162,13 @@ internal fun WorkspaceListPaneHost(
                 field = { fieldModifier, search ->
                     WorkspaceListSearchFieldHost(
                         state = state,
+                        frame = frame,
                         search = search,
                         listSearch = listSearch,
-                        workflowGuards = backNavigation.workflowGuards,
                         modifier = fieldModifier,
                     )
                 },
-                actions = toolbarActions,
+                actions = { WorkspaceToolbarActionsHost(state, frame) },
             )
         },
     ) { search ->
@@ -179,38 +180,38 @@ internal fun WorkspaceListPaneHost(
                 searchState = retainLivePageContent(listSearch, activeHubSearch),
                 workspaceSearch = models.workspaceSearch,
                 artifacts = models.artifacts,
-                artifactPage = state.artifactPage,
-                artifactPosition = state.artifactPosition,
-                artifactReturnFocus = state.artifactReturnFocus,
+                artifactPage = frame.artifactVisit.page,
+                artifactPosition = frame.artifactVisit.position,
+                artifactReturnFocus = frame.artifactVisit.returnFocus,
                 artifactRefreshAnnouncements = chrome.artifactRefreshAnnouncements,
                 artifactSelectedId = hub.hubSelectedArtifactId,
                 workflows = models.workflows,
-                workflowRoute = state.displayedWorkflowRoute,
+                workflowRoute = frame.workflowRoute,
                 workflowPosition = chrome.workflowDirectoryPosition,
-                workflowReturnFocus = chrome.workflowReturnFocus,
+                workflowReturnFocus = frame.workflowReturnFocus,
                 workflowDirectoryAnnouncements = chrome.directoryReadAnnouncements,
                 connectors = models.connectors,
                 connectorDirectory = state.connectorDirectory,
                 connectorFilter = retainLivePageContent(listSearch, hub.connectorBrowseFilter),
                 connectorPosition = chrome.connectorPosition,
-                connectorReturnFocus = chrome.connectorReturnFocus,
+                connectorReturnFocus = frame.connectorReturnFocus,
                 connectorAnnouncements = chrome.connectorDirectoryAnnouncements,
-                connectorSelectedSlug = state.connectorDirectory.slug,
+                connectorSelectedSlug = frame.connectorSelectedSlug,
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,
-                workspaceReady = state.workspaceReady,
+                workspaceReady = frame.workspaceReady,
                 startupRecovery = startupRecovery,
                 searchWorkflowsAvailable = hub.searchWorkflowsAvailable,
                 searchArtifactsAvailable = hub.searchArtifactsAvailable,
                 searchConnectorsAvailable = hub.searchConnectorsAvailable,
-                handoffPending = state.handoffPending,
-                createError = state.workflowDraftError?.takeIf { it.workflowId == null }?.message,
+                handoffPending = frame.handoffPending,
+                createError = frame.workflowDraftError?.takeIf { it.workflowId == null }?.message,
                 onSelectType = actions::selectHubSearchType,
                 guardResultNavigation = { actions.guardHubEdit(it) },
                 actionErrors = { searchSnackbar ->
                     listOf(
-                        state.listNavigationError
-                            ?.takeIf { state.searchPaneVisible }
+                        frame.listNavigationError
+                            ?.takeIf { frame.searchPaneVisible }
                             ?.let { error ->
                                 PaneFeedbackError(error.order) {
                                     PaneFeedbackFailure(searchSnackbar, error, error.value) {
@@ -259,12 +260,12 @@ internal fun WorkspaceListPaneHost(
                 forYouState = models.forYouState,
                 awaitingProjectChildren = session.awaitingProjectChildrenState.value,
                 listPositions = chrome.listPositions,
-                listUndoFocus = chrome.listUndoFocus,
+                listUndoFocus = frame.listUndoFocus,
                 moveFocus = chrome.moveFocus,
                 confirmingProjectDelete = chrome.confirmingProjectDelete,
                 selectedChatId = session.detailConversationId.takeIf { listWidth != null },
                 wide = listWidth != null,
-                forYouVisible = state.forYouVisible,
+                forYouVisible = frame.forYouVisible,
                 shareEpoch = chrome.shareEpoch,
                 startupRecovery = startupRecovery,
                 snackbar = models.snackbar,

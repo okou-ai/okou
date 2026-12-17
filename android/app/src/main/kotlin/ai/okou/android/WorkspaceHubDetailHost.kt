@@ -121,31 +121,31 @@ internal fun WorkspaceHubDetailHost(
     kind: HubDetailKind,
     interactive: Boolean,
     state: WorkspaceState,
-    backNavigation: WorkspaceBackNavigation,
+    frame: WorkspaceFrameSnapshot,
     startupRecovery: (@Composable () -> Unit)?,
 ) {
-    val models = state.models
+    val models = frame.models
     val chrome = state.chrome
     val actions = state.actions
     when (kind) {
         HubDetailKind.Workflow -> {
             // Retain hub route across the phone Pop exit after selection clears.
-            val route = retainLivePageContent(interactive, state.displayedWorkflowRoute)
+            val route = retainLivePageContent(interactive, frame.workflowRoute)
             val workflowId = route.id
             val workflowContent: @Composable () -> Unit = {
                 WorkflowDetailHost(
                     model = models.workflows,
                     state = models.workflows?.state?.collectAsStateWithLifecycle()?.value,
-                    actionsEnabled = state.workspaceReady,
+                    actionsEnabled = frame.workspaceReady,
                     startupRecovery = startupRecovery.takeIf { models.chats == null },
                     route = route,
                     changeRoute = actions::changeWorkflowDetailRoute,
-                    positions = chrome.workflowPositions,
-                    wide = state.listWidth != null,
+                    positions = frame.workflowPositions,
+                    wide = frame.listWidth != null,
                     timezone = models.workflowTimezone,
-                    handoffPending = state.handoffPending,
+                    handoffPending = frame.handoffPending,
                     useError =
-                        state.workflowDraftError?.takeIf { it.workflowId == workflowId }?.message,
+                        frame.workflowDraftError?.takeIf { it.workflowId == workflowId }?.message,
                     detailReadAnnouncements = chrome.detailReadAnnouncements,
                     detailPaneFeedback = { readErrors, detailSnackbar ->
                         WorkspaceWorkflowFeedback(
@@ -166,13 +166,13 @@ internal fun WorkspaceHubDetailHost(
                     },
                     onDraftFocusRestored = actions::clearWorkflowDraftFocus,
                     onViewConnection =
-                        if (state.canOpenConnectors) actions::openWorkflowConnection else null,
-                    connectionReturn = state.workflowConnectionReturn,
+                        if (frame.canOpenConnectors) actions::openWorkflowConnection else null,
+                    connectionReturn = frame.workflowConnectionReturn,
                     onConnectionFocusRestored = { state.workflowConnectionReturn = null },
-                    pendingDiscardAction = state.pendingHubDiscard,
+                    pendingDiscardAction = frame.pendingHubDiscard,
                     onClearPendingDiscard = { state.pendingHubDiscard = null },
-                    handleSystemBack = backNavigation.hubWorkflowHandlesBack,
-                    handleRootBack = state.listWidth != null || state.managingChatConnectors,
+                    handleSystemBack = frame.backNavigation.hubWorkflowHandlesBack,
+                    handleRootBack = frame.listWidth != null || frame.managingChatConnectors,
                 )
             }
             if (workflowId != null) {
@@ -188,18 +188,18 @@ internal fun WorkspaceHubDetailHost(
         HubDetailKind.Connector -> {
             // Retain selected connector slug across the phone Pop exit.
             val selectedConnector =
-                retainLivePageContent(interactive, state.hub.hubSelectedConnectorSlug)
+                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorSlug)
             ConnectorDetailHost(
                 model = models.connectors,
                 state =
                     models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
                         ?: remember { ConnectorUiState() },
                 selected = selectedConnector,
-                filter = state.hub.connectorBrowseFilter,
-                connectedOnly = state.connectorDirectory.connected,
-                wide = state.listWidth != null,
+                filter = frame.hub.connectorBrowseFilter,
+                connectedOnly = frame.connectorConnectedOnly,
+                wide = frame.listWidth != null,
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
-                actionsEnabled = state.workspaceReady,
+                actionsEnabled = frame.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
                 onBack = actions::closeHubConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
@@ -209,11 +209,11 @@ internal fun WorkspaceHubDetailHost(
         HubDetailKind.Artifact -> {
             // Retain opening state across the phone Pop exit after clearing selection because
             // Compose updates this lambda's captures live.
-            val previewVisit = retainLivePageContent(interactive, state.artifactVisit)
-            val retainedArtifactId = retainLivePageContent(interactive, state.detailHubArtifactId)
+            val previewVisit = retainLivePageContent(interactive, frame.artifactVisit)
+            val retainedArtifactId = retainLivePageContent(interactive, frame.detailHubArtifactId)
             val retainedFromAllSearch =
-                retainLivePageContent(interactive, state.detailArtifactFromAllSearch)
-            val retainedOpeningMode = retainLivePageContent(interactive, state.openingHubMode)
+                retainLivePageContent(interactive, frame.detailArtifactFromAllSearch)
+            val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
             val artifactContent: @Composable () -> Unit = {
                 ArtifactDetailPane(
                     model = models.artifacts,
@@ -221,8 +221,8 @@ internal fun WorkspaceHubDetailHost(
                     selectedId = retainedArtifactId,
                     fromAllSearch = retainedFromAllSearch,
                     openingMode = retainedOpeningMode,
-                    wide = state.listWidth != null,
-                    saveLauncher = chrome.artifactSaveLauncher,
+                    wide = frame.listWidth != null,
+                    saveLauncher = frame.artifactSaveLauncher,
                     threads = models.threadsState.value,
                     onBack = actions::closeHubArtifactDetail,
                     onSource = actions::openArtifactSourceFromHub,
