@@ -510,11 +510,10 @@ fun ModelAccounts(
     }
     if (confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
-        val accountIndex =
-            accounts
-                .filter { it.provider == provider }
-                .indexOfFirst { it.id == confirmResetAccount.id } + 1
-        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
+        val accountName =
+            accountVisibleName(confirmResetAccount)
+                ?: provider?.let { stringResource(it.title) }
+                ?: stringResource(R.string.settings_model_accounts)
         val remaining =
             NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
                 .format(confirmResetCredits)
@@ -632,9 +631,7 @@ fun ModelAccounts(
     }
 }
 
-private fun accountVisibleName(
-    account: RecoverySubscriptionsSubscriptionsItem,
-): String? =
+private fun accountVisibleName(account: RecoverySubscriptionsSubscriptionsItem): String? =
     account.accountEmail?.takeIf(String::isNotBlank)
         ?: account.workspaceName?.takeIf(String::isNotBlank)
 
@@ -643,8 +640,7 @@ private fun accountDisplayName(
     account: RecoverySubscriptionsSubscriptionsItem,
     index: Int,
 ): String =
-    accountVisibleName(account)
-        ?: stringResource(R.string.settings_model_account_fallback, index)
+    accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
@@ -712,7 +708,7 @@ private fun ModelAccountRow(
                 .focusRequester(rowFocus)
                 .semantics {
                     if (groupSwitching) disabled()
-                    if (visibleName == null && plan == null && statusText == null) {
+                    if (visibleName == null) {
                         contentDescription = accessibleName
                     }
                 }
@@ -732,7 +728,11 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 if (visibleName != null) {
-                    Text(visibleName, color = foreground, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        visibleName,
+                        color = foreground,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
                 if (plan != null || statusText != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

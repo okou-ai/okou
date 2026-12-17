@@ -231,28 +231,38 @@ function subscriptionResetProvider(
   }
 }
 
+function nonBlank(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function useResetIdentity(account: ModelProviderResponse | null) {
   const { t } = useTranslation();
   const resetDateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
   const provider = subscriptionResetProvider(account?.type);
-  const identity = account?.accountEmail ?? account?.workspaceName ?? null;
-  const plan = account?.planType?.trim();
+  const identity =
+    nonBlank(account?.accountEmail) ?? nonBlank(account?.workspaceName);
+  const plan = nonBlank(account?.planType);
   const title = account
-    ? t(
-        ($) => {
-          return $.chat.subscriptionReset.account;
-        },
-        {
-          provider,
-          account: identity ?? provider,
-          plan:
-            plan ??
-            t(($) => {
-              return $.chat.subscriptionReset.unknown;
-            }),
-        },
-      )
+    ? identity
+      ? t(
+          ($) => {
+            return $.chat.subscriptionReset.account;
+          },
+          {
+            provider,
+            account: identity,
+            plan:
+              plan ??
+              t(($) => {
+                return $.chat.subscriptionReset.unknown;
+              }),
+          },
+        )
+      : plan
+        ? `${provider} · ${plan}`
+        : provider
     : t(($) => {
         return $.chat.subscriptionReset.title;
       });
@@ -388,7 +398,8 @@ function SubscriptionResetDetails({
           numberFormat,
         )
       : null;
-  const identity = account.accountEmail ?? account.workspaceName ?? null;
+  const identity =
+    nonBlank(account.accountEmail) ?? nonBlank(account.workspaceName);
   return (
     <div className="space-y-2 border-t border-border pt-3 text-xs leading-5">
       {identity ? (
@@ -453,8 +464,8 @@ function SubscriptionResetControls({
         {account ? (
           <SubscriptionUsageRings
             identity={
-              account.accountEmail ??
-              account.workspaceName ??
+              nonBlank(account.accountEmail) ??
+              nonBlank(account.workspaceName) ??
               subscriptionResetProvider(account.type)
             }
             usage={fallbackSubscriptionUsage(account)}

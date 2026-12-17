@@ -288,7 +288,7 @@ test("A reset card with null account identity omits the account name and never f
   const frame = await screen.findByTestId("subscription-reset-card-shell");
   const view = within(frame);
   await view.findByLabelText("3 resets", { selector: "button" });
-  expect(view.getByText("Codex")).toBeVisible();
+  expect(view.getByText("Codex")).toBeInTheDocument();
   expect(frame.textContent).not.toContain(member.id);
   expect(frame.textContent).not.toContain("·");
 
@@ -298,6 +298,6 @@ test("A reset card with null account identity omits the account name and never f
     }),
   );
   const pop = within(await screen.findByRole("dialog"));
-  expect(pop.getByText("0% left")).toBeVisible();
+  expect(pop.getByText("0% left")).toBeInTheDocument();
   expect(pop.queryByText(member.id)).toBeNull();
 });

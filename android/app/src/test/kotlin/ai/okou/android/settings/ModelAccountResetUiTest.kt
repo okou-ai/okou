@@ -758,11 +758,12 @@ class ModelAccountResetUiTest {
 
         compose.onNodeWithText("Account 1").assertDoesNotExist()
         compose.onNodeWithText("codex-hidden").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Account 1").assertIsDisplayed()
         compose.onNodeWithText("Pro").assertIsDisplayed()
         compose.onNodeWithText("Reset usage").assertIsDisplayed().performClick()
         compose
             .onNodeWithText(
-                "Use 1 reset credit to reset current usage windows for Account 1 (2 remaining). This cannot be undone.",
+                "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This cannot be undone.",
             )
             .assertIsDisplayed()
     }

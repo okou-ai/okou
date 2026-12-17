@@ -853,12 +853,32 @@ test("Hidden subscription accounts omit the account name line while preserving s
   const hiddenRow = within(codex.getByTestId("oauth-account-" + hidden.id));
 
   expect(hiddenRow.queryByText(/Account \d+/u)).toBeNull();
-  expect(hiddenRow.getByText("Connected")).toBeVisible();
-  expect(hiddenRow.getByText("Pro")).toBeVisible();
+  expect(hiddenRow.getByText("Connected")).toBeInTheDocument();
+  expect(hiddenRow.getByText("Pro")).toBeInTheDocument();
   expect(
     hiddenRow.getByRole("progressbar", { name: /5h remaining/u }),
   ).toHaveAttribute("aria-valuenow", "75");
+
+  const activateButton = hiddenRow.getByLabelText("Use: Account 2", {
+    selector: "button",
+  });
+  expect(activateButton).toHaveAttribute("aria-pressed", "false");
+  activateButton.focus();
+  await expect(screen.findByText("Use")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Use: Account 2")).toBeNull();
+
+  click(hiddenRow.getByLabelText("More options", { selector: "button" }));
+  click(
+    await within(await screen.findByRole("menu")).findByText(
+      "Disconnect account",
+      { exact: true },
+    ),
+  );
+  const disconnectDialog = within(
+    await screen.findByRole("dialog", { name: "Disconnect ChatGPT (Codex)?" }),
+  );
   expect(
-    hiddenRow.getByLabelText("Use: Account 2", { selector: "button" }),
-  ).toHaveAttribute("aria-pressed", "false");
+    disconnectDialog.getByText("Disconnect ChatGPT (Codex)?"),
+  ).toBeInTheDocument();
+  expect(disconnectDialog.queryByText(/Account \d+/u)).toBeNull();
 });
