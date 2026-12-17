@@ -8,7 +8,7 @@ import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { expireOrgCredits$ } from "./org-credit-expiration.service";
 import {
-  remainingAfterOverdraft,
+  grantAfterOverdraft,
   pendingOrgCreditExpirationQuery,
   requireNoPendingOrgCreditExpiration,
   trialCreditExtensionWhere,
@@ -136,10 +136,7 @@ const commitLegacyPlanInvoice$ = command(
               source: "subscription_renewal",
               stripeInvoiceId: args.invoiceId,
               amount: args.details.credits,
-              remaining: remainingAfterOverdraft(
-                args.details.credits,
-                wallet.credits,
-              ),
+              ...grantAfterOverdraft(args.details.credits, wallet.credits),
               expiresAt: args.details.expiresAt,
             })
             .onConflictDoNothing();

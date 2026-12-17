@@ -507,7 +507,9 @@ test("org-credit-grant-001 a purchase and a renewal pay off prior usage before c
   const paid = await accept(billing.get({ headers: session(actor) }), [200]);
   expect(paid.body).toMatchObject({
     credits: 19_694,
-    creditGrants: [{ amount: 20_000, remaining: 19_694 }],
+    creditGrants: [
+      { amount: 20_000, remaining: 19_694, overdraftApplied: 306 },
+    ],
     creditExpiry: { expiringNextCycle: 19_694 },
     creditBreakdown: [{ credits: 19_694 }],
   });

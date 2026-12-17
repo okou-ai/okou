@@ -137,8 +137,9 @@ export function orgCreditExpirationSql(orgId: string, at: Date) {
 }
 
 /** The wallet receives the full amount. Only the unspent part can expire. */
-export function remainingAfterOverdraft(amount: number, credits: number) {
-  return Math.max(0, amount + Math.min(credits, 0));
+export function grantAfterOverdraft(amount: number, credits: number) {
+  const overdraftApplied = Math.min(amount, Math.max(0, -credits));
+  return { remaining: amount - overdraftApplied, overdraftApplied };
 }
 
 export function trialCreditExtensionWhere(orgId: string, amount: number) {

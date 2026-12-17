@@ -12,7 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
-import { remainingAfterOverdraft } from "./org-credit-expiration";
+import { grantAfterOverdraft } from "./org-credit-expiration";
 import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 
 interface OrgCreditGrant {
@@ -119,7 +119,7 @@ export const grantPurchasedOrgCredits$ = command(
           source: grant.source,
           stripeInvoiceId: grant.stripeInvoiceId,
           amount: grant.amount,
-          remaining: remainingAfterOverdraft(grant.amount, priorDebt),
+          ...grantAfterOverdraft(grant.amount, priorDebt),
           expiresAt: grant.expiresAt,
         })
         .onConflictDoNothing();
