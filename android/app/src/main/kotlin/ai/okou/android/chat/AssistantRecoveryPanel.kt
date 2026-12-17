@@ -270,7 +270,7 @@ fun AssistantRecoveryPanel(
             Text(
                 stringResource(
                     R.string.recovery_reset_confirmation,
-                    account.accountEmail ?: account.workspaceName ?: account.id,
+                    account.visibleLabel() ?: stringResource(R.string.recovery_account),
                 ),
             )
         }
@@ -377,10 +377,7 @@ fun AssistantRecoveryPanel(
                                             selection = read.selection,
                                             failureId = failure.id,
                                             accountId = account.id,
-                                            accountLabel =
-                                                account.accountEmail
-                                                    ?: account.workspaceName
-                                                    ?: account.id,
+                                            accountLabel = account.visibleLabel(),
                                         ),
                                     )
                                 else localConfirmReset = true
@@ -434,8 +431,8 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
         }
     val facts = buildList {
-        data.account?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_account), it.label()))
+        data.account?.visibleLabel()?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_account), it))
         }
         for (value in data.resetTimes) {
             recoveryDate(value)?.let {
@@ -462,7 +459,9 @@ internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsIt
     val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val quotas = remember(account) { account.quotas() }
     val facts = buildList {
-        add(RecoveryFact(stringResource(R.string.recovery_account), account.label()))
+        account.visibleLabel()?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_account), it))
+        }
         for (quota in quotas) {
             quota.remaining?.let {
                 add(RecoveryFact(modelAccountQuotaLabel(quota), percent.format(it / 100)))

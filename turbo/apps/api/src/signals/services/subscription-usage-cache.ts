@@ -702,12 +702,14 @@ function responseProfileFields(
   quotaFresh: boolean,
 ) {
   return {
-    accountEmail:
-      (quotaFresh ? snapshot?.accountEmail : undefined) ??
-      provider.accountEmail,
-    workspaceName:
-      (quotaFresh ? snapshot?.workspaceName : undefined) ??
-      provider.workspaceName,
+    accountEmail: account.hideAccountIdentity
+      ? null
+      : ((quotaFresh ? snapshot?.accountEmail : undefined) ??
+        provider.accountEmail),
+    workspaceName: account.hideAccountIdentity
+      ? null
+      : ((quotaFresh ? snapshot?.workspaceName : undefined) ??
+        provider.workspaceName),
     planType:
       account.planType ?? (quotaFresh ? snapshot?.planType : undefined) ?? null,
   };

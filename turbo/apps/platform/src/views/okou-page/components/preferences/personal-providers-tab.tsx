@@ -408,6 +408,39 @@ function PersonalProviderAccountTable({
 const PERSONAL_ACCOUNT_ROW_CLASS =
   "relative grid grid-cols-[minmax(0,1fr)_auto_36px] items-center gap-x-3 gap-y-2 rounded-lg px-3 py-3.5 transition-colors after:pointer-events-none after:absolute after:bottom-0 after:left-12 after:right-3 after:h-px after:bg-divider/50 after:content-[''] last:after:hidden hover:bg-gray-50 dark:hover:bg-gray-100 lg:grid-cols-[minmax(0,1fr)_96px_236px_36px]";
 
+function nonBlank(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed || null;
+}
+
+function personalProviderTitle(
+  type: ModelProviderResponse["type"],
+  t: ReturnType<typeof useTranslation>["t"],
+): string {
+  switch (type) {
+    case "codex-oauth-token": {
+      return t(($) => {
+        return $.settings.models.personal.codexTitle;
+      });
+    }
+    case "claude-code-oauth-token": {
+      return t(($) => {
+        return $.settings.models.personal.claudeTitle;
+      });
+    }
+    case "antigravity": {
+      return t(($) => {
+        return $.settings.models.antigravity.title;
+      });
+    }
+    default: {
+      return t(($) => {
+        return $.settings.models.personal.disconnectAccount;
+      });
+    }
+  }
+}
+
 function OAuthAccountTableRow({
   account,
   fallbackIndex,
@@ -431,9 +464,11 @@ function OAuthAccountTableRow({
     detach(activate(account.id, pageSignal), Reason.DomCallback);
   };
   const usage = fallbackSubscriptionUsage(account);
-  const identity =
-    account.accountEmail ??
-    account.workspaceName ??
+  const visibleEmail = nonBlank(account.accountEmail);
+  const visibleWorkspace = nonBlank(account.workspaceName);
+  const visibleIdentity = visibleEmail ?? visibleWorkspace;
+  const accessibleIdentity =
+    visibleIdentity ??
     t(
       ($) => {
         return $.settings.models.personal.accountFallback;
@@ -442,7 +477,9 @@ function OAuthAccountTableRow({
     );
   const plan = formatSubscriptionPlan(account);
   const detail =
-    account.workspaceName === identity ? null : account.workspaceName;
+    visibleIdentity === null || visibleWorkspace === visibleIdentity
+      ? null
+      : visibleWorkspace;
 
   return (
     <div
@@ -460,14 +497,15 @@ function OAuthAccountTableRow({
         <OAuthAccountActivateButton
           actionPending={actionPending}
           detail={detail}
-          identity={identity}
+          accessibleIdentity={accessibleIdentity}
+          visibleIdentity={visibleIdentity}
           isActive={account.isActive ?? false}
           onActivate={onActivate}
         />
         <OAuthAccountIdentity
           account={account}
           detail={detail}
-          identity={identity}
+          identity={visibleIdentity}
         />
       </div>
       <div
@@ -500,7 +538,7 @@ function OAuthAccountTableRow({
         ) : !account.needsReconnect &&
           subscriptionUsageDisplayWindows(usage).length > 0 ? (
           <SubscriptionUsageRings
-            identity={identity}
+            identity={accessibleIdentity}
             usage={usage}
             className="ml-0 justify-start"
           />
@@ -559,13 +597,15 @@ function OAuthAccountResetControl({
 function OAuthAccountActivateButton({
   actionPending,
   detail,
-  identity,
+  accessibleIdentity,
+  visibleIdentity,
   isActive,
   onActivate,
 }: {
   readonly actionPending: boolean;
   readonly detail: string | null | undefined;
-  readonly identity: string;
+  readonly accessibleIdentity: string;
+  readonly visibleIdentity: string | null;
   readonly isActive: boolean;
   readonly onActivate: () => void;
 }) {
@@ -577,26 +617,38 @@ function OAuthAccountActivateButton({
     : t(($) => {
         return $.settings.models.personal.useAccount;
       });
+  const accessibleLabel = `${action}: ${accessibleIdentity}${detail ? ` (${detail})` : ""}`;
+  const tooltipLabel = visibleIdentity
+    ? `${action}: ${visibleIdentity}${detail ? ` (${detail})` : ""}`
+    : action;
 
   return (
-    <Button
-      showTooltip
-      type="button"
-      variant="quiet"
-      size="icon-2xs"
-      className={cn(
-        "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-input transition-colors hover:border-foreground/40 hover:bg-input disabled:cursor-default disabled:opacity-100",
-        isActive && "border-primary bg-primary hover:bg-primary",
-      )}
-      aria-label={`${action}: ${identity}${detail ? ` (${detail})` : ""}`}
-      aria-pressed={isActive}
-      disabled={isActive || actionPending}
-      onClick={onActivate}
-    >
-      {isActive ? (
-        <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--on-filled))]" />
-      ) : null}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-2xs"
+            className={cn(
+              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border bg-input transition-colors hover:border-foreground/40 hover:bg-input disabled:cursor-default disabled:opacity-100",
+              isActive && "border-primary bg-primary hover:bg-primary",
+            )}
+            aria-label={accessibleLabel}
+            aria-pressed={isActive}
+            disabled={isActive || actionPending}
+            onClick={onActivate}
+          >
+            {isActive ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--on-filled))]" />
+            ) : null}
+          </Button>
+        }
+      />
+      <TooltipContent side="top" sideOffset={6}>
+        {tooltipLabel}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -607,7 +659,7 @@ function OAuthAccountIdentity({
 }: {
   readonly account: ModelProviderResponse;
   readonly detail: string | null | undefined;
-  readonly identity: string;
+  readonly identity: string | null;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -632,27 +684,29 @@ function OAuthAccountIdentity({
 
   return (
     <div className="min-w-0">
-      {detail ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                tabIndex={0}
-                className="block min-w-0 truncate rounded-md px-1 py-0.5 -mx-1 -my-0.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
-              >
-                {identity}
-              </span>
-            }
-          />
-          <TooltipContent side="bottom" align="start" sideOffset={8}>
-            {detail}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        <span className="block min-w-0 truncate text-sm font-medium text-foreground">
-          {identity}
-        </span>
-      )}
+      {identity ? (
+        detail ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  className="block min-w-0 truncate rounded-md px-1 py-0.5 -mx-1 -my-0.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
+                >
+                  {identity}
+                </span>
+              }
+            />
+            <TooltipContent side="bottom" align="start" sideOffset={8}>
+              {detail}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className="block min-w-0 truncate text-sm font-medium text-foreground">
+            {identity}
+          </span>
+        )
+      ) : null}
       <ConnectorEntryStatus
         label={
           creditBalance === null
@@ -660,7 +714,11 @@ function OAuthAccountIdentity({
             : `${statusLabel} · ${creditBalance.text}`
         }
         tone={account.needsReconnect ? "warning" : "success"}
-        className="mt-0.5 text-xs text-muted-foreground"
+        className={cn(
+          identity
+            ? "mt-0.5 text-xs text-muted-foreground"
+            : "text-xs text-muted-foreground",
+        )}
       />
     </div>
   );
@@ -782,14 +840,9 @@ function PersonalAccountDisconnectDialogController() {
   }
 
   const identity =
-    dialog.account.accountEmail ??
-    dialog.account.workspaceName ??
-    t(
-      ($) => {
-        return $.settings.models.personal.accountFallback;
-      },
-      { number: dialog.fallbackIndex },
-    );
+    nonBlank(dialog.account.accountEmail) ??
+    nonBlank(dialog.account.workspaceName) ??
+    personalProviderTitle(dialog.account.type, t);
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);

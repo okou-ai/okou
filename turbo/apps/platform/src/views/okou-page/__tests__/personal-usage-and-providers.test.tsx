@@ -825,3 +825,60 @@ test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped ring
   await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
   await expect(screen.findByText("0% left")).resolves.toBeInTheDocument();
 });
+
+test("Hidden subscription accounts omit the account name line while preserving status, plan, usage rings, and actions", async () => {
+  mockNow(new Date(march), context.signal);
+  const hidden = personalAccount("ChatGPT", 1, {
+    accountEmail: null,
+    workspaceName: null,
+    planType: "pro",
+    isActive: false,
+    subscriptionUsage: {
+      fiveHour: usageWindow(75, 18_000),
+      weekly: usageWindow(50, 604_800),
+    },
+  });
+  const active = personalAccount("ChatGPT", 2, {
+    isActive: true,
+    subscriptionUsage: {
+      fiveHour: usageWindow(90, 18_000),
+      weekly: usageWindow(80, 604_800),
+    },
+  });
+  context.mocks.data.personalModelProviders([hidden, active]);
+  await models();
+
+  const codex = await providerGroup("ChatGPT (Codex)");
+  await codex.findByText("member2@example.test");
+  const hiddenRow = within(codex.getByTestId("oauth-account-" + hidden.id));
+
+  expect(hiddenRow.queryByText(/Account \d+/u)).toBeNull();
+  expect(hiddenRow.getByText("Connected")).toBeInTheDocument();
+  expect(hiddenRow.getByText("Pro")).toBeInTheDocument();
+  expect(
+    hiddenRow.getByRole("progressbar", { name: /5h remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "75");
+
+  const activateButton = hiddenRow.getByLabelText("Use: Account 2", {
+    selector: "button",
+  });
+  expect(activateButton).toHaveAttribute("aria-pressed", "false");
+  activateButton.focus();
+  await expect(screen.findByText("Use")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Use: Account 2")).toBeNull();
+
+  click(hiddenRow.getByLabelText("More options", { selector: "button" }));
+  click(
+    await within(await screen.findByRole("menu")).findByText(
+      "Disconnect account",
+      { exact: true },
+    ),
+  );
+  const disconnectDialog = within(
+    await screen.findByRole("dialog", { name: "Disconnect ChatGPT (Codex)?" }),
+  );
+  expect(
+    disconnectDialog.getByText("Disconnect ChatGPT (Codex)?"),
+  ).toBeInTheDocument();
+  expect(disconnectDialog.queryByText(/Account \d+/u)).toBeNull();
+});

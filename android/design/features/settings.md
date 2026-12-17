@@ -259,14 +259,18 @@ an 8dp gap in both loading-skeleton and loaded states, keeping a single merged
 heading node for accessibility.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
-Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
-Place a default Material 3 radio in a 24dp trailing slot at the end of each
-header to communicate active and standby selection without additional selection
-labels. Give the email or name the full text column. Render the supporting line
-below the name only when a plan or `Reconnect required` is present, allowing it
-to wrap for longer labels or large text; omit it otherwise so single-line
-headers center cleanly inside the 56dp minimum row. Align the header text and
-quota details at the same start inset.
+Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan. When
+the server omits both email and workspace name (`accountEmail` and
+`workspaceName` are `null`), omit the visible name line without falling back to
+a numbered `Account N` label or account UUID, while retaining the numbered
+fallback as the selectable row's TalkBack `contentDescription` so multiple
+hidden accounts remain distinguishable. Place a default Material 3 radio in a
+24dp trailing slot at the end of each header to communicate active and standby
+selection without additional selection labels. Give the email or name the full
+text column. Render the supporting line below the name only when a plan or
+`Reconnect required` is present, allowing it to wrap for longer labels or large
+text; omit it otherwise so single-line headers center cleanly inside the 56dp
+minimum row. Align the header text and quota details at the same start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
 Tap a different header and replace its trailing radio in-place with a
 centered 20dp `Primary` progress indicator (announcing localized
@@ -321,7 +325,9 @@ Both active and standby accounts can
 reset without switching the active account.
 
 Tapping `Reset usage` opens the shared confirmation dialog naming the target
-account, remaining count, consumption of one reset credit, and irreversibility.
+account (falling back to the provider title when the server omits visible
+account identity, never a numbered `Account N` label or UUID), remaining count,
+consumption of one reset credit, and irreversibility.
 Cancelling restores focus to `Reset usage`. Confirming dismisses the dialog
 immediately and shows disabled `Resetting…` in the same measured button slot
 without layout shift. Retain one per-account idempotency key across unsettled

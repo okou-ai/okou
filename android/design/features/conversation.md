@@ -2070,6 +2070,8 @@ available for retry. If an already-completed request has no recorded follow-up
 in chat history, offer `Continue`.
 
 Show the linked Codex account's usage windows, renewal and reset credits.
+When the server omits both `accountEmail` and `workspaceName`, omit the
+`Model account` fact row rather than displaying the account UUID.
 Keep the account summary visible while checking, applying, or recovering a
 reset and when showing its outcome. Explain that usage resets are unavailable
 for a linked non-Codex account.
@@ -2078,8 +2080,9 @@ foreground. Refresh the account immediately after a confirmed reset and keep
 the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
-Use the shared reset confirmation with the account label and guard against
-a changed account before submitting. If the workspace reauthorizes, mounted reset
+Use the shared reset confirmation with the visible account label (falling back
+to `Model account` when identity is hidden, never the account UUID) and guard
+against a changed account before submitting. If the workspace reauthorizes, mounted reset
 cards reload canonical account status from the server and require confirmation
 again. Once submission starts, `Check original reset` checks an uncertain
 result with the link's original idempotency key, including when the account has
