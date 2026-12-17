@@ -1,47 +1,45 @@
-import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
+import {
+  UNKNOWN_PERMISSION_GRANT,
+  type FirewallPolicy,
+} from "@okouai/connectors/firewall-types";
 import { command } from "ccstate";
 import { eq, ne, and, count, sql } from "drizzle-orm";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import {
   eligiblePresets,
+  productAllowsTool,
+  toolNameSchema,
   type ToolPolicy,
 } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { db$ } from "../external/db";
-import {
-  toolPolicyCondition,
-  type ToolOwner,
-  type ToolView,
-} from "./connector-tool-route";
+import { toolPolicyCondition, type ToolOwner } from "./connector-tool-route";
 
-export function presetServers(policy: ToolPolicy, name: string) {
-  return Object.hasOwn(policy.permissions, name)
-    ? policy.permissions[name]?.servers
-    : undefined;
+// Defaults are per server. Only explicit member grants are shared across routes.
+export function allowedMcpTools(
+  slug: string,
+  defaults: FirewallPolicy["policies"],
+  overrides?: FirewallPolicy["policies"],
+): string[] {
+  return Object.entries({ ...defaults, ...overrides })
+    .filter(([name, action]) => {
+      return (
+        action === "allow" &&
+        toolNameSchema.safeParse(name).success &&
+        productAllowsTool(slug, name)
+      );
+    })
+    .map(([name]) => {
+      return name;
+    })
+    .sort();
 }
 
 export type StoredToolRule = Pick<
   typeof grants.$inferSelect,
   "permission" | "action" | "expiresAt"
 >;
-export function effectiveToolRule(
-  view: ToolView,
-  { name, server }: { name: string; server: string },
-  rule: StoredToolRule | null | undefined,
-  at: Date,
-) {
-  const preset = presetServers(view.policy, name)?.includes(server);
-  if (!Object.hasOwn(view.policy.servers, server)) {
-    return "unavailable";
-  }
-  if (rule && (!rule.expiresAt || rule.expiresAt > at)) {
-    return rule.action;
-  }
-  return preset
-    ? (view.policy.permissions[name]?.defaultPolicy ?? "deny")
-    : "deny";
-}
 
 export function toolRulesWhere(owner: ToolOwner) {
   return and(

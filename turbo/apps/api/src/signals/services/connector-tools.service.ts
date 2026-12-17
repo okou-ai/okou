@@ -1,4 +1,3 @@
-import type { ToolView } from "./connector-tool-route";
 import { command } from "ccstate";
 import {
   productAllowsTool,
@@ -8,15 +7,11 @@ import type {
   ToolRequest,
   ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
-import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
-import { db$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { notFound, conflict, resourceUnavailable } from "../../lib/error";
 import {
-  effectiveToolRule,
+  allowedMcpTools,
   permitsToolArguments,
-  presetServers,
-  toolRulesWhere,
   type StoredToolRule,
 } from "./connector-tool-policy";
 import {
@@ -29,6 +24,7 @@ import {
 import {
   runningToolAccount$,
   type ToolRun,
+  type ToolView,
 } from "./connector-tool-access.service";
 
 function ok(body: ToolResult) {
@@ -44,55 +40,18 @@ const noForm = resourceUnavailable(
   "This tool requires an authenticated Chat confirmation",
 );
 
-const listToolPermissions$ = command(
-  async (
-    { get },
-    owner: ToolRun,
-    request: Extract<ToolRequest, { action: "list" }>,
-    view: ToolView,
-    signal: AbortSignal,
-  ) => {
-    const { slug } = owner;
-    const { server } = request;
-    if (!Object.hasOwn(view.policy.servers, server)) {
-      return unavailable;
-    }
-    const rules = await get(db$)
-      .select()
-      .from(grants)
-      .where(toolRulesWhere(owner));
-    signal.throwIfAborted();
-    const byName = new Map(
-      rules.map((rule) => {
-        return [rule.permission, rule];
-      }),
-    );
-    const at = nowDate();
-    const tools = request.names
-      .filter((name) => {
-        return (
-          toolNameSchema.safeParse(name).success &&
-          productAllowsTool(slug, name)
-        );
-      })
-      .map((name) => {
-        const rule = effectiveToolRule(
-          view,
-          { name, server },
-          byName.get(name),
-          at,
-        );
-        return {
-          name,
-          permission:
-            rule === "allow" ? ("allowed" as const) : ("requestable" as const),
-        };
-      });
-    return ok({ kind: "list", tools });
-  },
-);
+function defaultToolServer(servers: ToolView["servers"], toolName: string) {
+  if (servers.length === 1) {
+    return servers[0]?.id;
+  }
+  const candidates = servers.filter(({ toolPermissions }) => {
+    return Object.hasOwn(toolPermissions, toolName);
+  });
+  return candidates.length === 1 ? candidates[0]?.id : undefined;
+}
+
 function prepareCall(
-  request: Exclude<ToolRequest, { action: "list" }>,
+  request: ToolRequest,
   view: ToolView,
   grant: StoredToolRule | null,
   previous: ToolContinuation | null,
@@ -115,28 +74,36 @@ function prepareCall(
   if (!input || !permitsToolArguments(slug, input)) {
     return unavailable;
   }
-  const candidates =
-    presetServers(view.policy, toolName) ?? Object.keys(view.policy.servers);
   const server =
     request.action === "resume"
       ? previous?.state.server
-      : (request.server ??
-        (candidates.length === 1 ? candidates[0] : undefined));
+      : (request.server ?? defaultToolServer(view.servers, toolName));
   if (!server) {
     return conflict(
       "Multiple MCP servers are available. Specify --server <id>.",
     );
   }
-  const decision = effectiveToolRule(
-    view,
-    { name: toolName, server },
-    grant,
-    nowDate(),
-  );
-  if (decision === "unavailable") {
+  const target = view.servers.find(({ id }) => {
+    return id === server;
+  });
+  if (!target) {
     return unavailable;
   }
-  return { input, server, decision };
+  const overrides =
+    grant && (!grant.expiresAt || grant.expiresAt > nowDate())
+      ? { [grant.permission]: grant.action }
+      : undefined;
+  const allowed = allowedMcpTools(
+    slug,
+    target.toolPermissions,
+    overrides,
+  ).includes(toolName);
+  return {
+    input,
+    server,
+    allowed,
+    preset: Object.hasOwn(target.toolPermissions, toolName),
+  };
 }
 
 function providerReplay(previous: ToolContinuation | null) {
@@ -147,8 +114,8 @@ function providerReplay(previous: ToolContinuation | null) {
   return { key, state, payload, answer: previous.answer };
 }
 
-// A preview is useful for the CLI and permission editor. It never authorizes
-// a network request. The host checks the real operation at the Firewall.
+// Only approval requests and saved answers need the API. Recheck the grant
+// before opening a prompt or returning a continuation to the CLI.
 export const runConnectorTool$ = command(
   async (
     { set },
@@ -157,19 +124,12 @@ export const runConnectorTool$ = command(
     signal: AbortSignal,
   ) => {
     const { orgId, userId, slug, connectionId } = owner;
-    const run = await set(
-      runningToolAccount$,
-      owner,
-      request.action === "list" ? undefined : request.toolName,
-    );
+    const run = await set(runningToolAccount$, owner, request.toolName);
     signal.throwIfAborted();
     if (!run) {
       return unavailable;
     }
     const { view, grant, chatThreadId } = run;
-    if (request.action === "list") {
-      return await set(listToolPermissions$, owner, request, view, signal);
-    }
     const { toolName } = request;
     if (
       !toolNameSchema.safeParse(toolName).success ||
@@ -186,7 +146,7 @@ export const runConnectorTool$ = command(
     if ("status" in call) {
       return call;
     }
-    const { input, server, decision } = call;
+    const { input, server, allowed, preset } = call;
     const binding = {
       slug,
       connectionId,
@@ -197,7 +157,7 @@ export const runConnectorTool$ = command(
       catalogHash: view.catalogHash,
     };
     const account = run.email ?? connectionId;
-    if (decision !== "allow") {
+    if (!allowed) {
       if (request.action !== "call") {
         return stale;
       }
@@ -215,11 +175,7 @@ export const runConnectorTool$ = command(
       );
       // Verify an unlisted name before showing a prompt. This is a CLI
       // discovery hint only. The host always enforces the member's grant.
-      return ok(
-        presetServers(view.policy, toolName)?.includes(server)
-          ? approval
-          : { ...approval, verifyToolOn: server },
-      );
+      return ok(preset ? approval : { ...approval, verifyToolOn: server });
     }
     if (request.action === "confirm") {
       if (!chat) {

@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
 import {
+  toolNameSchema,
+  productAllowsTool,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
   type CallToolResult,
   type JSONObject,
 } from "@modelcontextprotocol/client";
@@ -480,6 +484,54 @@ function showApproval(result: ToolResult, options: CallOptions) {
   );
 }
 
+async function prepareAccountTool(
+  routes: McpConnector[],
+  toolName: string,
+  options: CallOptions,
+  signal: AbortSignal,
+): Promise<ToolResult> {
+  const accountRoute = routes[0];
+  if (!accountRoute) throw new Error("MCP connector is unavailable");
+  const account = {
+    slug: accountRoute.slug,
+    connectionId: accountRoute.connectionId,
+    toolName,
+  };
+  if (options.elicitationId !== undefined) {
+    return await runAccountTool(
+      toolRequestSchema.parse({
+        ...account,
+        action: "resume",
+        requestId: options.elicitationId,
+      }),
+      signal,
+    );
+  }
+  // Resolve ambiguity before reading stdin. An explicit --server already
+  // narrowed the routes. Otherwise only a unique preset can select a server.
+  const candidates =
+    routes.length === 1
+      ? routes
+      : routes.filter((route) => {
+          return route.toolPermissions?.presets.includes(toolName);
+        });
+  const selected = candidates[0];
+  if (candidates.length !== 1 || !selected?.server)
+    throw new Error(
+      "Multiple MCP servers are available. Use --server <id> to select one.",
+    );
+  const input = await resolveMcpToolInput(options, signal);
+  const request = toolRequestSchema.parse({
+    ...account,
+    action: "call",
+    server: selected.server,
+    arguments: input,
+  });
+  if (selected.toolPermissions?.allowed.includes(toolName))
+    return { kind: "ready", server: selected.server, arguments: input };
+  return await runAccountTool(request, signal);
+}
+
 async function callAccountTool(
   routes: McpConnector[],
   toolName: string,
@@ -494,27 +546,7 @@ async function callAccountTool(
     throw new Error("Only the signed-in member can answer this confirmation");
   if (options.elicitationId && options.server !== undefined)
     throw new Error("A saved confirmation already identifies its MCP server");
-  const accountRoute = routes[0];
-  if (!accountRoute) throw new Error("MCP connector is unavailable");
-  const account = {
-    slug: accountRoute.slug,
-    connectionId: accountRoute.connectionId,
-    toolName,
-  };
-  const request =
-    options.elicitationId !== undefined
-      ? toolRequestSchema.parse({
-          ...account,
-          action: "resume",
-          requestId: options.elicitationId,
-        })
-      : toolRequestSchema.parse({
-          ...account,
-          action: "call",
-          server: options.server,
-          arguments: await resolveMcpToolInput(options, signal),
-        });
-  const result = await runAccountTool(request, signal);
+  const result = await prepareAccountTool(routes, toolName, options, signal);
   if (result.kind === "approval" && result.verifyToolOn) {
     const selected = routes.find((route) => {
       return route.server === result.verifyToolOn;
@@ -575,7 +607,9 @@ async function callAccountTool(
     throw new Error("Unsupported MCP confirmation");
   const prompt = await runAccountTool(
     {
-      ...account,
+      slug: route.slug,
+      connectionId: route.connectionId,
+      toolName,
       action: "confirm",
       arguments: outcome.value.input,
       server: result.server,
@@ -687,29 +721,18 @@ const listToolsCommand = new Command()
         const result = await listMcpTools(route, deadline, signal);
         printCleanupWarning(result.cleanupWarning);
         if (route.toolPermissions && route.server) {
-          const response = await runAccountTool(
-            {
-              action: "list",
-              slug: route.slug,
-              connectionId: route.connectionId,
-              server: route.server,
-              names: result.value.map(({ name }) => {
-                return name;
-              }),
-            },
-            signal,
-          );
-          if (response.kind !== "list")
-            throw new Error("Unexpected MCP tool permissions");
-          const permissions = new Map(
-            response.tools.map(({ name, permission }) => {
-              return [name, permission];
-            }),
-          );
+          const allowed = new Set(route.toolPermissions.allowed);
           for (const tool of result.value) {
-            const permission = permissions.get(tool.name);
-            if (permission)
-              tools.push({ ...tool, server: route.server, permission });
+            if (
+              !toolNameSchema.safeParse(tool.name).success ||
+              !productAllowsTool(route.slug, tool.name)
+            )
+              continue;
+            tools.push({
+              ...tool,
+              server: route.server,
+              permission: allowed.has(tool.name) ? "allowed" : "requestable",
+            });
           }
         } else {
           for (const tool of result.value)

@@ -1,27 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { command } from "ccstate";
-import {
-  productAllowsTool,
-  toolNameSchema,
-} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { mcpEndpointFirewallBase } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
 import type { FirewallAuth } from "../../types/auth";
 import type { FirewallAuthBody } from "./agent-webhook-firewall-auth.service";
-import { nowDate } from "../../lib/time";
 import { runningToolAccount$ } from "./connector-tool-access.service";
 import { consumeToolForm$, refused } from "./connector-tool-form.service";
-import {
-  effectiveToolRule,
-  permitsToolArguments,
-} from "./connector-tool-policy";
 
 function matchesEndpoint(base: string | undefined, endpoint: string) {
   return URL.canParse(endpoint) && base === mcpEndpointFirewallBase(endpoint);
 }
 
-// Only the host firewall token can reach this decision. The host extracts the
-// method, name and arguments from the exact request it has buffered.
+// The host enforces tool permissions before any credential lookup. Bind a
+// credential to the selected account and consume any one-time provider answer.
 export const admitMcpFirewallRequest$ = command(
   async (
     { set },
@@ -48,19 +39,19 @@ export const admitMcpFirewallRequest$ = command(
       connectionId,
       liveSelection: "chat" as const,
     };
-    const call = request.method === "tools/call" ? request.call : undefined;
-    const account = await set(runningToolAccount$, owner, call?.name);
+    const account = await set(runningToolAccount$, owner, undefined);
     signal.throwIfAborted();
     if (!account) {
       return false;
     }
-    const { view, grant, chatThreadId } = account;
-    const server = Object.keys(view.policy.servers).find((id) => {
-      return view.policy.servers[id]?.endpoint === request.endpoint;
+    const { view, chatThreadId } = account;
+    const server = view.servers.find(({ endpoint }) => {
+      return endpoint === request.endpoint;
     });
     if (!server) {
       return false;
     }
+    const call = request.confirmation;
     if (!call) {
       return true;
     }
@@ -71,18 +62,7 @@ export const admitMcpFirewallRequest$ = command(
       inputResponses,
       requestState,
     } = call;
-    if (
-      !toolNameSchema.safeParse(name).success ||
-      !productAllowsTool(slug, name) ||
-      !permitsToolArguments(slug, input) ||
-      effectiveToolRule(view, { name, server }, grant, nowDate()) !== "allow"
-    ) {
-      return false;
-    }
-    if (!confirmationId) {
-      return inputResponses === undefined && requestState === undefined;
-    }
-    if (!chatThreadId || !inputResponses) {
+    if (!chatThreadId) {
       return false;
     }
     const approved = await set(
@@ -100,7 +80,7 @@ export const admitMcpFirewallRequest$ = command(
         return (
           !refused(answer) &&
           state.prompt.kind === "provider" &&
-          state.server === server &&
+          state.server === server.id &&
           state.binding === view.binding &&
           state.catalogHash === view.catalogHash &&
           state.prompt.state === requestState &&

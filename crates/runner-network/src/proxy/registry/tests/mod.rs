@@ -213,6 +213,7 @@ fn builtin_runtime_targets(connector_slugs: &[&str]) -> Vec<ConnectorRuntimeTarg
 
 fn policy(allow: &[&str], deny: &[&str], ask: &[&str], unknown_policy: &str) -> NetworkPolicy {
     NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: allow.iter().map(|value| (*value).to_string()).collect(),
         deny: deny.iter().map(|value| (*value).to_string()).collect(),
         ask: ask.iter().map(|value| (*value).to_string()).collect(),

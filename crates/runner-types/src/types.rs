@@ -1548,6 +1548,9 @@ impl FirewallAwsSigv4Auth {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkPolicy {
+    /// Allowed tools per protected endpoint. A missing endpoint grants no tools.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp_tools: std::collections::BTreeMap<String, Vec<String>>,
     /// Permission names granted by the user.
     pub allow: Vec<String>,
     /// Permission names explicitly denied by the admin.

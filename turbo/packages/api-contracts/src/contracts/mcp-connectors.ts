@@ -42,7 +42,11 @@ const c = initContract();
 const serverId = string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
 export const mcpConnectorSchema = object({
   server: serverId.optional(),
-  toolPermissions: literal(true).optional(),
+  // A CLI hint for routing and approvals. The Firewall checks the actual request.
+  toolPermissions: object({
+    allowed: array(string()),
+    presets: array(string()),
+  }).optional(),
   ...connectorAccountFieldMetadataSchema.shape,
   target: connectorAccountTargetSchema,
   connectionId: uuid(),
@@ -70,12 +74,6 @@ const providerForm = strictObject({
   payload: mcpElicitationPayloadSchema,
 });
 export const toolRequestSchema = discriminatedUnion("action", [
-  strictObject({
-    ...account,
-    action: literal("list"),
-    server: serverId,
-    names: array(toolName).max(2000),
-  }),
   strictObject({
     ...account,
     action: literal("call"),
@@ -125,15 +123,6 @@ export const toolAnswerSchema = strictObject({
 });
 export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
 export const toolResultSchema = discriminatedUnion("kind", [
-  object({
-    kind: literal("list"),
-    tools: array(
-      object({
-        name: toolName,
-        permission: zEnum(["allowed", "requestable"]),
-      }),
-    ),
-  }),
   object({
     kind: literal("approval"),
     verifyToolOn: serverId.optional(),

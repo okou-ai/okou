@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import threading
 
 import pytest
 
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 from tests.auth_endpoint_helpers import FakeAuthEndpoint, firewall_auth_success_response
+from tests.firewall_helpers import cancel_pending_task
 from tests.registry_builtin_helpers import write_catalog_cache
 from tests.registry_helpers import write_multi_sandbox_registry
 from tests.requestheaders_helpers import await_requestheaders_result
@@ -403,6 +405,14 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
 ):
     registry_path = tmp_path / "registry.json"
     cache_path = tmp_path / "catalog.json"
+    slug = "gmail"
+    policy = {
+        "allow": [],
+        "deny": [],
+        "ask": [],
+        "unknownPolicy": "deny",
+        "mcpTools": {_BASE: ["search_threads", "create_filter"]},
+    }
     sandbox = {
         "runId": "protected-catalog-tools",
         "cliAgentType": "codex",
@@ -411,29 +421,26 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         "networkLogPath": str(tmp_path / "network.jsonl"),
         "proxyLogPath": str(tmp_path / "proxy.jsonl"),
         "billableFirewalls": [],
-        "firewalls": [{"kind": "builtin", "name": _BUILTIN, "sourceId": _SOURCE_ID}],
-        "connectorRuntimeTargets": [{"kind": "builtin", "connectorSlug": _BUILTIN}],
-        "connectorRoutingVariables": {f"builtin:{_BUILTIN}": {}},
+        "firewalls": [{"kind": "builtin", "name": slug, "sourceId": _SOURCE_ID}],
+        "connectorRuntimeTargets": [{"kind": "builtin", "connectorSlug": slug}],
+        "connectorRoutingVariables": {f"builtin:{slug}": {}},
         # A fallback saved while the connector exposed HTTP must not block MCP.
-        "networkPolicies": {
-            _BUILTIN: {"allow": [], "deny": [], "ask": [], "unknownPolicy": "deny"}
-        },
+        "networkPolicies": {slug: policy},
     }
     write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
-    firewall = _firewall(_BUILTIN, oauth=True)
+    firewall = _firewall(slug, oauth=True)
     api = firewall["apis"][0]
     api.pop("id")
     api["mcpEndpoint"] = _BASE
     api["permissions"] = [{"name": f"service:{_BASE}", "rules": ["POST /", "GET /", "DELETE /"]}]
     write_catalog_cache(
-        cache_path, digest="sha256:" + "a" * 64, version="protected", firewalls={_BUILTIN: firewall}
+        cache_path, digest="sha256:" + "a" * 64, version="protected", firewalls={slug: firewall}
     )
     endpoint = FakeAuthEndpoint()
     success = firewall_auth_success_response({"Authorization": "Bearer selected-account"})
-    endpoint.queue_json_response({**success, "mcpAdmitted": True})
-    endpoint.queue_json_response({**success, "mcpAdmitted": True})
-    endpoint.queue_json_response({"error": {"code": "FORBIDDEN", "message": "revoked"}}, status=403)
     endpoint.queue_json_response(success)
+    release_auth = threading.Event()
+    endpoint.queue_json_response({**success, "mcpAdmitted": True}, release_event=release_auth)
 
     async def send(body, *, path="/server", headers=None):
         flow = real_flow(
@@ -464,27 +471,50 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         call = {
             **listing,
             "method": "tools/call",
-            "params": {"name": "search", "arguments": {"limit": 1}},
+            "params": {"name": "search_threads", "arguments": {"limit": 1}},
         }
-        for msg in (listing, call):
-            allowed = await send(msg)
-            assert allowed.response is None
-            assert allowed.request.headers["Authorization"] == "Bearer selected-account"
-        assert endpoint.requests[1].json_body()["mcpRequest"] == {
-            "endpoint": _BASE,
-            "method": "tools/call",
-            "call": call["params"],
-        }
-        revoked = await send(call)
-        assert revoked.response.status_code == 403
-        assert "Authorization" not in revoked.request.headers
         old_api = await send(call)
         assert old_api.response.status_code == 502
         assert "Authorization" not in old_api.request.headers
+
+        # A grant can change after the host has accepted the body but before
+        # the credential lookup completes.
+        pending = asyncio.create_task(send(call))
+        try:
+            assert await asyncio.to_thread(endpoint.wait_for_request_count, 2)
+            policy["mcpTools"] = {_BASE: []}
+            write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+            release_auth.set()
+            revoked = await pending
+        finally:
+            release_auth.set()
+            await cancel_pending_task(pending)
+        assert revoked.response.status_code == 409
+        assert "Authorization" not in revoked.request.headers
+        assert (await send(listing)).response is None
+        policy["mcpTools"] = {_BASE: ["search_threads", "create_filter"]}
+        write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+        for msg in (call, listing, {**call, "params": {"name": "create_filter"}}):
+            allowed = await send(msg)
+            assert allowed.response is None
+            assert allowed.request.headers["Authorization"] == "Bearer selected-account"
+        assert endpoint.request_count == 2
+        for auth in endpoint.requests:
+            assert auth.json_body()["mcpRequest"] == {"endpoint": _BASE}
         for invalid in (
+            await send({**call, "params": {"name": "trash_message"}}),
+            await send(
+                {
+                    **call,
+                    "params": {
+                        "name": "create_filter",
+                        "arguments": {"rules": [{"forward": "blocked"}]},
+                    },
+                }
+            ),
             await send([listing, call]),
             await send(b'{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"tools/call"}'),
-            await send({**call, "params": {"name": "search", "inputResponses": {}}}),
+            await send({**call, "params": {"name": "search_threads", "inputResponses": {}}}),
             await send({**listing, "method": "resources/read"}),
             await send(call, headers={"Mcp-Name": "elsewhere"}),
             await send(call, path="/server?changed=1"),
@@ -492,7 +522,22 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         ):
             assert invalid.response.status_code == 403
             assert "Authorization" not in invalid.request.headers
-        assert endpoint.request_count == 4
+        # A cached credential must not outlive a tool grant. An absent or
+        # malformed policy cannot turn a protected route into an open one.
+        for tools in (
+            {_BASE: []},
+            {},
+            {_BASE: ["search_threads", None]},
+            {"https://elsewhere.example": ["search_threads"]},
+        ):
+            policy["mcpTools"] = tools
+            write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+            revoked = await send(call)
+            assert revoked.response.status_code == 403
+            assert "Authorization" not in revoked.request.headers
+        assert endpoint.request_count == 2
+        policy["mcpTools"] = {_BASE: ["search_threads"]}
+        write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
 
         # Check concurrent calls separately, even for identical provider answers.
         confirmation = "12345678-abcd-4000-8000-123456789abc"
@@ -502,8 +547,10 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
             "inputResponses": {"prompt": {"action": "accept", "content": {}}},
             "requestState": "saved",
         }
-        for _ in range(2):
-            endpoint.queue_json_response({**success, "mcpAdmitted": True})
+        endpoint.queue_json_response({**success, "mcpAdmitted": True})
+        endpoint.queue_json_response(
+            {"error": {"code": "FORBIDDEN", "message": "already consumed"}}, status=403
+        )
         accepted = await asyncio.gather(
             *(
                 send(
@@ -513,11 +560,16 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
                 for _ in range(2)
             )
         )
-        assert endpoint.request_count == 6
+        assert endpoint.request_count == 4
+        assert sum(flow.response is None for flow in accepted) == 1
         for forwarded, auth in zip(accepted, endpoint.requests[-2:], strict=True):
-            assert forwarded.response is None
+            if forwarded.response:
+                assert forwarded.response.status_code == 403
+                assert "Authorization" not in forwarded.request.headers
+            else:
+                assert forwarded.request.headers["Authorization"] == "Bearer selected-account"
             assert "X-Okou-Mcp-Confirmation" not in forwarded.request.headers
-            assert auth.json_body()["mcpRequest"]["call"] == {
+            assert auth.json_body()["mcpRequest"]["confirmation"] == {
                 **continuation,
                 "confirmationId": confirmation,
             }

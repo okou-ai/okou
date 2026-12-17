@@ -414,6 +414,7 @@ def _build_firewall_auth_context(
         vars_map=sandbox_info.get("vars"),
         firewall_billable=bool(flow.metadata[metadata_keys.FIREWALL_BILLABLE]),
         matched_firewall=matched_firewall,
+        mcp_request={"endpoint": api_entry["mcpEndpoint"]} if "mcpEndpoint" in api_entry else None,
         network_intent=api_entry.get("networkIntent"),
     )
     resolved_identity = _cached_firewall_auth_identity(
@@ -1700,12 +1701,20 @@ def _finish_firewall_auth_result(
 def _with_mcp_operation(
     flow: http.HTTPFlow, context: _FirewallAuthContext, endpoint: str
 ) -> _FirewallAuthContext:
-    admission = mcp_firewall.firewall_request(flow, endpoint)
+    confirmation = mcp_firewall.authorize(
+        flow, endpoint, context.allow.name, context.allow.mcp_tools
+    )
     resolver = context.require_resolver()
     if not resolver.request.matched_firewall:
         raise mcp_firewall.InvalidMcpRequestError
-    # Keep operation data out of the shared credential identity.
-    request = replace(resolver.request, mcp_request=admission, prepared_normal_body=None)
+    if confirmation is None:
+        return context
+    # Keep one-time provider answers out of the shared credential identity.
+    request = replace(
+        resolver.request,
+        mcp_request={"endpoint": endpoint, "confirmation": confirmation},
+        prepared_normal_body=None,
+    )
     return replace(context, resolver=replace(resolver, request=request))
 
 

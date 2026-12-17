@@ -271,6 +271,7 @@ describe("okou mcp command", () => {
 
   function stubAccountTool(
     response: (request: Request) => Response | Promise<Response>,
+    allowed: string[] = [],
   ) {
     const account = { slug: "gmail", connectionId: CONNECTOR_ID };
     const bodies: unknown[] = [];
@@ -279,7 +280,7 @@ describe("okou mcp command", () => {
         runMcpConnector({
           ...account,
           server: "mail",
-          toolPermissions: true,
+          toolPermissions: { allowed, presets: [] },
           target: { kind: "builtin", connectorSlug: account.slug },
         }),
       ]),
@@ -329,6 +330,7 @@ describe("okou mcp command", () => {
         {
           ...account,
           action: "call",
+          server: "mail",
           toolName: "trash_message",
           arguments: { id: "123" },
         },
@@ -356,21 +358,28 @@ describe("okou mcp command", () => {
               server: "notes",
               endpoint: "https://mcp.example.test/notes",
             },
-            { ...direct, server: "mail", toolPermissions: true },
+            {
+              ...direct,
+              server: "mail",
+              toolPermissions: {
+                allowed: ["search_threads"],
+                presets: ["search_threads"],
+              },
+            },
           ],
         });
       }),
     );
     const seen = stubMcpServer({
       era: "modern",
-      pages: [[{ name: "search", inputSchema: { type: "object" } }]],
+      pages: [[{ name: "search_threads", inputSchema: { type: "object" } }]],
     });
     const call = [
       "node",
       "okou",
       "call",
       "gmail",
-      "search",
+      "search_threads",
       "--input",
       "{}",
       "--json",
@@ -392,57 +401,90 @@ describe("okou mcp command", () => {
         return request.method === "tools/call";
       }),
     ).toHaveLength(2);
-    expect(bodies).toStrictEqual([
-      {
-        ...account,
-        action: "call",
-        toolName: "search",
-        arguments: {},
-        server: "mail",
-      },
-    ]);
+    expect(bodies).toHaveLength(0);
   });
 
-  it("keeps server IDs on same-name tools and forwards the list filter", async () => {
-    const tools = ["messages", "drafts"].map((serverId) => {
-      return {
-        name: "search",
-        server: serverId,
-        permission: "allowed",
-        inputSchema: { type: "object" },
-      };
-    });
+  it("uses server-specific hints to list tools and select a unique preset without sending input to the API", async () => {
     const { account, bodies } = stubAccountTool(() => {
-      return HttpResponse.json({ kind: "list", tools });
+      return HttpResponse.error();
     });
+    const ids = ["messages", "drafts"];
     server.use(
       stubRunMcpConnectors(
-        tools.map((tool) => {
+        ids.map((id) => {
           return runMcpConnector({
             ...account,
-            server: tool.server,
-            toolPermissions: true,
+            server: id,
+            toolPermissions: {
+              allowed: ["search_threads", "create_filter"],
+              presets:
+                id === "messages"
+                  ? ["search_threads", "create_filter"]
+                  : ["search_threads"],
+            },
             target: { kind: "builtin", connectorSlug: "gmail" },
           });
         }),
       ),
     );
-    stubMcpServer({
+    const inputSchema = { type: "object" as const };
+    const seen = stubMcpServer({
       era: "modern",
-      pages: [[{ name: "search", inputSchema: { type: "object" } }]],
+      pages: [
+        [
+          "search_threads",
+          "create_filter",
+          "trash_message",
+          "send_message",
+        ].map((name) => {
+          return { name, inputSchema };
+        }),
+      ],
     });
     const list = ["node", "okou", "list-tools", "gmail", "--json"];
+    const tools = ids.flatMap((server) => {
+      return [
+        { name: "search_threads", server, permission: "allowed", inputSchema },
+        { name: "create_filter", server, permission: "allowed", inputSchema },
+        {
+          name: "trash_message",
+          server,
+          permission: "requestable",
+          inputSchema,
+        },
+      ];
+    });
     await mcpCommand.parseAsync(list);
     expect(JSON.parse(outputText(consoleLog))).toStrictEqual({
       connectorSlug: "gmail",
       tools,
     });
+    consoleLog.mockClear();
     await mcpCommand.parseAsync([...list, "--server", "drafts"]);
-    expect(bodies).toStrictEqual(
-      ["messages", "drafts", "drafts"].map((id) => {
-        return { ...account, action: "list", server: id, names: ["search"] };
+    expect(JSON.parse(outputText(consoleLog))).toStrictEqual({
+      connectorSlug: "gmail",
+      tools: tools.filter((tool) => {
+        return tool.server === "drafts";
       }),
-    );
+    });
+    const call = ["node", "okou", "call", "gmail"];
+    await mcpCommand.parseAsync([...call, "search_threads", "--json"]);
+    expect(outputText(consoleLog)).toContain("--server");
+    await mcpCommand.parseAsync([
+      ...call,
+      "create_filter",
+      "--input",
+      '{"id":"local"}',
+      "--json",
+    ]);
+    expect(
+      seen.filter(({ method }) => {
+        return method === "tools/call";
+      }),
+    ).toMatchObject([
+      { params: { name: "create_filter", arguments: { id: "local" } } },
+    ]);
+    expect(bodies).toHaveLength(0);
   });
 
   it("does not ask the member to grant an unknown tool missing from the server", async () => {
@@ -544,14 +586,10 @@ describe("okou mcp command", () => {
       actionUrl: "https://example.com/confirmation",
     };
     const ready = { kind: "ready", server: "mail", arguments: input };
-    const replies = [
-      ready,
-      approval,
-      { ...ready, replay: { ...prompt, answer } },
-    ];
+    const replies = [approval, { ...ready, replay: { ...prompt, answer } }];
     const { bodies } = stubAccountTool(() => {
       return HttpResponse.json(replies.shift());
-    });
+    }, ["trash_message"]);
     const confirmations: string[] = [];
     let calls = 0;
     const seen = stubMcpServer({
@@ -590,7 +628,8 @@ describe("okou mcp command", () => {
     });
     const args = ["node", "okou", "call", "gmail", "trash_message", "--json"];
     await mcpCommand.parseAsync([...args, "--input", JSON.stringify(input)]);
-    expect(bodies[1]).toMatchObject({
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
       action: "confirm",
       arguments: input,
       server: "mail",
@@ -598,7 +637,8 @@ describe("okou mcp command", () => {
     });
     expect(outputText(consoleLog)).toContain(approval.actionUrl);
     await mcpCommand.parseAsync([...args, "--elicitation-id", requestId]);
-    expect(bodies[2]).toMatchObject({ action: "resume", requestId });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ action: "resume", requestId });
     expect(confirmations).toStrictEqual(["tools/call " + requestId]);
     expect(
       seen

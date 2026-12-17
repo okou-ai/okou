@@ -1450,7 +1450,13 @@ describe("Connector tool catalog promotion", () => {
             slug: "gmail",
             mcp: expect.objectContaining({
               servers: [
-                expect.objectContaining({ id: "gmail", toolPermissions: true }),
+                expect.objectContaining({
+                  id: "gmail",
+                  toolPermissions: expect.objectContaining({
+                    search_threads: "allow",
+                    trash_message: "deny",
+                  }),
+                }),
               ],
             }),
             firewall: expect.objectContaining({ kind: "http" }),
@@ -1710,14 +1716,9 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
-    // A host request must be authorized even if the CLI never asked for a preview.
-    await run.firewallGmail({ arguments: call.arguments }, [403]);
-    await run.firewallGmail({ name: "send_message", arguments: {} }, [403]);
-    await run.firewallGmail(
-      { name: "search_threads", arguments: { nested: { forward: true } } },
-      [403],
-    );
-    await run.firewallGmail({ name: "create_missing", arguments: {} }, [403]);
+    expect(run.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
+      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
+    });
     const local = await accept(
       api.tools({ headers: agent, body: call }),
       [200],
@@ -1771,7 +1772,10 @@ describe("Connector tool catalog promotion", () => {
     const runner = setupApp({ context, routes: runnersRoutes })(
       runnersConnectorRuntimeSyncContract,
     );
-    const syncNotion = async () => {
+    const syncTools = async (selected: {
+      slug: string;
+      connectionId: string;
+    }) => {
       const response = await accept(
         runner.sync({
           headers: {
@@ -1783,8 +1787,8 @@ describe("Connector tool catalog promotion", () => {
             targets: [
               {
                 kind: "builtin",
-                connectorSlug: notion.slug,
-                sourceId: notion.connectionId,
+                connectorSlug: selected.slug,
+                sourceId: selected.connectionId,
               },
             ],
           },
@@ -1793,10 +1797,16 @@ describe("Connector tool catalog promotion", () => {
       );
       return response.body.results;
     };
-    await expect(syncNotion()).resolves.toMatchObject([
+    await expect(syncTools(account)).resolves.toMatchObject([
       {
         state: "available",
-        networkPolicy: { deny: expect.arrayContaining(["read_page"]) },
+        networkPolicy: {
+          deny: expect.arrayContaining(["read_page"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": [],
+            "https://mcp.notion.com/comments": ["read_comment"],
+          },
+        },
       },
     ]);
     await accept(
@@ -1805,31 +1815,24 @@ describe("Connector tool catalog promotion", () => {
         body: {
           ...account,
           connectionId: invoke.connectionId,
-          action: "list",
+          action: "call",
           server: "pages",
-          names: ["read_page"],
+          toolName: "read_page",
+          arguments: {},
         },
       }),
       [404],
     );
-    const inventory = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "list",
-          server: "comments",
-          names: ["read_page", "read_comment"],
+    expect(direct.body.connectors).toContainEqual(
+      expect.objectContaining({
+        ...account,
+        server: "comments",
+        toolPermissions: {
+          presets: ["read_comment", "read_page"],
+          allowed: ["read_comment"],
         },
       }),
-      [200],
     );
-    expect(inventory.body).toMatchObject({
-      tools: [
-        { name: "read_page", permission: "requestable" },
-        { name: "read_comment", permission: "allowed" },
-      ],
-    });
     await accept(
       grants.apply({
         headers,
@@ -1881,12 +1884,16 @@ describe("Connector tool catalog promotion", () => {
         },
       ],
     });
-    await expect(syncNotion()).resolves.toMatchObject([
+    await expect(syncTools(account)).resolves.toMatchObject([
       {
         state: "available",
         networkPolicy: {
           allow: expect.arrayContaining(["read_page"]),
           deny: expect.arrayContaining(["read_content"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": ["read_page"],
+            "https://mcp.notion.com/comments": ["read_page"],
+          },
         },
       },
     ]);
@@ -1960,11 +1967,7 @@ describe("Connector tool catalog promotion", () => {
       host,
       {
         ...authRequest,
-        mcpRequest: {
-          endpoint,
-          method: "tools/call",
-          call: { name: "read_page", arguments: {} },
-        },
+        mcpRequest: { endpoint },
       },
       [200],
     );
@@ -1974,48 +1977,17 @@ describe("Connector tool catalog promotion", () => {
     });
     await firewall.requestFirewallAuth(
       host,
-      {
-        ...authRequest,
-        mcpRequest: {
-          endpoint,
-          method: "tools/call",
-          call: { name: "read_comment", arguments: {} },
-        },
-      },
+      { ...authRequest, mcpRequest: { endpoint: endpoint + "?redirect" } },
       [403],
     );
-    await firewall.requestFirewallAuth(
-      host,
-      {
-        ...authRequest,
-        mcpRequest: { endpoint: endpoint + "?redirect", method: "tools/list" },
-      },
-      [403],
-    );
-    const listing = await firewall.requestFirewallAuth(
-      host,
-      { ...authRequest, mcpRequest: { endpoint, method: "tools/list" } },
-      [200],
-    );
-    expect(listing.body).toMatchObject({ mcpAdmitted: true });
-    const onlyPages = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "list",
-          server: "pages",
-          names: ["read_page", "find"],
-        },
+    const updated = await accept(api.list({ headers: agent }), [200]);
+    expect(updated.body.connectors).toContainEqual(
+      expect.objectContaining({
+        ...account,
+        server: "pages",
+        toolPermissions: { presets: ["read_page"], allowed: ["read_page"] },
       }),
-      [200],
     );
-    expect(onlyPages.body).toMatchObject({
-      tools: [
-        { name: "read_page", permission: "allowed" },
-        { name: "find", permission: "requestable" },
-      ],
-    });
     const page = await accept(
       api.tools({
         headers: agent,
@@ -2073,8 +2045,7 @@ describe("Connector tool catalog promotion", () => {
     const approvedContent = { approval_choice: "ALLOW_ONCE" };
     await saveAnswer(confirmationId, approvedContent);
     const operation = {
-      method: "tools/call" as const,
-      call: {
+      confirmation: {
         name: "read_page",
         arguments: {},
         confirmationId,
@@ -2145,10 +2116,7 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
-    const permitted = await run.firewallGmail(
-      { arguments: call.arguments },
-      [200],
-    );
+    const permitted = await run.firewallGmail(undefined, [200]);
     expect(permitted.body).toMatchObject({
       mcpAdmitted: true,
       headers: { Authorization: "Bearer gmail-access-token" },
@@ -2208,7 +2176,6 @@ describe("Connector tool catalog promotion", () => {
       inputResponses: { decision: { action: "accept", content } },
       requestState: "provider-state",
     };
-    await run.firewallGmail(continuation, [403]);
     // Only one of two identical requests can consume a member's provider answer.
     const send = () => {
       return run.firewallGmail(
@@ -2303,10 +2270,24 @@ describe("Connector tool catalog promotion", () => {
       { permission: "create_filter", action: "allow", expiresAt: deadline },
     ]);
     mockNow(Date.parse(deadline) - 1);
+    const gmail = "https://gmailmcp.googleapis.com/mcp/v1";
+    await expect(syncTools(invoke)).resolves.toMatchObject([
+      {
+        state: "available",
+        nextSyncAt: deadline,
+        networkPolicy: { mcpTools: { [gmail]: ["create_filter"] } },
+      },
+    ]);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
     ).toStrictEqual(grantedAgain.body.grants);
     mockNow(Date.parse(deadline));
+    await expect(syncTools(invoke)).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: { mcpTools: { [gmail]: [] } },
+      },
+    ]);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
     ).toStrictEqual([
@@ -2358,10 +2339,16 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(restored.body.grants).toStrictEqual([]);
-    await expect(syncNotion()).resolves.toMatchObject([
+    await expect(syncTools(account)).resolves.toMatchObject([
       {
         state: "available",
-        networkPolicy: { deny: expect.arrayContaining(["read_page"]) },
+        networkPolicy: {
+          deny: expect.arrayContaining(["read_page"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": [],
+            "https://mcp.notion.com/comments": ["read_comment"],
+          },
+        },
       },
     ]);
     const again = await accept(
@@ -2383,24 +2370,37 @@ describe("Connector tool catalog promotion", () => {
     expect(execution.connectorRuntimeTargets).toContainEqual(
       expect.objectContaining(target),
     );
+    const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+    const initial = ["create_filter", "search_threads"];
     expect(execution.networkPolicies?.gmail).toMatchObject({
       unknownPolicy: "allow",
       deny: [],
+      mcpTools: { [gmailEndpoint]: initial },
     });
     const sync = setupApp({ context, routes: runnersRoutes })(
       runnersConnectorRuntimeSyncContract,
     );
-    const stale = await accept(
-      sync.sync({
-        headers: {
-          authorization: "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+    const checkGmailPolicy = async (allowed: string[]) => {
+      const response = await accept(
+        sync.sync({
+          headers: {
+            authorization:
+              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+          },
+          params: { runId },
+          body: { targets: [{ ...target, sourceId: invoke.connectionId }] },
+        }),
+        [200],
+      );
+      expect(response.body.results).toMatchObject([
+        {
+          target,
+          state: "available",
+          networkPolicy: { mcpTools: { [gmailEndpoint]: allowed } },
         },
-        params: { runId },
-        body: { targets: [{ ...target, sourceId: invoke.connectionId }] },
-      }),
-      [200],
-    );
-    expect(stale.body.results).toMatchObject([{ target, state: "available" }]);
+      ]);
+    };
+    await checkGmailPolicy(initial);
     await createFirewallApi(context).requestFirewallAuth(
       { authorization: "Bearer " + execution.firewallToken },
       {
@@ -2419,31 +2419,14 @@ describe("Connector tool catalog promotion", () => {
     );
     const prior = await accept(grants.get({ headers, query: target }), [200]);
     expect(prior.body.grants).toHaveLength(3);
-    const listed = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          slug: invoke.slug,
-          connectionId: invoke.connectionId,
-          action: "list",
-          server: "gmail",
-          names: ["create_filter", "trash_message", "send_message"],
-        },
+    const listed = await accept(api.list({ headers: agent }), [200]);
+    expect(listed.body.connectors).toContainEqual(
+      expect.objectContaining({
+        slug: invoke.slug,
+        server: "gmail",
+        toolPermissions: expect.objectContaining({ allowed: initial }),
       }),
-      [200],
     );
-    expect(listed.body).toMatchObject({
-      tools: expect.arrayContaining([
-        expect.objectContaining({
-          name: "create_filter",
-          permission: "allowed",
-        }),
-        expect.objectContaining({
-          name: "trash_message",
-          permission: "requestable",
-        }),
-      ]),
-    });
     await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [200],
@@ -2477,7 +2460,8 @@ describe("Connector tool catalog promotion", () => {
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
     await saveAnswer(local.body.requestId, { duration: "always" });
-    const auth = await run.firewallGmail({ arguments: call.arguments }, [200]);
+    await checkGmailPolicy(initial);
+    const auth = await run.firewallGmail(undefined, [200]);
     expect(auth.body).toMatchObject({
       mcpAdmitted: true,
       headers: { Authorization: "Bearer gmail-access-token" },
@@ -2499,7 +2483,7 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    await run.firewallGmail({ arguments: call.arguments }, [403]);
+    await checkGmailPolicy(["search_threads"]);
     // Consuming an older approval cannot override a later reset.
     await accept(resume(local.body.requestId), [409]);
     expect(
@@ -2521,7 +2505,8 @@ describe("Connector tool catalog promotion", () => {
       server: "gmail",
       arguments: call.arguments,
     });
-    await run.firewallGmail({ arguments: call.arguments }, [200]);
+    await checkGmailPolicy(initial);
+    await run.firewallGmail(undefined, [200]);
     expect((await setup.sync()).body.outcome).toBe("unchanged");
     const inventory = await accept(api.list({ headers: agent }), [200]);
     expect(inventory.body.connectors).toContainEqual(

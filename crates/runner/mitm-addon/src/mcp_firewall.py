@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 
 from mitmproxy import http
 
@@ -10,6 +11,10 @@ _PROTOCOL = frozenset(
     ("initialize", "server/discover", "notifications/initialized", "ping", "tools/list")
 )
 _CONFIRMATION = "X-Okou-Mcp-Confirmation"
+_GMAIL_ACTION = re.compile(
+    r"^(?:send(?:_|now|mail|message|draft|as|$)|forward|auto_?reply|vacation|redirect|deliver)",
+    re.IGNORECASE,
+)
 
 
 class InvalidMcpRequestError(ValueError):
@@ -46,11 +51,29 @@ def _message(raw: bytes) -> dict:
     return message
 
 
-def firewall_request(flow: http.HTTPFlow, endpoint: str) -> dict:
+def _check_gmail_arguments(arguments: dict) -> None:
+    # Match permitsToolArguments for nested actions in filters and batches.
+    pending: list[object] = [arguments]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                if _GMAIL_ACTION.match(key) and (child or isinstance(child, (list, dict))):
+                    raise InvalidMcpRequestError
+                pending.append(child)
+
+
+def authorize(
+    flow: http.HTTPFlow, endpoint: str, connector: str, allowed_tools: frozenset[str] | None
+) -> dict | None:
+    """Check every operation locally. Only a saved provider answer needs a callback."""
     request = flow.request
     raw = request.raw_content
     if (
-        request.url != endpoint
+        allowed_tools is None
+        or request.url != endpoint
         or request.stream
         or raw is None
         or len(raw) > MAX_REQUEST_BYTES
@@ -61,7 +84,7 @@ def firewall_request(flow: http.HTTPFlow, endpoint: str) -> dict:
         raise InvalidMcpRequestError
     confirmation = request.headers.pop(_CONFIRMATION, None)
     if request.method in ("GET", "DELETE") and not raw:
-        return {"endpoint": endpoint, "method": request.method}
+        return None
     if (
         request.method != "POST"
         or request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
@@ -81,24 +104,31 @@ def firewall_request(flow: http.HTTPFlow, endpoint: str) -> dict:
     if method in _PROTOCOL:
         if "Mcp-Name" in request.headers:
             raise InvalidMcpRequestError
-        return {"endpoint": endpoint, "method": method}
+        return None
     name = params.get("name")
     arguments = params.get("arguments", {})
     if (
         method != "tools/call"
         or "id" not in message
         or not isinstance(name, str)
-        or not name
+        or name not in allowed_tools
         or request.headers.get("Mcp-Name", name) != name
         or not isinstance(arguments, dict)
         or set(params) - {"name", "arguments", "_meta", "inputResponses", "requestState"}
     ):
         raise InvalidMcpRequestError
-    call = {"name": name, "arguments": arguments}
+    if connector == "gmail":
+        _check_gmail_arguments(arguments)
     if "inputResponses" in params or "requestState" in params:
         if not confirmation or not isinstance(params.get("inputResponses"), dict):
             raise InvalidMcpRequestError
-        call.update(confirmationId=confirmation, inputResponses=params["inputResponses"])
+        call = {
+            "name": name,
+            "arguments": arguments,
+            "confirmationId": confirmation,
+            "inputResponses": params["inputResponses"],
+        }
         if "requestState" in params:
             call["requestState"] = params["requestState"]
-    return {"endpoint": endpoint, "method": method, "call": call}
+        return call
+    return None

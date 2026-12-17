@@ -149,10 +149,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const account = { slug: "gmail", connectionId: connection.connectionId };
     const invoke = { ...account, toolName: "create_filter" };
     const firewallGmail = (
-      operation: Omit<
-        Extract<FirewallMcpRequest, { method: "tools/call" }>["call"],
-        "name"
-      > & { name?: string },
+      confirmation:
+        | Omit<NonNullable<FirewallMcpRequest["confirmation"]>, "name">
+        | undefined,
       statuses: (200 | 403 | 424)[],
     ) => {
       return createFirewallApi(context).requestFirewallAuth(
@@ -171,8 +170,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
           },
           mcpRequest: {
             endpoint: connection.endpoint,
-            method: "tools/call",
-            call: { name: invoke.toolName, ...operation },
+            ...(confirmation
+              ? { confirmation: { name: invoke.toolName, ...confirmation } }
+              : {}),
           },
         },
         statuses,

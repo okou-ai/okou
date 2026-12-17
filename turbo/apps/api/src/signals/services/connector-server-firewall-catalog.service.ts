@@ -1,4 +1,7 @@
-import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import {
+  onlyServiceRoutes,
+  serviceServers,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
@@ -45,6 +48,7 @@ interface AcceptedServerFirewall {
 }
 
 export interface ConnectorServerFirewallPermissionIndex {
+  readonly services: ReturnType<typeof serviceServers>;
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly permissionNames: ReadonlySet<string>;
@@ -193,6 +197,7 @@ function sortedStringRecord(
 
 function acceptedPermissionIndex(
   firewall: AcceptedServerFirewall,
+  services: ReturnType<typeof serviceServers>,
 ): ConnectorServerFirewallPermissionIndex {
   const derivedPermissions = deriveConnectorCatalogFirewallPermissions(
     firewall.firewall.apis,
@@ -216,6 +221,7 @@ function acceptedPermissionIndex(
   }
   const permissionNameSet = new Set(permissionNames);
   return {
+    services,
     connectorSlug: firewall.connectorSlug,
     label: firewall.label,
     permissionNames: permissionNameSet,
@@ -491,7 +497,10 @@ function acceptedEntryPermissionIndex(
   const shared = sharedFirewallDerivations(entry);
   const permissionIndex =
     shared?.permissionIndex ??
-    acceptedPermissionIndex(acceptedEntryFirewall(entry));
+    acceptedPermissionIndex(
+      acceptedEntryFirewall(entry),
+      serviceServers(entry.connector.mcp),
+    );
   entry.permissionIndex = permissionIndex;
   if (shared) {
     shared.permissionIndex = permissionIndex;

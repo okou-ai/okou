@@ -3007,7 +3007,7 @@ export const admitPreparedFirewallAuthResponse$ = command(
         if (!allowed) {
           return firewallAuthError(403, {
             code: "FORBIDDEN",
-            message: "MCP operation is not authorized",
+            message: "MCP credential or confirmation is unavailable",
           });
         }
         return {
@@ -4549,7 +4549,7 @@ const prepareFirewallAuthRequest$ = command(
     const admitted = and(
       ...sources.map((slug) => {
         const matched = matchedFirewall?.connectorSlug === slug;
-        // The operation-specific final check runs after credential resolution.
+        // Check the MCP account and any saved answer after credential resolution.
         if (matched && body.mcpRequest) {
           return undefined;
         }

@@ -1,4 +1,5 @@
 import { array, string } from "zod";
+import { serviceServers } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { servingCatalogCondition } from "./catalog-generation";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
@@ -73,15 +74,25 @@ const grantColumns = Object.freeze({
   expiresAt: grants.expiresAt,
 });
 
-// Resolve the account, catalog and grant together, before opening any provider connection.
+function protectedServers(mcp: Parameters<typeof serviceServers>[0]) {
+  return serviceServers(mcp).flatMap(({ id, endpoint, toolPermissions }) => {
+    return id && toolPermissions ? [{ id, endpoint, toolPermissions }] : [];
+  });
+}
+
+export interface ToolView {
+  servers: ReturnType<typeof protectedServers>;
+  binding: string;
+  catalogHash: string;
+}
+
+// Credential lookups bind the selected account and endpoint. Only approval
+// requests need a grant, and neither path needs tool descriptions or HTTP rules.
 export const runningToolAccount$ = command(
   async ({ get }, owner: ToolRun, name: string | undefined) => {
     const [row] = await get(db$)
       .select({
-        // Only the permission index is needed for this decision.
-        firewall: sql`${connectorCatalogEntries.firewall} - 'http'`.mapWith(
-          connectorCatalogEntries.firewall,
-        ),
+        mcp: connectorCatalogEntries.mcp,
         catalogHash: connectorCatalog.hash,
         binding: currentBinding(owner).mapWith(
           nullableDriverValueDecoder(pgTextDecoder),
@@ -119,7 +130,7 @@ export const runningToolAccount$ = command(
           : and(toolRulesWhere(owner), eq(grants.permission, name)),
       )
       .where(and(servingCatalogCondition(), selectedAccount(owner)));
-    if (row?.firewall.kind !== "mcp" || !row.binding || !row.externalId) {
+    if (!row?.mcp || !row.binding || !row.externalId) {
       return null;
     }
     const method = row.methods.find(({ id }) => {
@@ -145,7 +156,7 @@ export const runningToolAccount$ = command(
     }
     return {
       view: {
-        policy: row.firewall,
+        servers: protectedServers(row.mcp),
         binding: row.binding,
         catalogHash: row.catalogHash,
       },

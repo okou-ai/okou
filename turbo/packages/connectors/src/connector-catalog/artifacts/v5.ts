@@ -250,7 +250,15 @@ function prepareServices(services: Server[], hasHttp: boolean) {
         id,
         endpoint,
         transport,
-        ...(permissions?.length ? { toolPermissions: true as const } : {}),
+        ...(permissions?.length
+          ? {
+              toolPermissions: Object.fromEntries(
+                permissions.map(({ name, defaultPolicy }) => {
+                  return [name, defaultPolicy];
+                }),
+              ),
+            }
+          : {}),
       };
     }),
     hasHttp,

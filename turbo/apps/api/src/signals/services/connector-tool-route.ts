@@ -1,5 +1,4 @@
 import { servingCatalogCondition } from "./catalog-generation";
-import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   connectorCatalog,
   connectorCatalogEntries as entries,
@@ -35,14 +34,8 @@ export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
-export interface ToolView {
-  policy: ToolPolicy;
-  binding: string;
-  catalogHash: string;
-}
-
-/** A stale Runner cannot obtain a credential for a protected endpoint without
- * identifying the operation. Other routes on the account remain independent. */
+/** Credentials for a protected route require an exact endpoint binding.
+ * Other routes on the same account remain independent. */
 export function runnerCredentialsAllowed(
   slug: string,
   base: string | undefined,

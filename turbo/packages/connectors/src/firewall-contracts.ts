@@ -375,6 +375,9 @@ export const networkPolicySchema = object({
   deny: array(string()),
   ask: array(string()),
   unknownPolicy: firewallPolicyValueSchema,
+  // Restricted MCP endpoints use explicit allow lists. HTTP fallback rules
+  // and another endpoint's defaults cannot grant an unlisted tool.
+  mcpTools: record(string(), array(string())).optional(),
 });
 export type NetworkPolicy = zInfer<typeof networkPolicySchema>;
 

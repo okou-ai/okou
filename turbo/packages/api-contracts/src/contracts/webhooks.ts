@@ -393,32 +393,18 @@ const firewallAwsSigv4AuthSchema = object({
   sessionToken: string().min(1).optional(),
 }).strict();
 
-// Derived by the host from the exact buffered request.
-const firewallMcpRequestSchema = union([
-  strictObject({
-    endpoint: string().min(1),
-    method: zEnum([
-      "GET",
-      "DELETE",
-      "initialize",
-      "server/discover",
-      "notifications/initialized",
-      "ping",
-      "tools/list",
-    ]),
-  }),
-  strictObject({
-    endpoint: string().min(1),
-    method: literal("tools/call"),
-    call: strictObject({
-      name: string().min(1).max(128),
-      arguments: record(string(), json()),
-      confirmationId: uuid().optional(),
-      inputResponses: record(string(), json()).optional(),
-      requestState: string().optional(),
-    }),
-  }),
-]);
+// Ordinary credential requests identify the endpoint only. A saved provider
+// answer must be bound to the exact continuation buffered by the host.
+const firewallMcpRequestSchema = strictObject({
+  endpoint: string().min(1),
+  confirmation: strictObject({
+    name: string().min(1).max(128),
+    arguments: record(string(), json()),
+    confirmationId: uuid(),
+    inputResponses: record(string(), json()),
+    requestState: string().optional(),
+  }).optional(),
+});
 export type FirewallMcpRequest = zInfer<typeof firewallMcpRequestSchema>;
 const firewallAuthResponseSchema = object({
   mcpAdmitted: literal(true).optional(),

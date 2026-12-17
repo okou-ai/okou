@@ -8,9 +8,14 @@ import {
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { pgTextDecoder } from "../../lib/db-structured-result";
+import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
+import { allowedMcpTools } from "./connector-tool-policy";
+import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { createImmutableConnectorRuntimeSelection } from "./connector-catalog-entries.service";
 import { nowDate } from "../../lib/time";
 import { getConnectorRuntimeConnector } from "./connector-catalog-runtime.service";
@@ -39,6 +44,32 @@ interface RunMcpConnectorScope {
   readonly runId: string;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
+}
+
+async function readToolOverrides(
+  db: ReadonlyDb,
+  { orgId, userId }: RunMcpConnectorScope,
+  slugs: string[],
+) {
+  if (!slugs.length) {
+    return null;
+  }
+  const rows = await db
+    .select({
+      connectorSlug: sql`${grants.connectorSlug}`.mapWith(pgTextDecoder),
+      permission: grants.permission,
+      action: grants.action,
+    })
+    .from(grants)
+    .where(
+      and(
+        eq(grants.orgId, orgId),
+        eq(grants.userId, userId),
+        inArray(grants.connectorSlug, slugs),
+        or(isNull(grants.expiresAt), gt(grants.expiresAt, nowDate())),
+      ),
+    );
+  return permissionGrantsToFirewallPolicies(rows);
 }
 
 function builtinMcpConnectors(
@@ -100,6 +131,22 @@ function builtinMcpConnectors(
       return [];
     }
     const admitted = await get(admitted$);
+    // Reuse the Run's connector list for CLI hints. No tool input is needed
+    // to list tools, choose a server, or call an already allowed tool.
+    const restricted = admitted.flatMap(({ slug }) => {
+      return getConnectorRuntimeConnector(snapshot, slug)?.services.some(
+        (service) => {
+          return service.toolPermissions !== undefined;
+        },
+      )
+        ? [slug]
+        : [];
+    });
+    const overrides = await readToolOverrides(
+      get(db$),
+      await get(scope$),
+      restricted,
+    );
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
@@ -132,7 +179,22 @@ function builtinMcpConnectors(
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
           ...(mcp.id ? { server: mcp.id } : {}),
-          ...(mcp.toolPermissions ? { toolPermissions: true } : {}),
+          ...(mcp.toolPermissions
+            ? {
+                toolPermissions: {
+                  presets: Object.keys(mcp.toolPermissions)
+                    .filter((name) => {
+                      return productAllowsTool(row.slug, name);
+                    })
+                    .sort(),
+                  allowed: allowedMcpTools(
+                    row.slug,
+                    mcp.toolPermissions,
+                    overrides?.[row.slug]?.policies,
+                  ),
+                },
+              }
+            : {}),
           connectionId: row.id,
           slug: row.slug,
           displayName: connector.catalogConnector.label,

@@ -1,8 +1,9 @@
 import {
   array,
   boolean,
-  literal,
   object,
+  record,
+  enum as zEnum,
   string,
   union,
   type infer as Infer,
@@ -20,12 +21,14 @@ export const namedServerSchema = connectorMcpSchema.extend({
 });
 
 // Immutable single-endpoint rows and new service collections share the same
-// reader. The tool marker is derived only from nonempty permission lists.
+// reader. Only restricted servers carry a map of preset names to defaults.
 export const catalogMcpSchema = union([
   connectorMcpSchema,
   object({
     servers: array(
-      namedServerSchema.extend({ toolPermissions: literal(true).optional() }),
+      namedServerSchema.extend({
+        toolPermissions: record(string(), zEnum(["allow", "deny"])).optional(),
+      }),
     ).min(1),
     hasHttp: boolean(),
     oauthServer: serverIdSchema.optional(),
@@ -37,7 +40,7 @@ export function serviceServers(mcp: CatalogMcp | null | undefined): (Infer<
   typeof connectorMcpSchema
 > & {
   id?: string;
-  toolPermissions?: true;
+  toolPermissions?: Record<string, "allow" | "deny">;
 })[] {
   if (!mcp) return [];
   return "servers" in mcp ? mcp.servers : [mcp];

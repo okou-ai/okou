@@ -277,8 +277,8 @@ describe("Catalog v5", () => {
     const stored = prepare(fixture);
     expect(stored.mcp).toMatchObject({
       servers: [
-        { id: "docs", toolPermissions: true },
-        { id: "slides", toolPermissions: true },
+        { id: "docs", toolPermissions: { read_doc: "allow" } },
+        { id: "slides", toolPermissions: { update_slides: "deny" } },
       ],
     });
     expect(stored.firewall).toMatchObject({
