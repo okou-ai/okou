@@ -486,7 +486,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun selectAllRowUsesM3MetricsAlignsWithBatchCheckboxesAndDimsDisabledCount() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val discardGate = CompletableDeferred<Unit>()
         val fixture = Fixture(batchEnabled = true).apply { deleteGate = discardGate }
         try {
