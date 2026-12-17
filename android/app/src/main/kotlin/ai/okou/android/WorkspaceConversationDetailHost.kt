@@ -74,7 +74,6 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspacePageState
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -532,8 +531,6 @@ internal fun WorkspaceConversationSubpageHost(
     listWidth: Int?,
     chatArtifacts: ArtifactCatalogModel?,
     inlineArtifactPageState: WorkspacePageState,
-    navigation: WorkspaceNavigation,
-    linkReturns: List<ConversationLinkReturn>,
     thread: ConfirmedChat?,
     threadsState: State<List<ConfirmedChat>>,
     detailBackAction: (() -> Unit)?,
@@ -563,12 +560,7 @@ internal fun WorkspaceConversationSubpageHost(
             val inlineArtifactStateKey = page.stateKey
             inlineArtifactPageState.Content(
                 inlineArtifactStateKey,
-                retain = {
-                    navigation.inlineArtifactPageKey() == inlineArtifactStateKey ||
-                        linkReturns.any {
-                            it.navigation.inlineArtifactPageKey() == inlineArtifactStateKey
-                        }
-                },
+                retain = { actions.retainInlineArtifactPage(inlineArtifactStateKey) },
             ) {
                 val close = { actions.closeResources(returnToCard = true) }
                 val allowSource =
@@ -629,10 +621,7 @@ internal fun WorkspaceConversationSubpageHost(
                 }
             resourcesPageState.Content(
                 resourcesPageKey(resourcesId),
-                retain = {
-                    navigation.chatResourcesId == resourcesId ||
-                        linkReturns.any { it.navigation.chatResourcesId == resourcesId }
-                },
+                retain = { actions.retainResourcesPage(resourcesId) },
             ) {
                 ChatArtifactResources(
                     chatArtifacts,
@@ -755,13 +744,11 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     debugRunLinksEnabled: Boolean,
     htmlPreviewEnabled: Boolean,
     linkPosition: ConversationLinkPosition?,
-    onClearLinkPosition: () -> Unit,
     unavailableTriggerLinks: Set<ConversationLink>,
     linkFocusKey: String?,
     onLinkFocusRestored: () -> Unit,
     searchMessageAnchor: SearchMessageAnchor?,
-    navigation: WorkspaceNavigation,
-    onClearSearchMessageAnchor: () -> Unit,
+    chatArtifactFocusKey: String?,
     missingMessage: String,
     recovery: AssistantRecoveryModel?,
     restoreModelAccountsFailureId: String?,
@@ -971,15 +958,13 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             onFollowup = { followup = it },
             findVisit = findVisit,
             linkPosition = linkPosition,
-            onClearLinkPosition = onClearLinkPosition,
             linkedFrom = linkedFrom,
             artifactSource = artifactSource,
             unavailableTriggerLinks = unavailableTriggerLinks,
             linkFocusKey = linkFocusKey,
             onLinkFocusRestored = onLinkFocusRestored,
             searchMessageAnchor = searchMessageAnchor,
-            navigation = navigation,
-            onClearSearchMessageAnchor = onClearSearchMessageAnchor,
+            chatArtifactFocusKey = chatArtifactFocusKey,
             missingMessage = missingMessage,
             recovery = recovery,
             restoreModelAccountsFailureId = restoreModelAccountsFailureId,
@@ -1149,15 +1134,13 @@ private fun WorkspaceConversationTranscriptHost(
     onFollowup: (String) -> Unit,
     findVisit: ConversationFindVisit?,
     linkPosition: ConversationLinkPosition?,
-    onClearLinkPosition: () -> Unit,
     linkedFrom: ConversationLinkReturn?,
     artifactSource: String?,
     unavailableTriggerLinks: Set<ConversationLink>,
     linkFocusKey: String?,
     onLinkFocusRestored: () -> Unit,
     searchMessageAnchor: SearchMessageAnchor?,
-    navigation: WorkspaceNavigation,
-    onClearSearchMessageAnchor: () -> Unit,
+    chatArtifactFocusKey: String?,
     missingMessage: String,
     recovery: AssistantRecoveryModel?,
     restoreModelAccountsFailureId: String?,
@@ -1199,14 +1182,14 @@ private fun WorkspaceConversationTranscriptHost(
                         hasArtifactActions,
                         chatArtifacts,
                         threadId,
-                        navigation.chatArtifactFocusKey,
+                        chatArtifactFocusKey,
                         actions,
                     ) {
                         if (hasArtifactActions) {
                             chatArtifacts?.let { model ->
                                 ChatArtifactActions(
                                     open = { link, key -> actions.openChatArtifact(link, key) },
-                                    restoreKey = navigation.chatArtifactFocusKey,
+                                    restoreKey = chatArtifactFocusKey,
                                     restored = actions::clearChatArtifactFocus,
                                     images = model.inlineImages,
                                     threadId = threadId,
@@ -1323,27 +1306,24 @@ private fun WorkspaceConversationTranscriptHost(
                     onNotificationRunUnavailable =
                         notificationPosition?.let { position ->
                             {
-                                if (navigation.target == chatTarget && linkPosition === position) {
-                                    onClearLinkPosition()
-                                    actions.showConversationNavigationError(
-                                        threadId,
-                                        missingMessage,
-                                    )
-                                }
+                                actions.reportNotificationRunUnavailable(
+                                    chatTarget = chatTarget,
+                                    position = position,
+                                    threadId = threadId,
+                                    missingMessage = missingMessage,
+                                )
                             }
                         },
                     searchMessageAnchor =
                         searchMessageAnchor.takeIf { currentMain && chatTarget != null },
                     onSearchMessageResolved = { anchor, found ->
-                        if (
-                            navigation.target == chatTarget &&
-                                navigation.searchMessageAnchor == anchor
-                        ) {
-                            onClearSearchMessageAnchor()
-                            if (!found) {
-                                actions.showConversationNavigationError(threadId, missingMessage)
-                            }
-                        }
+                        actions.resolveSearchMessage(
+                            chatTarget = chatTarget,
+                            anchor = anchor,
+                            found = found,
+                            threadId = threadId,
+                            missingMessage = missingMessage,
+                        )
                     },
                 ) { failure ->
                     if (recovery != null && composer != null && confirmedTarget != null) {

@@ -38,7 +38,6 @@ import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.OpenSourceLicensesVisit
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsRoute
-import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import android.content.Context
 import androidx.compose.foundation.ScrollState
@@ -416,8 +415,6 @@ internal fun WorkspaceOverlayHost(
     workspaceReady: Boolean,
     newTarget: ComposerTarget?,
     hasPendingNotification: Boolean,
-    navigation: WorkspaceNavigation,
-    wideWelcome: Boolean,
     snackbar: SnackbarHostState,
     showChatList: Boolean,
     listNavigationError: FeedbackReceipt<String>?,
@@ -480,13 +477,7 @@ internal fun WorkspaceOverlayHost(
         listOwner,
         newTarget,
         hasPendingNotification,
-        isActive = { draft ->
-            when (val route = navigation.target) {
-                is WorkspaceTarget.NewChat -> route.projectId == draft.projectId
-                WorkspaceTarget.List -> wideWelcome && draft.projectId == null
-                else -> false
-            }
-        },
+        isActive = actions::isProjectDraftTargetActive,
         onRecovered = actions::handOffRecoveredProjectDraft,
     )
     // Workflow pages also show feedback from chat operations.

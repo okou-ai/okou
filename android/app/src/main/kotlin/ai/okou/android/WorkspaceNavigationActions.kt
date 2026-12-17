@@ -49,6 +49,7 @@ import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.ConversationUiState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.HubArtifactNavigation
+import ai.okou.android.state.HubArtifactVisit
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -111,6 +112,7 @@ internal class WorkspaceActionContext(
     val activeShare: ConversationShareVisit?,
     val handoffPending: Boolean,
     val showChatList: Boolean,
+    val chatFromWorkflows: Boolean,
     val navigationState: MutableState<WorkspaceNavigation>,
     val workflowOriginState: MutableState<WorkspaceNavigation>,
     val workflowRouteState: MutableState<WorkflowsRoute>,
@@ -292,6 +294,27 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
         val c = ctx
         return c.workflowRouteState.value.id == id ||
             c.workflowChatReturnsState.value.any { it.route.id == id }
+    }
+
+    fun retainInlineArtifactPage(stateKey: String): Boolean {
+        val c = ctx
+        return c.navigationState.value.inlineArtifactPageKey() == stateKey ||
+            c.linkReturnsState.value.any { it.navigation.inlineArtifactPageKey() == stateKey }
+    }
+
+    fun retainResourcesPage(threadId: String): Boolean {
+        val c = ctx
+        return c.navigationState.value.chatResourcesId == threadId ||
+            c.linkReturnsState.value.any { it.navigation.chatResourcesId == threadId }
+    }
+
+    fun retainHubArtifactPreview(visit: HubArtifactVisit, id: String): Boolean {
+        val c = ctx
+        return c.hubArtifacts.retainsPreview(
+            visit,
+            id,
+            c.navigationState.value.artifacts?.searchResultId,
+        )
     }
 
     fun removeSavedArtifactPreview(id: String?) {
@@ -849,7 +872,7 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
                 nextSearch = next,
                 workflowRouteMode = c.workflowRouteState.value.mode,
                 workflowOriginSearchOpen = c.workflowOriginState.value.search.isOpen,
-                chatFromWorkflows = isChatFromWorkflows(c),
+                chatFromWorkflows = c.chatFromWorkflows,
             )
         ) {
             c.hubArtifacts.active.search.reset()
@@ -916,6 +939,8 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
         c.cancelNotificationRouting()
         if (!fromLink) clearConversationLinks()
         if (!keepAttachmentVisit) closeResources(preservePage = fromLink)
+        // Close Find before clearArtifactSelection() removes artifacts.sourceId from the target.
+        closeFind()
         val leavingArtifactSource = c.navigationState.value.artifacts?.sourceId != null && !fromLink
         if (leavingArtifactSource) {
             resetHubTransientState()
@@ -942,7 +967,6 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
             }
         }
         if (fromSearch) releaseSearchFocus()
-        closeFind()
         resetSearchOnExit(search)
         c.conversations.open(threadId)
         if (destination is WorkspaceTarget.NewChat) {
@@ -1019,6 +1043,38 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
 
     fun showConversationNavigationError(threadId: String, message: String) {
         ctx.conversationNavigationErrors.add(ConversationNavigationError(threadId, message))
+    }
+
+    fun reportNotificationRunUnavailable(
+        chatTarget: WorkspaceTarget.Chat?,
+        position: ConversationLinkPosition,
+        threadId: String,
+        missingMessage: String,
+    ) {
+        val c = ctx
+        if (
+            c.navigationState.value.target == chatTarget && c.linkPositionState.value === position
+        ) {
+            c.linkPositionState.value = null
+            showConversationNavigationError(threadId, missingMessage)
+        }
+    }
+
+    fun resolveSearchMessage(
+        chatTarget: WorkspaceTarget.Chat?,
+        anchor: SearchMessageAnchor,
+        found: Boolean,
+        threadId: String,
+        missingMessage: String,
+    ) {
+        val c = ctx
+        val nav = c.navigationState.value
+        if (nav.target == chatTarget && nav.searchMessageAnchor == anchor) {
+            c.navigationState.value = nav.copy(searchMessageAnchor = null)
+            if (!found) {
+                showConversationNavigationError(threadId, missingMessage)
+            }
+        }
     }
 
     fun reportBrowserUnavailable(threadId: String) {
@@ -1440,6 +1496,19 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
             c.restoreShareFocusState.value = false
         }
         c.chats?.closeConversationShare(visit)
+    }
+
+    fun isProjectDraftTargetActive(draft: ComposerTarget): Boolean {
+        val c = ctx
+        return when (val route = c.navigationState.value.target) {
+            is WorkspaceTarget.NewChat -> route.projectId == draft.projectId
+            WorkspaceTarget.List ->
+                c.listWidth != null &&
+                    currentTarget(c) == WorkspaceTarget.List &&
+                    c.composer != null &&
+                    draft.projectId == null
+            else -> false
+        }
     }
 
     fun handOffRecoveredProjectDraft(recovered: ComposerTarget) {

@@ -13,7 +13,6 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.state.ConnectorDirectoryState
-import ai.okou.android.state.HubArtifactNavigation
 import ai.okou.android.state.HubArtifactVisit
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
@@ -187,8 +186,6 @@ internal fun WorkspaceHubDetailHost(
     artifactSaveLauncher: ActivityResultLauncher<Intent>?,
     threadsState: State<List<ConfirmedChat>>,
     hubChatReturn: ArtifactChatReturnState,
-    hubArtifacts: HubArtifactNavigation,
-    searchResultArtifactId: String?,
     actions: WorkspaceNavigationActions,
 ) {
     when (kind) {
@@ -295,13 +292,7 @@ internal fun WorkspaceHubDetailHost(
             if (retainedArtifactId != null) {
                 previewVisit.previews.Content(
                     retainedArtifactId,
-                    retain = {
-                        hubArtifacts.retainsPreview(
-                            previewVisit,
-                            retainedArtifactId,
-                            searchResultArtifactId,
-                        )
-                    },
+                    retain = { actions.retainHubArtifactPreview(previewVisit, retainedArtifactId) },
                     content = artifactContent,
                 )
             } else {

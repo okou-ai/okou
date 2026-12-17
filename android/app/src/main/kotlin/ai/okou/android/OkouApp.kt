@@ -171,7 +171,7 @@ internal fun OkouApp(
             initialTarget =
                 if (incomingShare != null) WorkspaceTarget.NewChat(null) else WorkspaceTarget.List,
         )
-    var navigation by navigationState
+    val navigation by navigationState
     val forYouState = forYou?.state?.collectAsStateWithLifecycle()
     val selectedForYouCard by
         remember(forYouState) { derivedStateOf { forYouState?.value?.selectedId } }
@@ -212,7 +212,7 @@ internal fun OkouApp(
     val recoveryNewChatOriginState = rememberRecoveryNewChatOrigin()
     val recoveryNewChatOrigin by recoveryNewChatOriginState
     val linkPositionState = rememberConversationLinkPosition()
-    var linkPosition by linkPositionState
+    val linkPosition by linkPositionState
     val linkFocusKeyState = remember(chats) { mutableStateOf<String?>(null) }
     var linkFocusKey by linkFocusKeyState
     val chatConnectorVisitState = rememberChatConnectorVisit()
@@ -627,6 +627,7 @@ internal fun OkouApp(
             activeShare = session.activeShare,
             handoffPending = handoffPending,
             showChatList = showChatList,
+            chatFromWorkflows = chatFromWorkflows,
             navigationState = navigationState,
             workflowOriginState = workflowOriginState,
             workflowRouteState = workflowRouteState,
@@ -762,8 +763,6 @@ internal fun OkouApp(
         workspaceReady = workspaceReady,
         newTarget = session.newTarget,
         hasPendingNotification = hasPendingNotification,
-        navigation = navigation,
-        wideWelcome = session.wideWelcome,
         snackbar = snackbar,
         showChatList = showChatList,
         listNavigationError = listNavigationError,
@@ -1110,8 +1109,6 @@ internal fun OkouApp(
             artifactSaveLauncher = artifactSaveLauncher,
             threadsState = threadsState,
             hubChatReturn = hubChatReturn,
-            hubArtifacts = hubArtifacts,
-            searchResultArtifactId = navigation.artifacts?.searchResultId,
             actions = actions,
         )
     }
@@ -1126,8 +1123,6 @@ internal fun OkouApp(
             listWidth = listWidth,
             chatArtifacts = chatArtifacts,
             inlineArtifactPageState = inlineArtifactPageState,
-            navigation = navigation,
-            linkReturns = linkReturns,
             thread = thread,
             threadsState = threadsState,
             detailBackAction = backNavigation.detailBackAction,
@@ -1217,15 +1212,11 @@ internal fun OkouApp(
             debugRunLinksEnabled = debugRunLinksEnabled,
             htmlPreviewEnabled = htmlPreviewEnabled,
             linkPosition = linkPosition,
-            onClearLinkPosition = { linkPosition = null },
             unavailableTriggerLinks = unavailableTriggerLinks,
             linkFocusKey = linkFocusKey,
             onLinkFocusRestored = { linkFocusKey = null },
             searchMessageAnchor = searchMessageAnchor,
-            navigation = navigation,
-            onClearSearchMessageAnchor = {
-                navigation = navigation.copy(searchMessageAnchor = null)
-            },
+            chatArtifactFocusKey = navigation.chatArtifactFocusKey,
             missingMessage = missingMessage,
             recovery = recovery,
             restoreModelAccountsFailureId = restoreModelAccountsFailureId,
