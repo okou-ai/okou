@@ -17,6 +17,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -37,6 +38,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import kotlin.math.abs
@@ -477,6 +481,74 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})",
                 sendBounds.bottom <= panelBounds.bottom,
             )
+        }
+    }
+
+    @Test
+    fun selectAllRowUsesM3MetricsAlignsWithBatchCheckboxesAndDimsDisabledCount() {
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val discardGate = CompletableDeferred<Unit>()
+        val fixture = Fixture(batchEnabled = true).apply { deleteGate = discardGate }
+        try {
+            withBatch(
+                fixture,
+                checkboxTag(firstMailId),
+                onFinally = { discardGate.complete(Unit) },
+            ) {
+                selectAll().assertHeightIsAtLeast(56.dp)
+                val titleNode =
+                    compose.onNode(
+                        inPanel and hasText("Select all ready"),
+                        useUnmergedTree = true,
+                    )
+                val titleLayouts = mutableListOf<TextLayoutResult>()
+                titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    assertTrue(it(titleLayouts))
+                }
+                assertEquals(16.sp, titleLayouts.single().layoutInput.style.fontSize)
+
+                val selectAllBounds = selectAll().getUnclippedBoundsInRoot()
+                val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
+                val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f
+                val selectAllCheckboxCenterX = selectAllBounds.left + 24.dp
+                assertTrue(
+                    "Expected select-all checkbox center ($selectAllCheckboxCenterX) to align " +
+                        "with batch checkbox center ($rowCheckboxCenterX)",
+                    abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f,
+                )
+                val selectAllTitleBounds = titleNode.getUnclippedBoundsInRoot()
+                val batchTitleBounds =
+                    compose
+                        .onNode(inPanel and hasText("Release review"), useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                assertTrue(
+                    "Expected select-all label (${selectAllTitleBounds.left}) to align " +
+                        "with batch row title (${batchTitleBounds.left})",
+                    abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f,
+                )
+
+                checkbox(firstMailId).performClick()
+                checkbox(secondMailId).performClick()
+                compose
+                    .onNode(inPanel and hasText("Select all ready"), useUnmergedTree = true)
+                    .assertTextColor(colors.onSurface)
+                compose
+                    .onNode(inPanel and hasText("2 selected"), useUnmergedTree = true)
+                    .assertTextColor(colors.onSurfaceVariant)
+
+                compose.runOnIdle { fixture.model.discardBatch(mailBatchId, listOf(firstMailId)) }
+                waitMatcher(inPanel and hasText("Discarding 1 of 1…"))
+                compose
+                    .onNode(inPanel and hasText("Select all ready"), useUnmergedTree = true)
+                    .assertTextColor(colors.onSurface.copy(alpha = 0.38f))
+                compose
+                    .onNode(inPanel and hasText("1 selected"), useUnmergedTree = true)
+                    .assertTextColor(colors.onSurface.copy(alpha = 0.38f))
+                discardGate.complete(Unit)
+                waitText("1 discarded")
+            }
+        } finally {
+            discardGate.complete(Unit)
         }
     }
 

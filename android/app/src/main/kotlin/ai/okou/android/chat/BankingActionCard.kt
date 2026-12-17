@@ -159,6 +159,7 @@ internal fun BankingStatusNote(
     includeGrantSummary: Boolean = true,
     showConnectProgress: Boolean = true,
     showRevokeProgress: Boolean = true,
+    showRepairNotice: Boolean = true,
 ) {
     val writeErrorRes =
         when (state.failedWrite) {
@@ -186,7 +187,8 @@ internal fun BankingStatusNote(
                             BankingWorkspaceStatusSessionStatus.FAILED ->
                             ActionStatusNote(R.string.banking_connect_failed, error = true)
                         state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
-                        state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
+                        showRepairNotice &&
+                            state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
                             ActionStatusNote(R.string.banking_repair_needed, error = true)
                         else -> null
                     }

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
@@ -18,9 +19,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -40,6 +44,8 @@ internal fun ConversationResourceCard(
     content: @Composable (Modifier) -> Unit,
 ) {
     val shape = ConversationResourceCardShape
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     Surface(
         modifier,
         shape = shape,
@@ -47,9 +53,13 @@ internal fun ConversationResourceCard(
     ) {
         val interaction =
             if (onClick == null) Modifier.focusable()
-            else Modifier.clickable(role = Role.Button, onClick = onClick)
+            else
+                Modifier.clickable(role = Role.Button) {
+                    if (latestInteractive) onClick()
+                }
         content(
             Modifier.clip(shape)
+                .focusProperties { canFocus = interactive }
                 .workspaceSearchFocusOutline(shape)
                 .then(contentModifier)
                 .then(interaction),

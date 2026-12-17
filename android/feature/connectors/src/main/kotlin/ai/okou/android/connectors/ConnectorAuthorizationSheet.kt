@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
@@ -18,6 +19,7 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManu
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.normalizedRenameName
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +52,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlin.time.TimeMark
 
 @Composable
 fun ConnectorRenameSheet(
@@ -140,7 +144,7 @@ fun ConnectorRenameSheet(
 @Composable
 fun ConnectorAuthorizationSheet(
     model: ConnectorModel,
-    service: String,
+    service: String?,
     detail: ConnectorRead<ConnectorServiceDetail>,
     account: ConnectorSavedAccount?,
     addingAccount: Boolean,
@@ -149,26 +153,39 @@ fun ConnectorAuthorizationSheet(
     cancel: () -> Unit,
     readFeedback: SnackbarHostState,
     allowDismiss: Boolean = true,
+    reauthorizing: Boolean = account != null,
+    waitingForAccount: Boolean = false,
+    accountUnavailable: Boolean = false,
+    accountsFailed: Boolean = false,
+    loadingStartedAt: TimeMark? = detail.startedAt,
+    contentKey: Any? = null,
 ) {
     val actionLabel =
-        remember(account?.id) {
+        remember(account?.id, reauthorizing) {
             when {
                 account?.status == ConnectorAccountStatus.UpdatePermissions ->
                     R.string.connector_update_permissions
-                account != null -> R.string.connector_reauthorize
+                account != null || reauthorizing -> R.string.connector_reauthorize
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
             }
         }
     val verb = stringResource(actionLabel)
-    val title = stringResource(R.string.connector_authorization, verb, service)
+    val title =
+        if (service != null) stringResource(R.string.connector_authorization, verb, service)
+        else verb
     val accountLabel = account?.label()
+    val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
     val step =
-        action?.authorization.takeIf { detail.data != null || it is ConnectorAuthorization.Receipt }
+        action?.authorization.takeIf {
+            (targetReady && detail.data != null) || it is ConnectorAuthorization.Receipt
+        }
     val idle = action?.busy != true
     val canDismiss = idle && allowDismiss
     val methods =
-        detail.data?.methods.orEmpty().filter { account == null || it.id == account.authMethod }
+        if (targetReady) {
+            detail.data?.methods.orEmpty().filter { account == null || it.id == account.authMethod }
+        } else emptyList()
     var selectedId by remember(service, account?.id) { mutableStateOf<String?>(null) }
     val method = methods.firstOrNull { it.id == selectedId } ?: methods.firstOrNull()
     val methodReceipt = step is ConnectorAuthorization.Receipt && step.fromMethodForm
@@ -202,6 +219,13 @@ fun ConnectorAuthorizationSheet(
             val fieldIds = method?.manualFields.orEmpty().map { it.id }
             remember(method?.id, fieldIds) { fieldIds.associateWith { TextFieldState() } }
         } else emptyMap()
+    DisposableEffect(fields) {
+        onDispose {
+            for (fieldState in fields.values) {
+                fieldState.edit { replace(0, length, "") }
+            }
+        }
+    }
 
     val context = LocalContext.current
     val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
@@ -219,7 +243,16 @@ fun ConnectorAuthorizationSheet(
             else -> null
         }
     val code = remember(externalCodeSessionId) { TextFieldState() }
+    DisposableEffect(code) { onDispose { code.edit { replace(0, length, "") } } }
     val codeLength = code.text.trim().length
+    val hasSecretField =
+        externalCodeSessionId != null ||
+            (showMethodForm &&
+                method?.grantKind == ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL &&
+                method.manualFields.any {
+                    it.inputType ==
+                        ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType.PASSWORD
+                })
     val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
     val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
     val deviceCode =
@@ -237,18 +270,21 @@ fun ConnectorAuthorizationSheet(
                 step is ConnectorAuthorization.DeviceVerification ||
                 step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
+    val startingAuthorization = !idle && !checkingAuthorization
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
         when (step) {
             is ConnectorAuthorization.Browser ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
             is ConnectorAuthorization.Device ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
                     waitingForDevice -> R.string.connector_waiting_authorization
                     else -> R.string.connector_continue_provider
                 }
@@ -263,7 +299,11 @@ fun ConnectorAuthorizationSheet(
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
             null ->
-                if (checkingAuthorization) R.string.connector_checking_code else methodSubmitLabel
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
+                    else -> methodSubmitLabel
+                }
         }
     val canSubmit =
         when (step) {
@@ -283,14 +323,18 @@ fun ConnectorAuthorizationSheet(
                     method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
             else -> canContinue
         }
+    val usesFooterStatus = externalCodeSessionId == null && submitLabel != null
     SettingsSheet(
         title,
         cancel,
         modifier = Modifier.testTag("connector-sheet"),
+        contentKey = contentKey ?: (service ?: actionLabel) to account?.id,
         pinActions = true,
         animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = canDismiss,
+        secure = hasSecretField,
+        actionStatusHeight = if (usesFooterStatus) okouFormFooterAllowance() else 0.dp,
         feedback =
             SettingsSheetFeedback(
                 readFeedback,
@@ -298,16 +342,20 @@ fun ConnectorAuthorizationSheet(
                 manageTimeout = false,
             ),
         actions = {
-            Column(
-                Modifier.padding(top = OkouFormLayout.ActionGap)
-                    .testTag("connector-authorization-actions"),
-                verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
+            OkouFormFooter(
+                statusLabels =
+                    if (usesFooterStatus) connectorAuthorizationStatusLabels else emptyList(),
+                modifier = Modifier.testTag("connector-authorization-actions"),
+                status = {
+                    val problem = action?.problem
+                    if (usesFooterStatus && idle && problem != null) {
+                        ConnectorAuthorizationFeedback(
+                            problem,
+                            Modifier.padding(top = OkouFormLayout.ActionGap),
+                        )
+                    }
+                },
             ) {
-                if (externalCodeSessionId == null && !checkingAuthorization && action != null) {
-                    val problem = action.problem
-                    if (action.busy) ConnectorActionFeedback(action)
-                    else if (problem != null) ConnectorAuthorizationFeedback(problem)
-                }
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = submitLabel?.let { stringResource(it) },
@@ -345,6 +393,11 @@ fun ConnectorAuthorizationSheet(
                                     stringResource(R.string.connector_checking_code),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
+                            showMethodForm && method != null ->
+                                listOfNotNull(
+                                    methodSubmitLabel?.let { stringResource(it) },
+                                    stringResource(R.string.connector_submitting),
+                                )
                             externalCodeSessionId != null ->
                                 listOf(
                                     stringResource(R.string.connector_submit_code),
@@ -354,9 +407,15 @@ fun ConnectorAuthorizationSheet(
                             deviceCode != null ->
                                 listOf(
                                     stringResource(R.string.connector_continue_provider),
+                                    stringResource(R.string.connector_submitting),
                                     stringResource(R.string.connector_waiting_authorization),
                                     stringResource(R.string.connector_checking_code),
                                     stringResource(R.string.connector_verify_authorization),
+                                )
+                            step is ConnectorAuthorization.Browser && !browserOpened ->
+                                listOf(
+                                    stringResource(R.string.connector_open_provider),
+                                    stringResource(R.string.connector_submitting),
                                 )
                             browserVerification ||
                                 step is ConnectorAuthorization.Receipt ||
@@ -367,7 +426,7 @@ fun ConnectorAuthorizationSheet(
                                 )
                             else -> emptyList()
                         },
-                    keepConfirmFocusWhilePending = checkingAuthorization || waitingForDevice,
+                    keepConfirmFocusWhilePending = !idle || waitingForDevice,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
                             ConnectorButton(
@@ -398,14 +457,17 @@ fun ConnectorAuthorizationSheet(
             null ->
                 if (method == null) {
                     when {
-                        detail.data != null -> ConnectorStatusBanner(R.string.connector_unavailable)
-                        detail.failure != null ->
+                        accountUnavailable ->
+                            ConnectorStatusBanner(R.string.connector_account_unavailable)
+                        detail.failure != null || accountsFailed ->
                             ContentReadFeedback(R.string.connector_load_failed)
+                        targetReady && detail.data != null ->
+                            ConnectorStatusBanner(R.string.connector_unavailable)
                         else ->
                             ConnectorSkeleton(
                                 stringResource(R.string.connector_loading),
                                 rows = 1,
-                                visible = rememberContentReadSkeleton(detail.startedAt),
+                                visible = rememberContentReadSkeleton(loadingStartedAt),
                             )
                     }
                 } else {
@@ -453,8 +515,14 @@ fun ConnectorAuthorizationSheet(
     }
 }
 
+private val connectorAuthorizationStatusLabels =
+    ConnectorProblem.entries.map(::connectorActionProblemMessage)
+
 @Composable
-internal fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
+internal fun ConnectorAuthorizationFeedback(
+    problem: ConnectorProblem,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val color =
         when (problem) {
@@ -471,7 +539,7 @@ internal fun ConnectorAuthorizationFeedback(problem: ConnectorProblem) {
         }
     Text(
         stringResource(connectorActionProblemMessage(problem)),
-        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = color,
         style = connectorFeedbackType(),
     )

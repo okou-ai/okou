@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -593,6 +594,48 @@ fun OkouFormActions(
                 layoutLabels = confirmLayoutLabels,
                 retainDisabledFocus = keepConfirmFocusWhilePending,
             )
+        }
+    }
+}
+
+@Composable
+private fun okouFormFooterStatusHeight() =
+    with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 2 } + 8.dp
+
+@Composable fun okouFormFooterAllowance() = okouFormFooterStatusHeight() + OkouFormLayout.ActionGap
+
+@Composable
+fun OkouFormFooter(
+    statusLabels: List<Int>,
+    status: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: (@Composable () -> Unit)? = null,
+) {
+    val statusHeight = okouFormFooterStatusHeight()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val pinned = constraints.hasBoundedHeight
+        Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap)) {
+            Box(
+                if (pinned) Modifier.fillMaxWidth().heightIn(max = statusHeight)
+                else Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                if (pinned && actions != null) {
+                    for (label in statusLabels) {
+                        Text(
+                            stringResource(label),
+                            Modifier.padding(top = 8.dp).clearAndSetSemantics {}.alpha(0f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                Column(
+                    if (pinned) Modifier.keyboardReadingScroll(rememberScrollState()) else Modifier,
+                ) {
+                    status()
+                }
+            }
+            actions?.invoke()
         }
     }
 }
