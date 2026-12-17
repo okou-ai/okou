@@ -79,10 +79,15 @@ runner_binary_r2_cancel() {
       # Let the publisher retire its separately supervised AWS process group
       # and remove its files before this outer timeout's kill-after deadline.
       kill -TERM "$request_pid" 2>/dev/null || true
+      wait "$request_pid" 2>/dev/null || true
     else
-      kill -KILL -- "-$request_pid" 2>/dev/null || kill -KILL "$request_pid" 2>/dev/null || true
+      # Retire both the timeout process group and leader, then sweep the group
+      # again after wait in case timeout called setpgid and forked in flight.
+      kill -KILL -- "-$request_pid" 2>/dev/null || true
+      kill -KILL "$request_pid" 2>/dev/null || true
+      wait "$request_pid" 2>/dev/null || true
+      kill -KILL -- "-$request_pid" 2>/dev/null || true
     fi
-    wait "$request_pid" 2>/dev/null || true
   fi
   printf 'R2 publication stage=%s target=%s category=cancelled exit=%s\n' \
     "$stage" "$EXPECTED_TARGET" "$status" >&2
@@ -94,7 +99,8 @@ runner_binary_r2_cancel() {
 runner_binary_r2_run() {
   local stage=$1 limit=$2 output=$3 errors=$4 request_policy=$5
   shift 5
-  local remaining status=0 request_pid='' previous_traps
+  local remaining status=0 request_pid='' cancel_status=0
+  local previous_int previous_term previous_hup
   remaining=$((RUNNER_BINARY_PUBLICATION_DEADLINE - $(date +%s) - 5))
   if [ "$remaining" -le 0 ]; then
     printf 'R2 publication stage=%s target=%s category=budget exit=124\n' \
@@ -102,20 +108,36 @@ runner_binary_r2_run() {
     return 124
   fi
   [ "$limit" -le "$remaining" ] || limit=$remaining
-  previous_traps=$(trap -p INT TERM HUP)
-  trap 'runner_binary_r2_cancel 130' INT
-  trap 'runner_binary_r2_cancel 143' TERM
-  trap 'runner_binary_r2_cancel 129' HUP
+  previous_int=$(trap -p INT)
+  previous_term=$(trap -p TERM)
+  previous_hup=$(trap -p HUP)
+  # Defer cancellation until request_pid is captured (or wait is interrupted)
+  # so a signal arriving right after fork cannot orphan the supervised child.
+  trap 'cancel_status=130' INT
+  trap 'cancel_status=143' TERM
+  trap 'cancel_status=129' HUP
+  if [ "$cancel_status" -ne 0 ]; then
+    runner_binary_r2_cancel "$cancel_status"
+  fi
   if [ "$output" = - ]; then
     timeout --kill-after=5s "${limit}s" "$@" &
   else
     timeout --kill-after=5s "${limit}s" "$@" >"$output" 2>"$errors" &
   fi
   request_pid=$!
-  wait "$request_pid" 2>/dev/null || status=$?
+  if [ "$cancel_status" -eq 0 ]; then
+    wait "$request_pid" 2>/dev/null || status=$?
+  fi
+  if [ "$cancel_status" -ne 0 ]; then
+    runner_binary_r2_cancel "$cancel_status"
+  fi
   request_pid=
-  trap - INT TERM HUP
-  eval "$previous_traps"
+  eval "${previous_int:-trap - INT}"
+  eval "${previous_term:-trap - TERM}"
+  eval "${previous_hup:-trap - HUP}"
+  if [ "$cancel_status" -ne 0 ]; then
+    runner_binary_r2_cancel "$cancel_status"
+  fi
   return "$status"
 }
 
