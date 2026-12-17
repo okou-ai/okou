@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -9,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -237,6 +239,10 @@ export const campaignContacts = pgTable(
   },
   (table) => {
     return [
+      unique("uq_campaign_contacts_campaign_id_id").on(
+        table.campaignId,
+        table.id,
+      ),
       uniqueIndex("uq_campaign_contacts_email")
         .on(table.campaignId, sql`lower(${table.email})`)
         .where(sql`${table.email} IS NOT NULL`),
@@ -274,14 +280,7 @@ export const campaignEmails = pgTable(
         { onDelete: "cascade" },
       )
       .notNull(),
-    contactId: uuid("contact_id")
-      .references(
-        () => {
-          return campaignContacts.id;
-        },
-        { onDelete: "cascade" },
-      )
-      .notNull(),
+    contactId: uuid("contact_id").notNull(),
     mailDraftId: uuid("mail_draft_id").references(
       () => {
         return mailDrafts.id;
@@ -300,6 +299,11 @@ export const campaignEmails = pgTable(
   },
   (table) => {
     return [
+      foreignKey({
+        name: "campaign_emails_campaign_contact_fk",
+        columns: [table.campaignId, table.contactId],
+        foreignColumns: [campaignContacts.campaignId, campaignContacts.id],
+      }).onDelete("cascade"),
       uniqueIndex("uq_campaign_emails_step").on(
         table.campaignId,
         table.contactId,
