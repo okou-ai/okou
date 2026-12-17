@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
@@ -12,6 +14,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -29,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal abstract class PersonalInstructionsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val identity =
@@ -125,7 +127,40 @@ internal abstract class PersonalInstructionsModelTestFixture {
     }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private fun TestScope.refreshAndRun(model: PersonalInstructionsModel) {
+    model.refresh()
+    runCurrent()
+}
+
+private fun TestScope.saveAndRun(model: PersonalInstructionsModel) {
+    model.save()
+    runCurrent()
+}
+
+private fun TestScope.editAndRun(model: PersonalInstructionsModel, content: String) {
+    model.edit(content)
+    runCurrent()
+}
+
+private fun <T> TestScope.completeAndRun(deferred: CompletableDeferred<T>, value: T) {
+    deferred.complete(value)
+    runCurrent()
+}
+
+private fun PersonalInstructionsModelTestFixture.Service.holdRead() =
+    CompletableDeferred<PersonalInstructions>().also { deferred -> read = { deferred.await() } }
+
+private fun assertDurableAttempt(
+    draft: InstructionsDraft?,
+    content: String,
+    version: String,
+) {
+    val durable = checkNotNull(draft)
+    assertTrue(durable.attempted)
+    assertEquals(content, durable.content)
+    assertEquals(version, durable.base.version)
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixture() {
@@ -138,8 +173,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             val oldResponse = CompletableDeferred<PersonalInstructions>()
             service.read = { withContext(NonCancellable) { oldResponse.await() } }
             try {
-                window.refresh()
-                runCurrent()
+                refreshAndRun(window)
                 assertEquals(InstructionsRequest.Refreshing, window.state.request)
                 store.forgetConfirmed(identity)
                 assertNull(window.state.saved)
@@ -147,11 +181,9 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                 assertFalse(window.state.busy)
 
                 service.read = { service.saved.copy(version = "recovered") }
-                window.refresh()
-                runCurrent()
+                refreshAndRun(window)
                 assertEquals("recovered", window.state.saved?.version)
-                oldResponse.complete(service.saved)
-                runCurrent()
+                completeAndRun(oldResponse, service.saved)
                 assertEquals("recovered", store.freshConfirmed(identity)?.version)
                 assertEquals("recovered", window.state.saved?.version)
                 assertEquals("Unsaved edit", window.state.content)
@@ -172,8 +204,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             runCurrent()
             assertNull(model.state.initialReadStartedAt)
             advanceTimeBy(599_999)
-            val response = CompletableDeferred<PersonalInstructions>()
-            service.read = { response.await() }
+            val response = service.holdRead()
             model.closePanel()
             model.open()
             runCurrent()
@@ -187,8 +218,10 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertTrue(model.state.canSave)
             assertEquals("Edit while refreshing", other.state.content)
             assertNull(store.savedDraft())
-            response.complete(service.saved.copy(content = "Updated elsewhere", version = "v2"))
-            runCurrent()
+            completeAndRun(
+                response,
+                service.saved.copy(content = "Updated elsewhere", version = "v2"),
+            )
             assertEquals(InstructionsPhase.Ready, model.state.phase)
             assertEquals("Edit while refreshing", model.state.content)
             assertEquals("v2", model.state.saved?.version)
@@ -198,30 +231,26 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
 
             other.closePanel()
             advanceTimeBy(600_000)
-            val next = CompletableDeferred<PersonalInstructions>()
-            service.read = { next.await() }
+            val next = service.holdRead()
             other.open()
             runCurrent()
             assertEquals(InstructionsRequest.Refreshing, model.state.request)
             assertEquals("Updated elsewhere", model.state.content)
             assertEquals("Updated elsewhere", other.state.content)
             assertTrue(model.state.canEdit)
-            next.complete(service.saved.copy(content = "Latest", version = "v3"))
-            runCurrent()
+            completeAndRun(next, service.saved.copy(content = "Latest", version = "v3"))
             assertEquals("Latest", model.state.content)
 
             model.closePanel()
             other.closePanel()
             advanceTimeBy(600_000)
-            val reopened = CompletableDeferred<PersonalInstructions>()
-            service.read = { reopened.await() }
+            val reopened = service.holdRead()
             model.open()
             runCurrent()
             assertEquals(InstructionsPhase.Loading, model.state.phase)
             assertNull(model.state.saved)
             assertFalse(model.state.canEdit)
-            reopened.complete(service.saved.copy(content = "Reopened", version = "v4"))
-            runCurrent()
+            completeAndRun(reopened, service.saved.copy(content = "Reopened", version = "v4"))
             assertEquals("Reopened", model.state.content)
         }
 
@@ -250,13 +279,11 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertTrue(model.discardEdits(model.state.draftRevision))
 
         service.read = { throw httpError(403) }
-        model.refresh()
-        runCurrent()
+        refreshAndRun(model)
         assertEquals(InstructionsPhase.Unavailable, model.state.phase)
         assertFalse(model.state.canEdit)
 
-        val response = CompletableDeferred<PersonalInstructions>()
-        service.read = { response.await() }
+        val response = service.holdRead()
         model.open()
         runCurrent()
         assertEquals(InstructionsPhase.Loading, model.state.phase)
@@ -275,8 +302,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             model.edit("本地 **draft** 👋\nsecond line")
             assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
             service.saved = service.saved.copy(content = "Changed on Web", version = "external")
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             assertEquals(InstructionsPhase.Ready, model.state.phase)
             assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
             assertEquals("external", model.state.saved?.version)
@@ -284,17 +310,13 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             advanceTimeBy(599_999)
             model.edit("")
             service.write = { content, version ->
-                val durable = checkNotNull(store.savedDraft())
-                assertTrue(durable.attempted)
-                assertEquals(content, durable.content)
-                assertEquals(version, durable.base.version)
+                assertDurableAttempt(store.savedDraft(), content, version)
                 service.saved.copy(content = content, version = "cleared").also {
                     service.saved = it
                 }
             }
             model.save()
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(listOf("" to "external"), service.writes)
             assertEquals("", service.saved.content)
             assertNull(model.state.draft)
@@ -303,16 +325,14 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             advanceTimeBy(1)
             assertNull(store.freshConfirmed(identity.copy(workspaceId = "org-b")))
             assertNull(store.freshConfirmed(identity.copy(userId = "user-b")))
-            val response = CompletableDeferred<PersonalInstructions>()
-            service.read = { response.await() }
+            val response = service.holdRead()
             model.closePanel()
             model.open()
             runCurrent()
             assertEquals(InstructionsRequest.Refreshing, model.state.request)
             assertEquals("", model.state.saved?.content)
             assertTrue(model.state.canEdit)
-            response.complete(service.saved)
-            runCurrent()
+            completeAndRun(response, service.saved)
         }
 
     @Test
@@ -321,15 +341,13 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             val model = openModel(create)
             model.edit("Same new text")
             service.saved = service.saved.copy(content = "Same new text", version = "v2")
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             assertEquals("Same new text", model.state.content)
             assertEquals("v2", model.state.saved?.version)
             assertNull(model.state.draft)
             assertNull(store.savedDraft())
             assertFalse(model.state.canSave)
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertTrue(service.writes.isEmpty())
         }
 
@@ -344,26 +362,20 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             service.read = { if (reads++ == 0) heldRefresh.await() else service.saved }
             val write = service.write
             service.write = { content, version ->
-                val journal = checkNotNull(store.savedDraft())
-                assertTrue(journal.attempted)
-                assertEquals(version, journal.base.version)
+                assertDurableAttempt(store.savedDraft(), content, version)
                 write(content, version)
             }
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             model.edit("My local edit")
             assertTrue(model.state.canSave)
-            model.save()
-            runCurrent()
-            heldRefresh.complete(old)
-            runCurrent()
+            saveAndRun(model)
+            completeAndRun(heldRefresh, old)
             assertEquals(1, reads)
             assertEquals(listOf("My local edit" to "v1"), service.writes)
             assertEquals("My local edit", model.state.content)
             assertTrue(model.state.saveRejected)
             assertTrue(model.state.canSave)
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(2, reads)
             assertEquals(listOf("My local edit" to "v1", "My local edit" to "v2"), service.writes)
             assertEquals("My local edit", model.state.content)
@@ -372,8 +384,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
 
             model.edit("New edit")
             service.write = { _, _ -> throw httpError(409) }
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(3, service.writes.size)
             assertEquals(2, reads)
             assertTrue(model.state.saveRejected)
@@ -393,8 +404,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                 service.saved = service.saved.copy(content = content, version = "committed")
                 throw networkError("response lost")
             }
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(InstructionsPhase.Ready, model.state.phase)
             assertEquals("New Instructions", model.state.content)
             assertEquals("Original", model.state.saved?.content)
@@ -403,8 +413,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertFalse(model.state.saveConfirmed)
             assertEquals(0, reads)
             assertEquals(1, service.writes.size)
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             assertEquals(1, reads)
             assertNull(model.state.draft)
             assertFalse(model.state.saveConfirmed)
@@ -419,8 +428,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         service.write = { _, _ -> throw networkError("unknown outcome") }
         var reads = 0
         service.read = { service.saved.also { reads++ } }
-        model.save()
-        runCurrent()
+        saveAndRun(model)
         assertEquals(0, reads)
         assertEquals(InstructionsPhase.Ready, model.state.phase)
         assertEquals(InstructionsRead.Ready, model.state.read)
@@ -439,8 +447,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             service.saved.copy(content = content, version = "confirmed").also { service.saved = it }
         }
         model.save()
-        model.save()
-        runCurrent()
+        saveAndRun(model)
         assertEquals(2, service.writes.size)
         assertEquals(1, reads)
         assertNull(model.state.draft)
@@ -453,15 +460,13 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             val model = openModel(create)
             model.edit("My edit")
             service.write = { _, _ -> throw networkError("response lost") }
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             var reads = 0
             service.read = {
                 reads++
                 throw networkError("offline")
             }
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(1, reads)
             assertEquals(InstructionsPhase.Ready, model.state.phase)
             assertEquals("My edit", model.state.content)
@@ -480,23 +485,19 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertEquals(InstructionsPhase.Unavailable, model.state.phase)
             assertTrue(failures.isEmpty())
             service.read = { service.saved }
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             model.edit("bad\u0000text")
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertFalse(model.state.canSave)
             assertTrue(service.writes.isEmpty())
             model.edit("Write denied")
             service.write = { _, _ -> throw httpError(403, "FORBIDDEN", "Unavailable") }
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(InstructionsPhase.Unavailable, model.state.phase)
             assertNull(store.freshConfirmed(identity))
             assertTrue(failures.isEmpty())
             service.read = { throw httpError(401) }
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             assertEquals(1, failures.size)
         }
 
@@ -513,31 +514,25 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertEquals(InstructionsPhase.Failed, model.state.phase)
             assertEquals("Keep my offline draft 👋", model.state.content)
             assertEquals("v1", model.state.draft?.base?.version)
-            model.edit(service.saved.content)
-            runCurrent()
+            editAndRun(model, service.saved.content)
             assertEquals(service.saved.content, model.state.content)
             assertTrue(model.state.canEdit)
             assertNotNull(model.state.draft)
             service.read = { service.saved }
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             assertEquals(InstructionsPhase.Ready, model.state.phase)
             assertNull(model.state.draft)
             assertNull(store.savedDraft())
             service.read = { throw networkError("offline again") }
-            model.refresh()
-            runCurrent()
+            refreshAndRun(model)
             advance(6_000)
-            model.edit("Continue editing offline")
-            runCurrent()
+            editAndRun(model, "Continue editing offline")
             assertNull(store.savedDraft())
             assertTrue(service.writes.isEmpty())
             assertTrue(failures.isEmpty())
             service.read = { service.saved }
-            model.refresh()
-            runCurrent()
-            model.save()
-            runCurrent()
+            refreshAndRun(model)
+            saveAndRun(model)
             assertEquals(listOf("Continue editing offline" to "v1"), service.writes)
             assertNull(store.savedDraft())
         }
@@ -545,8 +540,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     @Test
     fun aFailedAtomicCommitCannotAuthorizeARemoteSave() = check { service, store, create, _ ->
         val model = openModel(create)
-        model.edit("Must be durable before save")
-        runCurrent()
+        editAndRun(model, "Must be durable before save")
         assertEquals(InstructionsCommit.Committed, store.persist(identity, null).await())
         val directory = temporary.root.listFiles()!!.single()
         val document = directory.listFiles()!!.single()
@@ -556,8 +550,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         val obstruction = document.resolve("blocked")
         obstruction.writeText("The atomic destination cannot be replaced")
 
-        model.save()
-        runCurrent()
+        saveAndRun(model)
         assertTrue(service.writes.isEmpty())
         assertEquals("Original", service.saved.content)
         assertTrue(model.state.localFailure)
@@ -569,8 +562,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertTrue(document.delete())
         assertTrue(retained.renameTo(document))
         assertTrue(model.state.canSave)
-        model.save()
-        runCurrent()
+        saveAndRun(model)
         assertFalse(model.state.localFailure)
         assertEquals(listOf("Must be durable before save" to "v1"), service.writes)
         assertEquals("Must be durable before save", service.saved.content)
@@ -581,10 +573,8 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     fun persistenceFailureKeepsTheOnlyIntentAndPreventsRemoteMutation() =
         check({ temporary.newFile() }) { service, store, create, _ ->
             val model = openModel(create)
-            model.edit("Never lose this")
-            runCurrent()
-            model.save()
-            runCurrent()
+            editAndRun(model, "Never lose this")
+            saveAndRun(model)
             assertTrue(service.writes.isEmpty())
             assertEquals("Never lose this", model.state.content)
             assertNull(store.savedDraft())
@@ -606,8 +596,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         }) { service, store, create, _ ->
             val model = openModel(create)
             model.edit("Keep this edit")
-            model.save()
-            runCurrent()
+            saveAndRun(model)
 
             val failed = model.state
             assertTrue(store.load(identity).durable)
@@ -617,8 +606,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertTrue(failed.canSave)
             assertTrue(service.writes.isEmpty())
 
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertEquals(listOf("Keep this edit" to "v1"), service.writes)
             assertTrue(model.state.saveConfirmed)
         }
@@ -628,8 +616,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         check({ temporary.newFile() }) { service, store, create, _ ->
             var model = openModel(create)
             model.edit("Never dispatched")
-            model.save()
-            runCurrent()
+            saveAndRun(model)
             assertTrue(service.writes.isEmpty())
             assertTrue(model.state.canEdit)
             assertNull(store.savedDraft())
@@ -638,13 +625,11 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             assertEquals("Original", model.state.content)
             assertTrue(model.state.canEdit)
             assertTrue(model.state.localFailure)
-            model.edit("Continue editing")
-            runCurrent()
+            editAndRun(model, "Continue editing")
             assertNull(store.savedDraft())
             assertTrue(service.writes.isEmpty())
 
-            model.edit(service.saved.content)
-            runCurrent()
+            editAndRun(model, service.saved.content)
             assertTrue(model.state.localFailure)
             assertTrue(temporary.root.listFiles()!!.single().delete())
             model.closePanel()
@@ -669,10 +654,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
 
             val held = CompletableDeferred<Unit>()
             service.write = { content, version ->
-                val durable = checkNotNull(store.savedDraft())
-                assertTrue(durable.attempted)
-                assertEquals(content, durable.content)
-                assertEquals(version, durable.base.version)
+                assertDurableAttempt(store.savedDraft(), content, version)
                 held.await()
                 service.saved.copy(content = content, version = "v2").also { service.saved = it }
             }
@@ -685,11 +667,9 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                 assertEquals(listOf("Latest accepted draft" to "v1"), service.writes)
                 val live = openModel(create, clearPrevious = true)
                 assertEquals(InstructionsPhase.Saving, live.state.phase)
-                held.complete(Unit)
-                runCurrent()
+                completeAndRun(held, Unit)
                 assertEquals("Latest accepted draft", live.state.content)
-                live.edit("Next accepted draft")
-                runCurrent()
+                editAndRun(live, "Next accepted draft")
                 assertEquals("Next accepted draft", first.state.content)
                 assertNull(store.savedDraft())
                 val replacement = openModel(create, clearPrevious = true)
@@ -715,21 +695,17 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                 }
             }
             try {
-                sender.save()
-                runCurrent()
+                saveAndRun(sender)
                 val replacement = create(true)
                 assertEquals(InstructionsPhase.Ready, observer.state.phase)
                 assertTrue(observer.state.canEdit)
                 assertTrue(observer.state.saveRejected)
                 assertTrue(checkNotNull(store.savedDraft()).attempted)
-                replacement.refresh()
-                runCurrent()
+                refreshAndRun(replacement)
                 assertEquals("Committed before cancellation", observer.state.content)
                 assertTrue(observer.state.canEdit)
-                observer.edit("Newer unsaved input")
-                runCurrent()
-                response.complete(Unit)
-                runCurrent()
+                editAndRun(observer, "Newer unsaved input")
+                completeAndRun(response, Unit)
                 assertEquals("Newer unsaved input", replacement.state.content)
                 assertNull(store.savedDraft())
                 assertEquals(1, service.writes.size)
@@ -748,8 +724,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             val replacement = openModel(create, clearPrevious = true)
             assertTrue(replacement.state.canEdit)
             assertNull(store.savedDraft())
-            replacement.edit("Replacement input")
-            runCurrent()
+            editAndRun(replacement, "Replacement input")
             assertNull(store.savedDraft())
             assertTrue(service.writes.isEmpty())
         }
@@ -760,22 +735,18 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             val observer = openModel(create)
             val reader = create(false)
             observer.edit("Local draft")
-            val response = CompletableDeferred<PersonalInstructions>()
-            service.read = { response.await() }
+            val response = service.holdRead()
             try {
-                reader.refresh()
-                runCurrent()
+                refreshAndRun(reader)
                 val _ = create(true)
                 assertEquals(InstructionsPhase.Failed, observer.state.phase)
-                observer.edit("Original")
-                runCurrent()
+                editAndRun(observer, "Original")
                 assertNotNull(observer.state.draft)
                 assertNull(store.savedDraft())
                 assertFalse(observer.state.canSave)
                 service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
                 service.read = { service.saved }
-                observer.refresh()
-                runCurrent()
+                refreshAndRun(observer)
                 assertEquals(InstructionsPhase.Ready, observer.state.phase)
                 assertEquals("Original", observer.state.content)
                 assertTrue(observer.state.canSave)
@@ -800,19 +771,16 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                 }
             }
             try {
-                old.save()
-                runCurrent()
+                saveAndRun(old)
                 service.read = { throw networkError("read unavailable") }
                 val fresh = openModel(create, clearPrevious = true)
                 advance(6_000)
                 assertEquals(InstructionsPhase.Ready, fresh.state.phase)
                 assertTrue(fresh.state.saveRejected)
-                held.complete(Unit)
-                runCurrent()
+                completeAndRun(held, Unit)
                 assertTrue(checkNotNull(store.savedDraft()).attempted)
                 service.read = { service.saved }
-                fresh.refresh()
-                runCurrent()
+                refreshAndRun(fresh)
                 assertEquals("Accepted later", fresh.state.content)
                 assertNull(fresh.state.draft)
                 assertNull(store.savedDraft())
@@ -824,7 +792,6 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         }
 }
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFixture() {
@@ -843,8 +810,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
             second.edit("New draft")
             val confirmedRevision = second.state.draftRevision
             service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-            second.refresh()
-            runCurrent()
+            refreshAndRun(second)
             assertEquals("New draft", first.state.content)
             assertTrue(second.state.canSave)
             assertTrue(first.discardEdits(confirmedRevision))
@@ -863,15 +829,13 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
                 )
                 .await()
 
-            val read = CompletableDeferred<PersonalInstructions>()
-            service.read = { read.await() }
+            val read = service.holdRead()
             val model = openModel(create, clearPrevious = true)
             assertTrue(model.state.canEdit)
             val confirmedRevision = model.state.draftRevision
 
             service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-            read.complete(service.saved)
-            runCurrent()
+            completeAndRun(read, service.saved)
             assertEquals("Interrupted draft", model.state.content)
             assertTrue(model.discardEdits(confirmedRevision))
             assertEquals("Changed on Web", model.state.content)
@@ -883,8 +847,7 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         val model = openModel(create)
         model.edit("Frozen intent")
         service.write = { _, _ -> throw networkError("response lost") }
-        model.save()
-        runCurrent()
+        saveAndRun(model)
         assertEquals(InstructionsPhase.Ready, model.state.phase)
         assertTrue(model.state.canSave)
         assertTrue(model.discardEdits(model.state.draftRevision))

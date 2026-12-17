@@ -185,12 +185,14 @@ internal class StartedLifecycleSideEffectsTest {
         var dismissCalls = 0
         val input = DirectNavigationEventInput()
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        fun assertBackIgnored() {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backCompleted()
+            assertEquals(0, backCalls)
+            assertEquals(0, dismissCalls)
+        }
         val lifecycle = mountScoped {
-            SettingsModal(
-                onDismiss = { dismissCalls++ },
-                fullScreen = true,
-                onBack = { backCalls++ },
-            ) {
+            SettingsModal({ dismissCalls++ }, fullScreen = true, onBack = { backCalls++ }) {
                 DisposableEffect(Unit) {
                     mountCount++
                     mounted = true
@@ -199,30 +201,21 @@ internal class StartedLifecycleSideEffectsTest {
                 Text("Modal body")
             }
         }
-
-        compose.runOnIdle {
+        lifecycle.onIdleThenResume {
             assertFalse(mounted)
             assertEquals(0, mountCount)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(0, backCalls)
-            assertEquals(0, dismissCalls)
-            lifecycle.maxState = Lifecycle.State.RESUMED
+            assertBackIgnored()
         }
         lifecycle.onIdle {
             assertTrue(mounted)
             assertEquals(1, mountCount)
         }
         compose.onNodeWithText("Modal body").assertIsDisplayed()
-
         lifecycle.pauseAndWait()
         compose.runOnIdle {
             assertTrue(mounted)
             assertEquals(1, mountCount)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(0, backCalls)
-            assertEquals(0, dismissCalls)
+            assertBackIgnored()
         }
     }
 
@@ -238,7 +231,6 @@ internal class StartedLifecycleSideEffectsTest {
                     item(key = "empty") { Text("Empty", Modifier.height(60.dp)) }
                 }
             }
-
         lifecycle.onIdleThenResume { assertEquals(0, requests) }
         awaitCondition { requests == 1 }
     }
@@ -246,37 +238,23 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     fun artifactVisibilityAndChatArtifactSequenceDeferWhileStartedAndResumeOnEntry() {
         ChatListApiFixture().use { api ->
-            val artifactFixture = ArtifactApiFixture(api)
-            artifactFixture.install()
-            val visit =
-                ArtifactPreviewVisit(
-                    threadId = CHAT_PERSONAL,
-                    entries =
-                        listOf(
-                            ArtifactPreviewEntry(
-                                source = "/artifacts/artifacts2.md",
-                                description = artifactFixture.summary.title,
-                            ),
-                        ),
-                    start = 0,
-                )
+            val artifactFixture = ArtifactApiFixture(api).apply { install() }
+            val entry =
+                ArtifactPreviewEntry("/artifacts/artifacts2.md", artifactFixture.summary.title)
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, listOf(entry), 0)
             withViewModel(
                 "artifact model",
-                {
-                    ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                },
+                { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) },
             ) { model ->
                 val lifecycle = mountScoped {
                     ArtifactVisibilityLifecycle(model)
                     ChatArtifactSequence(model, visit, wide = false, onBack = {})
                 }
-
                 lifecycle.onIdleThenResume {
                     assertFalse(model.active)
                     assertEquals(0, artifactFixture.requestedReferences.size)
                 }
                 awaitCondition { model.active && artifactFixture.requestedReferences.isNotEmpty() }
-
                 lifecycle.pauseAndWait()
                 compose.runOnIdle { assertFalse(model.active) }
             }
@@ -291,7 +269,7 @@ internal class StartedLifecycleSideEffectsTest {
         compose.setContent {
             MaterialTheme {
                 ImageViewerGroup(
-                    pager = pager,
+                    pager,
                     wide = false,
                     activeUnavailable = true,
                     keepNeighbors = true,
@@ -304,47 +282,32 @@ internal class StartedLifecycleSideEffectsTest {
                 }
             }
         }
-
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertEquals(Lifecycle.State.RESUMED, lifecycles[0])
-            assertEquals(true, interactives[0])
-            assertEquals(Lifecycle.State.STARTED, lifecycles[1])
-            assertEquals(false, interactives[1])
+        fun assertActivePage(active: Int) = compose.runOnIdle {
+            val passive = 1 - active
+            assertEquals(Lifecycle.State.RESUMED, lifecycles[active])
+            assertEquals(true, interactives[active])
+            assertEquals(Lifecycle.State.STARTED, lifecycles[passive])
+            assertEquals(false, interactives[passive])
         }
-
+        compose.waitForIdle()
+        assertActivePage(0)
         compose.runOnIdle { runBlocking { pager.scrollToPage(1) } }
         compose.waitForIdle()
-        compose.runOnIdle {
-            assertEquals(Lifecycle.State.STARTED, lifecycles[0])
-            assertEquals(false, interactives[0])
-            assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
-            assertEquals(true, interactives[1])
-        }
+        assertActivePage(1)
     }
 
     @Test
-    fun conversationInlineImageDefersNetworkFetchWhileStarted() {
-        ChatListApiFixture().use { api ->
-            val inlineFixture = InlineImageFixture(api)
-            inlineFixture.install()
-            withMainScope { scope ->
-                val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
-                val request =
-                    InlineImageRequest(
-                        CHAT_PERSONAL,
-                        "/artifacts/${inlineFixture.readyReference}",
-                        240,
-                    )
-                val lifecycle = mountScoped(ScopedTheme.None) { images.visibleImageState(request) }
-
-                lifecycle.onIdleThenResume {
-                    assertEquals(0, inlineFixture.references.size)
-                    assertEquals(0, inlineFixture.thumbnails.size)
-                }
-                awaitCondition { inlineFixture.references.isNotEmpty() }
-            }
+    fun conversationInlineImageDefersNetworkFetchWhileStarted() = withApiScope { api, scope ->
+        val inlineFixture = InlineImageFixture(api).apply { install() }
+        val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
+        val request =
+            InlineImageRequest(CHAT_PERSONAL, "/artifacts/${inlineFixture.readyReference}", 240)
+        val lifecycle = mountScoped(ScopedTheme.None) { images.visibleImageState(request) }
+        lifecycle.onIdleThenResume {
+            assertEquals(0, inlineFixture.references.size)
+            assertEquals(0, inlineFixture.thumbnails.size)
         }
+        awaitCondition { inlineFixture.references.isNotEmpty() }
     }
 
     @Test
@@ -353,28 +316,13 @@ internal class StartedLifecycleSideEffectsTest {
         val renderer = ConversationMermaidRenderer(compose.activity)
         val source = ConversationCodeSource("mermaid", "graph TD\nA --> B", closed = true)
         val resizes = AtomicInteger()
+        val actions =
+            ConversationCodeActions({ _, _ -> }, null, {}, {}, renderer) {
+                resizes.incrementAndGet()
+            }
         val lifecycle = mountScoped {
-            ConversationCodeCard(
-                source = source,
-                body =
-                    ConversationCodeBody(
-                        reader =
-                            ConversationCodeActions(
-                                open = { _, _ -> },
-                                returning = null,
-                                restored = {},
-                                feedback = {},
-                                mermaid = renderer,
-                                beforeDiagramResize = { resizes.incrementAndGet() },
-                            ),
-                        messageId = "msg-1",
-                        index = 0,
-                        restoreReply = {},
-                    ),
-                path = "0",
-            )
+            ConversationCodeCard(source, ConversationCodeBody(actions, "msg-1", 0, {}), path = "0")
         }
-
         lifecycle.onIdleThenResume { assertEquals(0, resizes.get()) }
         awaitCondition { resizes.get() == 1 }
     }
@@ -402,13 +350,13 @@ internal class StartedLifecycleSideEffectsTest {
                 .single()
         val service =
             object : RunControlService {
-                override suspend fun sendControl(request: SendRequest): AcceptedInput =
-                    AcceptedInput(threadId = CHAT_PERSONAL, createdAt = CHAT_DATE)
+                override suspend fun sendControl(request: SendRequest) =
+                    AcceptedInput(CHAT_PERSONAL, CHAT_DATE)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
 
-                override suspend fun historyArchive(url: String): List<HistoryEvent> = emptyList()
+                override suspend fun historyArchive(url: String) = emptyList<HistoryEvent>()
 
                 override suspend fun historyRows(
                     threadId: String,
@@ -419,48 +367,43 @@ internal class StartedLifecycleSideEffectsTest {
                     return HistoryPage(rows, HistoryCursor(runningPrompt.id, 1L), false)
                 }
 
-                override suspend fun threadDetail(threadId: String): ThreadDetail {
-                    detailReads.incrementAndGet()
-                    return ThreadDetail(null)
-                }
+                override suspend fun threadDetail(threadId: String) =
+                    ThreadDetail(null).also { detailReads.incrementAndGet() }
 
-                override suspend fun markRead(
-                    threadId: String,
-                    throughEventId: String?,
-                ): ReadState = ReadState(CHAT_DATE)
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
             }
         val identity = testIdentity()
         val storage =
             ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
         val lease = storage.open(identity) { true }
         val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
-        val history =
-            ConversationHistoryModel(
-                service,
-                lease,
-                scope,
-                { true },
-                { throw AssertionError(it) },
-                {},
-                Dispatchers.IO,
-            )
-        val owners = RunControlOwners()
         val store = ViewModelStore()
-        val controls = compose.runOnUiThread {
-            RunControlsModel(
+        var mounted by mutableStateOf(false)
+        try {
+            val history =
+                ConversationHistoryModel(
                     service,
-                    owners,
-                    identity,
-                    history,
+                    lease,
+                    scope,
                     { true },
                     { throw AssertionError(it) },
+                    {},
                     Dispatchers.IO,
                 )
-                .also { store.put("controls", it) }
-        }
-        var mounted by mutableStateOf(false)
-        val lifecycle = ScopedLifecycle()
-        try {
+            val controls = compose.runOnUiThread {
+                RunControlsModel(
+                        service,
+                        RunControlOwners(),
+                        identity,
+                        history,
+                        { true },
+                        { throw AssertionError(it) },
+                        Dispatchers.IO,
+                    )
+                    .also { store.put("controls", it) }
+            }
+            val lifecycle = ScopedLifecycle()
             compose.setContent {
                 if (mounted) {
                     ScopedEntryLifecycleOwner(lifecycle.maxState) {
@@ -468,11 +411,12 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
+            fun historyReady() =
+                history.uiState.value.let {
+                    it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+                }
             compose.runOnUiThread { history.open(thread) }
-            awaitCondition {
-                val state = history.uiState.value
-                state.phase == HistoryPhase.Ready && state.detailPhase == ChatReadPhase.Ready
-            }
+            awaitCondition(::historyReady)
             val rowsBeforeStop = historyRowReads.get()
             val detailsBeforeStop = detailReads.get()
             compose.runOnUiThread { controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN)) }
@@ -480,12 +424,10 @@ internal class StartedLifecycleSideEffectsTest {
                 controls.uiState.value.phases.values.any { it == RunControlPhase.Accepted } &&
                     historyRowReads.get() > rowsBeforeStop &&
                     detailReads.get() > detailsBeforeStop &&
-                    history.uiState.value.phase == HistoryPhase.Ready &&
-                    history.uiState.value.detailPhase == ChatReadPhase.Ready
+                    historyReady()
             }
             val rowsBeforeMount = historyRowReads.get()
             compose.runOnIdle { mounted = true }
-
             lifecycle.onIdleThenResume {
                 assertEquals(rowsBeforeMount, historyRowReads.get())
                 assertEquals(
@@ -495,12 +437,18 @@ internal class StartedLifecycleSideEffectsTest {
             }
             awaitCondition { historyRowReads.get() > rowsBeforeMount }
         } finally {
-            compose.runOnIdle {
-                mounted = false
-                store.clear()
+            try {
+                try {
+                    compose.runOnIdle {
+                        mounted = false
+                        store.clear()
+                    }
+                } finally {
+                    scope.cancel()
+                }
+            } finally {
+                lease.close()
             }
-            scope.cancel()
-            lease.close()
         }
     }
 
@@ -516,30 +464,18 @@ internal class StartedLifecycleSideEffectsTest {
             )
         val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
-        withViewModelStore { store ->
-            val cards = compose.runOnUiThread {
-                testMailCards(
-                    store = store,
-                    onGet = {
-                        draftReads.incrementAndGet()
-                        draft
-                    },
-                    onPart = { _, _ ->
-                        partReads.incrementAndGet()
-                        png
-                    },
-                )
-            }
-            val model = checkNotNull(cards.mailDrafts)
+        withMailCards(
+            onGet = { draft.also { draftReads.incrementAndGet() } },
+            onPart = { _, _ -> png.also { partReads.incrementAndGet() } },
+        ) { cards, model ->
             val lifecycle = mountScoped {
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     Column {
                         MailReviewCard(
-                            block =
-                                ConversationActionBlock.Mail(
-                                    "https://app.okou.ai/mail/drafts/$draftId",
-                                    MailReviewLink.Single(draftId),
-                                ),
+                            ConversationActionBlock.Mail(
+                                "https://app.okou.ai/mail/drafts/$draftId",
+                                MailReviewLink.Single(draftId),
+                            ),
                             focusKey = "mail-card",
                             links = null,
                             unavailable = {},
@@ -548,21 +484,18 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
-
             lifecycle.onIdleThenResume {
                 assertEquals(0, draftReads.get())
                 assertEquals(0, partReads.get())
             }
             awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
-            compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
-
+            val chart = compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
             lifecycle.pauseAndWait()
-            compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
+            chart.assertIsDisplayed()
             assertEquals(1, partReads.get())
-
             lifecycle.resumeAndWait()
-            compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
+            chart.assertIsDisplayed()
             assertEquals(1, partReads.get())
         }
     }
@@ -573,22 +506,14 @@ internal class StartedLifecycleSideEffectsTest {
         val attachment = MailDraftAttachment("notes.txt", "text/plain", 12L, partId = "att-1")
         val downloads = AtomicInteger()
         var downloadedFile: File? = null
-        withViewModelStore { store ->
-            val model = compose.runOnUiThread {
-                checkNotNull(
-                    testMailCards(
-                            store = store,
-                            onDownloadPart = { _, _, file ->
-                                downloads.incrementAndGet()
-                                file.writeText("Release note")
-                                downloadedFile = file
-                            },
-                        )
-                        .mailDrafts,
-                )
-            }
+        withMailCards(
+            onDownloadPart = { _, _, file ->
+                downloads.incrementAndGet()
+                file.writeText("Release note")
+                downloadedFile = file
+            },
+        ) { _, model ->
             val lifecycle = mountScoped { MailPartPreview(model, draftId, attachment, close = {}) }
-
             lifecycle.onIdleThenResume {
                 assertEquals(0, downloads.get())
                 assertNull(downloadedFile)
@@ -596,7 +521,6 @@ internal class StartedLifecycleSideEffectsTest {
             awaitCondition { downloads.get() == 1 }
             val readyFile = checkNotNull(downloadedFile)
             assertTrue(readyFile.isFile)
-
             lifecycle.pauseAndWait()
             assertTrue(readyFile.isFile)
             lifecycle.resumeAndWait()
@@ -609,11 +533,9 @@ internal class StartedLifecycleSideEffectsTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun connectorIconAndWorkspaceLogoDisableNetworkWhileStartedAndFetchOnResume() {
         val png = tinyPngBytes()
-        val paths = CopyOnWriteArrayList<String>()
-        withHttpsServer({ request ->
-            paths += request.path.orEmpty()
+        withHttpsServer({
             MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png))
-        }) { transport ->
+        }) { transport, paths ->
             var iconUrl by mutableStateOf(transport.server.url("/icon.png"))
             var logoUrl by mutableStateOf(transport.server.url("/logo.png").toString())
             val lifecycle = mountScoped {
@@ -622,13 +544,10 @@ internal class StartedLifecycleSideEffectsTest {
                     WorkspaceLogo("ws-started", "Alpha", logoUrl, 32.dp)
                 }
             }
-
             lifecycle.onIdle { assertEquals(0, paths.size) }
             compose.onNodeWithText("A", useUnmergedTree = true).assertDoesNotExist()
-
             lifecycle.resume()
             awaitCondition { "/icon.png" in paths && "/logo.png" in paths }
-
             lifecycle.pauseAndWait()
             lifecycle.resumeAndWait()
             compose.runOnIdle {
@@ -649,17 +568,12 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun workspaceLogoKeepsFailureFallbackAcrossPause() {
-        val paths = CopyOnWriteArrayList<String>()
-        withHttpsServer({ request ->
-            paths += request.path.orEmpty()
-            MockResponse().setResponseCode(500)
-        }) { transport ->
+        withHttpsServer({ MockResponse().setResponseCode(500) }) { transport, paths ->
             val logoUrl = transport.server.url("/broken-logo.png").toString()
             val lifecycle = mountScoped { WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp) }
-
+            val fallback = compose.onNodeWithText("A", useUnmergedTree = true)
             lifecycle.onIdle { assertEquals(0, paths.size) }
-            compose.onNodeWithText("A", useUnmergedTree = true).assertDoesNotExist()
-
+            fallback.assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/broken-logo.png" in paths }
             compose.waitUntil(5_000) {
@@ -668,10 +582,9 @@ internal class StartedLifecycleSideEffectsTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithText("A", useUnmergedTree = true).assertIsDisplayed()
-
+            fallback.assertIsDisplayed()
             lifecycle.pauseAndWait()
-            compose.onNodeWithText("A", useUnmergedTree = true).assertIsDisplayed()
+            fallback.assertIsDisplayed()
             compose.runOnIdle { assertEquals(1, paths.count { it == "/broken-logo.png" }) }
         }
     }
@@ -682,16 +595,15 @@ internal class StartedLifecycleSideEffectsTest {
         var opens = 0
         val lifecycle = mountScoped {
             WorkspaceChooser(
-                currentId = "org-a",
-                memberships = workspaces,
-                workspaceSwitch = null,
+                "org-a",
+                workspaces,
+                null,
                 canSwitch = true,
-                chooseWorkspace = {},
-                dismiss = {},
+                {},
+                {},
                 onOpen = { opens++ },
             )
         }
-
         lifecycle.onIdleThenResume { assertEquals(0, opens) }
         lifecycle.onIdle {
             assertEquals(1, opens)
@@ -705,33 +617,27 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     fun presentationViewerPageDefersWebViewMountWhileStartedAndRetainsAcrossPause() {
         val item = ArtifactItem("slides-started", "Quarterly deck", ArtifactKind.Presentation, null)
-        val siteUrl = "https://slides.okou.app/started-deck".toHttpUrl()
         val preview =
             ArtifactPreviewState(
                 item.id,
                 item,
-                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
+                content =
+                    ArtifactContent.HostedPresentation(
+                        "https://slides.okou.app/started-deck".toHttpUrl(),
+                        2,
+                    ),
             )
         val lifecycle = mountScoped {
-            PresentationViewerPage(
-                preview = preview,
-                description = item.title,
-                modifier = Modifier.fillMaxSize(),
-                active = true,
-            )
+            PresentationViewerPage(preview, item.title, Modifier.fillMaxSize(), active = true)
         }
-
         fun mountedWebView(): WebView? = compose.runOnIdle {
             compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()
         }
-
         compose.waitForIdle()
         assertNull(mountedWebView())
-
         lifecycle.resume()
         compose.waitUntil(5_000) { mountedWebView() != null }
         val mounted = checkNotNull(mountedWebView())
-
         lifecycle.pauseAndWait()
         assertSame(mounted, mountedWebView())
     }
@@ -741,19 +647,16 @@ internal class StartedLifecycleSideEffectsTest {
         ConnectorApiFixture().use { fixture ->
             withViewModel(
                 "connector model",
-                {
-                    ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() }
-                },
+                { ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() } },
             ) { model ->
                 val lifecycle = mountScoped {
                     DirectConnectorDetailScreen(
-                        model = model,
+                        model,
                         slug = "github",
                         ownsVisibility = true,
                         close = {},
                     )
                 }
-
                 lifecycle.onIdleThenResume {
                     assertFalse(model.isForeground)
                     assertNull(model.uiState.value.slug)
@@ -765,12 +668,10 @@ internal class StartedLifecycleSideEffectsTest {
                         fixture.overviewRequests.get() >= 1
                 }
                 val afterOpen = fixture.overviewRequests.get()
-
                 lifecycle.pauseAndWait()
-                compose.runOnIdle {
+                lifecycle.onIdleThenResume {
                     assertFalse(model.isForeground)
                     assertEquals("github", model.uiState.value.slug)
-                    lifecycle.maxState = Lifecycle.State.RESUMED
                 }
                 awaitCondition { model.isForeground && fixture.overviewRequests.get() > afterOpen }
             }
@@ -793,21 +694,14 @@ internal class StartedLifecycleSideEffectsTest {
                     )
                 },
             ) { model ->
-                val lifecycle = mountScoped {
-                    PersonalInstructionsSettings(model = model, dismiss = {})
-                }
-
+                val lifecycle = mountScoped { PersonalInstructionsSettings(model, dismiss = {}) }
                 lifecycle.onIdleThenResume { assertEquals(0, fixture.requests.size) }
                 awaitCondition {
                     model.uiState.value.phase == InstructionsPhase.Ready &&
                         fixture.requests.size == 1
                 }
-
                 lifecycle.pauseAndWait()
-                compose.runOnIdle {
-                    assertEquals(1, fixture.requests.size)
-                    lifecycle.maxState = Lifecycle.State.RESUMED
-                }
+                lifecycle.onIdleThenResume { assertEquals(1, fixture.requests.size) }
                 awaitCondition { fixture.requests.size >= 2 }
             }
         }
@@ -825,15 +719,11 @@ internal class StartedLifecycleSideEffectsTest {
             }
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
-                WorkspaceMenu(
-                    expanded = showMenu,
-                    items = listOf(WorkspaceMenuItem("Reset action") {}),
-                    close = {},
-                )
+                WorkspaceMenu(showMenu, listOf(WorkspaceMenuItem("Reset action") {}), close = {})
                 if (showDialog) {
                     OkouConfirmationDialog(
-                        title = "Delete item?",
-                        confirm = "Delete",
+                        "Delete item?",
+                        "Delete",
                         onDismiss = {},
                         onConfirm = {},
                     ) {
@@ -845,20 +735,17 @@ internal class StartedLifecycleSideEffectsTest {
                     }
                 }
             }
-
+        val action = compose.onNodeWithText("Reset action")
+        val popup = compose.onNodeWithTag("workspace_popup")
+        val dialog = compose.onNodeWithText("Delete item?")
         compose.waitForIdle()
-        compose.onNodeWithText("Reset action").assertDoesNotExist()
-        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-        compose.onNodeWithText("Delete item?").assertDoesNotExist()
-        compose.runOnIdle {
+        listOf(action, popup, dialog).forEach { it.assertDoesNotExist() }
+        lifecycle.onIdleThenResume {
             assertTrue(popupWindows().isEmpty())
             assertEquals(0, dialogMountCount)
-            lifecycle.maxState = Lifecycle.State.RESUMED
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Reset action").assertIsDisplayed()
-        compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
-        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        listOf(action, popup, dialog).forEach { it.assertIsDisplayed() }
         compose.runOnIdle {
             assertEquals(1, popupWindows().size)
             assertEquals(1, dialogMountCount)
@@ -866,135 +753,103 @@ internal class StartedLifecycleSideEffectsTest {
         }
         compose.waitForIdle()
         lifecycle.pauseAndWait()
-        compose.onNodeWithText("Reset action").assertDoesNotExist()
-        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-        compose.runOnIdle {
+        action.assertDoesNotExist()
+        popup.assertDoesNotExist()
+        lifecycle.onIdleThenResume {
             assertTrue(popupWindows().isEmpty())
             showMenu = false
             showDialog = true
-            lifecycle.maxState = Lifecycle.State.RESUMED
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        dialog.assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(2, dialogMountCount)
             lifecycle.maxState = Lifecycle.State.STARTED
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Delete item?").assertIsDisplayed()
+        dialog.assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, dialogMountCount) }
     }
 
     @Test
-    fun settingsPagesDeferOwnershipWhileStartedAndClaimOnResume() {
-        ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api)
-            val toolsReads = AtomicInteger()
-            val toolsService =
-                object : BuiltInToolsService {
-                    override suspend fun catalog(): List<DataToolFamily> {
-                        toolsReads.incrementAndGet()
-                        return emptyList()
+    fun settingsPagesDeferOwnershipWhileStartedAndClaimOnResume() = withApiScope { api, scope ->
+        val fixture = SettingsApiFixture(api)
+        val toolsReads = AtomicInteger()
+        val toolsService =
+            object : BuiltInToolsService {
+                override suspend fun catalog() =
+                    emptyList<DataToolFamily>().also { toolsReads.incrementAndGet() }
+
+                override suspend fun disabledTools() =
+                    emptySet<String>().also { toolsReads.incrementAndGet() }
+
+                override suspend fun setEnabled(id: String, enabled: Boolean) = enabled
+
+                override suspend fun imageModel(): String? =
+                    null.also { toolsReads.incrementAndGet() }
+
+                override suspend fun selectImageModel(id: String) = id
+
+                override suspend fun paidImageModelsAvailable() =
+                    true.also { toolsReads.incrementAndGet() }
+            }
+        val builtInTools =
+            BuiltInToolsSettings(
+                scope,
+                toolsService,
+                testIdentity(),
+                null,
+                { true },
+                { throw it },
+                notice = {},
+            )
+        val featureSwitches =
+            FeatureSwitchSettings(scope, api.service, { true }, { throw it }, {}, {})
+        val modelUsage = ModelUsageSettings(scope, api.service, { true }, { throw it }, {})
+        val toolsSnackbar = SnackbarHostState()
+        val lifecycle =
+            mountScoped(ScopedTheme.Okou) {
+                Box(Modifier.size(400.dp, 800.dp)) {
+                    Column {
+                        BuiltInToolsPage(
+                            "My Space",
+                            builtInTools,
+                            toolsSnackbar,
+                            onFeedbackInOverlay = {},
+                        )
+                        FeatureSwitchPage(
+                            featureSwitches,
+                            actionsEnabled = true,
+                            viewportHeight = 200.dp,
+                        )
+                        ModelUsagePage("My Space", modelUsage, timezone = "Asia/Tokyo")
                     }
-
-                    override suspend fun disabledTools(): Set<String> {
-                        toolsReads.incrementAndGet()
-                        return emptySet()
-                    }
-
-                    override suspend fun setEnabled(id: String, enabled: Boolean): Boolean = enabled
-
-                    override suspend fun imageModel(): String? {
-                        toolsReads.incrementAndGet()
-                        return null
-                    }
-
-                    override suspend fun selectImageModel(id: String): String? = id
-
-                    override suspend fun paidImageModelsAvailable(): Boolean {
-                        toolsReads.incrementAndGet()
-                        return true
-                    }
-                }
-            withMainScope { scope ->
-                val builtInTools =
-                    BuiltInToolsSettings(
-                        scope = scope,
-                        service = toolsService,
-                        identity = testIdentity(),
-                        cache = null,
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        notice = {},
-                    )
-                val featureSwitches =
-                    FeatureSwitchSettings(
-                        scope = scope,
-                        service = api.service,
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        notice = {},
-                        onEffective = {},
-                    )
-                val modelUsage =
-                    ModelUsageSettings(
-                        scope = scope,
-                        service = api.service,
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        onSwitchDisabled = {},
-                    )
-                val toolsSnackbar = SnackbarHostState()
-                val lifecycle =
-                    mountScoped(ScopedTheme.Okou) {
-                        Box(Modifier.size(400.dp, 800.dp)) {
-                            Column {
-                                BuiltInToolsPage(
-                                    workspace = "My Space",
-                                    model = builtInTools,
-                                    snackbar = toolsSnackbar,
-                                    onFeedbackInOverlay = {},
-                                )
-                                FeatureSwitchPage(
-                                    model = featureSwitches,
-                                    actionsEnabled = true,
-                                    viewportHeight = 200.dp,
-                                )
-                                ModelUsagePage(
-                                    workspaceName = "My Space",
-                                    model = modelUsage,
-                                    timezone = "Asia/Tokyo",
-                                )
-                            }
-                        }
-                    }
-
-                lifecycle.onIdleThenResume {
-                    assertEquals(0, toolsReads.get())
-                    assertEquals(0, fixture.labReads.get())
-                    assertTrue(fixture.modelUsageReads.isEmpty())
-                    assertNull(modelUsage.state.value.timezone)
-                }
-                awaitCondition {
-                    builtInTools.state.value.catalog.value != null &&
-                        builtInTools.state.value.disabled != null &&
-                        builtInTools.state.value.paidImageModelsAvailable != null &&
-                        featureSwitches.state.value.catalog.value != null &&
-                        modelUsage.state.value.data.value != null &&
-                        modelUsage.state.value.timezone == "Asia/Tokyo"
-                }
-                val afterFirstTools = toolsReads.get()
-                val afterFirstFeature = fixture.labReads.get()
-                val afterFirstUsage = fixture.modelUsageReads.size
-
-                lifecycle.pauseAndWait()
-                lifecycle.resume()
-                awaitCondition {
-                    toolsReads.get() > afterFirstTools &&
-                        fixture.labReads.get() > afterFirstFeature &&
-                        fixture.modelUsageReads.size > afterFirstUsage
                 }
             }
+        lifecycle.onIdleThenResume {
+            assertEquals(0, toolsReads.get())
+            assertEquals(0, fixture.labReads.get())
+            assertTrue(fixture.modelUsageReads.isEmpty())
+            assertNull(modelUsage.state.value.timezone)
+        }
+        awaitCondition {
+            builtInTools.state.value.let {
+                it.catalog.value != null &&
+                    it.disabled != null &&
+                    it.paidImageModelsAvailable != null
+            } &&
+                featureSwitches.state.value.catalog.value != null &&
+                modelUsage.state.value.let { it.data.value != null && it.timezone == "Asia/Tokyo" }
+        }
+        val afterFirstTools = toolsReads.get()
+        val afterFirstFeature = fixture.labReads.get()
+        val afterFirstUsage = fixture.modelUsageReads.size
+        lifecycle.pauseAndWait()
+        lifecycle.resume()
+        awaitCondition {
+            toolsReads.get() > afterFirstTools &&
+                fixture.labReads.get() > afterFirstFeature &&
+                fixture.modelUsageReads.size > afterFirstUsage
         }
     }
 
@@ -1005,15 +860,11 @@ internal class StartedLifecycleSideEffectsTest {
                 request.requestUrl?.encodedPath == "/api/custom-connectors/custom-1/oauth2/start" &&
                     request.method == "POST"
             ) {
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
-                    )
-            } else {
-                MockResponse().setResponseCode(404)
-            }
-        }) { transport ->
+                jsonResponse(
+                    """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
+                )
+            } else MockResponse().setResponseCode(404)
+        }) { transport, _ ->
             val api = ApiClient(transport.server.url("/"), { "connector-test" }, version = "0.1.0")
             withMainScope { scope ->
                 val authorization =
@@ -1024,25 +875,21 @@ internal class StartedLifecycleSideEffectsTest {
                     )
                 val connector =
                     CustomConnectorDefinition(
-                        id = "custom-1",
-                        slug = "_crm",
-                        displayName = "CRM",
-                        iconDataUrl = null,
-                        authMode = CustomConnectorAuthMode.OAUTH,
-                        fields = emptyList(),
-                        integrationManaged = false,
-                        managedStatus = null,
+                        "custom-1",
+                        "_crm",
+                        "CRM",
+                        null,
+                        CustomConnectorAuthMode.OAUTH,
+                        emptyList(),
+                        false,
+                        null,
                     )
                 try {
                     val lifecycle =
                         mountScoped(ScopedTheme.Okou) {
                             val current by authorization.state.collectAsStateWithLifecycle()
-                            current?.let { state ->
-                                CustomConnectorAuthorizationSheet(
-                                    authorization = authorization,
-                                    state = state,
-                                    cancel = {},
-                                )
+                            current?.let {
+                                CustomConnectorAuthorizationSheet(authorization, it, cancel = {})
                             }
                         }
                     compose.runOnIdle {
@@ -1052,7 +899,6 @@ internal class StartedLifecycleSideEffectsTest {
                     awaitCondition {
                         authorization.state.value?.step is CustomConnectorAuthorizationStep.Browser
                     }
-
                     lifecycle.onIdleThenResume {
                         assertEquals(false, authorization.state.value?.browserOpened)
                         assertNull(authorization.state.value?.problem)
@@ -1080,12 +926,11 @@ internal class StartedLifecycleSideEffectsTest {
         var resultReceipt by mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
-                val readSnackbar =
-                    rememberPaneReadFeedback(
-                        announcements = announcements,
-                        notices = emptyList(),
-                    )
-                WorkspaceFeedbackHost(readSnackbar, Modifier, manageTimeout = false)
+                WorkspaceFeedbackHost(
+                    rememberPaneReadFeedback(announcements, emptyList()),
+                    Modifier,
+                    manageTimeout = false,
+                )
                 PaneFeedback(
                     errors = emptyList(),
                     result = {
@@ -1099,28 +944,25 @@ internal class StartedLifecycleSideEffectsTest {
                 WorkspaceFeedbackHost(snackbar, Modifier)
                 ObserveCommittedSearchInput(input) { committed += it }
             }
-
+        val copied = compose.onNodeWithText("Copied")
         lifecycle.onIdle {
             assertTrue(announcements.contains(42L))
             assertTrue(committed.isEmpty())
             assertNotNull(resultReceipt)
         }
-        compose.onNodeWithText("Copied").assertDoesNotExist()
-
+        copied.assertDoesNotExist()
         lifecycle.resumeAndWait()
         compose.runOnIdle {
             assertFalse(announcements.contains(42L))
             assertEquals(listOf("alpha"), committed)
         }
-        compose.onNodeWithText("Copied").assertIsDisplayed()
-
+        copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
         compose.mainClock.advanceTimeBy(6_000)
-        compose.onNodeWithText("Copied").assertIsDisplayed()
-
+        copied.assertIsDisplayed()
         lifecycle.resumeAndWait()
         compose.mainClock.advanceTimeBy(5_500)
-        compose.onNodeWithText("Copied").assertDoesNotExist()
+        copied.assertDoesNotExist()
         compose.runOnIdle { assertNull(resultReceipt) }
     }
 
@@ -1129,8 +971,8 @@ internal class StartedLifecycleSideEffectsTest {
         val app = compose.activity.application as OkouApplication
         val checking =
             compose.activity.getString(SettingsR.string.settings_push_diagnostics_checking)
-        val returnFocus = DirectoryReturnFocus()
-        returnFocus.returningFrom("row-1", InputMode.Keyboard)
+        val returnFocus =
+            DirectoryReturnFocus().apply { returningFrom("row-1", InputMode.Keyboard) }
         val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)
         val renameFocus = FocusRequester()
         var renameFinished: WorkspaceRenameTarget? = null
@@ -1151,23 +993,23 @@ internal class StartedLifecycleSideEffectsTest {
                     RestoreRenameOriginFocus(renameTarget, renameFocus) { renameFinished = it }
                     SettingsChoiceFocus(
                         focusedChoice,
-                        initialKey = "choice-1",
+                        "choice-1",
                         isAvailable = { it == "choice-1" },
                         inputMode = keyboard,
-                    ) { modifierFor ->
-                        Box(modifierFor("choice-1").size(16.dp).focusable())
+                    ) {
+                        Box(it("choice-1").size(16.dp).focusable())
                     }
                     PushDiagnosticsSettings(app.pushDiagnostics, foregroundRevision = 0)
                 }
             }
-
+        fun checkingCount() = compose.onAllNodesWithText(checking).fetchSemanticsNodes().size
         lifecycle.onIdleThenResume {
-            assertEquals(3, compose.onAllNodesWithText(checking).fetchSemanticsNodes().size)
+            assertEquals(3, checkingCount())
             assertEquals("row-1", returnFocus.pending?.rowKey)
             assertNull(renameFinished)
             assertNull(focusedChoice.value)
         }
-        awaitCondition { compose.onAllNodesWithText(checking).fetchSemanticsNodes().isEmpty() }
+        awaitCondition { checkingCount() == 0 }
         compose.runOnIdle {
             assertNull(returnFocus.pending)
             assertEquals(renameTarget, renameFinished)
@@ -1251,26 +1093,24 @@ internal class StartedLifecycleSideEffectsTest {
         }
     }
 
-    private inline fun withViewModelStore(block: (ViewModelStore) -> Unit) {
-        val store = ViewModelStore()
-        try {
-            block(store)
-        } finally {
-            compose.runOnIdle { store.clear() }
-        }
-    }
+    private fun withApiScope(block: (ChatListApiFixture, CoroutineScope) -> Unit) =
+        ChatListApiFixture().use { api -> withMainScope { block(api, it) } }
 
     private fun withHttpsServer(
         onRequest: (RecordedRequest) -> MockResponse,
-        block: (FixtureHttpsServer) -> Unit,
+        block: (FixtureHttpsServer, CopyOnWriteArrayList<String>) -> Unit,
     ) {
+        val paths = CopyOnWriteArrayList<String>()
         FixtureHttpsServer().use { transport ->
             transport.server.dispatcher =
                 object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest) = onRequest(request)
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        paths += request.path.orEmpty()
+                        return onRequest(request)
+                    }
                 }
             transport.server.start()
-            block(transport)
+            block(transport, paths)
         }
     }
 
@@ -1306,17 +1146,17 @@ internal class StartedLifecycleSideEffectsTest {
             provider = MailDraftProvider.GMAIL,
         )
 
-    private fun testMailCards(
-        store: ViewModelStore,
+    private fun withMailCards(
         onGet: suspend (String) -> MailDraft = { testMailDraft() },
         onPart: suspend (String, String) -> ByteArray = { _, _ -> tinyPngBytes() },
         onDownloadPart: suspend (String, String, File) -> Unit = { _, _, file ->
             file.writeText("ok")
         },
-    ): ConversationActionCards {
+        block: (ConversationActionCards, MailDraftModel) -> Unit,
+    ) {
         val service =
             object : MailDraftService {
-                override suspend fun get(id: String): MailDraft = onGet(id)
+                override suspend fun get(id: String) = onGet(id)
 
                 override suspend fun getBatch(id: String): MailDraftBatch = error("Unused in test")
 
@@ -1327,7 +1167,7 @@ internal class StartedLifecycleSideEffectsTest {
 
                 override suspend fun delete(id: String) = Unit
 
-                override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                override suspend fun part(id: String, partId: String, maxBytes: Long) =
                     onPart(id, partId)
 
                 override suspend fun downloadPart(
@@ -1337,13 +1177,22 @@ internal class StartedLifecycleSideEffectsTest {
                     maxBytes: Long,
                 ) = onDownloadPart(id, partId, file)
             }
-        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        return ConversationActionCards.forTesting { scope ->
-                ConversationActionCardStores(
-                    mailDrafts = MailDraftModel(service, switches, { throw it }, scope),
-                )
+        val store = ViewModelStore()
+        try {
+            val cards = compose.runOnUiThread {
+                val switches =
+                    WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
+                ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts = MailDraftModel(service, switches, { throw it }, scope),
+                        )
+                    }
+                    .also { store.put("cards", it) }
             }
-            .also { store.put("cards", it) }
+            block(cards, checkNotNull(cards.mailDrafts))
+        } finally {
+            compose.runOnIdle { store.clear() }
+        }
     }
 
     private fun tinyPngBytes(): ByteArray {

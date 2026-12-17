@@ -7,6 +7,7 @@ import ai.okou.android.testAuthenticationState
 import ai.okou.android.testOrganization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +24,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     private val memberAccess = listOf(MembershipAccess("org-a", "org:member", emptyList()))
+    private val createFailedSwitch =
+        WorkspaceSwitch(CREATE_WORKSPACE_TARGET, failed = true, kind = WorkspaceSwitchKind.Create)
 
     private fun emptyAuth(canCreate: Boolean = true) =
         TestAuthentication(testAuthenticationState(workspace = null)).apply {
@@ -35,39 +38,51 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             canCreateWorkspaceValue = canCreate
         }
 
-    private fun TestAuthentication.appendMembershipAccessOnCreate(
-        onCreate: (Boolean) -> Unit = {},
-    ) {
-        val originalCreate = createWorkspaceAction
+    private fun TestAuthentication.forbidCreate() {
+        createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
+    }
+
+    private fun TestAuthentication.failUnexpectedCreate(message: String): () -> Int {
+        var calls = 0
+        createWorkspaceAction = { _, _, _ -> calls++.let { error(message) } }
+        return { calls }
+    }
+
+    private fun TestAuthentication.countInvitationReads(): () -> Int {
+        var reads = 0
+        pendingInvitationsAction = { reads++.let { pendingInvitationsList } }
+        return { reads }
+    }
+
+    private fun TestAuthentication.setAccess(access: List<MembershipAccess>) {
+        state.value = state.value.copy(membershipAccess = access)
+    }
+
+    private fun TestAuthentication.appendAccessOnCreate(onCreate: (Boolean) -> Unit = {}) {
+        val original = createWorkspaceAction
         createWorkspaceAction = { session, name, deterministic ->
             onCreate(deterministic)
-            val created = originalCreate(session, name, deterministic)
-            state.value =
-                state.value.copy(
-                    membershipAccess =
-                        state.value.membershipAccess.orEmpty() +
-                            MembershipAccess(created.id, created.role, emptyList()),
+            original(session, name, deterministic).also {
+                setAccess(
+                    state.value.membershipAccess.orEmpty() +
+                        MembershipAccess(it.id, it.role, emptyList()),
                 )
-            created
+            }
         }
     }
 
-    private fun TestAuthentication.appendMembershipAccessOnAccept(
+    private fun TestAuthentication.appendAccessOnAccept(
         invitation: WorkspaceInvitation,
-        baseAccess: List<MembershipAccess> = memberAccess,
+        base: List<MembershipAccess> = memberAccess,
         permissions: List<String>? = emptyList(),
-        beforeAccept: suspend () -> Unit = {},
+        before: suspend () -> Unit = {},
     ) {
-        val originalAccept = acceptInvitationAction
+        val original = acceptInvitationAction
         acceptInvitationAction = { session, id ->
-            beforeAccept()
-            val workspaceId = originalAccept(session, id)
-            state.value =
-                state.value.copy(
-                    membershipAccess =
-                        baseAccess + MembershipAccess(workspaceId, invitation.role, permissions),
-                )
-            workspaceId
+            before()
+            original(session, id).also {
+                setAccess(base + MembershipAccess(it, invitation.role, permissions))
+            }
         }
     }
 
@@ -77,20 +92,80 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         onFail: () -> Unit = {},
         beforeOriginal: (String) -> Unit = {},
     ) {
-        val originalSelect = selectAction
+        val original = selectAction
         selectAction = { session, workspaceId ->
             if (shouldFail()) {
                 onFail()
                 error(message)
             }
             beforeOriginal(workspaceId)
-            originalSelect(session, workspaceId)
+            original(session, workspaceId)
         }
     }
 
+    private fun checkStarted(
+        auth: TestAuthentication,
+        defaultName: () -> String = { "My Workspace" },
+        configure: (Resource) -> Unit = {},
+        block: suspend TestScope.(SessionModel) -> Unit,
+    ) =
+        check(auth, configure = configure, defaultWorkspaceName = defaultName) { m, _ ->
+            runCurrent()
+            block(m)
+        }
+
+    private fun TestScope.act(m: SessionModel, action: SessionModel.(Long) -> Unit) {
+        m.action(m.uiState.value.generation)
+        runCurrent()
+    }
+
+    private fun <T> TestScope.completeAndRun(gate: CompletableDeferred<T>, value: T) {
+        gate.complete(value)
+        runCurrent()
+    }
+
+    private suspend fun <T> CompletableDeferred<T>.awaitCancel(onCancel: () -> Unit): T =
+        try {
+            await()
+        } catch (cancelled: CancellationException) {
+            onCancel()
+            throw cancelled
+        }
+
+    private fun SessionModel.assertStage(stage: SessionStage) =
+        assertEquals(stage, uiState.value.stage)
+
     private fun SessionModel.assertReady(workspaceId: String) {
-        assertEquals(SessionStage.Ready, uiState.value.stage)
+        assertStage(SessionStage.Ready)
         assertEquals(workspaceId, uiState.value.ready?.identity?.workspaceId)
+    }
+
+    private fun assertActivationFailure(
+        auth: TestAuthentication,
+        targetId: String,
+        expectedSwitch: WorkspaceSwitch,
+        failMessage: String = "activation failed",
+        onFail: () -> Unit = {},
+        trigger: TestScope.(SessionModel) -> Unit,
+        verifyFailed: (SessionUiState) -> Unit = {},
+    ) {
+        var failSelect = true
+        auth.failSelectWhile({ failSelect }, failMessage, onFail)
+        check(auth) { model, resources ->
+            runCurrent()
+            val initial = requireNotNull(model.uiState.value.ready)
+            trigger(model)
+            val failed = model.uiState.value
+            assertSame(initial, failed.ready)
+            assertFalse(resources.single().closed)
+            verifyFailed(failed)
+            assertEquals(expectedSwitch, failed.workspaceSwitch)
+            assertEquals("test-token", resources.single().tokens.token())
+            failSelect = false
+            act(model) { chooseWorkspace(targetId, it) }
+            assertTrue(resources.first().closed)
+            assertEquals(targetId, model.uiState.value.ready?.identity?.workspaceId)
+        }
     }
 
     @Test
@@ -101,14 +176,10 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         auth.createWorkspaceAction = { _, name, deterministic ->
             requests += name to deterministic
             auth.available = listOf(created)
-            auth.state.value =
-                auth.state.value.copy(
-                    membershipAccess = listOf(MembershipAccess(created.id, created.role, null)),
-                )
+            auth.setAccess(listOf(MembershipAccess(created.id, created.role, null)))
             created
         }
-        check(auth, defaultWorkspaceName = { "我的工作区" }) { model, _ ->
-            runCurrent()
+        checkStarted(auth, defaultName = { "我的工作区" }) { model ->
             assertEquals(listOf("我的工作区" to true), requests)
             model.assertReady(created.id)
         }
@@ -125,8 +196,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             auth.available = listOf(existing)
             throw WorkspaceSlugConflictException()
         }
-        check(auth) { model, _ ->
-            runCurrent()
+        checkStarted(auth) { model ->
             assertEquals(1, createCalls)
             model.assertReady(existing.id)
         }
@@ -143,8 +213,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             auth.available = listOf(fallback)
             fallback
         }
-        check(auth) { model, _ ->
-            runCurrent()
+        checkStarted(auth) { model ->
             assertEquals(listOf(true, false), deterministicFlags)
             model.assertReady(fallback.id)
         }
@@ -155,23 +224,17 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         val auth = emptyAuth()
         val created = WorkspaceMembership("org-once", "My Workspace", "org:admin")
         var createCalls = 0
-        auth.createWorkspaceAction = { _, _, _ ->
-            createCalls++
-            created
-        }
+        auth.createWorkspaceAction = { _, _, _ -> createCalls++.let { created } }
         var failSelect = true
         auth.failSelectWhile({ failSelect }, beforeOriginal = { auth.available = listOf(created) })
-        check(auth) { model, _ ->
-            runCurrent()
+        checkStarted(auth) { model ->
             val recovered = model.uiState.value
             assertEquals(1, createCalls)
             assertEquals(SessionStage.ChooseWorkspace, recovered.stage)
             assertEquals(listOf(created), recovered.memberships)
             assertEquals(SessionEntryFailure.Create, recovered.entryFailure)
-
             failSelect = false
-            model.chooseWorkspace(created.id, recovered.generation)
-            runCurrent()
+            act(model) { chooseWorkspace(created.id, it) }
             assertEquals(1, createCalls)
             model.assertReady(created.id)
         }
@@ -179,10 +242,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
 
     @Test
     fun initialAutoCreateForbiddenFallsBackQuietlyToEmptyPickerWithoutCreateAction() {
-        val auth = emptyAuth()
-        auth.createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
-        check(auth) { model, _ ->
-            runCurrent()
+        checkStarted(emptyAuth().apply { forbidCreate() }) { model ->
             val state = model.uiState.value
             assertEquals(SessionStage.ChooseWorkspace, state.stage)
             assertTrue(state.memberships.isEmpty())
@@ -193,13 +253,12 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
 
     @Test
     fun initialSignInWithSingleMembershipAndNoInvitationsAutoSelectsWorkspace() {
-        val auth = TestAuthentication(testAuthenticationState(workspace = null))
         val single = WorkspaceMembership("org-only", "Only Workspace", "org:member")
-        auth.available = listOf(single)
-        check(auth) { model, _ ->
-            runCurrent()
-            model.assertReady(single.id)
-        }
+        val auth =
+            TestAuthentication(testAuthenticationState(workspace = null)).apply {
+                available = listOf(single)
+            }
+        checkStarted(auth) { it.assertReady(single.id) }
     }
 
     @Test
@@ -209,33 +268,25 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         val invitation = WorkspaceInvitation("inv-1", "org-invited", "Invited Team", "org:member")
         auth.available = listOf(existing)
         auth.pendingInvitationsList = listOf(invitation)
-        var createCalls = 0
-        auth.createWorkspaceAction = { _, _, _ ->
-            createCalls++
-            error("Should not auto-create while invitations exist")
-        }
+        val createCalls =
+            auth.failUnexpectedCreate("Should not auto-create while invitations exist")
         val acceptGate = CompletableDeferred<Unit>()
-        auth.appendMembershipAccessOnAccept(
+        auth.appendAccessOnAccept(
             invitation,
-            baseAccess = listOf(MembershipAccess(existing.id, existing.role, null)),
+            listOf(MembershipAccess(existing.id, existing.role, null)),
             permissions = null,
-            beforeAccept = { acceptGate.await() },
+            before = { acceptGate.await() },
         )
-        check(auth) { model, _ ->
-            runCurrent()
+        checkStarted(auth) { model ->
             val picker = model.uiState.value
-            assertEquals(0, createCalls)
+            assertEquals(0, createCalls())
             assertEquals(SessionStage.ChooseWorkspace, picker.stage)
             assertEquals(listOf(existing), picker.memberships)
             assertEquals(listOf(invitation), picker.invitations)
             assertTrue(picker.canCreateWorkspace)
-
-            model.acceptInvitation(invitation.id, picker.generation)
-            runCurrent()
-            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
-
-            acceptGate.complete(Unit)
-            runCurrent()
+            act(model) { acceptInvitation(invitation.id, it) }
+            model.assertStage(SessionStage.LoadingWorkspace)
+            completeAndRun(acceptGate, Unit)
             model.assertReady(invitation.workspaceId)
         }
     }
@@ -243,13 +294,9 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     @Test
     fun accessRemovedAndManualCheckNeverAutoCreateEvenWhenCreationIsEnabled() {
         val auth = TestAuthentication().apply { canCreateWorkspaceValue = true }
-        var createCalls = 0
-        auth.createWorkspaceAction = { _, _, _ ->
-            createCalls++
-            error("Manual check must not auto-create")
-        }
+        val createCalls = auth.failUnexpectedCreate("Manual check must not auto-create")
         var failOrganization = false
-        check(
+        checkStarted(
             auth,
             configure = { resource ->
                 resource.verifyOrganization = {
@@ -257,29 +304,23 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
                     testOrganization(resource.identity.workspaceId)
                 }
             },
-        ) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
-
+        ) { model ->
+            model.assertStage(SessionStage.Ready)
             failOrganization = true
             auth.available = emptyList()
-            auth.state.value = auth.state.value.copy(membershipAccess = memberAccess)
+            auth.setAccess(memberAccess)
             runCurrent()
-            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
-
+            model.assertStage(SessionStage.AccessRemoved)
             auth.refreshedMembership = { null }
-            model.retry(model.uiState.value.generation)
-            runCurrent()
+            act(model) { retry(it) }
             val empty = model.uiState.value
-            assertEquals(0, createCalls)
+            assertEquals(0, createCalls())
             assertEquals(SessionStage.ChooseWorkspace, empty.stage)
             assertTrue(empty.memberships.isEmpty())
             assertTrue(empty.canCreateWorkspace)
-
-            model.retry(empty.generation)
-            runCurrent()
-            assertEquals(0, createCalls)
-            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
+            act(model) { retry(it) }
+            assertEquals(0, createCalls())
+            model.assertStage(SessionStage.ChooseWorkspace)
         }
     }
 
@@ -287,180 +328,113 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     fun inAppWorkspaceChooserRefreshesInvitationsJoinsAndCreatesAcrossMembershipAccessUpdates() {
         val auth = memberAccessAuth(canCreate = true)
         val invitation = WorkspaceInvitation("inv-2", "org-team", "Team Workspace", "org:member")
-        var invitationReads = 0
-        auth.pendingInvitationsAction = {
-            invitationReads++
-            auth.pendingInvitationsList
-        }
-        auth.appendMembershipAccessOnAccept(invitation)
+        val invitationReads = auth.countInvitationReads()
+        auth.appendAccessOnAccept(invitation)
         val createdFlags = mutableListOf<Boolean>()
-        auth.appendMembershipAccessOnCreate { createdFlags += it }
-        check(auth) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+        auth.appendAccessOnCreate { createdFlags += it }
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.Ready)
             assertTrue(model.uiState.value.canCreateWorkspace)
             assertTrue(model.uiState.value.invitations.isEmpty())
-            assertEquals(0, invitationReads)
-
+            assertEquals(0, invitationReads())
             auth.pendingInvitationsList = listOf(invitation)
-            model.refreshWorkspaceChooser(model.uiState.value.generation)
-            runCurrent()
-            assertEquals(1, invitationReads)
+            act(model) { refreshWorkspaceChooser(it) }
+            assertEquals(1, invitationReads())
             assertEquals(listOf(invitation), model.uiState.value.invitations)
-
-            model.acceptInvitation(invitation.id, model.uiState.value.generation)
-            runCurrent()
+            act(model) { acceptInvitation(invitation.id, it) }
             model.assertReady("org-team")
-
-            model.createWorkspace(model.uiState.value.generation)
-            runCurrent()
+            act(model) { createWorkspace(it) }
             assertEquals(listOf(false), createdFlags)
             model.assertReady("org-created-1")
-
-            auth.createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
-            model.createWorkspace(model.uiState.value.generation)
-            runCurrent()
+            auth.forbidCreate()
+            act(model) { createWorkspace(it) }
             val afterDenied = model.uiState.value
             assertEquals(SessionStage.Ready, afterDenied.stage)
             assertFalse(afterDenied.canCreateWorkspace)
-            assertEquals(
-                WorkspaceSwitch(
-                    CREATE_WORKSPACE_TARGET,
-                    failed = true,
-                    kind = WorkspaceSwitchKind.Create,
-                ),
-                afterDenied.workspaceSwitch,
-            )
+            assertEquals(createFailedSwitch, afterDenied.workspaceSwitch)
         }
     }
 
     @Test
     fun inAppJoinActivationFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
-        val auth = memberAccessAuth()
         val invitation = WorkspaceInvitation("inv-fail", "org-team", "Team Workspace", "org:member")
-        auth.pendingInvitationsList = listOf(invitation)
-        auth.appendMembershipAccessOnAccept(invitation)
-        var failSelect = true
-        auth.failSelectWhile({ failSelect })
-        check(auth) { model, resources ->
-            runCurrent()
-            val initial = requireNotNull(model.uiState.value.ready)
-            model.refreshWorkspaceChooser(model.uiState.value.generation)
-            runCurrent()
-            assertEquals(listOf(invitation), model.uiState.value.invitations)
-
-            model.acceptInvitation(invitation.id, model.uiState.value.generation)
-            runCurrent()
-            val failed = model.uiState.value
-            assertSame(initial, failed.ready)
-            assertFalse(resources.single().closed)
-            assertTrue(failed.invitations.isEmpty())
-            assertTrue(failed.memberships.any { it.id == "org-team" })
-            assertEquals(
-                WorkspaceSwitch(
-                    invitationTargetKey(invitation.id),
-                    failed = true,
-                    kind = WorkspaceSwitchKind.Join,
-                    workspaceId = "org-team",
-                ),
-                failed.workspaceSwitch,
-            )
-            assertEquals("test-token", resources.single().tokens.token())
-
-            failSelect = false
-            model.chooseWorkspace("org-team", failed.generation)
-            runCurrent()
-            assertTrue(resources.first().closed)
-            assertEquals("org-team", model.uiState.value.ready?.identity?.workspaceId)
-        }
+        val auth =
+            memberAccessAuth().apply {
+                pendingInvitationsList = listOf(invitation)
+                appendAccessOnAccept(invitation)
+            }
+        assertActivationFailure(
+            auth,
+            "org-team",
+            WorkspaceSwitch(
+                invitationTargetKey(invitation.id),
+                failed = true,
+                kind = WorkspaceSwitchKind.Join,
+                workspaceId = "org-team",
+            ),
+            trigger = { model ->
+                act(model) { refreshWorkspaceChooser(it) }
+                assertEquals(listOf(invitation), model.uiState.value.invitations)
+                act(model) { acceptInvitation(invitation.id, it) }
+            },
+            verifyFailed = { failed ->
+                assertTrue(failed.invitations.isEmpty())
+                assertTrue(failed.memberships.any { it.id == "org-team" })
+            },
+        )
     }
 
     @Test
     fun inAppCreateActivationFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
-        val auth = memberAccessAuth(canCreate = true)
-        auth.appendMembershipAccessOnCreate()
-        var failSelect = true
-        auth.failSelectWhile({ failSelect })
-        check(auth) { model, resources ->
-            runCurrent()
-            val initial = requireNotNull(model.uiState.value.ready)
-
-            model.createWorkspace(model.uiState.value.generation)
-            runCurrent()
-            val failed = model.uiState.value
-            assertSame(initial, failed.ready)
-            assertFalse(resources.single().closed)
-            assertTrue(failed.memberships.any { it.id == "org-created-1" })
-            assertEquals(
-                WorkspaceSwitch(
-                    CREATE_WORKSPACE_TARGET,
-                    failed = true,
-                    kind = WorkspaceSwitchKind.Create,
-                ),
-                failed.workspaceSwitch,
-            )
-            assertEquals("test-token", resources.single().tokens.token())
-
-            failSelect = false
-            model.chooseWorkspace("org-created-1", failed.generation)
-            runCurrent()
-            assertTrue(resources.first().closed)
-            assertEquals("org-created-1", model.uiState.value.ready?.identity?.workspaceId)
-        }
+        val auth = memberAccessAuth(canCreate = true).apply { appendAccessOnCreate() }
+        assertActivationFailure(
+            auth,
+            "org-created-1",
+            createFailedSwitch,
+            trigger = { act(it) { g -> createWorkspace(g) } },
+            verifyFailed = { failed ->
+                assertTrue(failed.memberships.any { it.id == "org-created-1" })
+            },
+        )
     }
 
     @Test
     fun inFlightEntryCheckIgnoresCreateAndJoinActions() {
         val auth = emptyAuth(canCreate = false)
         val checkGate = CompletableDeferred<Unit>()
-        var createCalls = 0
+        val createCalls = auth.failUnexpectedCreate("Should not create during an in-flight check")
         var acceptCalls = 0
         var selectCalls = 0
-        auth.createWorkspaceAction = { _, _, _ ->
-            createCalls++
-            error("Should not create during an in-flight check")
-        }
         auth.acceptInvitationAction = { _, _ ->
-            acceptCalls++
-            error("Should not join during an in-flight check")
+            acceptCalls++.let { error("Should not join during an in-flight check") }
         }
         auth.selectAction = { _, _ ->
-            selectCalls++
-            error("Should not select during an in-flight check")
+            selectCalls++.let { error("Should not select during an in-flight check") }
         }
-        check(auth) { model, _ ->
-            runCurrent()
-            val empty = model.uiState.value
-            assertEquals(SessionStage.ChooseWorkspace, empty.stage)
-
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.ChooseWorkspace)
             val existing = WorkspaceMembership("org-a", "Workspace A", "org:member")
             val invitation = WorkspaceInvitation("inv-1", "org-inv", "Invited", "org:member")
             auth.available = listOf(existing)
             auth.canCreateWorkspaceValue = true
             auth.pendingInvitationsList = listOf(invitation)
-            model.retry(empty.generation)
-            runCurrent()
+            act(model) { retry(it) }
             val withActions = model.uiState.value
             assertEquals(listOf(existing), withActions.memberships)
             assertEquals(listOf(invitation), withActions.invitations)
             assertTrue(withActions.canCreateWorkspace)
-
             auth.refreshAction = { checkGate.await() }
-            model.retry(withActions.generation)
-            runCurrent()
+            act(model) { retry(it) }
             val checking = model.uiState.value
             assertTrue(checking.checkingWorkspace)
-
             model.createWorkspace(checking.generation)
             model.acceptInvitation(invitation.id, checking.generation)
             model.chooseWorkspace(existing.id, checking.generation)
             runCurrent()
-            assertEquals(0, createCalls)
+            assertEquals(0, createCalls())
             assertEquals(0, acceptCalls)
             assertEquals(0, selectCalls)
-
-            checkGate.complete(Unit)
-            runCurrent()
+            completeAndRun(checkGate, Unit)
             assertFalse(model.uiState.value.checkingWorkspace)
         }
     }
@@ -471,64 +445,41 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
         var membershipCalls = 0
         var membershipsCancelled = false
-        var invitationReads = 0
+        val invitationReads = auth.countInvitationReads()
         auth.membershipsAction = {
             membershipCalls++
-            try {
-                membershipsGate.await()
-            } catch (cancelled: CancellationException) {
-                membershipsCancelled = true
-                throw cancelled
-            }
-        }
-        auth.pendingInvitationsAction = {
-            invitationReads++
-            auth.pendingInvitationsList
+            membershipsGate.awaitCancel { membershipsCancelled = true }
         }
         auth.selectAction = { _, _ -> error("activation failed") }
-        check(auth) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.Ready)
             assertEquals(1, membershipCalls)
-            assertEquals(0, invitationReads)
-
-            model.createWorkspace(model.uiState.value.generation)
-            runCurrent()
+            assertEquals(0, invitationReads())
+            act(model) { createWorkspace(it) }
             assertTrue(membershipsCancelled)
             assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
-            assertEquals(
-                WorkspaceSwitch(
-                    CREATE_WORKSPACE_TARGET,
-                    failed = true,
-                    kind = WorkspaceSwitchKind.Create,
-                ),
-                model.uiState.value.workspaceSwitch,
-            )
-
-            membershipsGate.complete(
+            assertEquals(createFailedSwitch, model.uiState.value.workspaceSwitch)
+            completeAndRun(
+                membershipsGate,
                 listOf(WorkspaceMembership("org-a", "Workspace A", "org:member")),
             )
-            runCurrent()
             assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
-            assertEquals(0, invitationReads)
+            assertEquals(0, invitationReads())
         }
     }
 
     @Test
     fun startupMembershipRemovalFetchesPendingInvitationsForChooseWorkspace() {
-        val auth = memberAccessAuth(canCreate = true)
         val invitation = WorkspaceInvitation("inv-removed", "org-next", "Next Team", "org:member")
-        auth.available = emptyList()
-        auth.pendingInvitationsList = listOf(invitation)
-        var invitationReads = 0
-        auth.pendingInvitationsAction = {
-            invitationReads++
-            auth.pendingInvitationsList
-        }
-        check(auth) { model, _ ->
-            runCurrent()
+        val auth =
+            memberAccessAuth(canCreate = true).apply {
+                available = emptyList()
+                pendingInvitationsList = listOf(invitation)
+            }
+        val invitationReads = auth.countInvitationReads()
+        checkStarted(auth) { model ->
             val state = model.uiState.value
-            assertEquals(1, invitationReads)
+            assertEquals(1, invitationReads())
             assertEquals(SessionStage.ChooseWorkspace, state.stage)
             assertEquals(listOf(invitation), state.invitations)
             assertTrue(state.canCreateWorkspace)
@@ -538,36 +489,16 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     @Test
     fun inAppSwitchFailureAfterMembershipAccessUpdateKeepsActiveWorkspaceFunctional() {
         val auth = memberAccessAuth()
-        var failSelect = true
-        auth.failSelectWhile(
-            { failSelect },
-            message = "switch failed",
+        assertActivationFailure(
+            auth,
+            "org-b",
+            WorkspaceSwitch("org-b", failed = true),
+            failMessage = "switch failed",
             onFail = {
-                auth.state.value =
-                    auth.state.value.copy(
-                        membershipAccess =
-                            memberAccess + MembershipAccess("org-c", "org:member", emptyList()),
-                    )
+                auth.setAccess(memberAccess + MembershipAccess("org-c", "org:member", emptyList()))
             },
+            trigger = { act(it) { g -> chooseWorkspace("org-b", g) } },
         )
-        check(auth) { model, resources ->
-            runCurrent()
-            val initial = requireNotNull(model.uiState.value.ready)
-
-            model.chooseWorkspace("org-b", model.uiState.value.generation)
-            runCurrent()
-            val failed = model.uiState.value
-            assertSame(initial, failed.ready)
-            assertFalse(resources.single().closed)
-            assertEquals(WorkspaceSwitch("org-b", failed = true), failed.workspaceSwitch)
-            assertEquals("test-token", resources.single().tokens.token())
-
-            failSelect = false
-            model.chooseWorkspace("org-b", failed.generation)
-            runCurrent()
-            assertTrue(resources.first().closed)
-            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
-        }
     }
 
     @Test
@@ -590,12 +521,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
                 throw ApiFailure.Unauthenticated()
             } else {
                 createCallsForB++
-                try {
-                    createGateB.await()
-                } catch (cancelled: CancellationException) {
-                    cancelledB = true
-                    throw cancelled
-                }
+                createGateB.awaitCancel { cancelledB = true }
                 auth.available = listOf(createdB)
                 createdB
             }
@@ -603,16 +529,13 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         check(auth, immediateMain = true) { model, _ ->
             createGateA.complete(Unit)
             assertEquals(1, createCallsForB)
-
             auth.state.value =
                 replacementState.copy(
                     membershipAccess = listOf(MembershipAccess("org-b", "org:admin", null)),
                 )
             assertFalse(cancelledB)
             assertEquals(1, createCallsForB)
-
-            createGateB.complete(Unit)
-            runCurrent()
+            completeAndRun(createGateB, Unit)
             assertFalse(cancelledB)
             assertEquals(1, createCallsForB)
             model.assertReady("org-b")
@@ -632,21 +555,15 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
                 else -> error("Unexpected duplicate membership load #$membershipCalls")
             }
         }
-        check(auth) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.Ready)
             assertEquals(1, membershipCalls)
-
-            model.refreshWorkspaceChooser(model.uiState.value.generation)
-            runCurrent()
+            act(model) { refreshWorkspaceChooser(it) }
             assertEquals(2, membershipCalls)
-
             model.foregroundChanged(true)
             runCurrent()
             assertEquals(2, membershipCalls)
-
-            chooserGate.complete(auth.available)
-            runCurrent()
+            completeAndRun(chooserGate, auth.available)
             assertEquals(auth.available, model.uiState.value.memberships)
             assertEquals(2, membershipCalls)
         }
@@ -657,53 +574,37 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
         val auth =
             TestAuthentication().apply {
                 canCreateWorkspaceValue = true
-                createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
+                forbidCreate()
             }
-        check(auth) { model, _ ->
-            runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+        checkStarted(auth) { model ->
+            model.assertStage(SessionStage.Ready)
             assertTrue(model.uiState.value.canCreateWorkspace)
-
-            model.createWorkspace(model.uiState.value.generation)
-            runCurrent()
+            act(model) { createWorkspace(it) }
             assertFalse(model.uiState.value.canCreateWorkspace)
-
-            model.refreshWorkspaceChooser(model.uiState.value.generation)
-            runCurrent()
+            act(model) { refreshWorkspaceChooser(it) }
             assertFalse(model.uiState.value.canCreateWorkspace)
-
-            model.chooseWorkspace("org-b", model.uiState.value.generation)
-            runCurrent()
+            act(model) { chooseWorkspace("org-b", it) }
             assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
             assertFalse(model.uiState.value.canCreateWorkspace)
-
             auth.state.value = testAuthenticationState("user-a", "session-b", "org-a")
             runCurrent()
-            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            model.assertStage(SessionStage.Ready)
             assertTrue(model.uiState.value.canCreateWorkspace)
         }
     }
 
     @Test
     fun emptyEntryCheckReevaluatesWorkspaceCreationEligibilityAfterForbiddenAutoCreate() {
-        val auth =
-            emptyAuth().apply {
-                createWorkspaceAction = { _, _, _ -> throw WorkspaceCreationForbiddenException() }
-            }
-        check(auth) { model, _ ->
-            runCurrent()
+        val auth = emptyAuth().apply { forbidCreate() }
+        checkStarted(auth) { model ->
             val denied = model.uiState.value
             assertEquals(SessionStage.ChooseWorkspace, denied.stage)
             assertFalse(denied.canCreateWorkspace)
-
             auth.refreshAction = { auth.canCreateWorkspaceValue = false }
-            model.retry(denied.generation)
-            runCurrent()
+            act(model) { retry(it) }
             assertFalse(model.uiState.value.canCreateWorkspace)
-
             auth.refreshAction = { auth.canCreateWorkspaceValue = true }
-            model.retry(model.uiState.value.generation)
-            runCurrent()
+            act(model) { retry(it) }
             assertTrue(model.uiState.value.canCreateWorkspace)
         }
     }

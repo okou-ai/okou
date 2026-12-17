@@ -19,7 +19,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,22 +49,17 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     fun findSlidesInsideDetailPaneWhileNavigatingAndChangingImeInsets() {
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
-            listOf(
-                historyEventWire(payload = """{"content":"Launch checklist"}"""),
-            ),
+            listOf(historyEventWire(payload = """{"content":"Launch checklist"}""")),
         )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Launch checklist")
-        val conversation = compose.onNodeWithTag("conversation")
-        val find = compose.onNodeWithTag("conversation_find")
-        val chatList = compose.onNodeWithTag("chat_list")
+        openPersonalChat("Launch checklist")
+        val conversation = tag("conversation")
+        val find = tag("conversation_find")
+        val chatList = tag("chat_list")
         val listBounds = chatList.getUnclippedBoundsInRoot()
         val paneStart = conversation.getUnclippedBoundsInRoot().left
 
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        val findAction = compose.onNodeWithText("Find messages").assertIsDisplayed()
+        desc("Chat actions").performClick()
+        val findAction = text("Find messages").assertIsDisplayed()
         checkSlideOverInMotion(
             target = find,
             exitingTag = "conversation",
@@ -77,7 +71,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         ) {
             findAction.performClick()
         }
-        val query = compose.onNodeWithTag("conversation_find_query")
+        val query = tag("conversation_find_query")
         query.performTextReplacement("checklist")
         compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
         checkSlideOverInMotion(
@@ -114,7 +108,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 )
             },
         ) {
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
         }
         query.assertTextContains("checklist")
         checkSlideOverInMotion(
@@ -125,7 +119,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             list = chatList,
             listBounds = listBounds,
         ) {
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
         }
         assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
     }
@@ -133,19 +127,15 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun contextualChatLinkMovesInsideDetailPaneAndReversesMidFlight() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Project update", partial = true)
-        val chatList = compose.onNodeWithTag("chat_list")
+        openPersonalChat("Project update", partial = true)
+        val chatList = tag("chat_list")
         val listBounds = chatList.getUnclippedBoundsInRoot()
-        val conversation = compose.onNodeWithTag("conversation")
+        val conversation = tag("conversation")
         val paneStart = conversation.getUnclippedBoundsInRoot().left
         val detailTitle = !hasAnyAncestor(hasTestTag("chat_list"))
 
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
+        withPausedClock {
+            text("Project update", substring = true).performFirstLinkClick()
             compose.mainClock.advanceTimeBy(140)
             val enteringLeft = conversation.getUnclippedBoundsInRoot().left
             assertTrue(
@@ -154,12 +144,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             )
             assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
 
-            compose
-                .onNodeWithContentDescription("Back")
-                .performSemanticsAction(SemanticsActions.OnClick)
+            desc("Back").performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
         awaitText("Project update", partial = true)
@@ -168,31 +154,16 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun wideArtifactSourceChatKeepsBackControlWhileExiting() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        openArtifactsHub()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
+        openHubSummary()
         awaitSource()
-        compose.onNodeWithTag("artifact_source_conversation").performClick()
-        val backToPreview = compose.onNodeWithContentDescription("Back to artifact preview")
-        backToPreview.assertIsDisplayed()
+        tag("artifact_source_conversation").performClick()
+        val backToPreview = desc("Back to artifact preview").assertIsDisplayed()
 
-        compose.mainClock.autoAdvance = false
-        try {
-            backToPreview.performClick()
-            compose.mainClock.advanceTimeBy(80)
-            compose
-                .onNodeWithContentDescription("Back to artifact preview", useUnmergedTree = true)
-                .assertExists()
-            compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
+        duringExit(trigger = { backToPreview.performClick() }) {
+            desc("Back to artifact preview", useUnmergedTree = true).assertExists()
         }
         awaitSource()
-        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        tag("conversation").assertDoesNotExist()
     }
 
     @Test
@@ -207,17 +178,11 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 ),
             ),
         )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Project update", partial = true)
-        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
+        openPersonalChat("Project update", partial = true)
+        text("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
 
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.mainClock.advanceTimeBy(80)
+        duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.chats.shareConversation(CHAT_PERSONAL)) }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
@@ -228,79 +193,46 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     .fetchSemanticsNodes()
                     .size,
             )
-            compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
-        compose.onNodeWithTag("conversation_share_preview").assertIsDisplayed()
+        tag("conversation_share_preview").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun phoneHubArtifactKeepsPreviewAndScopeTitleWhileExiting() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        openArtifactsHub()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithTag("artifact_type_filter").performClick()
-        compose.onNode(hasText("Files") and hasAnyAncestor(isPopup())).performClick()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
+        val fixture = openHubSummary(filter = "Files")
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         awaitText(body, partial = true)
-        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Files")
+        tag("artifact_preview_scope_title").assertTextEquals("Files")
 
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithContentDescription("Back to artifacts").performClick()
-            compose.mainClock.advanceTimeBy(80)
-            compose.onNodeWithText(body, substring = true, useUnmergedTree = true).assertExists()
-            compose
-                .onNodeWithTag("artifact_preview_scope_title", useUnmergedTree = true)
-                .assertTextEquals("Files")
-            compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
+        duringExit(trigger = { desc("Back to artifacts").performClick() }) {
+            text(body, substring = true, useUnmergedTree = true).assertExists()
+            tag("artifact_preview_scope_title", useUnmergedTree = true).assertTextEquals("Files")
         }
-        compose.onNodeWithText(fixture.summary.title).assertIsDisplayed()
+        text(fixture.summary.title).assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun phoneHubArtifactReopenedMidExitStillSavesStateAcrossSourceReturn() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        val respond = app.fixture.commandResponse
         val longBody = (1..40).joinToString("\n\n") { "Section $it: launch readiness note" }
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
-                MockResponse()
-                    .setResponseCode(200)
-                    .setHeader("Content-Type", "text/markdown; charset=utf-8")
-                    .setBody(longBody)
-            } else respond(request)
+        val fixture = openHubSummary {
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "text/markdown; charset=utf-8")
+                        .setBody(longBody)
+                } else respond(request)
+            }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
-        openArtifactsHub()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
         awaitText("Section 1: launch readiness note", partial = true)
 
         // Reopen the same artifact before the phone Pop exit finishes so SaveableStateProvider
         // stays mounted; clearArtifactSelection must not have detached its registry prematurely.
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithContentDescription("Back to artifacts").performClick()
-            compose.mainClock.advanceTimeBy(80)
-            compose
-                .onNodeWithText(fixture.summary.title)
-                .performSemanticsAction(SemanticsActions.OnClick)
-            compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
+        duringExit(trigger = { desc("Back to artifacts").performClick() }) {
+            text(fixture.summary.title).performSemanticsAction(SemanticsActions.OnClick)
         }
         awaitText("Section 1: launch readiness note", partial = true)
         val scroll =
@@ -314,11 +246,62 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val scrolledOffset = scrollOffset()
         assertTrue("Expected artifact preview to scroll, saw $scrolledOffset", scrolledOffset > 0f)
 
-        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        tag("artifact_source_conversation").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
-        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        desc("Back to artifact preview").performClick()
         awaitText("Section 1: launch readiness note", partial = true)
         assertEquals(scrolledOffset, scrollOffset(), 1f)
+    }
+
+    private fun tag(tag: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+
+    private fun desc(label: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
+
+    private fun text(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    private fun openPersonalChat(expectedText: String, partial: Boolean = false) {
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        text("Personal chat").performClick()
+        awaitText(expectedText, partial = partial)
+    }
+
+    private fun openHubSummary(
+        filter: String? = null,
+        configure: () -> Unit = {},
+    ): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        configure()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        if (filter != null) {
+            selectArtifactFilter(filter)
+            awaitText(fixture.summary.title)
+        }
+        text(fixture.summary.title).performClick()
+        return fixture
+    }
+
+    private fun withPausedClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun duringExit(trigger: () -> Unit, atMidExit: () -> Unit) = withPausedClock {
+        trigger()
+        compose.mainClock.advanceTimeBy(80)
+        atMidExit()
+        compose.mainClock.advanceTimeBy(250)
     }
 
     private fun checkSlideOverInMotion(
@@ -332,8 +315,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         onMidMotion: () -> Unit = {},
         navigate: () -> Unit,
     ) {
-        compose.mainClock.autoAdvance = false
-        try {
+        withPausedClock {
             navigate()
             compose.mainClock.advanceTimeBy(48)
             if (imeHeight != null) {
@@ -351,10 +333,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             }
             val targetLeft = target.getUnclippedBoundsInRoot().left
             val exitingLeft =
-                compose
-                    .onNodeWithTag(exitingTag, useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-                    .left
+                tag(exitingTag, useUnmergedTree = true).getUnclippedBoundsInRoot().left
             if (push) {
                 assertTrue(
                     "Expected pushed page to enter right of $settledStart, saw $targetLeft",
@@ -382,8 +361,6 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(listBounds.top, currentList.top)
             onMidMotion()
             compose.mainClock.advanceTimeBy(300)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         target.assertIsDisplayed()
         assertEquals(settledStart.value, target.getUnclippedBoundsInRoot().left.value, 1f)
@@ -393,55 +370,32 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 internal class SecondaryPageDirectionTest {
     private val original = WorkspaceTarget.Chat("original")
     private val peer = WorkspaceTarget.Chat("peer")
+    private val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
+    private val newChat = main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:")
 
     @Test
     fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
         val origin = main(original, linkDepth = 16)
-        val destination = main(peer, linkDepth = 17)
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(origin, destination),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(destination, origin),
-        )
-        assertNull(workspaceDetailTransition(origin, main(peer, linkGeneration = 1)))
+        assertPushPop(origin, main(peer, linkDepth = 17))
+        assertInPlace(origin, main(peer, linkGeneration = 1))
     }
 
     @Test
     fun peerSelectionAnchorAndComposerHandoffUpdateInPlace() {
         val origin = main(original)
-        assertNull(workspaceDetailTransition(origin, main(peer)))
-        assertNull(workspaceDetailTransition(origin, main(original, linkDepth = 1)))
+        assertInPlace(origin, main(peer), main(original, linkDepth = 1))
         val draft = main(WorkspaceTarget.NewChat(null), composerKey = "draft")
         val confirmed = main(original, composerKey = "draft")
         assertEquals(draft.key, confirmed.key)
-        assertNull(workspaceDetailTransition(draft, confirmed))
+        assertInPlace(draft, confirmed)
     }
 
     @Test
     fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
         val chat = main(original)
-        val image =
-            chat.copy(
-                page =
-                    WorkspaceDetailPage.InlineArtifact(
-                        "preview",
-                        chat.key,
-                        link = "image",
-                        opensImage = true,
-                    ),
-            )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push, WorkspacePageMotion.ImageViewer),
-            workspaceDetailTransition(chat, image),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop, WorkspacePageMotion.ImageViewer),
-            workspaceDetailTransition(image, chat),
-        )
-        assertNull(workspaceDetailTransition(image, main(peer)))
+        val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
+        assertPushPop(chat, image, WorkspacePageMotion.ImageViewer)
+        assertInPlace(image, main(peer))
     }
 
     @Test
@@ -460,109 +414,28 @@ internal class SecondaryPageDirectionTest {
                         ),
                     ),
             )
-        val resources = conversation.copy(page = WorkspaceDetailPage.Resources(original.id))
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(conversation, find),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(find, conversation),
-        )
-        assertNull(workspaceDetailTransition(find, main(peer)))
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(conversation, resources),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(resources, conversation),
+        assertPushPop(conversation, find)
+        assertInPlace(find, main(peer))
+        assertPushPop(
+            conversation,
+            conversation.copy(page = WorkspaceDetailPage.Resources(original.id)),
         )
     }
 
     @Test
     fun inlineArtifactTransitionsWithItsOwnerOnlyAndUpdatesDirectlyOnPeerSwitches() {
         val chat = main(original, composerKey = "composer:original")
-        val inline =
-            chat.copy(
-                page =
-                    WorkspaceDetailPage.InlineArtifact(
-                        "chat-artifact-link:artifact-1",
-                        ownerKey = "composer:original",
-                        link = "artifact-1",
-                    ),
-            )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(chat, inline),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(inline, chat),
-        )
-        assertNull(
-            workspaceDetailTransition(
-                inline,
-                main(WorkspaceTarget.ForYou, composerKey = null),
-            ),
-        )
-        assertNull(
-            workspaceDetailTransition(
-                inline,
-                main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:"),
-            ),
-        )
-        assertNull(
-            workspaceDetailTransition(
-                inline,
-                main(peer, composerKey = "composer:peer"),
-            ),
-        )
+        val inline = chat.inlineArtifact("artifact-1")
+        assertPushPop(chat, inline)
+        assertInPlace(inline, forYou, newChat, main(peer, composerKey = "composer:peer"))
 
         val draft = main(WorkspaceTarget.NewChat(null), composerKey = "composer:draft")
-        val draftInline =
-            draft.copy(
-                page =
-                    WorkspaceDetailPage.InlineArtifact(
-                        "chat-artifact-link:attachment-1",
-                        ownerKey = "composer:draft",
-                        link = "attachment-1",
-                    ),
-            )
-        val promoted = main(original, composerKey = "composer:draft")
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(draft, draftInline),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(draftInline, promoted),
-        )
+        val draftInline = draft.inlineArtifact("attachment-1")
+        assertPushPop(draft, draftInline, returnTo = main(original, composerKey = "composer:draft"))
 
-        val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
-        val forYouInline =
-            forYou.copy(
-                page =
-                    WorkspaceDetailPage.InlineArtifact(
-                        "chat-artifact-link:attachment-2",
-                        ownerKey = forYou.page,
-                        link = "attachment-2",
-                    ),
-            )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(forYou, forYouInline),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(forYouInline, forYou),
-        )
-        assertNull(
-            workspaceDetailTransition(
-                forYouInline,
-                main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:"),
-            ),
-        )
+        val forYouInline = forYou.inlineArtifact("attachment-2")
+        assertPushPop(forYou, forYouInline)
+        assertInPlace(forYouInline, newChat)
     }
 
     @Test
@@ -580,50 +453,57 @@ internal class SecondaryPageDirectionTest {
                         ),
                     ),
             )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(chat, fullCode),
+        assertPushPop(chat, fullCode)
+        assertPushPop(forYou, chat.copy(origin = WorkspaceDetailOrigin.ForYou))
+        assertPushPop(
+            WorkspaceDetailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact), 0, 0),
+            chat.copy(origin = WorkspaceDetailOrigin.HubArtifact),
         )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(fullCode, chat),
-        )
+        assertPushPop(chat, newChat.copy(origin = WorkspaceDetailOrigin.Recovery(original)))
+    }
 
-        val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
-        val fromForYou = chat.copy(origin = WorkspaceDetailOrigin.ForYou)
+    private fun assertPushPop(
+        from: WorkspaceDetailRoute,
+        to: WorkspaceDetailRoute,
+        motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
+        returnTo: WorkspaceDetailRoute = from,
+    ) {
         assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(forYou, fromForYou),
+            WorkspacePageTransition(WorkspacePageDirection.Push, motion),
+            workspaceDetailTransition(from, to),
         )
         assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(fromForYou, forYou),
-        )
-
-        val hubArtifact =
-            WorkspaceDetailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact), 0, 0)
-        val fromHubArtifact = chat.copy(origin = WorkspaceDetailOrigin.HubArtifact)
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(hubArtifact, fromHubArtifact),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(fromHubArtifact, hubArtifact),
-        )
-
-        val recoveryDraft =
-            main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:")
-                .copy(origin = WorkspaceDetailOrigin.Recovery(original))
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push),
-            workspaceDetailTransition(chat, recoveryDraft),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop),
-            workspaceDetailTransition(recoveryDraft, chat),
+            WorkspacePageTransition(WorkspacePageDirection.Pop, motion),
+            workspaceDetailTransition(to, returnTo),
         )
     }
+
+    private fun assertInPlace(
+        from: WorkspaceDetailRoute,
+        vararg destinations: WorkspaceDetailRoute,
+    ) {
+        destinations.forEach { destination ->
+            assertNull(
+                "Expected in-place transition from $from to $destination",
+                workspaceDetailTransition(from, destination),
+            )
+        }
+    }
+
+    private fun WorkspaceDetailRoute.inlineArtifact(
+        link: String,
+        stateKey: String = "chat-artifact-link:$link",
+        opensImage: Boolean = false,
+    ) =
+        copy(
+            page =
+                WorkspaceDetailPage.InlineArtifact(
+                    stateKey = stateKey,
+                    ownerKey = key,
+                    link = link,
+                    opensImage = opensImage,
+                ),
+        )
 
     private fun main(
         target: WorkspaceTarget,

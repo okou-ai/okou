@@ -1,19 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.historyEventWire
-import ai.okou.android.jsonResponse
-import androidx.lifecycle.ViewModelProvider
+import ai.okou.android.chat.RunControlPhase as Phase
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -27,16 +18,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
@@ -115,9 +98,7 @@ internal abstract class RunControlsModelTestFixture {
             jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
         }
 
-        fun set(vararg values: String) {
-            rows.set(values.map(HistoryEvent::decode))
-        }
+        fun set(vararg values: String) = rows.set(values.map(HistoryEvent::decode))
 
         init {
             api.historyRows = { request ->
@@ -171,31 +152,54 @@ internal abstract class RunControlsModelTestFixture {
         val owners: ViewModelStore,
     )
 
-    private fun createControls(
-        owners: ViewModelStore,
+    private suspend fun TestScope.withOwnerSession(
         api: ChatListApiFixture,
+        cache: ChatCacheStore,
         registry: RunControlOwners,
-        history: ConversationHistoryModel,
-        authorized: () -> Boolean,
-        onAuthFailure: (Exception) -> Unit,
         dispatcher: CoroutineDispatcher,
-    ) =
-        ViewModelProvider(
-            owners,
-            viewModelFactory {
-                initializer {
-                    RunControlsModel(
+        authorized: () -> Boolean,
+        onAuthFailure: (ViewModelStore, Exception) -> Unit,
+        beforeWait: (RunControlsModel) -> Unit = {},
+        block:
+            suspend TestScope.(ConversationHistoryModel, RunControlsModel, ViewModelStore) -> Unit,
+    ) {
+        val lease = cache.open(api.identity, authorized)
+        val history =
+            ConversationHistoryModel(
+                api.service,
+                lease,
+                backgroundScope,
+                authorized,
+                { throw it },
+                {},
+                dispatcher,
+            )
+        val owners = ViewModelStore()
+        try {
+            val controls =
+                RunControlsModel(
                         api.service,
                         registry,
                         api.identity,
                         history,
                         authorized,
-                        onAuthFailure,
+                        { onAuthFailure(owners, it) },
                         dispatcher,
                     )
-                }
-            },
-        )[RunControlsModel::class.java]
+                    .also { owners.put("controls", it) }
+            history.open(thread())
+            beforeWait(controls)
+            history.uiState.first {
+                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+            }
+            runCurrent()
+            block(history, controls, owners)
+        } finally {
+            owners.clear()
+            history.close()
+            lease.close()
+        }
+    }
 
     protected fun controlsTest(
         initial: List<String> = listOf(input("input", 1)),
@@ -213,45 +217,25 @@ internal abstract class RunControlsModelTestFixture {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
         val registry = RunControlOwners()
-        val owners = ViewModelStore()
         val auth = AtomicBoolean(true)
         val retired = CompletableDeferred<Unit>()
         try {
             ChatListApiFixture().use { api ->
                 val remote = Remote(api).apply { set(*initial.toTypedArray()) }
-                val lease = cache.open(api.identity, auth::get)
-                val history =
-                    ConversationHistoryModel(
-                        api.service,
-                        lease,
-                        backgroundScope,
-                        auth::get,
-                        { throw it },
-                        {},
-                        dispatcher,
-                    )
-                try {
-                    val controls =
-                        createControls(
-                            owners,
-                            api,
-                            registry,
-                            history,
-                            auth::get,
-                            {
-                                if (!retireOnFailure) throw it
-                                auth.set(false)
-                                owners.clear()
-                                retired.complete(Unit)
-                            },
-                            dispatcher,
-                        )
-                    history.open(thread())
-                    controls.showActionFeedbackFor(CHAT_PERSONAL)
-                    history.uiState.first {
-                        it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
-                    }
-                    runCurrent()
+                withOwnerSession(
+                    api,
+                    cache,
+                    registry,
+                    dispatcher,
+                    auth::get,
+                    { owners, e ->
+                        if (!retireOnFailure) throw e
+                        auth.set(false)
+                        owners.clear()
+                        retired.complete(Unit)
+                    },
+                    beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
+                ) { history, controls, owners ->
                     block(
                         Fixture(
                             api,
@@ -266,10 +250,6 @@ internal abstract class RunControlsModelTestFixture {
                             cache,
                         ),
                     )
-                } finally {
-                    owners.clear()
-                    history.close()
-                    lease.close()
                 }
             }
         } finally {
@@ -281,79 +261,46 @@ internal abstract class RunControlsModelTestFixture {
     protected suspend fun TestScope.withPeer(
         fixture: Fixture,
         block: suspend TestScope.(Peer) -> Unit,
-    ) {
-        val lease = fixture.cache.open(fixture.api.identity) { true }
-        val history =
-            ConversationHistoryModel(
-                fixture.api.service,
-                lease,
-                backgroundScope,
-                { true },
-                { throw it },
-                {},
-                fixture.dispatcher,
-            )
-        val owners = ViewModelStore()
-        try {
-            val controls =
-                createControls(
-                    owners,
-                    fixture.api,
-                    fixture.registry,
-                    history,
-                    { true },
-                    { throw it },
-                    fixture.dispatcher,
-                )
-            history.open(thread())
-            history.uiState.first {
-                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
-            }
-            runCurrent()
+    ) =
+        withOwnerSession(
+            fixture.api,
+            fixture.cache,
+            fixture.registry,
+            fixture.dispatcher,
+            { true },
+            { _, e -> throw e },
+        ) { history, controls, owners ->
             block(Peer(controls, history, owners))
-        } finally {
-            owners.clear()
-            history.close()
-            lease.close()
         }
-    }
 
     protected suspend fun Fixture.refresh() {
-        val old = history.uiState.value.confirmation?.revision ?: 0
+        val old = history.state.confirmation?.revision ?: 0
         history.invalidate(CHAT_PERSONAL)
         history.uiState.first {
             it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > old
         }
     }
 
-    protected suspend fun RunControlsModel.awaitPhase(id: String, phase: RunControlPhase) =
-        uiState.first {
-            it.phases[id] == phase
-        }
+    protected suspend fun RunControlsModel.awaitPhase(id: String, phase: Phase) = uiState.first {
+        it.phases[id] == phase
+    }
 
     protected suspend fun RunControlsModel.awaitSingleAccepted(): RunControlIntent =
-        uiState
-            .first { it.phases.values.singleOrNull() == RunControlPhase.Accepted }
-            .pending
-            .single()
+        uiState.first { it.phases.values.singleOrNull() == Phase.Accepted }.pending.single()
 
     protected suspend fun Fixture.accept(
         count: Int = 1,
         submit: RunControlsModel.() -> Unit,
     ): RunControlsState {
-        val revision = checkNotNull(history.uiState.value.confirmation).revision
+        val revision = checkNotNull(history.state.confirmation).revision
         controls.submit()
-        val accepted =
-            controls.uiState.first {
-                it.pending.size == count &&
-                    it.phases.values.all { phase -> phase == RunControlPhase.Accepted }
-            }
+        val accepted = controls.awaitAllAccepted(count)
         history.uiState.first { (it.confirmation?.revision ?: 0) > revision }
         return accepted
     }
 
     protected suspend fun Fixture.acceptStop(): RunControlIntent = accept {
-        stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+        stopRuns()
     }
         .pending
         .single()
@@ -425,12 +372,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =
         controlsTest(initial = twoRuns) { f ->
-            val runs = f.history.uiState.value.controlRunIds(f.history.output.state.value)
+            val runs = f.history.state.controlRunIds(f.history.output.state.value)
             f.controls.stop(CHAT_PERSONAL, runs)
             f.controls.stop(CHAT_PERSONAL, runs)
-            f.controls.uiState.first {
-                it.pending.size == 2 && it.phases.values.all { p -> p == RunControlPhase.Accepted }
-            }
+            f.controls.awaitAllAccepted(2)
             assertEquals(
                 setOf(HISTORY_RUN, secondRun),
                 f.remote.posts.map { it.str("interruptsRunId") }.toSet(),
@@ -441,26 +386,25 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 f.remote.requests.all { it.getHeader("Authorization") == "Bearer fixture-token" },
             )
             assertTrue(f.remote.posts.none { "prompt" in it || "revokesEventId" in it })
-            assertEquals(HistoryExecution.Running, f.history.uiState.value.transcript?.execution)
+            assertEquals(HistoryExecution.Running, f.history.state.transcript?.execution)
         }
 
     @Test
     fun transientStopFailureRetriesTwiceWithTheSameRequestAndOffersOneFailureNotice() =
         controlsTest { f ->
             f.remote.write = { errorResponse("UNAVAILABLE", "Unknown after write", 503) }
-            f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+            f.controls.stopRuns()
             val failed = f.controls.uiState.first { it.actionFailures.isNotEmpty() }
             val receipt = failed.actionFailures.single()
             val intent = receipt.value
-            assertEquals(RunControlPhase.Retryable, failed.phases[intent.id])
+            assertEquals(Phase.Retryable, failed.phases[intent.id])
             assertEquals(3, f.remote.posts.size)
             assertEquals(1, f.remote.posts.distinct().size)
             assertTrue(f.controls.consumeActionFailure(receipt))
             assertFalse(f.controls.consumeActionFailure(receipt))
             f.remote.write = { acceptedResponse() }
             f.controls.retry(intent.id)
-            f.controls.retry(intent.id)
-            f.controls.awaitPhase(intent.id, RunControlPhase.Accepted)
+            f.controls.retryAndAwait(intent.id, Phase.Accepted)
             assertEquals(4, f.remote.posts.size)
             assertEquals(f.remote.posts.first(), f.remote.posts.last())
         }
@@ -468,12 +412,11 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun anotherActorsInterruptSettlesTheTargetWithoutReplayingOurUnknownRequest() =
         controlsTest { f ->
-            f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+            f.controls.stopRuns()
             f.controls.awaitSingleAccepted()
             f.remote.set(input("input", 1), controlEvent("other-actor", 2, "control.interrupt"))
             f.controls.check(CHAT_PERSONAL)
-            val done = f.controls.uiState.first { it.pending.isEmpty() }
-            assertTrue(done.actionFailures.isEmpty())
+            assertTrue(f.controls.awaitSettled().actionFailures.isEmpty())
             assertEquals(1, f.remote.posts.size)
         }
 
@@ -485,27 +428,26 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             input("new", 3, secondRun),
         )
         f.refresh()
-        f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+        f.controls.stopRuns()
         assertTrue(f.remote.posts.isEmpty())
         f.history.open(thread(CHAT_IN_PROJECT))
-        f.controls.stop(CHAT_PERSONAL, listOf(secondRun))
+        f.controls.stopRuns(secondRun)
         assertTrue(f.remote.posts.isEmpty())
     }
 
     @Test
     fun retryOfAnOldRunThatEndedCannotStopTheReplacementRun() = controlsTest { f ->
-        f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+        f.controls.stopRuns()
         val intent = f.controls.awaitSingleAccepted()
         f.refresh()
-        f.controls.check(CHAT_PERSONAL)
-        f.controls.awaitPhase(intent.id, RunControlPhase.Retryable)
+        f.controls.checkAndAwait(intent.id, Phase.Retryable)
         f.remote.set(
             input("input", 1),
             controlEvent("end", 2, "run.completed"),
             input("replacement", 3, secondRun),
         )
         f.controls.retry(intent.id)
-        f.controls.uiState.first { it.pending.isEmpty() }
+        f.controls.awaitSettled()
         assertEquals(1, f.remote.posts.size)
     }
 
@@ -546,13 +488,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
         val active = eventId("input")
         val queuedAuto = controlEvent(automation, 3, "input.automation", run = null)
         controlsTest(initial = listOf(input("input", 1), input(manual, 2, null), queuedAuto)) { f ->
-            assertEquals(
-                setOf(manual, automation),
-                f.history.uiState.value.transcript?.pendingInputIds,
-            )
+            assertEquals(setOf(manual, automation), f.history.state.transcript?.pendingInputIds)
             f.controls.skip(CHAT_PERSONAL, active)
             f.controls.skip(CHAT_PERSONAL, manual)
-            assertTrue(f.controls.uiState.value.pending.isEmpty())
+            assertTrue(f.controls.state.pending.isEmpty())
             assertTrue(f.remote.posts.isEmpty())
             f.controls.skip(CHAT_PERSONAL, automation)
             f.controls.awaitSingleAccepted()
@@ -571,7 +510,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 ),
             )
             f.controls.check(CHAT_PERSONAL)
-            f.controls.uiState.first { it.pending.isEmpty() }
+            f.controls.awaitSettled()
             assertEquals(1, f.remote.posts.size)
         }
     }
@@ -591,23 +530,21 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     skip(CHAT_PERSONAL, earlier)
                     skip(CHAT_PERSONAL, automation)
                 }
-            assertTrue(submitted.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL).isEmpty())
+            assertTrue(submitted.visibleQueueIds(f.history.state, CHAT_PERSONAL).isEmpty())
             f.remote.failRows.set(true)
             f.controls.check(CHAT_PERSONAL)
-            f.controls.uiState.first {
-                it.phases.values.all { phase -> phase == RunControlPhase.Unknown }
-            }
+            f.controls.uiState.first { it.phases.values.all { phase -> phase == Phase.Unknown } }
             f.remote.failRows.set(false)
             f.refresh()
             f.controls.checkUnknown(CHAT_PERSONAL)
             val checked =
                 f.controls.uiState.first {
-                    it.phases.values.all { phase -> phase == RunControlPhase.Retryable }
+                    it.phases.values.all { phase -> phase == Phase.Retryable }
                 }
             assertEquals(submitted.pending, checked.actionFailures.map { it.value })
             assertEquals(
                 setOf(earlier, automation),
-                checked.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL),
+                checked.visibleQueueIds(f.history.state, CHAT_PERSONAL),
             )
             assertEquals(2, f.remote.posts.size)
         }
@@ -621,10 +558,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             entered.await()
             f.remote.set(input("input", 1), controlEvent(intent.id, 2, "control.interrupt"))
             f.controls.check(CHAT_PERSONAL)
-            val settled = f.controls.uiState.first { it.pending.isEmpty() }
+            val settled = f.controls.awaitSettled()
             assertEquals(setOf(HISTORY_RUN), settled.settledRuns[CHAT_PERSONAL])
-            assertEquals(HISTORY_RUN, f.history.uiState.value.transcript?.activeRunId)
-            f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+            assertEquals(HISTORY_RUN, f.history.state.transcript?.activeRunId)
+            f.controls.stopRuns()
             runCurrent()
             assertEquals(1, f.remote.posts.size)
             release.countDown()
@@ -654,13 +591,13 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     ),
                 ),
         ) { f ->
-            assertEquals(setOf(queued), f.history.uiState.value.transcript?.pendingInputIds)
+            assertEquals(setOf(queued), f.history.state.transcript?.pendingInputIds)
             assertEquals(
                 setOf(queued),
-                f.controls.uiState.value.visibleQueueIds(f.history.uiState.value, CHAT_PERSONAL),
+                f.controls.state.visibleQueueIds(f.history.state, CHAT_PERSONAL),
             )
             f.controls.skip(CHAT_PERSONAL, queued)
-            assertTrue(f.controls.uiState.value.pending.isEmpty())
+            assertTrue(f.controls.state.pending.isEmpty())
             assertTrue(f.remote.posts.isEmpty())
         }
     }
@@ -668,15 +605,13 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun missingHistoryDuringStopCheckClearsTranscriptAndStoredPosition() = controlsTest { f ->
         val intent = f.acceptStop()
-        val anchor = ConversationAnchor(eventId("input"), 18f)
-        f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
+        f.history.rememberReadingAnchor(CHAT_PERSONAL, ConversationAnchor(eventId("input"), 18f))
         runCurrent()
         f.api.historyRows = { errorResponse("NOT_FOUND", "Chat missing", 404) }
-        f.controls.check(CHAT_PERSONAL)
-        f.controls.awaitPhase(intent.id, RunControlPhase.Unknown)
+        f.controls.checkAndAwait(intent.id, Phase.Unknown)
         runCurrent()
-        assertEquals(HistoryPhase.Missing, f.history.uiState.value.phase)
-        assertNull(f.history.uiState.value.transcript)
+        assertEquals(HistoryPhase.Missing, f.history.state.phase)
+        assertNull(f.history.state.transcript)
         assertNull(f.history.restoreReadingAnchor(CHAT_PERSONAL))
         assertEquals(1, f.remote.posts.size)
         f.cache.open(f.api.identity, f.authorized::get).use { reopened ->
@@ -705,8 +640,8 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             entered.await()
             f.refresh()
         }
-        f.controls.awaitPhase(intent.id, RunControlPhase.Unknown)
-        assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+        f.controls.awaitPhase(intent.id, Phase.Unknown)
+        assertEquals(HistoryPhase.Ready, f.history.state.phase)
         assertEquals(anchor, f.history.restoreReadingAnchor(CHAT_PERSONAL))
         assertEquals(1, f.remote.posts.size)
     }
@@ -714,35 +649,34 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun controlReadFailureIsIndependentOfOrdinaryHistoryAndDoesNotPermitRetry() =
         controlsTest { f ->
-            f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+            f.controls.stopRuns()
             val intent = f.controls.awaitSingleAccepted()
             f.refresh()
             f.remote.failRows.set(true)
             f.controls.check(CHAT_PERSONAL)
-            assertEquals(RunControlPhase.Checking, f.controls.uiState.value.phases[intent.id])
-            f.controls.awaitPhase(intent.id, RunControlPhase.Unknown)
+            assertEquals(Phase.Checking, f.controls.state.phases[intent.id])
+            f.controls.awaitPhase(intent.id, Phase.Unknown)
             f.remote.failRows.set(false)
             f.controls.retry(intent.id)
             f.refresh()
-            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+            assertEquals(HistoryPhase.Ready, f.history.state.phase)
             assertEquals(1, f.remote.posts.size)
         }
 
     @Test
     fun outcomeReadFailureDoesNotCancelAnIndependentPendingMetadataQuery() = runTest {
         for (retry in listOf(false, true)) withControls { f ->
+            val label = "retry=$retry"
             val intent = f.acceptStop()
             f.api.historyDetail = { detailResponse(CHAT_DATE) }
             if (retry) {
-                val before = f.history.uiState.value.confirmation!!.revision
-                f.controls.check(CHAT_PERSONAL)
-                f.controls.awaitPhase(intent.id, RunControlPhase.Retryable)
+                val before = f.history.state.confirmation!!.revision
+                f.controls.checkAndAwait(intent.id, Phase.Retryable)
                 f.history.uiState.first {
                     it.phase == HistoryPhase.Ready && it.confirmation!!.revision > before
                 }
                 runCurrent()
-                f.history.invalidateDetail(CHAT_PERSONAL)
-                f.history.uiState.first {
+                f.history.refreshDetail {
                     it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
                 }
             }
@@ -762,16 +696,17 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 f.history.invalidateDetail(CHAT_PERSONAL)
                 entered.await()
                 f.remote.failRows.set(true)
-                if (retry) f.controls.retry(intent.id) else f.controls.check(CHAT_PERSONAL)
-                val failed = f.controls.awaitPhase(intent.id, RunControlPhase.Unknown)
-                assertEquals(ChatReadPhase.Loading, f.history.uiState.value.detailPhase)
-                assertEquals(RunControlPhase.Unknown, failed.phases[intent.id])
+                val failed =
+                    if (retry) f.controls.retryAndAwait(intent.id, Phase.Unknown)
+                    else f.controls.checkAndAwait(intent.id, Phase.Unknown)
+                assertEquals(label, ChatReadPhase.Loading, f.history.state.detailPhase)
+                assertEquals(label, Phase.Unknown, failed.phases[intent.id])
                 release.countDown()
                 val recovered = f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
-                assertEquals(CHAT_DATE, recovered.detail?.lastReadAt)
-                assertEquals(RunControlPhase.Unknown, f.controls.uiState.value.phases[intent.id])
-                assertEquals(listOf(intent), f.controls.uiState.value.pending)
-                assertEquals(1, f.remote.posts.size)
+                assertEquals(label, CHAT_DATE, recovered.detail?.lastReadAt)
+                assertEquals(label, Phase.Unknown, f.controls.state.phases[intent.id])
+                assertEquals(label, listOf(intent), f.controls.state.pending)
+                assertEquals(label, 1, f.remote.posts.size)
             }
         }
     }
@@ -784,16 +719,14 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 f.controls.check(CHAT_PERSONAL)
                 entered.await()
                 f.api.historyDetail = { errorResponse("UNAVAILABLE", "Metadata unavailable", 503) }
-                f.history.invalidateDetail(CHAT_PERSONAL)
-                f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
-                val failed = f.controls.uiState.value
-                assertEquals(RunControlPhase.Checking, failed.phases[intent.id])
+                f.history.refreshDetail { it.detailPhase == ChatReadPhase.Failed }
+                val failed = f.controls.state
+                assertEquals(Phase.Checking, failed.phases[intent.id])
                 assertEquals(listOf(intent), failed.pending)
                 f.api.historyDetail = { detailResponse(null) }
                 release.countDown()
-                f.controls.awaitPhase(intent.id, RunControlPhase.Retryable)
-                f.history.invalidateDetail(CHAT_PERSONAL)
-                f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
+                f.controls.awaitPhase(intent.id, Phase.Retryable)
+                f.history.refreshDetail()
                 assertEquals(1, f.remote.posts.size)
             }
         }
@@ -810,16 +743,15 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
         f.withHeldEventRows { entered, release ->
             f.controls.check(CHAT_PERSONAL)
             entered.await()
-            f.history.invalidateDetail(CHAT_PERSONAL)
-            f.history.uiState.first {
+            f.history.refreshDetail {
                 it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == null
             }
             f.remote.failRows.set(true)
             release.countDown()
-            val failed = f.controls.awaitPhase(intent.id, RunControlPhase.Unknown)
-            assertEquals(ChatReadPhase.Ready, f.history.uiState.value.detailPhase)
-            assertNull(f.history.uiState.value.detail?.lastReadAt)
-            assertEquals(RunControlPhase.Unknown, failed.phases[intent.id])
+            val failed = f.controls.awaitPhase(intent.id, Phase.Unknown)
+            assertEquals(ChatReadPhase.Ready, f.history.state.detailPhase)
+            assertNull(f.history.state.detail?.lastReadAt)
+            assertEquals(Phase.Unknown, failed.phases[intent.id])
             assertEquals(listOf(intent), failed.pending)
             assertEquals(1, f.remote.posts.size)
         }
@@ -832,20 +764,21 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.controls.check(CHAT_PERSONAL)
             entered.await()
             f.refresh()
-            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
-            assertEquals(RunControlPhase.Checking, f.controls.uiState.value.phases[intent.id])
+            assertEquals(HistoryPhase.Ready, f.history.state.phase)
+            assertEquals(Phase.Checking, f.controls.state.phases[intent.id])
             assertEquals(
                 "Keep all input",
-                f.history.uiState.value.transcript!!.messages.single().blocks.single().text,
+                f.history.state.transcript!!.messages.single().blocks.single().text,
             )
             assertEquals(1, f.remote.posts.size)
         }
-        f.controls.awaitPhase(intent.id, RunControlPhase.Retryable)
+        f.controls.awaitPhase(intent.id, Phase.Retryable)
     }
 
     @Test
     fun olderOutcomeReadCannotReplaceANewerCommandsSendingState() = runTest {
         for (readFails in listOf(false, true)) {
+            val label = "readFails=$readFails"
             withControls(initial = twoRuns) { f ->
                 val original = f.acceptStop()
                 f.withHeldEventRows(onFinally = { f.remote.failRows.set(false) }) {
@@ -854,24 +787,22 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     f.withHeldWrite { postEntered, releasePost ->
                         f.controls.check(CHAT_PERSONAL)
                         readEntered.await()
-                        f.controls.stop(CHAT_PERSONAL, listOf(secondRun))
+                        f.controls.stopRuns(secondRun)
                         postEntered.await()
-                        val newer =
-                            f.controls.uiState.value.pending.single { it.targetId == secondRun }
-                        assertEquals(
-                            RunControlPhase.Sending,
-                            f.controls.uiState.value.phases[newer.id],
-                        )
+                        val newer = f.controls.state.pending.single { it.targetId == secondRun }
+                        assertEquals(label, Phase.Sending, f.controls.state.phases[newer.id])
                         f.remote.failRows.set(readFails)
                         releaseRead.countDown()
-                        val expectedPhase =
-                            if (readFails) RunControlPhase.Unknown else RunControlPhase.Retryable
-                        val checked = f.controls.awaitPhase(original.id, expectedPhase)
-                        assertEquals(RunControlPhase.Sending, checked.phases[newer.id])
-                        assertEquals(2, f.remote.posts.size)
+                        val checked =
+                            f.controls.awaitPhase(
+                                original.id,
+                                if (readFails) Phase.Unknown else Phase.Retryable,
+                            )
+                        assertEquals(label, Phase.Sending, checked.phases[newer.id])
+                        assertEquals(label, 2, f.remote.posts.size)
                         f.remote.failRows.set(false)
                         releasePost.countDown()
-                        f.controls.awaitPhase(newer.id, RunControlPhase.Accepted)
+                        f.controls.awaitPhase(newer.id, Phase.Accepted)
                     }
                 }
             }
@@ -884,13 +815,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.acceptStop()
             f.api.historyRows = { errorResponse("UNAUTHENTICATED", "Session expired", 401) }
             f.controls.check(CHAT_PERSONAL)
-            val before = f.controls.uiState.value
+            val before = f.controls.state
             f.retired.await()
             runCurrent()
-            assertEquals(
-                before.copy(phases = before.phases.mapValues { RunControlPhase.Unknown }),
-                f.controls.uiState.value,
-            )
+            assertEquals(before.withAllUnknown(), f.controls.state)
             assertEquals(1, f.remote.posts.size)
         }
 
@@ -898,18 +826,15 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     fun retiredAuthorizationCannotPublishALateAcceptanceOrIssueAnotherControl() =
         controlsTest { f ->
             f.withHeldWrite { entered, release ->
-                f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+                f.controls.stopRuns()
                 entered.await()
-                val before = f.controls.uiState.value
+                val before = f.controls.state
                 f.authorized.set(false)
                 f.owners.clear()
                 release.countDown()
                 runCurrent()
-                f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
-                assertEquals(
-                    before.copy(phases = before.phases.mapValues { RunControlPhase.Unknown }),
-                    f.controls.uiState.value,
-                )
+                f.controls.stopRuns()
+                assertEquals(before.withAllUnknown(), f.controls.state)
                 assertEquals(1, f.remote.posts.size)
             }
         }
@@ -924,16 +849,12 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
         controlsTest(initial = twoRuns) { f ->
             val first = f.acceptStop()
             withPeer(f) { peer ->
-                assertEquals(listOf(first), peer.controls.uiState.value.pending)
-                peer.controls.stop(CHAT_PERSONAL, listOf(secondRun))
-                val both =
-                    peer.controls.uiState.first {
-                        it.pending.size == 2 &&
-                            it.phases.values.all { phase -> phase == RunControlPhase.Accepted }
-                    }
-                assertEquals(both.pending, f.controls.uiState.value.pending)
+                assertEquals(listOf(first), peer.controls.state.pending)
+                peer.controls.stopRuns(secondRun)
+                val both = peer.controls.awaitAllAccepted(2)
+                assertEquals(both.pending, f.controls.state.pending)
                 f.owners.clear()
-                assertEquals(both.pending, peer.controls.uiState.value.pending)
+                assertEquals(both.pending, peer.controls.state.pending)
             }
 
             f.remote.set(
@@ -942,11 +863,8 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 controlEvent(first.id, 3, "control.interrupt"),
             )
             withPeer(f) { fresh ->
-                assertTrue(fresh.controls.uiState.value.pending.isEmpty())
-                assertEquals(
-                    listOf(secondRun),
-                    fresh.history.uiState.value.transcript?.liveRunIds,
-                )
+                assertTrue(fresh.controls.state.pending.isEmpty())
+                assertEquals(listOf(secondRun), fresh.history.state.transcript?.liveRunIds)
                 assertEquals(2, f.remote.posts.size)
             }
         }
@@ -955,44 +873,34 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     fun peerDeduplicatesHeldTargetAndCanRetryItsOriginalCommandAfterInitiatorRetires() =
         controlsTest(initial = twoRuns) { f ->
             withPeer(f) { peer ->
-                f.withHeldWrite(
-                    predicate = { it["interruptsRunId"]?.jsonPrimitive?.content == HISTORY_RUN },
-                ) { entered, release ->
-                    f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+                f.withHeldWrite(predicate = { it.interruptsRun() == HISTORY_RUN }) {
+                    entered,
+                    release ->
+                    f.controls.stopRuns()
                     entered.await()
-                    val a = f.controls.uiState.value.pending.single()
-                    peer.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN, secondRun))
+                    val a = f.controls.state.pending.single()
+                    peer.controls.stopRuns(HISTORY_RUN, secondRun)
                     peer.controls.uiState.first { state ->
                         state.pending.size == 2 &&
                             state.pending
                                 .filter { it.targetId == secondRun }
-                                .all { state.phases[it.id] == RunControlPhase.Accepted }
+                                .all { state.phases[it.id] == Phase.Accepted }
                     }
                     assertEquals(2, f.remote.posts.size)
-                    assertEquals(
-                        1,
-                        f.remote.posts.count {
-                            it["interruptsRunId"]?.jsonPrimitive?.content == HISTORY_RUN
-                        },
-                    )
+                    assertEquals(1, f.remote.posts.count { it.interruptsRun() == HISTORY_RUN })
                     f.owners.clear()
-                    peer.controls.awaitPhase(a.id, RunControlPhase.Unknown)
-                    peer.controls.check(CHAT_PERSONAL)
-                    peer.controls.awaitPhase(a.id, RunControlPhase.Retryable)
+                    peer.controls.awaitPhase(a.id, Phase.Unknown)
+                    peer.controls.checkAndAwait(a.id, Phase.Retryable)
                     peer.controls.retry(a.id)
-                    peer.controls.retry(a.id)
-                    peer.controls.awaitPhase(a.id, RunControlPhase.Accepted)
+                    peer.controls.retryAndAwait(a.id, Phase.Accepted)
                     assertEquals(3, f.remote.posts.size)
-                    val repeated =
-                        f.remote.posts.filter {
-                            it["interruptsRunId"]?.jsonPrimitive?.content == HISTORY_RUN
-                        }
+                    val repeated = f.remote.posts.filter { it.interruptsRun() == HISTORY_RUN }
                     assertEquals(2, repeated.size)
                     assertEquals(repeated.first(), repeated.last())
                     assertEquals(a.id, repeated.last().str("clientEventId"))
                     release.countDown()
                     runCurrent()
-                    assertEquals(RunControlPhase.Accepted, peer.controls.uiState.value.phases[a.id])
+                    assertEquals(Phase.Accepted, peer.controls.state.phases[a.id])
                 }
             }
         }
@@ -1001,17 +909,11 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     fun oneControllersCanonicalSettlementPreservesThePeersUnresolvedIntent() =
         controlsTest(initial = twoRuns) { f ->
             withPeer(f) { peer ->
-                f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+                f.controls.stopRuns()
                 val a = f.controls.awaitSingleAccepted()
-                peer.controls.stop(CHAT_PERSONAL, listOf(secondRun))
+                peer.controls.stopRuns(secondRun)
                 val b =
-                    peer.controls.uiState
-                        .first {
-                            it.pending.size == 2 &&
-                                it.phases.values.all { p -> p == RunControlPhase.Accepted }
-                        }
-                        .pending
-                        .single { it.targetId == secondRun }
+                    peer.controls.awaitAllAccepted(2).pending.single { it.targetId == secondRun }
                 f.remote.set(
                     input("first", 1),
                     input("second", 2, secondRun),
@@ -1042,41 +944,27 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 f.withHeldEventRows(onHold = held::set) { entered, release ->
                     f.controls.check(CHAT_PERSONAL)
                     entered.await()
-                    peer.controls.stop(CHAT_PERSONAL, listOf(secondRun))
+                    peer.controls.stopRuns(secondRun)
                     val newer =
                         peer.controls.uiState
                             .first { state ->
                                 state.pending.any {
                                     it.targetId == secondRun &&
-                                        state.phases[it.id] == RunControlPhase.Accepted
+                                        state.phases[it.id] == Phase.Accepted
                                 }
                             }
                             .pending
                             .single { it.targetId == secondRun }
                     f.owners.clear()
-                    assertEquals(
-                        RunControlPhase.Unknown,
-                        peer.controls.uiState.value.phases[original.id],
-                    )
-                    assertEquals(
-                        RunControlPhase.Accepted,
-                        peer.controls.uiState.value.phases[newer.id],
-                    )
-                    peer.controls.check(CHAT_PERSONAL)
-                    peer.controls.awaitPhase(original.id, RunControlPhase.Retryable)
+                    assertEquals(Phase.Unknown, peer.controls.state.phases[original.id])
+                    assertEquals(Phase.Accepted, peer.controls.state.phases[newer.id])
+                    peer.controls.checkAndAwait(original.id, Phase.Retryable)
                     release.countDown()
                     runCurrent()
-                    assertEquals(
-                        RunControlPhase.Retryable,
-                        peer.controls.uiState.value.phases[original.id],
-                    )
-                    assertEquals(
-                        setOf(original, newer),
-                        peer.controls.uiState.value.pending.toSet(),
-                    )
+                    assertEquals(Phase.Retryable, peer.controls.state.phases[original.id])
+                    assertEquals(setOf(original, newer), peer.controls.state.pending.toSet())
                     assertEquals(2, f.remote.posts.size)
-                    peer.controls.retry(original.id)
-                    peer.controls.awaitPhase(original.id, RunControlPhase.Accepted)
+                    peer.controls.retryAndAwait(original.id, Phase.Accepted)
                     assertEquals(3, f.remote.posts.size)
                     assertEquals(original.id, f.remote.posts.last().str("clientEventId"))
                 }
@@ -1087,8 +975,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     fun sharedCommandsKeepEachControllersSelectedThreadMetadataIndependent() = controlsTest { f ->
         withPeer(f) { peer ->
             f.api.historyDetail = { errorResponse("UNAVAILABLE", "Metadata unavailable", 503) }
-            f.history.invalidateDetail(CHAT_PERSONAL)
-            f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
+            f.history.refreshDetail { it.detailPhase == ChatReadPhase.Failed }
             f.api.historyDetail = { detailResponse(CHAT_DATE) }
             peer.history.open(thread(CHAT_IN_PROJECT))
             val metadata =
@@ -1105,57 +992,54 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
             }
             peer.controls.check(CHAT_IN_PROJECT)
             runCurrent()
-            assertEquals(ChatReadPhase.Ready, peer.history.uiState.value.detailPhase)
+            assertEquals(ChatReadPhase.Ready, peer.history.state.detailPhase)
             assertFalse(requested.isCompleted)
             peer.history.invalidateDetail(CHAT_IN_PROJECT)
             requested.await()
             peer.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
             f.history.invalidateDetail(CHAT_IN_PROJECT)
-            assertEquals(CHAT_PERSONAL, f.history.uiState.value.thread?.id)
-            assertEquals(ChatReadPhase.Failed, f.history.uiState.value.detailPhase)
-            assertEquals(CHAT_IN_PROJECT, peer.history.uiState.value.thread?.id)
+            assertEquals(CHAT_PERSONAL, f.history.state.thread?.id)
+            assertEquals(ChatReadPhase.Failed, f.history.state.detailPhase)
+            assertEquals(CHAT_IN_PROJECT, peer.history.state.thread?.id)
             assertTrue(f.remote.posts.isEmpty())
             f.api.historyDetail = { detailResponse(null) }
-            f.history.invalidateDetail(CHAT_PERSONAL)
-            assertNull(
-                f.history.uiState
-                    .first { it.detailPhase == ChatReadPhase.Ready }
-                    .detail
-                    ?.lastReadAt,
-            )
-            assertEquals(CHAT_DATE, peer.history.uiState.value.detail?.lastReadAt)
+            assertNull(f.history.refreshDetail().detail?.lastReadAt)
+            assertEquals(CHAT_DATE, peer.history.state.detail?.lastReadAt)
         }
     }
 
     @Test
     fun completedScopeCancellationBeforeOnClearedLeavesPeerCommandsRecoverable() = runTest {
         for (checking in listOf(false, true)) {
+            val label = "checking=$checking"
             withControls(initial = twoRuns) { f ->
                 if (checking) f.acceptStop()
                 withPeer(f) { peer ->
                     val runBody: suspend (CompletableDeferred<Unit>, CountDownLatch) -> Unit =
                         { entered, release ->
-                            if (checking) f.controls.check(CHAT_PERSONAL)
-                            else f.controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN))
+                            if (checking) f.controls.check(CHAT_PERSONAL) else f.controls.stopRuns()
                             entered.await()
-                            val intent = peer.controls.uiState.value.pending.single()
+                            val intent = peer.controls.state.pending.single()
                             checkNotNull(f.controls.viewModelScope.coroutineContext[Job])
                                 .cancelAndJoin()
                             assertEquals(
-                                RunControlPhase.Unknown,
-                                peer.controls.uiState.value.phases[intent.id],
+                                label,
+                                Phase.Unknown,
+                                peer.controls.state.phases[intent.id],
                             )
-                            f.controls.stop(CHAT_PERSONAL, listOf(secondRun))
+                            f.controls.stopRuns(secondRun)
                             runCurrent()
-                            assertEquals(listOf(intent), peer.controls.uiState.value.pending)
+                            assertEquals(label, listOf(intent), peer.controls.state.pending)
                             f.owners.clear()
                             release.countDown()
-                            peer.controls.check(CHAT_PERSONAL)
-                            peer.controls.awaitPhase(intent.id, RunControlPhase.Retryable)
-                            peer.controls.retry(intent.id)
-                            peer.controls.awaitPhase(intent.id, RunControlPhase.Accepted)
-                            assertEquals(intent.id, f.remote.posts.last().str("clientEventId"))
-                            assertEquals(2, f.remote.posts.size)
+                            peer.controls.checkAndAwait(intent.id, Phase.Retryable)
+                            peer.controls.retryAndAwait(intent.id, Phase.Accepted)
+                            assertEquals(
+                                label,
+                                intent.id,
+                                f.remote.posts.last().str("clientEventId"),
+                            )
+                            assertEquals(label, 2, f.remote.posts.size)
                         }
                     if (checking) f.withHeldEventRows(block = runBody)
                     else f.withHeldWrite(block = runBody)
@@ -1164,3 +1048,32 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
         }
     }
 }
+
+private val RunControlsModel.state
+    get() = uiState.value
+
+private val ConversationHistoryModel.state
+    get() = uiState.value
+
+private fun RunControlsModel.stopRuns(vararg runs: String = arrayOf(HISTORY_RUN)) =
+    stop(CHAT_PERSONAL, runs.toList())
+
+private suspend fun RunControlsModel.awaitAllAccepted(count: Int) = uiState.first {
+    it.pending.size == count && it.phases.values.all { p -> p == Phase.Accepted }
+}
+
+private suspend fun RunControlsModel.awaitSettled() = uiState.first { it.pending.isEmpty() }
+
+private suspend fun RunControlsModel.checkAndAwait(id: String, phase: Phase) =
+    check(CHAT_PERSONAL).let { uiState.first { it.phases[id] == phase } }
+
+private suspend fun RunControlsModel.retryAndAwait(id: String, phase: Phase) =
+    retry(id).let { uiState.first { it.phases[id] == phase } }
+
+private suspend fun ConversationHistoryModel.refreshDetail(
+    predicate: (ConversationUiState) -> Boolean = { it.detailPhase == ChatReadPhase.Ready },
+) = invalidateDetail(CHAT_PERSONAL).let { uiState.first(predicate) }
+
+private fun RunControlsState.withAllUnknown() = copy(phases = phases.mapValues { Phase.Unknown })
+
+private fun JsonObject.interruptsRun() = this["interruptsRunId"]?.jsonPrimitive?.content
