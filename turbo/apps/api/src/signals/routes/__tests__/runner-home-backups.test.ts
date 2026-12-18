@@ -355,15 +355,11 @@ function homeStorage(key: string) {
   };
 }
 
-async function completedHome(
-  entitled: EntitledChatActor,
-  existingThreadId?: string,
-) {
+async function completedHome(entitled: EntitledChatActor) {
   const { actor, runnerGroup } = entitled;
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor);
   const { runId, threadId } = await chat.sendChatRun(actor, {
-    threadId: existingThreadId,
     prompt: "Prepare a workspace",
   });
   const { runnerId, heartbeatGeneration, profile, executionContext } =
@@ -1046,7 +1042,7 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "cleans up a deleted Thread even when the caller cancels during publication",
+    "propagates cancellation without deleting the Thread key a second time",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const home = await completedHome(entitled);
@@ -1071,7 +1067,8 @@ describe("Runner Home backups", () => {
         error: reason,
       });
       expect(home.storage.publications).toHaveLength(1);
-      expect(home.storage.current()).toBeUndefined();
+      expect(home.storage.deletedKeys).toStrictEqual([home.key]);
+      await accept(access(file.commit), [404]);
     },
   );
 
@@ -1144,30 +1141,45 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "purges a late backup when a create retry reuses the deleted Thread ID",
-    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    "a recreated Thread can replace a late backup without ever reading it",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const create = { clientThreadId: randomUUID() };
-      const original = await chat.chat.createThread(entitled.actor, create);
-      const home = await completedHome(entitled, original.id);
+      const home = await completedHome(entitled);
       const file = await home.upload();
       file.finish();
       const gate = pauseCompletion(home.storage, "disconnected");
       const pending = access(file.commit);
       await gate.started;
-      const recreate = async () => {
-        await home.remove();
-        return chat.chat.createThread(entitled.actor, create);
-      };
-      const recreated = await recreate().finally(gate.resume);
-      expect(recreated.id).toBe(original.id);
+      await home.remove().finally(gate.resume);
       await accept(pending, [404]);
-      expect(home.storage.current()).toBeUndefined();
+      const stale = home.storage.current();
+      expect(stale?.Metadata["source-run-id"]).toBe(home.producer.sourceRunId);
+
+      const { threadId, runId } = await chat.sendChatRun(entitled.actor, {
+        clientThreadId: home.prepare.threadId,
+        prompt: "Start a new workspace",
+      });
+      expect(threadId).toBe(home.prepare.threadId);
+      const producer = await home.completeReader(runId);
+      const replacement = await home.upload("full", producer);
+      replacement.finish();
+      const read = await home.startReader(producer);
+      await accept(access(read), [404]);
+      await accept(
+        access({ ...read, sourceRunId: home.producer.sourceRunId }),
+        [404],
+      );
+      expect(home.storage.downloads).toHaveLength(0);
+
+      await accept(access(replacement.commit), [200]);
+      expect(home.storage.publications[1]?.IfMatch).toBe(stale?.ETag);
+      const restored = await accept(access(read), [200]);
+      expect(restored.body).toMatchObject({ metadata: { sourceRunId: runId } });
     },
   );
 
   it.each(["success", "retry", "disconnected"] as const)(
-    "deletion wins during completion and blocks late parts (%s)",
+    "deletion denies late commits without a second key deletion (%s)",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async (outcome) => {
       const home = await completedHome(entitled);
@@ -1179,12 +1191,11 @@ describe("Runner Home backups", () => {
       await gate.started;
       await home.remove().finally(gate.resume);
       await accept(pending, [404]);
-      expect(home.storage.current()).toBeUndefined();
-      expect(home.storage.deletedKeys).toStrictEqual([home.key, home.key]);
       late.finish();
       await accept(access(late.commit), [404]);
       await accept(access(home.prepare), [404]);
-      expect(home.storage.current()).toBeUndefined();
+      expect(home.storage.publications).toHaveLength(1);
+      expect(home.storage.deletedKeys).toStrictEqual([home.key]);
     },
   );
 });

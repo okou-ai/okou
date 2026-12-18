@@ -5,15 +5,11 @@ import {
   type HomeBackupRequest,
   type HomeBackupScope,
 } from "@okouai/api-contracts/contracts/runner-home-backups";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
-import { number, object, string, type infer as zInfer } from "zod";
+import { number, object, string } from "zod";
 import { env } from "../../lib/env";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { signJsonToken, verifyJsonToken } from "../../lib/signed-token";
-import { db$ } from "../external/db";
 import {
   abortMultipartS3Upload,
   completeMultipartS3Upload,
@@ -26,12 +22,12 @@ import {
   signPresignedGetUrl$,
   type S3ObjectHead,
 } from "../external/s3";
-import { onRejection, settle, settleIncludingAbort } from "../utils";
+import { settle, settleIncludingAbort } from "../utils";
 import { resolveHomeBackupScope$ } from "./home-backup-access.service";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 
 const GRANT_SECONDS = 60;
-const CLEANUP_TIMEOUT_MS = 30_000;
+const ABORT_UPLOAD_TIMEOUT_MS = 30_000;
 const uploadDomain = Object.freeze({ domainPrefix: "home-backup-upload-v1:" });
 const unavailable = notFound("Home backup unavailable");
 const changed = conflict("Home backup has changed");
@@ -42,6 +38,8 @@ function homeKey(owner: Owner) {
   return `home-backups/${owner.orgId}/${owner.userId}/${owner.threadId.toLowerCase()}.tar.zst`;
 }
 
+// Only Thread deletion removes the shared key. A late upload cannot tell
+// whether another Run has replaced it. R2 lifecycle expires leftovers.
 export const deleteThreadHomeBackup$ = command(
   async ({ get }, owner: Owner, signal: AbortSignal) => {
     await get(
@@ -193,7 +191,7 @@ const prepare$ = command(
         bucket,
         key,
         uploadId,
-        AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+        AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
       );
       signal.throwIfAborted();
       return unavailable;
@@ -218,37 +216,9 @@ const prepare$ = command(
   },
 );
 
-const purgeIfDeleted$ = command(
-  async ({ get, set }, scope: HomeBackupScope, signal: AbortSignal) => {
-    // A create retry can reuse a deleted Thread ID. Deletion cascades to the
-    // terminal Run row required for every backup. A successor updates that row
-    // in place, so keep the owner's key regardless of which Run is latest.
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .innerJoin(
-        lastThreadRunMeta,
-        eq(lastThreadRunMeta.chatThreadId, chatThreads.id),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, scope.threadId),
-          eq(chatThreads.orgId, scope.orgId),
-          eq(chatThreads.userId, scope.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    if (!thread) {
-      await set(deleteThreadHomeBackup$, scope, signal);
-    }
-  },
-);
-
 type Commit = Extract<HomeBackupRequest, { action: "commit" }>;
-type Upload = zInfer<typeof uploadSchema>;
 
-// R2 can finish after a disconnect. Close the upload before relying on HEAD
-// or purging a deleted Thread, using a deadline independent of the caller.
+// Retire only this upload ID before reconciling a lost completion response.
 const retireUpload$ = command(
   async (
     { get },
@@ -267,8 +237,21 @@ const retireUpload$ = command(
   },
 );
 
-const publish$ = command(
-  async ({ get, set }, input: Commit, upload: Upload, signal: AbortSignal) => {
+const commit$ = command(
+  async ({ get, set }, input: Commit, signal: AbortSignal) => {
+    const upload = verifyJsonToken(
+      input.uploadToken,
+      uploadSchema,
+      uploadDomain,
+    );
+    if (!upload || upload.partCount !== input.partEtags.length) {
+      return unavailable;
+    }
+    // Check the signed scope against the current collector after membership
+    // lookup. No preliminary assignment query is needed for a signed commit.
+    if (!(await set(stillAuthorized$, input, upload.scope, signal))) {
+      return unavailable;
+    }
     const { scope, uploadId, expectedEtag, kind } = upload;
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
@@ -287,7 +270,7 @@ const publish$ = command(
         bucket,
         key,
         uploadId,
-        AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
+        AbortSignal.timeout(ABORT_UPLOAD_TIMEOUT_MS),
       );
     };
     const publication = await settleIncludingAbort(completion);
@@ -318,42 +301,11 @@ const publish$ = command(
         return existing ?? (raced ? changed : unavailable);
       }
     }
-    return (await set(stillAuthorized$, input, scope, signal))
-      ? committed
-      : unavailable;
+    const authorized = await set(stillAuthorized$, input, scope, signal);
+    signal.throwIfAborted();
+    return authorized ? committed : unavailable;
   },
 );
-
-const commit$ = command(async ({ set }, input: Commit, signal: AbortSignal) => {
-  const upload = verifyJsonToken(input.uploadToken, uploadSchema, uploadDomain);
-  if (!upload || upload.partCount !== input.partEtags.length) {
-    return unavailable;
-  }
-  // Check the signed scope against the current collector after membership
-  // lookup. No preliminary assignment query is needed for a signed commit.
-  if (!(await set(stillAuthorized$, input, upload.scope, signal))) {
-    return unavailable;
-  }
-  // Once completion has been issued, deletion can race every exit path,
-  // including a cancelled request or a failed post-publication check.
-  const purge = () => {
-    return set(
-      purgeIfDeleted$,
-      upload.scope,
-      AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-    );
-  };
-  const result = await onRejection(set(publish$, input, upload, signal), purge);
-  if (signal.aborted) {
-    await purge();
-    signal.throwIfAborted();
-  }
-  if (result.status !== 200) {
-    await purge();
-    signal.throwIfAborted();
-  }
-  return result;
-});
 
 export const accessHomeBackup$ = command(
   async ({ get, set }, input: HomeBackupRequest, signal: AbortSignal) => {
