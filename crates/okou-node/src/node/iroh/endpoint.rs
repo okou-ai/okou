@@ -19,6 +19,8 @@ use super::identity::IrohIdentity;
 const MAX_CONCURRENT_BIDI_STREAMS: u32 = 256;
 const MAX_CONCURRENT_UNI_STREAMS: u32 = 64;
 const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
+const STREAM_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
+const CONNECTION_RECEIVE_WINDOW: u32 = 64 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
 
@@ -76,11 +78,12 @@ pub struct ConnectionPathInfo {
 
 /// Builds the QUIC transport configuration shared by server and client endpoints.
 ///
-/// Uses upstream `iroh`/`noq` defaults for congestion control (`CubicConfig`) and
-/// flow-control windows, keeping only stream concurrency, datagram buffer sizing,
-/// and the 5 s keepalive / 30 s idle timeout required for relayed sessions.
+/// Allow large transfers on high-RTT paths while bounding the receive credit
+/// shared by all streams. Keep the upstream Cubic congestion controller.
 pub fn quic_transport_config() -> QuicTransportConfig {
     QuicTransportConfig::builder()
+        .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW))
+        .receive_window(VarInt::from_u32(CONNECTION_RECEIVE_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(MAX_CONCURRENT_BIDI_STREAMS))
         .max_concurrent_uni_streams(VarInt::from_u32(MAX_CONCURRENT_UNI_STREAMS))
         .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))

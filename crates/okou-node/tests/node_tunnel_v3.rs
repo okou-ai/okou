@@ -104,6 +104,61 @@ fn ensure_crypto_provider() {
 }
 
 #[tokio::test]
+async fn unread_streams_share_a_bounded_tunnel_receive_window() {
+    use bytes::Bytes;
+    use futures_util::FutureExt;
+    use iroh::endpoint::{QuicTransportConfig, presets};
+    use okou_node::node::iroh::TUNNEL_V3_ALPN;
+
+    ensure_crypto_provider();
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    let receiver = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            accept_inbound: true,
+            bind_addr: Some(loopback),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    // Give the test peer more send credit than the receiver can advertise.
+    let sender = iroh::Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr(loopback)
+        .unwrap()
+        .transport_config(
+            QuicTransportConfig::builder()
+                .send_window(80 * 1024 * 1024)
+                .build(),
+        )
+        .bind()
+        .await
+        .unwrap();
+    let addr = build_endpoint_addr(receiver.id(), &[], &endpoint_direct_addrs(&receiver)).unwrap();
+    let connect = async { sender.connect(addr, TUNNEL_V3_ALPN).await.unwrap() };
+    let accept = async { receiver.accept().await.unwrap().await.unwrap() };
+    let (conn, incoming) = tokio::join!(connect, accept);
+    // Leave the receiver unread so the peer cannot replenish its initial credit.
+    let chunk = Bytes::from(vec![0; 16 * 1024 * 1024]);
+    let mut streams = Vec::new();
+    for _ in 0..4 {
+        let (mut tx, rx) = conn.open_bi().await.unwrap();
+        tx.write_chunk(chunk.clone())
+            .now_or_never()
+            .expect("each stream should admit 16 MiB")
+            .unwrap();
+        assert!(tx.write(&[1]).now_or_never().is_none());
+        streams.push((tx, rx));
+    }
+    let (mut fifth, _rx) = conn.open_bi().await.unwrap();
+    assert!(fifth.write(&[1]).now_or_never().is_none());
+    incoming.close(0u32.into(), b"done");
+    sender.close().await;
+    receiver.close().await;
+}
+
+#[tokio::test]
 async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     ensure_crypto_provider();
     let signer = TestSigner::new([11u8; 32], "k-v3");
