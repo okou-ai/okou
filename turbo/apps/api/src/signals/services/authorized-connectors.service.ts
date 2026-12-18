@@ -78,9 +78,11 @@ export function createAuthorizedConnectors(
       get(catalogCapture$),
     ]);
     const projectionStartedAt = performance.now();
+    // Runtime-only captures have no startup prompt or mount contribution.
     if (
-      scope.allowedConnectorSlugs.length === 0 &&
-      scope.allowedCustomConnectorIds.length === 0
+      capture?.skillPublications === null ||
+      (scope.allowedConnectorSlugs.length === 0 &&
+        scope.allowedCustomConnectorIds.length === 0)
     ) {
       return {
         connectors: [],
@@ -122,7 +124,9 @@ function authorizedConnectorsFromBundles({
   readonly builtinSlugs: readonly ConnectorSlug[];
   readonly customConnectors: ExecutionConnectorSelection["customConnectors"];
   readonly catalog: ConnectorExecutionRuntimeSelection;
-  readonly skillPublications: RunConnectorCatalogCapture["skillPublications"];
+  readonly skillPublications: NonNullable<
+    RunConnectorCatalogCapture["skillPublications"]
+  >;
 }): AuthorizedConnectors {
   const authorized: AuthorizedConnector[] = [];
   for (const connectorSlug of builtinSlugs) {
@@ -130,17 +134,13 @@ function authorizedConnectorsFromBundles({
     if (!connector) {
       throw new Error("Authorized connector is missing from captured catalog");
     }
-    // On-demand runs only need the scoped MCP instruction.
-    if (skillPublications === null && !connector.isMcp) {
-      continue;
-    }
-    const publication = skillPublications?.get(connectorSlug);
+    const publication = skillPublications.get(connectorSlug);
     authorized.push({
       kind: "builtin",
       connectorSlug,
       isMcp: connector.isMcp,
       skill:
-        skillPublications === null || connector.skillSourceVersionId === null
+        connector.skillSourceVersionId === null
           ? null
           : availableSkillBundle(
               connectorSlug,
@@ -152,9 +152,6 @@ function authorizedConnectorsFromBundles({
     });
   }
   for (const connector of customConnectors) {
-    if (skillPublications === null && !connector.isMcp) {
-      continue;
-    }
     const slug = customConnectorSlugSchema.safeParse(connector.connectorSlug);
     if (slug.success) {
       authorized.push({

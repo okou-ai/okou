@@ -7,21 +7,37 @@ import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { computed, type Computed } from "ccstate";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import type { ConnectorMember } from "./member-connector-selection";
+
+function connectedAccounts(owner: ConnectorMember) {
+  return and(
+    eq(connectors.userId, owner.userId),
+    eq(connectors.orgId, owner.orgId),
+    eq(connectors.needsReconnect, false),
+  );
+}
+
+function visibleCustomConnectors(owner: ConnectorMember) {
+  return and(
+    eq(orgCustomConnectors.orgId, owner.orgId),
+    eq(orgCustomConnectors.enabled, true),
+    customConnectorVisibleTo(owner.userId),
+  );
+}
 
 // Check the member's live accounts in the same statement as the publication.
 // One connected account suffices, including a non-default account.
 function connectedSkills(owner: ConnectorMember) {
   const query = new QueryBuilder();
-  const connected = and(
-    eq(connectors.userId, owner.userId),
-    eq(connectors.orgId, owner.orgId),
-    eq(connectors.needsReconnect, false),
-  );
+  const connected = connectedAccounts(owner);
   return {
     builtin: and(
       currentCatalogSchema,
@@ -35,9 +51,7 @@ function connectedSkills(owner: ConnectorMember) {
       ),
     ),
     custom: and(
-      eq(orgCustomConnectors.orgId, owner.orgId),
-      eq(orgCustomConnectors.enabled, true),
-      customConnectorVisibleTo(owner.userId),
+      visibleCustomConnectors(owner),
       isNotNull(orgCustomConnectors.skillContentBundle),
       inArray(
         orgCustomConnectors.id,
@@ -78,35 +92,74 @@ export function connectedSkillSlugs(owner$: Computed<ConnectorMember>) {
   });
 }
 
-// Only the background selector needs descriptions. Keep search and startup
-// on their narrow projections, with the same live scope as download.
-export function connectedSkillBriefs(owner$: Computed<ConnectorMember>) {
+// Discover MCP and published skills in one read, including MCP servers with
+// no skill. Chat access gates MCP guidance, not member-scoped skill downloads.
+export function secondaryConnectorContext(owner$: Computed<ConnectorMember>) {
   return computed(async (get) => {
     const db = get(db$);
-    const scope = connectedSkills(get(owner$));
-    const rows = await db
+    const owner = get(owner$);
+    const accounts = db.$with("connected_accounts").as(
+      db
+        .select({
+          slug: connectors.connectorSlug,
+          customId: connectors.customConnectorId,
+          chatAllowed: sql`bool_or(${memberConnectorAccountAllowedSql()})`
+            .mapWith(pgBooleanDecoder)
+            .as("chat_allowed"),
+        })
+        .from(connectors)
+        .where(connectedAccounts(owner))
+        .groupBy(connectors.connectorSlug, connectors.customConnectorId),
+    );
+    const candidates = db
       .select({
         slug: connectorCatalogEntries.slug,
         label: connectorCatalogEntries.label,
-        description:
-          sql`left(${connectorCatalogEntries.description}, 240)`.mapWith(
-            pgTextDecoder,
-          ),
+        description: sql`left(${connectorCatalogEntries.description}, 240)`
+          .mapWith(pgTextDecoder)
+          .as("description"),
+        hasSkill: isNotNull(connectorCatalogEntries.skillContentBundle)
+          .mapWith(pgBooleanDecoder)
+          .as("has_skill"),
+        isMcp:
+          sql`${and(accounts.chatAllowed, isNotNull(connectorCatalogEntries.mcp))}`
+            .mapWith(pgBooleanDecoder)
+            .as("is_mcp"),
       })
       .from(connectorCatalogEntries)
       .innerJoin(connectorCatalog, currentGeneration)
-      .where(scope.builtin)
+      .innerJoin(accounts, eq(accounts.slug, connectorCatalogEntries.slug))
+      .where(currentCatalogSchema)
       .unionAll(
         db
           .select({
             slug: orgCustomConnectors.slug,
             label: orgCustomConnectors.displayName,
             description: sql`''`.mapWith(pgTextDecoder),
+            hasSkill: isNotNull(orgCustomConnectors.skillContentBundle).mapWith(
+              pgBooleanDecoder,
+            ),
+            isMcp:
+              sql`${and(accounts.chatAllowed, isNotNull(orgCustomConnectors.mcpEndpoint))}`.mapWith(
+                pgBooleanDecoder,
+              ),
           })
           .from(orgCustomConnectors)
-          .where(scope.custom),
+          .innerJoin(accounts, eq(accounts.customId, orgCustomConnectors.id))
+          .where(visibleCustomConnectors(owner)),
       );
-    return rows;
+    const rows = await db
+      .with(accounts)
+      .select()
+      .from(candidates.as("candidates"));
+    return {
+      hasMcp: rows.some((row) => {
+        return row.isMcp;
+      }),
+      skills: rows.flatMap(({ slug, label, description, hasSkill }) => {
+        return hasSkill ? [{ slug, label, description }] : [];
+      }),
+    };
   });
 }
 

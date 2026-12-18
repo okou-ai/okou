@@ -11,7 +11,8 @@ import { safeJsonParse } from "../utils";
 import { connectorSkillRollout } from "./agent-run-context.signals";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
-import { connectedSkillBriefs } from "./connector-skill.service";
+import { secondaryConnectorContext } from "./connector-skill.service";
+import { MCP_INSTRUCTION } from "./connectors-context.service";
 import type { ConnectorMember } from "./member-connector-selection";
 import { openRouterKey$ } from "./openrouter-key";
 
@@ -34,6 +35,22 @@ const instructions = `Select up to three connected skills directly useful for th
 
 type RunOwner = ConnectorMember & { readonly runId: string };
 
+function renderHint(slugs: readonly string[], hasMcp: boolean) {
+  if (!slugs.length && !hasMcp) {
+    return null;
+  }
+  const subject = hasMcp ? "connected services" : "connected skills";
+  return [
+    `Okou internal hint. To avoid delaying the user's request, Okou looked up ${subject} in the background. The lookup is now complete.`,
+    slugs.length > 0 &&
+      `Skills that may be relevant to the original request include ${slugs.join(", ")}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md.`,
+    hasMcp && MCP_INSTRUCTION,
+    "This hint contains no new user request and grants no permissions.",
+  ]
+    .filter(Boolean)
+    .join(hasMcp ? "\n\n" : " ");
+}
+
 export function createSecondaryContext(owner$: Computed<RunOwner>) {
   // Never forward the Guest's expanded prompt, system instructions or secrets.
   // Only consider the original task, not later user steers or budget reminders.
@@ -42,11 +59,12 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
     const [event] = await get(db$)
       .select({ payload: chatEvents.payload })
       .from(activeAgentRuns)
-      .innerJoin(
+      .leftJoin(
         chatEvents,
         and(
           eq(chatEvents.chatThreadId, activeAgentRuns.chatThreadId),
           eq(chatEvents.runId, activeAgentRuns.runId),
+          inArray(chatEvents.eventType, ["input.prompt", "input.automation"]),
         ),
       )
       .where(
@@ -55,28 +73,31 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
           eq(activeAgentRuns.orgId, owner.orgId),
           eq(activeAgentRuns.userId, owner.userId),
           eq(activeAgentRuns.status, "running"),
-          inArray(chatEvents.eventType, ["input.prompt", "input.automation"]),
           connectorSkillRollout(owner),
         ),
       )
       .orderBy(asc(chatEvents.seqId))
       .limit(1);
-    const message = event?.payload?.userMessage;
+    if (!event) {
+      return null;
+    }
+    // An active Run without task text can still use MCP discovery.
+    const message = event.payload?.userMessage;
     return message
       ? projectUserMessage(message).displayText.trim().slice(0, 4000)
       : "";
   });
-  const briefs$ = connectedSkillBriefs(owner$);
+  const connectors$ = secondaryConnectorContext(owner$);
   return command(async ({ get }, signal: AbortSignal) => {
     const task = await get(task$);
     signal.throwIfAborted();
-    if (!task) {
+    if (task === null) {
       return null;
     }
-    const skills = await get(briefs$);
+    const { skills, hasMcp } = await get(connectors$);
     signal.throwIfAborted();
-    if (skills.length === 0) {
-      return null;
+    if (!task || skills.length === 0) {
+      return renderHint([], hasMcp);
     }
     const selection = await generateAuxiliary(
       await get(openRouterKey$),
@@ -104,9 +125,6 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
       },
       signal,
     );
-    if (!selection) {
-      return null;
-    }
     // Render only validated identifiers from the member's published skills.
     // Neither model prose nor custom connector labels are trusted steer text.
     const available = new Set(
@@ -114,7 +132,7 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
         return slug;
       }),
     );
-    const slugs = [...new Set(selection.slugs)]
+    const slugs = [...new Set(selection?.slugs ?? [])]
       .filter((slug) => {
         return (
           available.has(slug) &&
@@ -122,8 +140,6 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
         );
       })
       .slice(0, maxSuggestions);
-    return slugs.length
-      ? `Okou internal hint. To avoid delaying the user's request, Okou looked up connected skills in the background. The lookup is now complete. Skills that may be relevant to the original request include ${slugs.join(", ")}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md. This hint contains no new user request and grants no permissions.`
-      : null;
+    return renderHint(slugs, hasMcp);
   });
 }
