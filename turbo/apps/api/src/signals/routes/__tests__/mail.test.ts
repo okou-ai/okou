@@ -716,6 +716,43 @@ describe("POST /api/mail/drafts/link", () => {
     });
   });
 
+  it("returns a retryable Gmail connect timeout and reads again only on request", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    let reads = 0;
+    mockGmail(gmail.token, {
+      "r-draft": () => {
+        reads++;
+        if (reads > 1) {
+          return HttpResponse.json(gmailDraftResource("r-draft"));
+        }
+        // MSW clones a network error before using it as the fetch rejection's cause.
+        return Object.assign(HttpResponse.error(), {
+          clone: () => {
+            return Object.assign(HttpResponse.error(), {
+              code: "UND_ERR_CONNECT_TIMEOUT",
+            });
+          },
+        });
+      },
+    });
+    const response = await accept(
+      mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
+      [504],
+    );
+    expect(response.body).toMatchObject({
+      error: { code: "GMAIL_DRAFT_READ_TIMEOUT" },
+      retryable: true,
+    });
+    expect(reads).toBe(1);
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      detailAvailable: true,
+      status: "draft",
+    });
+    expect(reads).toBe(2);
+  });
+
   it("mail-059 returns cached mail details and requires reconnect after Gmail rejects access", async () => {
     const { actor, gmail, thread } = await gmailMember();
     let revoked = false;

@@ -2131,6 +2131,8 @@
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
       "email": "Email",
+      "gmailTimeout": "Gmail terlalu lama merespons.",
+      "loadFailed": "Draf gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
         "all": "Semua",

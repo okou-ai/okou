@@ -6,6 +6,7 @@ import {
 } from "@okouai/api-contracts/client-transforms/mail-draft-queued";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import {
+  GMAIL_DRAFT_READ_TIMEOUT_CODE,
   MAIL_RATE_LIMITED_CODE,
   MAIL_SEND_TEMPORARILY_REJECTED_CODE,
 } from "@okouai/api-contracts/validators/mail";
@@ -263,6 +264,18 @@ const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  if (result.kind === "gmail_read_timeout") {
+    return {
+      status: 504 as const,
+      body: {
+        error: {
+          code: GMAIL_DRAFT_READ_TIMEOUT_CODE,
+          message: "Gmail took too long to respond.",
+        },
+        retryable: true as const,
+      },
+    };
+  }
   return result.kind === "rate_limited"
     ? set(mailRateLimitedResponse$, 409, result)
     : mutationResponse(result);

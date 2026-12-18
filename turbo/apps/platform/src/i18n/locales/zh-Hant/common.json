@@ -2131,6 +2131,8 @@
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
       "email": "郵件",
+      "gmailTimeout": "Gmail 回應逾時。",
+      "loadFailed": "無法載入草稿",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {
         "all": "全部",

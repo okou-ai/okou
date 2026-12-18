@@ -76,7 +76,40 @@ private struct MailDraftCardContent: View {
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
   private var isLoading: Bool { phase.state == .loading }
 
-  var body: some View {
+  @State private var retrying = false
+
+  private var timedOut: Bool {
+    guard let error = phase.error as? APIClientError else { return false }
+    return error.statusCode == 504 && error.serverCode == "GMAIL_DRAFT_READ_TIMEOUT"
+  }
+
+  private var retryButton: some View {
+    Button {
+      guard !retrying else { return }
+      retrying = true
+      Task {
+        defer { retrying = false }
+        await store.refresh()
+      }
+    } label: {
+      Text("Try again")
+        .opacity(retrying ? 0 : 1)
+        .overlay {
+          if retrying { ProgressView().controlSize(.small).tint(OkouColor.primaryForeground) }
+        }
+    }
+    .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
+    .fixedSize()
+    .disabled(retrying || attempt.isWorking)
+  }
+
+  private var timeoutMessage: String {
+    retrying
+      ? String(localized: "Loading email draft…")
+      : String(localized: "Gmail took too long to respond.")
+  }
+
+  private var summary: some View {
     Button {
       showsDetails = true
     } label: {
@@ -87,6 +120,26 @@ private struct MailDraftCardContent: View {
     }
     .buttonStyle(.plain)
     .disabled(draft == nil && isLoading)
+  }
+
+  var body: some View {
+    Group {
+      if timedOut || retrying {
+        HStack(spacing: OkouSpace.md) {
+          Button { showsDetails = true } label: {
+            ChatCardHeader(title: String(localized: "Couldn’t load draft"), icon: "mail") {
+              Text(timeoutMessage)
+            }
+          }
+          .buttonStyle(.plain)
+          retryButton
+        }
+        .padding(OkouSpace.md)
+        .modifier(ChatCardSurface())
+      } else {
+        summary
+      }
+    }
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(title: String(localized: "Email")) {
         detailSections
@@ -187,6 +240,19 @@ private struct MailDraftCardContent: View {
             title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
             destination: link)
         }
+      }
+    } else if timedOut || retrying {
+      Section {
+        VStack(spacing: OkouSpace.md) {
+          OkouIcon("clock", size: OkouIconSize.inline)
+            .foregroundStyle(OkouColor.mutedForeground)
+          Text("Couldn’t load draft").font(.okou(.callout).weight(.medium))
+          Text(timeoutMessage).foregroundStyle(OkouColor.mutedForeground)
+          retryButton
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, OkouSpace.lg)
       }
     } else if case .hasData(nil) = phase {
       Section {

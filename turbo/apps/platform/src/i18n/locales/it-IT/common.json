@@ -2183,6 +2183,8 @@
       "deletedEmail": "E-mail eliminata: {{subject}}",
       "details": "Dettagli e-mail",
       "email": "E-mail",
+      "gmailTimeout": "Gmail ha impiegato troppo tempo a rispondere.",
+      "loadFailed": "Impossibile caricare la bozza",
       "loadingDetails": "Caricamento dei dettagli dell'e-mail",
       "manager": {
         "all": "Tutte",

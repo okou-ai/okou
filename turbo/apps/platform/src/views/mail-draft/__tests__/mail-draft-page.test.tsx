@@ -336,3 +336,33 @@ test("A draft whose Gmail access expired reopens once Gmail is reconnected", asy
     ),
   ).not.toBeInTheDocument();
 });
+
+test("A Gmail connection timeout lets the user retry the read in place", async () => {
+  const id = DRAFT_ID;
+  let reads = 0;
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    reads++;
+    if (reads < 3) {
+      return respond(504, {
+        error: {
+          code: "GMAIL_DRAFT_READ_TIMEOUT",
+          message: "Gmail took too long to respond.",
+        },
+        retryable: true,
+      });
+    }
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: `http://localhost${DRAFT_PATH}`,
+      mailDraft: gmailDraft({ subject: "Recovered draft" }),
+    });
+  });
+  await openDraftPage();
+  for (const expected of [1, 2]) {
+    await screen.findByText("Gmail took too long to respond.");
+    expect(reads).toBe(expected);
+    click(await findEnabledButton("Try again"));
+  }
+  await screen.findByText("Recovered draft");
+  expect(reads).toBe(3);
+});

@@ -2150,6 +2150,8 @@
       "deletedEmail": "हटाया गया ईमेल: {{subject}}",
       "details": "ईमेल विवरण",
       "email": "ईमेल",
+      "gmailTimeout": "Gmail ने जवाब देने में बहुत समय लिया।",
+      "loadFailed": "ड्राफ़्ट लोड नहीं हो सका",
       "loadingDetails": "ईमेल विवरण लोड हो रहा है",
       "manager": {
         "all": "सभी",

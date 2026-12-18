@@ -233,6 +233,7 @@ export const mailContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
       409: apiErrorSchema,
+      504: apiErrorSchema.extend({ retryable: literal(true) }),
     },
     summary: "Get an email draft by ID",
   },

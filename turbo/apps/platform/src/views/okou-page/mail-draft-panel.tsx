@@ -1,3 +1,4 @@
+import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import {
   useGoogleRemediation,
@@ -32,6 +33,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteStandaloneMailDraft$,
+  isGmailDraftTimeout,
   type MailDraftSignals,
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
@@ -152,7 +154,7 @@ function UnavailableMailDraftSidebar({
 }: {
   readonly action?: ReactNode;
   readonly close: (() => void) | undefined;
-  readonly message: string;
+  readonly message: ReactNode;
   readonly showCloseButton: boolean;
 }) {
   const { t } = useTranslation();
@@ -177,7 +179,11 @@ function UnavailableMailDraftSidebar({
       </div>
       <div className="flex flex-1 items-center justify-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
-          <p className="text-sm text-muted-foreground">{message}</p>
+          {typeof message === "string" ? (
+            <p className="text-sm text-muted-foreground">{message}</p>
+          ) : (
+            message
+          )}
           {action}
         </div>
       </div>
@@ -1466,9 +1472,16 @@ export function MailDraftPanel({
       <UnavailableMailDraftSidebar
         close={onClose}
         showCloseButton={showCloseButton}
-        message={t(($) => {
-          return $.chat.mail.unavailable;
-        })}
+        message={
+          draftLoadable.state === "hasError" &&
+          isGmailDraftTimeout(draftLoadable.error) ? (
+            <MailDraftTimeout signals={signals} />
+          ) : (
+            t(($) => {
+              return $.chat.mail.unavailable;
+            })
+          )
+        }
       />
     );
   }

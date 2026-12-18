@@ -2150,6 +2150,8 @@
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
       "email": "Email",
+      "gmailTimeout": "Gmail took too long to respond.",
+      "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
       "manager": {
         "all": "All",

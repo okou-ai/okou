@@ -2183,6 +2183,8 @@
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
       "email": "Email",
+      "gmailTimeout": "Gmail a mis trop de temps à répondre.",
+      "loadFailed": "Impossible de charger le brouillon",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {
         "all": "Tous",
