@@ -534,6 +534,23 @@ class PromotionTest(unittest.TestCase):
         self.save_records()
         self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
 
+    def test_worker_receipt_is_required_on_the_mini_importer_only(self):
+        self.release()
+        jobs = self.records["123"]["jobs"]
+        receipt = {
+            "name": "Verify sea-mini-1 simulator test evidence",
+            "conclusion": "success",
+        }
+        jobs[0]["steps"] = [receipt]
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+        jobs[0]["name"] = "build-test-mini"
+        self.save_records()
+        self.assertTrue(json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"])
+        receipt["conclusion"] = "failure"
+        self.save_records()
+        self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
+
     def test_release_pr_does_not_treat_skipped_tests_as_execution(self):
         self.release()
         self.records["123"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
