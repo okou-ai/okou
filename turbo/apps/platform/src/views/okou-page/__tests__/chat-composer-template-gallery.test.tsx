@@ -5,7 +5,13 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import {
   findAction,
@@ -164,6 +170,49 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
       .getByTitle(deck.title + " HTML preview")
       .getAttribute("srcdoc"),
   ).toContain("Owners");
+});
+
+test("slide and theme selection during a thumbnail reload repaints ready slides in place and themes the thumbnail on load", async () => {
+  serveDeck(
+    context,
+    "<section data-slide>Plan</section><section data-slide>Budget</section>",
+  );
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Preview template " + deck.title));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByText("1 / 2");
+  const thumbnail = modal.querySelector<HTMLIFrameElement>(
+    "iframe[loading=lazy]",
+  )!;
+  const stage = within(modal).getByTitle<HTMLIFrameElement>(
+    deck.title + " HTML preview",
+  );
+  const background = (frame: HTMLIFrameElement) => {
+    const doc = frame.contentDocument!;
+    return doc
+      .defaultView!.getComputedStyle(doc.documentElement)
+      .getPropertyValue("--bg")
+      .trim();
+  };
+  await waitFor(() => {
+    expect(background(thumbnail)).not.toBe("");
+    expect(background(stage)).toBe(background(thumbnail));
+  });
+
+  // Model the gap before the browser has parsed the replacement document's head.
+  const doc = thumbnail.contentDocument!;
+  const head = doc.head;
+  head.remove();
+  click(getAction("button", "Preview next slide", modal));
+  click(getAction("button", "Deep dive", modal));
+  expect(within(modal).getByText("2 / 2")).toBeInTheDocument();
+  expect(stage).toBeInTheDocument();
+  expect(background(stage)).toBe("#0E2A33");
+
+  doc.documentElement.prepend(head);
+  fireEvent.load(thumbnail);
+  expect(background(thumbnail)).toBe("#0E2A33");
 });
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
