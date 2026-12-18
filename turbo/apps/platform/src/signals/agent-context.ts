@@ -283,6 +283,10 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
         if (signal.aborted) {
           return true;
         }
+        // A closed activity stream no longer owns the panel while reconnecting.
+        if (activity) {
+          set(receiveFrame$, null, signal);
+        }
         if (
           ++misses >= 40 ||
           (outcome.status === "fulfilled" &&

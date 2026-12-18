@@ -587,6 +587,36 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const saveActivityBody$ = bodyResultOf(nodeTunnelContract.saveSandboxActivity);
+const saveActivity$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  if (auth.tokenType !== "agent" || !auth.runId) {
+    return unavailable();
+  }
+  const body = await get(saveActivityBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const flags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!isFeatureEnabled(FeatureSwitchKey.ChatRunActivity, flags)) {
+    return unavailable();
+  }
+  const rows = await set(writeDb$)
+    .update(runs)
+    .set({ activity: { runId: auth.runId, ...body.data } })
+    .where(ownedRun(auth, auth.runId))
+    .returning({ runId: runs.runId });
+  signal.throwIfAborted();
+  return { status: 200 as const, body: { saved: rows.length > 0 } };
+});
+
 const activityBody$ = bodyResultOf(nodeTunnelContract.sandboxActivity);
 const activity$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -623,6 +653,10 @@ const hostAuth = {
   requiredCapability: "sandbox-node:publish",
 } as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
+  {
+    route: nodeTunnelContract.saveSandboxActivity,
+    handler: authRoute(hostAuth, saveActivity$),
+  },
   {
     route: nodeTunnelContract.sandboxActivity,
     handler: authRoute(hostAuth, activity$),

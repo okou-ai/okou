@@ -1,6 +1,7 @@
 import {
   activityCursorSchema,
   type ActivityCursor,
+  type RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   nodeTunnelContract,
@@ -142,6 +143,20 @@ export async function claimSandboxTarget(
       : await client.openSandboxPort({ body: { runId, port: target } });
   if (result.status === 200) return result.body;
   handleError(result, "Could not open the published Sandbox service");
+}
+
+export async function saveSandboxActivity(
+  body: RunActivity,
+  signal: AbortSignal,
+) {
+  const client = await getNodeTunnelClient();
+  signal.throwIfAborted();
+  const result = await client.saveSandboxActivity({
+    body,
+    fetchOptions: { signal },
+  });
+  if (result.status === 200) return result.body.saved;
+  handleError(result, "Could not save run activity");
 }
 
 export async function refreshSandboxActivity(

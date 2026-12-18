@@ -1,5 +1,6 @@
+import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
@@ -43,10 +44,22 @@ it("replays a visited computer and live connectors without a task summary", asyn
   const guest = await agentContextFixture();
   const run = guest.env.OKOU_RUN_ID;
   vi.stubEnv("OKOU_TOKEN", guest.env.OKOU_TOKEN);
+  vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+  const snapshots = new EventEmitter();
+  const saved = once(snapshots, "saved");
   const connectionId = randomUUID();
   const nodeId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
   fixture.use(
+    http.put(
+      "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+      async ({ request }) => {
+        const snapshot = runActivitySchema.parse(await request.json());
+        if (snapshot.panel.connections.includes(connectionId))
+          snapshots.emit("saved", snapshot);
+        return HttpResponse.json({ saved: true });
+      },
+    ),
     http.post("https://api.okou.ai/api/node-tunnel/sandbox/activity", () => {
       return HttpResponse.json({ current: null });
     }),
@@ -123,6 +136,13 @@ it("replays a visited computer and live connectors without a task summary", asyn
     openCliTunnel({ connectionId, services: ["tcp"] }),
   ]);
   tunnel.close("completed before opening the panel");
+  expect((await saved)[0]).toStrictEqual({
+    panel: {
+      tasks: [],
+      connectors: ["axiom", "clerk"],
+      connections: [connectionId],
+    },
+  });
   for (let i = 0; i < 2; i++) {
     const viewer = guest.connect("T");
     const frame = await viewer.next();

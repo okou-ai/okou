@@ -160,6 +160,90 @@ describe("thread activity summary", () => {
     );
   }
 
+  it.each(["completed", "failed", "cancelled"])(
+    "retains only the owner's last activity when a run is %s",
+    async (outcome) => {
+      const run = await startTrackedRun();
+      const read = async (actor: ApiTestUser) => {
+        const result = await accept(
+          summaryClient.readActivity({
+            headers: fixture.sessionHeaders(actor),
+            params: { id: run.threadId },
+          }),
+          [200],
+        );
+        return result.body;
+      };
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: run.actor.userId,
+          orgId: run.actor.orgId!,
+        },
+        { [FeatureSwitchKey.ChatRunActivity]: true },
+      );
+      const activity = {
+        plan: {
+          steps: [{ step: "Verify release", status: "inProgress" as const }],
+          truncated: false,
+        },
+        panel: {
+          connectors: ["github"],
+          connections: [randomUUID()],
+          tasks: [],
+        },
+      };
+      const saved = await accept(
+        sandbox.saveSandboxActivity({
+          headers: {
+            authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+          },
+          body: activity,
+        }),
+        [200],
+      );
+      expect(saved.body).toStrictEqual({ saved: true });
+      await expect(read(run.actor)).resolves.toBeNull();
+      if (outcome === "cancelled") {
+        await fixture.cancelChatRun(run.actor, run.runId, run.sandboxHeaders);
+      } else if (outcome === "failed") {
+        await fixture.failChatRun(
+          run.runId,
+          run.sandboxHeaders,
+          "Release unavailable",
+        );
+      } else {
+        await fixture.completeChatRunOk(run.runId, run.sandboxHeaders);
+      }
+      run.markSettled();
+      await flushWaitUntilForTest();
+      await expect(read(run.actor)).resolves.toMatchObject({
+        runId: run.runId,
+        activity,
+      });
+      await expect(
+        read(
+          fixture.bdd.user({ orgId: run.actor.orgId, orgRole: "org:member" }),
+        ),
+      ).resolves.toBeNull();
+      await expect(
+        read({ ...run.actor, orgId: `org_${randomUUID()}` }),
+      ).resolves.toBeNull();
+      if (outcome === "completed") {
+        const next = await fixture.sendChatRun(run.actor, {
+          threadId: run.threadId,
+          prompt: "Continue the release",
+        });
+        const execution = await fixture.runExecution(next.runId);
+        await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
+        await expect(read(run.actor)).resolves.toMatchObject({
+          runId: next.runId,
+          activity: null,
+        });
+      }
+    },
+  );
+
   it("returns a scoped task snapshot for the wide chat Beta without forwarding command text", async () => {
     const run = await startTrackedRun();
     await updateFeatureSwitchesForUser(
