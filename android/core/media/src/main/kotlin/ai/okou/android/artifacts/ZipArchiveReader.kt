@@ -118,6 +118,15 @@ private fun lowercaseFileExtension(filename: String): String {
     else ""
 }
 
+private val archivePackageMimeTypes =
+    mapOf(
+        "jar" to "application/java-archive",
+        "war" to "application/java-archive",
+        "ear" to "application/java-archive",
+        "cbz" to "application/vnd.comicbook+zip",
+        "xpi" to "application/x-xpinstall",
+    )
+
 fun archiveFormatForFilename(filename: String): ArchiveFormat? {
     val name =
         filename.substringAfterLast('/').substringAfterLast('\\').trim().lowercase(Locale.ROOT)
@@ -130,6 +139,16 @@ fun archiveFormatForFilename(filename: String): ArchiveFormat? {
         else -> null
     }
 }
+
+fun archiveMimeTypeForFilename(filename: String): String? =
+    when (archiveFormatForFilename(filename)) {
+        ArchiveFormat.Zip ->
+            archivePackageMimeTypes[lowercaseFileExtension(filename)] ?: "application/zip"
+        ArchiveFormat.Tar -> "application/x-tar"
+        ArchiveFormat.TarGz,
+        ArchiveFormat.Gzip -> "application/gzip"
+        null -> null
+    }
 
 fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
     val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
@@ -351,21 +370,6 @@ object ZipArchiveReader {
             "ogg" to "audio/ogg",
             "opus" to "audio/opus",
             "flac" to "audio/flac",
-            "zip" to "application/zip",
-            "jar" to "application/java-archive",
-            "war" to "application/java-archive",
-            "ear" to "application/java-archive",
-            "aar" to "application/zip",
-            "whl" to "application/zip",
-            "egg" to "application/zip",
-            "cbz" to "application/vnd.comicbook+zip",
-            "nupkg" to "application/zip",
-            "vsix" to "application/zip",
-            "xpi" to "application/x-xpinstall",
-            "ipa" to "application/zip",
-            "tar" to "application/x-tar",
-            "tgz" to "application/gzip",
-            "gz" to "application/gzip",
             "md" to "text/markdown",
             "markdown" to "text/markdown",
             "txt" to "text/plain",
@@ -407,14 +411,10 @@ object ZipArchiveReader {
     }
 
     fun mimeTypeForEntry(filename: String): String {
-        val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        when (archiveFormatForFilename(filename)) {
-            ArchiveFormat.Zip -> return extensionMimeTypes[ext] ?: "application/zip"
-            ArchiveFormat.Tar -> return "application/x-tar"
-            ArchiveFormat.TarGz,
-            ArchiveFormat.Gzip -> return "application/gzip"
-            null -> Unit
+        archiveMimeTypeForFilename(filename)?.let {
+            return it
         }
+        val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
             extensionMimeTypes[ext]?.let {
                 return it

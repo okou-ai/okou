@@ -313,6 +313,13 @@ class ArtifactTarPreviewStoreTest {
         assertNull(localFilePreviewKind("application/zip", "app.apk"))
         assertNull(localFilePreviewKind("application/octet-stream", "bundle.xapk"))
         assertNull(localFilePreviewKind("application/zip", "report.docx"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".tar.gz"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".gz"))
+        assertNull(localFilePreviewKind("application/octet-stream", ".jar"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".gz"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".jar"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".zip"))
     }
 
     @Test

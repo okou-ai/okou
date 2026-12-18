@@ -281,6 +281,9 @@ class TarArchiveReaderTest {
             "application/vnd.comicbook+zip",
             ZipArchiveReader.mimeTypeForEntry("comic.cbz"),
         )
+        assertEquals("application/octet-stream", ZipArchiveReader.mimeTypeForEntry(".gz"))
+        assertEquals("application/octet-stream", ZipArchiveReader.mimeTypeForEntry(".tar.gz"))
+        assertEquals("application/octet-stream", ZipArchiveReader.mimeTypeForEntry(".jar"))
         assertEquals(
             "application/x-tar",
             resolveExternalOpenMimeType("application/octet-stream", "backup.tar"),
@@ -1046,8 +1049,7 @@ class TarArchiveReaderTest {
         )
 
         // Binary standalone .gz is rejected by text preview.
-        val binaryGz =
-            writeFile("fake.log.gz", gzipBytes(byteArrayOf(0x41, 0x00, 0x42, 0x43)))
+        val binaryGz = writeFile("fake.log.gz", gzipBytes(byteArrayOf(0x41, 0x00, 0x42, 0x43)))
         val binaryReady =
             ZipArchiveReader.inspect(binaryGz, format = ArchiveFormat.Gzip)
                 as ZipInspectResult.Ready
@@ -1208,6 +1210,19 @@ class TarArchiveReaderTest {
                 entry,
                 format = ready.index.format,
             ),
+        )
+
+        val twoEntryTar =
+            buildTarBytes(
+                listOf(
+                    RawTarEntry(name = "a.txt".toByteArray(), payload = "a".toByteArray()),
+                    RawTarEntry(name = "b.txt".toByteArray(), payload = "b".toByteArray()),
+                ),
+            )
+        val tooManyTarGz = writeFile("proxy-too-many.tar.gz", twoEntryTar)
+        assertEquals(
+            ZipInspectResult.TooManyEntries,
+            ZipArchiveReader.inspect(tooManyTarGz, maxEntries = 1, format = ArchiveFormat.TarGz),
         )
 
         val zeroTarGz = writeFile("zeros.tar.gz", ByteArray(1024))

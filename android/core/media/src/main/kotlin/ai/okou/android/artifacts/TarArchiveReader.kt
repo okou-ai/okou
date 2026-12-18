@@ -94,24 +94,28 @@ internal object TarArchiveReader {
         if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
         val fileLength = file.length()
         if (fileLength <= 0L) return ZipInspectResult.Corrupt
-        val effectiveGzip =
-            if (gzip && !hasGzipMagic(file)) {
-                val plainResult =
-                    inspect(
-                        file = file,
-                        gzip = false,
-                        maxEntries = maxEntries,
-                        maxUncompressedStreamBytes = maxUncompressedStreamBytes,
-                        checkActive = checkActive,
-                    )
-                return plainResult as? ZipInspectResult.Ready ?: ZipInspectResult.Corrupt
-            } else {
-                gzip
+        if (gzip && !hasGzipMagic(file)) {
+            val plainResult =
+                inspect(
+                    file = file,
+                    gzip = false,
+                    maxEntries = maxEntries,
+                    maxUncompressedStreamBytes = maxUncompressedStreamBytes,
+                    checkActive = checkActive,
+                )
+            return when (plainResult) {
+                is ZipInspectResult.Ready,
+                ZipInspectResult.TooManyEntries,
+                ZipInspectResult.Oversized,
+                ZipInspectResult.Unsafe -> plainResult
+                ZipInspectResult.Empty,
+                ZipInspectResult.Corrupt -> ZipInspectResult.Corrupt
             }
-        val format = if (effectiveGzip) ArchiveFormat.TarGz else ArchiveFormat.Tar
+        }
+        val format = if (gzip) ArchiveFormat.TarGz else ArchiveFormat.Tar
         val result =
             try {
-                if (effectiveGzip) {
+                if (gzip) {
                     inspectGzipTar(
                         file = file,
                         fileLength = fileLength,
@@ -866,7 +870,8 @@ internal object TarArchiveReader {
 
     private fun readGzipHeaderFilename(file: File): String? =
         try {
-            FileInputStream(file).use { raw ->
+            FileInputStream(file).use { fileStream ->
+                val raw = BufferedInputStream(fileStream, MAX_GZIP_FNAME_BYTES)
                 val header = ByteArray(10)
                 var headerRead = 0
                 while (headerRead < header.size) {
