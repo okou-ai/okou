@@ -684,11 +684,10 @@ test("A hidden For you page leaves its card unread until the member sees it", as
   expect(firstVisit?.impression_id).toStrictEqual(expect.any(String));
   click(link("/workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
-  click(link(homePath));
-  await screen.findByLabelText("Hide chat list");
-  await within(link(suggestionPath)).findByText("Unread");
   click(link(suggestionPath));
+  await screen.findByLabelText("Hide chat list");
   await activeForYouCard("Review the pending decision");
+  await within(link(suggestionPath)).findByText("Unread");
   visibility.changeTo("visible");
   await waitFor(() => {
     return expect(
