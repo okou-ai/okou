@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 import os
 from pathlib import Path
 import re
@@ -690,6 +691,55 @@ def find_cycles(modules: set[str], edges: list[Edge]) -> list[str]:
     return cycle_errors
 
 
+def find_core_api_transitive_domain_deps(modules: set[str], edges: list[Edge]) -> list[str]:
+    """Detect multi-hop :core:api -> ... -> :core:api-<domain> dependencies via :core:* modules."""
+    if CORE_API_MONOLITH_MODULE not in modules:
+        return []
+
+    adjacency: dict[str, list[Edge]] = {mod: [] for mod in modules}
+    for edge in edges:
+        if edge.source in modules and edge.target in modules and edge.source != edge.target:
+            adjacency[edge.source].append(edge)
+
+    for mod_edges in adjacency.values():
+        mod_edges.sort(key=lambda edge: (edge.target, edge.relative_path, edge.line))
+
+    visited: set[str] = {CORE_API_MONOLITH_MODULE}
+    reported_targets: set[str] = set()
+    queue: deque[tuple[str, list[Edge]]] = deque([(CORE_API_MONOLITH_MODULE, [])])
+    transitive_errors: list[str] = []
+
+    while queue:
+        node, path_edges = queue.popleft()
+        for edge in adjacency[node]:
+            next_path = path_edges + [edge]
+            target = edge.target
+            if is_core_api_domain_module(target):
+                if len(next_path) > 1 and target not in reported_targets:
+                    reported_targets.add(target)
+                    chain = " -> ".join([step.source for step in next_path] + [target])
+                    lines = [
+                        f"transitive {CORE_API_MONOLITH_MODULE} dependency on {target} "
+                        f"(core api-domain): {chain}; {CORE_API_MONOLITH_MODULE} must not "
+                        "depend directly or transitively on :core:api-<domain> modules"
+                    ]
+                    for step in next_path:
+                        lines.append(
+                            f"  {step.source} -> {step.target} ({step.relative_path}:{step.line})"
+                        )
+                    transitive_errors.append("\n".join(lines))
+                continue
+            if (
+                target not in visited
+                and target != CORE_API_COMMON_MODULE
+                and module_layer(target) == "core"
+            ):
+                visited.add(target)
+                queue.append((target, next_path))
+
+    return transitive_errors
+
+
 def audit(root: Path) -> tuple[list[str], int, int]:
     modules, errors = parse_settings(root)
     build_kts, groovy_files, nested_settings = discover_gradle_files(root)
@@ -774,6 +824,7 @@ def audit(root: Path) -> tuple[list[str], int, int]:
             )
 
     errors.extend(find_cycles(known_modules, all_edges))
+    errors.extend(find_core_api_transitive_domain_deps(known_modules, all_edges))
     return errors, len(modules), len(all_edges)
 
 

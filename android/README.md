@@ -631,7 +631,7 @@ and `ksp`):
 - `:core:<name>` modules may depend only on `:core:*` with no direct, transitive, or
   cross-configuration (main + test) cycles. Within `:core:api*`, `:core:api-common` declares zero
   project dependencies, `:core:api-<domain>` contract modules may depend only on `:core:api-common`,
-  and `:core:api` must not depend on any `:core:api-<domain>` module.
+  and `:core:api` must not depend directly or transitively on any `:core:api-<domain>` module.
 - `:checks` is an isolated verification module with zero project dependencies in either direction.
 - Unclassified module paths in `settings.gradle.kts`, orphan un-included `build.gradle.kts` files,
   Groovy `.gradle` scripts, and dynamic or unsupported `project(...)` / `include(...)` forms fail
