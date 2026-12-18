@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -97,7 +98,7 @@ class CustomConnectorManagementUiTest {
         withHub(
             initialType = WorkspaceSearchType.Connectors,
             configure = ::seedOwnerPairFixture,
-        ) { fixture, _ ->
+        ) { fixture, model ->
             val ownerTag = ConnectorTarget.Custom(MGMT_OWNER_HTTP_ID).rowKey
             compose.waitUntilAtLeastOneExists(hasTestTag(ownerTag), 10_000)
             compose.onNodeWithTag(ownerTag).performClick()
@@ -116,6 +117,27 @@ class CustomConnectorManagementUiTest {
                 )
                 .assertIsDisplayed()
             val saveButton = compose.onNode(hasText("Save") and hasClickAction() and onSheet)
+            saveButton.assertIsNotEnabled()
+            compose
+                .onNode(
+                    hasText("Other members will lose access. Their workflows may stop working.") and
+                        onSheet,
+                )
+                .assertDoesNotExist()
+
+            // Realtime updates before user selection sync radio state without enabling Save.
+            fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) { it.copy(accessMode = "editor") }
+            compose.runOnIdle {
+                model.invalidateRealtime(
+                    targets = setOf(ConnectorTarget.Custom(MGMT_OWNER_HTTP_ID)),
+                    accountAccessChanged = false,
+                    resync = false,
+                )
+            }
+            compose.waitUntilAtLeastOneExists(
+                hasText("Workspace · Can edit") and isSelected() and onSheet,
+                10_000,
+            )
             saveButton.assertIsNotEnabled()
             compose
                 .onNode(

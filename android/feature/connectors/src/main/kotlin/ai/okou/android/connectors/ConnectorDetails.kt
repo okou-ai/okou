@@ -171,7 +171,8 @@ fun ConnectorDetails(
     }
     var awaitingCustomAuth by remember { mutableStateOf(false) }
     var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
-    var shareDraftMode by remember(shareSession) { mutableStateOf(shareSession?.initialMode) }
+    var shareDraftMode by
+        remember(shareSession) { mutableStateOf<CustomConnectorAccessMode?>(null) }
     var deleteSessionName by remember { mutableStateOf<String?>(null) }
     var menuDismissToken by remember { mutableIntStateOf(0) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
@@ -237,7 +238,7 @@ fun ConnectorDetails(
         menuDismissToken++
         model.dismissAction()
         shareSession = CustomShareSession(definition.id, definition.displayName, mode)
-        shareDraftMode = mode
+        shareDraftMode = null
         panel = ConnectorPanel.Share
     }
 

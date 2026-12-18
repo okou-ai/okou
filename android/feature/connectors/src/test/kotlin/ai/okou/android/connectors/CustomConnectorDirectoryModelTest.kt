@@ -715,8 +715,47 @@ internal class CustomConnectorDirectoryModelTest {
             assertTrue(refreshed.userCustomByTarget?.containsKey(target) == true)
             model.dismissAction()
 
-            // Restore ownership, then remove remotely so DELETE gets 404 and converges cleanly.
+            // Uncertain 503 after server deletion also reconciles connected overview.
+            fixture.addCustomAccount(
+                connectionId = CUSTOM_HTTP_ACCOUNT,
+                customConnectorId = CUSTOM_HTTP_ID,
+                name = "Prod Billing",
+            )
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = true) }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = true,
+                resync = false,
+            )
+            model.await {
+                it.detail.data?.customDefinition?.access?.owner == true &&
+                    it.visibleConnected?.containsKey(target) == true
+            }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            fixture.customDeleteStatus = 503
+            assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+            model.await {
+                it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
+            }
+            model.await {
+                it.detail.failure == ConnectorReadFailure.Unavailable &&
+                    it.userCustomByTarget?.containsKey(target) == false &&
+                    it.visibleConnected?.containsKey(target) == false
+            }
+            model.dismissAction()
+
+            // Re-seed and delete remotely so DELETE gets 404 and converges cleanly.
+            fixture.customDeleteStatus = null
+            fixture.addCustomConnector(
+                FixtureCustomConnector(
+                    id = CUSTOM_HTTP_ID,
+                    slug = "_billing",
+                    displayName = "Billing API",
+                    accessMode = "viewer",
+                    accessOwner = true,
+                ),
+            )
             model.invalidateRealtime(
                 targets = setOf(target),
                 accountAccessChanged = false,

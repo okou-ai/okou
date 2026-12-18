@@ -951,12 +951,11 @@ class ConnectorModel(
             target = target,
             result = ConnectorResult.CustomDeleted,
             onFailure = { error ->
+                val uncertain =
+                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
                 when {
-                    (error is ApiFailure.Http && error.status == 403) ||
-                        (error is ApiFailure &&
-                            error.hasUncertainResponse() &&
-                            !error.connectionFailed()) -> {
-                        refreshCustomDefinitionAfterFailure(target)
+                    (error is ApiFailure.Http && error.status == 403) || uncertain -> {
+                        refreshCustomDefinitionAfterFailure(target, refreshAccounts = uncertain)
                         ConnectorProblem.Failed
                     }
                     else -> null
@@ -1079,11 +1078,14 @@ class ConnectorModel(
         }
     }
 
-    private fun refreshCustomDefinitionAfterFailure(target: ConnectorTarget.Custom) {
+    private fun refreshCustomDefinitionAfterFailure(
+        target: ConnectorTarget.Custom,
+        refreshAccounts: Boolean = false,
+    ) {
         recentServices.remove(target)
         invalidateConnectionReads()
         if (canLoad()) {
-            refreshDirectory(browse = false, accounts = false, custom = true)
+            refreshDirectory(browse = false, accounts = refreshAccounts, custom = true)
             refreshDetail()
         }
     }
