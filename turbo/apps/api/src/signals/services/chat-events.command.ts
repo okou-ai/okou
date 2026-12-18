@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { findSocialImage } from "@okouai/core/social-image-templates";
 import {
   chatThreadMutation,
   type ThreadListEvent,
@@ -109,7 +112,10 @@ import {
 } from "./normal-chat-input-publication-sql";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
-import { buildGenerationTemplatePrompt } from "../../lib/generation-template-prompt";
+import {
+  buildGenerationTemplatePrompt,
+  type LiveGenerationTemplate,
+} from "../../lib/generation-template-prompt";
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import {
@@ -593,11 +599,8 @@ type NormalSendChatRunSourceRead = ReturnType<
  * templates the caller may read.
  */
 function invalidGenerationTemplateSelection(
-  userMessage: UserMessageDocument,
+  templates: readonly LiveGenerationTemplate[],
 ): ReturnType<typeof badRequestMessage> | undefined {
-  const { templates } = projectUserMessage(
-    withoutPresentationPreferenceContext(userMessage),
-  );
   const mountedUserPresentationTemplateIds =
     selectedUserPresentationTemplateIds(templates);
   for (const template of templates) {
@@ -2516,8 +2519,10 @@ interface NormalSendBootstrap {
 
 const prepareNormalSendAuthorization$ = command(
   (
-    _context,
+    { get },
     args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
+      readonly templates: readonly LiveGenerationTemplate[];
+      readonly context: AgentRunContextSignals;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
       readonly chatRunSource: NormalSendChatRunSourceRead;
@@ -2545,10 +2550,27 @@ const prepareNormalSendAuthorization$ = command(
         return source.response;
       }
       const invalidTemplate = invalidGenerationTemplateSelection(
-        args.body.userMessage,
+        args.templates,
       );
       if (invalidTemplate) {
         return invalidTemplate;
+      }
+      if (
+        args.templates.some((template) => {
+          return (
+            template.type === "illustration" &&
+            findSocialImage(template.selection.illustrationStyleId) !==
+              undefined
+          );
+        })
+      ) {
+        const features = await get(args.context.featureSwitches$);
+        signal.throwIfAborted();
+        if (
+          !isFeatureEnabled(FeatureSwitchKey.ComposerImageCategories, features)
+        ) {
+          return badRequestMessage("Social image templates are unavailable");
+        }
       }
       if (attachmentRecords?.voiceIds.length) {
         args.enqueueTiming?.recordVoiceValidationStarted();
@@ -2578,6 +2600,7 @@ const startNormalSendAttachmentPreparation$ = command(
       readonly chatRunSource: NormalSendChatRunSourceRead;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
+      readonly templates: readonly LiveGenerationTemplate[];
       readonly context: AgentRunContextSignals;
     },
     signal: AbortSignal,
@@ -2809,7 +2832,7 @@ const startNormalSendReads$ = command(
     waitUntil(chatRunSource);
     const attachmentPreparation = set(
       startNormalSendAttachmentPreparation$,
-      { ...args, context, existingThread, chatRunSource },
+      { ...args, context, existingThread, chatRunSource, templates },
       signal,
     );
     const admitPrefetch = set(

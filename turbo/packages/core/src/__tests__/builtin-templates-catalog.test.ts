@@ -1,3 +1,9 @@
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  findSocialImage,
+  socialImageSelection,
+} from "../social-image-templates";
 import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/builtin-templates";
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
@@ -111,4 +117,26 @@ describe("builtin templates catalog", () => {
       }
     }
   });
+});
+
+it("resolves every social placement to an official reference and a unique selection", () => {
+  const { socialImages } = buildBuiltinTemplatesResponse();
+  expect(socialImages).toHaveLength(16);
+  expect(
+    new Set(
+      SOCIAL_FORMATS.map((format) => {
+        return format.platform;
+      }),
+    ).size,
+  ).toBe(8);
+  const ids = new Set<string>();
+  for (const design of SOCIAL_DESIGNS) {
+    for (const format of SOCIAL_FORMATS) {
+      const selection = socialImageSelection(design, format);
+      expect(findSocialImage(selection.id)).toStrictEqual(selection);
+      expect(isOfficialTemplatePreviewUrl(selection.url)).toBe(true);
+      ids.add(selection.id);
+    }
+  }
+  expect(ids.size).toBe(16 * 37);
 });

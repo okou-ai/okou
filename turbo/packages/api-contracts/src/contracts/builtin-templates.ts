@@ -89,6 +89,7 @@ export const builtinTemplatesResponseSchema = object({
   presentations: array(builtinPresentationTemplateItemSchema),
   documents: array(builtinDocumentTemplateItemSchema),
   illustrations: array(builtinIllustrationTemplateItemSchema),
+  socialImages: array(builtinIllustrationTemplateItemSchema).optional(),
   posters: array(builtinIllustrationTemplateItemSchema),
   technicalImages: array(builtinIllustrationTemplateItemSchema),
   // Additive rollout field; require after pre-change APIs and 300s caches drain.

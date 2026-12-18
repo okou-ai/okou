@@ -1,3 +1,8 @@
+import {
+  SOCIAL_DESIGNS,
+  SOCIAL_FORMATS,
+  socialImageSelection,
+} from "./social-image-templates";
 import type { BuiltinTemplatesResponse } from "@okouai/api-contracts/contracts/builtin-templates";
 import { DOCUMENT_TEMPLATE_ITEMS } from "./document-template-items";
 import {
@@ -44,6 +49,21 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
       };
     }),
     illustrations: ILLUSTRATION_TEMPLATE_ITEMS.map(imageTemplate),
+    socialImages: SOCIAL_DESIGNS.map((design) => {
+      const { id, url, format } = socialImageSelection(
+        design,
+        SOCIAL_FORMATS[0],
+      );
+      return {
+        ...design,
+        illustrationStyleId: id,
+        previewImage: url,
+        previewImages: [url],
+        cardPreviewImage: url,
+        width: format.width,
+        height: format.height,
+      };
+    }),
     posters: POSTER_TEMPLATE_ITEMS.map(imageTemplate),
     technicalImages: TECHNICAL_IMAGE_TEMPLATE_ITEMS.map(imageTemplate),
     productMaterialImages:

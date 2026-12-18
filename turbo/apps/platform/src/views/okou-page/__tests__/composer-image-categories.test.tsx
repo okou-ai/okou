@@ -45,6 +45,9 @@ test("Image offers plain styles when image categories are off", async () => {
   expect(
     picker.queryByLabelText("Use template Precision Minimalism"),
   ).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Solar Veil"),
+  ).not.toBeInTheDocument();
   click(style);
   await expectInlineTemplate("Emboss & Deboss");
 });
@@ -259,4 +262,45 @@ test("opening Image directly against an older catalog omits Product & Material",
   expect(
     within(picker).queryByText("Product & Material"),
   ).not.toBeInTheDocument();
+});
+
+test("Social media changes the layout on the inline template and sends the chosen size with the brief", async () => {
+  const chat = await setupImagePage();
+  const editor = await findComposerEditor();
+  const brief = "Introduce the new collection.";
+  await fill(editor, brief);
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  click(await findAction("tab", "Social media", panel));
+  const cards = within(
+    await picker.findByRole("tabpanel", { name: "Social media" }),
+  );
+  expect(cards.getAllByLabelText(/^Use template /u)).toHaveLength(16);
+  click(cards.getByLabelText("Use template In Motion"));
+  await expectInlineTemplate("In Motion");
+  click(cards.getByLabelText("Use template Solar Veil"));
+  const chip = await expectInlineTemplate("Solar Veil");
+  expect(editor).not.toHaveTextContent("In Motion");
+  click(getAction("button", "Instagram · Portrait post 1080 × 1350", chip));
+  const dialog = within(await screen.findByRole("dialog"));
+  click(dialog.getByLabelText("X"));
+  const header = dialog.getByLabelText("Header 1500 × 500");
+  expect(header.querySelector("img")?.src).toContain("solar-veil/header.webp");
+  click(header);
+  await findAction("button", "X · Header 1500 × 500");
+  click(cards.getByLabelText("Use template In Motion"));
+  await findAction("button", "Instagram · Portrait post 1080 × 1350");
+  click(cards.getByLabelText("Use template Solar Veil"));
+  await findAction("button", "X · Header 1500 × 500");
+  expect(editor).toHaveTextContent(brief);
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.runPrompts[0]).toContain(brief);
+    expect(chat.selectedTemplates).toStrictEqual([
+      {
+        type: "illustration",
+        selection: { illustrationStyleId: "social-image:solar-veil:X:header" },
+      },
+    ]);
+  });
 });

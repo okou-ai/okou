@@ -1,13 +1,16 @@
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { TabsContent } from "@okouai/ui";
+import { cn, TabsContent } from "@okouai/ui";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import {
   CATEGORY_FILTER_BODY,
   TemplateCategoryFilter,
 } from "./template-category-filter.tsx";
-import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import type {
+  BuiltinDocumentTemplateItem,
+  BuiltinIllustrationTemplateItem,
+} from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -166,6 +169,7 @@ function ComposerTemplateShelf({
 type ImageCategory =
   | "all"
   | "custom"
+  | "social"
   | "poster"
   | "illustration"
   | "technical"
@@ -192,6 +196,7 @@ function ComposerTemplateRail({
   readonly previews: readonly ComposerTemplatePreview[];
   readonly isLoading?: boolean;
 }) {
+  const choicesForSocial = useGet(signals.taskChips.socialChoices$);
   const shelf =
     category === "technical"
       ? TECHNICAL_IMAGE_SHELF
@@ -259,7 +264,11 @@ function ComposerTemplateRail({
                   title={preview.title}
                   coverUrl={preview.coverUrl}
                   previewVideoUrl={websiteItem?.previewVideoUrl}
-                  ratio={ratio}
+                  ratio={
+                    task === "image" && choicesForSocial.has(preview.slug)
+                      ? cn(ratio, "[&_img]:object-contain")
+                      : ratio
+                  }
                   onPreview={
                     websiteItem === null
                       ? undefined
@@ -282,6 +291,25 @@ function ComposerTemplateRail({
   );
 }
 
+function useSocialImagePreviews(
+  signals: ComposerSignals,
+  items: readonly BuiltinIllustrationTemplateItem[] = [],
+) {
+  const choices = useGet(signals.taskChips.socialChoices$);
+  return items.map((item) => {
+    const choice = choices.get(item.slug);
+    return illustrationPreview(
+      choice
+        ? {
+            ...item,
+            illustrationStyleId: choice.id,
+            cardPreviewImage: choice.url,
+          }
+        : item,
+    );
+  });
+}
+
 export function ComposerImageTemplateCategories({
   signals,
 }: {
@@ -293,6 +321,7 @@ export function ComposerImageTemplateCategories({
   const owned = templates.filter((template) => {
     return template.canManage;
   });
+  const social = useSocialImagePreviews(signals, catalog?.socialImages);
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
@@ -303,6 +332,7 @@ export function ComposerImageTemplateCategories({
       category: "all" as const,
       templates,
       previews: [
+        ...social,
         ...posters,
         ...illustrations,
         ...technical,
@@ -312,6 +342,9 @@ export function ComposerImageTemplateCategories({
     },
     ...(owned.length > 0
       ? [{ category: "custom" as const, templates: owned, previews: [] }]
+      : []),
+    ...(social.length > 0
+      ? [{ category: "social" as const, templates: [], previews: social }]
       : []),
     ...(posters.length > 0
       ? [{ category: "poster" as const, templates: [], previews: posters }]
@@ -344,6 +377,9 @@ export function ComposerImageTemplateCategories({
     }),
     custom: t(($) => {
       return $.templates.custom;
+    }),
+    social: t(($) => {
+      return $.chat.templates.categories.social;
     }),
     poster: t(($) => {
       return $.chat.templates.categories.poster;
