@@ -93,10 +93,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         send.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val accepted = feed.composer.inputs.values.single()
-        assertEquals(
-            CHAT_PERSONAL to "Use the existing chat for this direction",
-            accepted.str("threadId") to accepted.note(),
-        )
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals("Use the existing chat for this direction", accepted.note())
     }
 
     @Test
@@ -155,7 +153,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         assertEquals(fixture.composer.created.single()["clientThreadId"], first["threadId"])
         assertNotEquals(first["clientEventId"], second["clientEventId"])
         val accepted = fixture.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL to edited, accepted.str("threadId") to accepted.note())
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals(edited, accepted.note())
         val file = accepted.parts().single { it.str("type") == "file" }
         assertEquals(CHAT_EVENT, file.str("fileId"))
     }
@@ -211,7 +210,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         input.assertDoesNotExist()
         assertNoSnackbar()
         val attempts = sentRequests()
-        assertEquals(3 to 1, attempts.size to attempts.distinct().size)
+        assertEquals(3, attempts.size)
+        assertEquals(1, attempts.distinct().size)
         val (event, accepted) = fixture.inputs.entries.single()
         val statusPaths =
             fixture.requests.mapNotNull {
@@ -221,7 +221,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             List(2) { "/api/chat-threads/$CHAT_PERSONAL/inputs/$event/status" },
             statusPaths,
         )
-        assertEquals(CHAT_PERSONAL to SUGGESTION_NOTE, accepted.str("threadId") to accepted.note())
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertEquals(SUGGESTION_NOTE, accepted.note())
         assertTrue(accepted.parts().first().str("text").contains(FIRST_SUGGESTION))
         assertTrue(feed.consumes.isEmpty())
     }
@@ -253,7 +254,8 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         compose.onNodeWithContentDescription(label(R.string.for_you_previous)).assertIsNotEnabled()
         input.assertDoesNotExist()
         assertNoSnackbar()
-        assertEquals(1 to 2, fixture.inputs.size to sentRequests().size)
+        assertEquals(1, fixture.inputs.size)
+        assertEquals(2, sentRequests().size)
     }
 
     @Test

@@ -134,11 +134,8 @@ class MessageArtifactResolutionTest {
         for (origin in listOf("", apiOrigin, "https://www.okou.ai", "https://pr-42-app.vm7.ai")) {
             val link = "$origin/artifacts/$ref#page=2"
             val info = svc.info(link)
-            assertEquals(
-                link,
-                ref to origUrl,
-                info.item.title to info.resolvedAccess?.url?.toString(),
-            )
+            assertEquals(link, ref, info.item.title)
+            assertEquals(link, origUrl, info.resolvedAccess?.url?.toString())
             val file = (info.resource as ArtifactResource.File).copy(url = link)
             assertEquals(link, origUrl, svc.fileAccess(file, info.item).url?.toString())
             assertEquals(
@@ -154,7 +151,8 @@ class MessageArtifactResolutionTest {
                 ),
             )
             val (inline, granted) = svc.readInlineWithName(link)
-            assertEquals(link, ref to Color.BLUE, granted to checkNotNull(inline).getPixel(0, 0))
+            assertEquals(link, ref, granted)
+            assertEquals(link, Color.BLUE, checkNotNull(inline).getPixel(0, 0))
         }
         for (p in
             listOf(
@@ -251,7 +249,8 @@ class MessageArtifactResolutionTest {
             type: String? = null,
         ): ArtifactInfo {
             val info = svc.info(link)
-            assertEquals(link, title to kind, info.item.title to info.item.kind)
+            assertEquals(link, title, info.item.title)
+            assertEquals(link, kind, info.item.kind)
             if (type != null) assertEquals(link, type, info.resolvedAccess?.type)
             return info
         }
@@ -290,24 +289,22 @@ class MessageArtifactResolutionTest {
         val url = "https://a.okou.io/j0cekeay38.png"
         val svc = api.service.artifacts
         val info = svc.info(url)
-        assertEquals("j0cekeay38.png" to ArtifactKind.Image, info.item.title to info.item.kind)
+        assertEquals("j0cekeay38.png", info.item.title)
+        assertEquals(ArtifactKind.Image, info.item.kind)
         assertTrue(info.resource is ArtifactResource.File)
-        assertEquals(
-            url to "image/png",
-            info.resolvedAccess?.url?.toString() to info.resolvedAccess?.type,
-        )
+        assertEquals(url, info.resolvedAccess?.url?.toString())
+        assertEquals("image/png", info.resolvedAccess?.type)
         assertNotNull(info.resolvedAccess?.save)
 
         val inline = svc.info(checkNotNull(inlineImageSource(url)))
-        assertEquals(
-            "j0cekeay38.png" to "image/png",
-            inline.item.title to inline.resolvedAccess?.type,
-        )
+        assertEquals("j0cekeay38.png", inline.item.title)
+        assertEquals("image/png", inline.resolvedAccess?.type)
         assertEquals(false, inline.resolvedAccess?.previewOnly)
         assertNotNull(inline.resolvedAccess?.save)
 
         val ext = svc.info("${ExternalImagePreviewPrefix}https://cdn.example.test/photo.png")
-        assertEquals(true to null, ext.resolvedAccess?.previewOnly to ext.resolvedAccess?.save)
+        assertEquals(true, ext.resolvedAccess?.previewOnly)
+        assertNull(ext.resolvedAccess?.save)
         assertTrue(seen.isEmpty())
     }
 
@@ -321,11 +318,8 @@ class MessageArtifactResolutionTest {
                 "https://static.vm0.io/vm0/artifact-templates/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
             )) {
             val info = svc.info(url)
-            assertEquals(
-                url,
-                ArtifactKind.Website to url,
-                info.item.kind to info.browserUrl?.toString(),
-            )
+            assertEquals(url, ArtifactKind.Website, info.item.kind)
+            assertEquals(url, url, info.browserUrl?.toString())
             assertTrue(url, info.resource is ArtifactResource.ResolvedHtml)
             assertTrue(url, seen.isEmpty())
         }
@@ -452,10 +446,8 @@ class MessageArtifactResolutionTest {
                     it?.status == InlineImageStatus.Ready
                 }
             assertEquals("Blueprint", ready?.grant?.filename)
-            assertEquals(
-                ArtifactKind.Image to ArtifactKind.Image,
-                model.knownArtifactKind(upload, CHAT_PERSONAL) to model.knownArtifactKind(upload),
-            )
+            assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload, CHAT_PERSONAL))
+            assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload))
 
             revoke = true
             model.select(upload)

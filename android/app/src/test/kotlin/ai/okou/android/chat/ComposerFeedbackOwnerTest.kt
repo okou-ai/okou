@@ -71,18 +71,18 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
     private fun ChatComposerModel.addFeedbackId(selection: ComposerFeedbackSelection): String {
         assertTrue(addFeedback(existing, selection))
-        return draft(existing).feedbackBlocks.last().id
+        return draft(existing).feedbackBlocks.single().id
     }
 
-    private fun expectedFeedbackMessage(quote: String, noteText: String = "") =
+    private fun expectedFeedbackMessage(noteText: String = "") =
         wireMessage(
             listOf(
                 ComposerFeedbackBlock(
                         "unused",
-                        quote,
+                        quoteSel.quote,
                         noteText,
-                        eventId = CHAT_EVENT,
-                        range = ComposerFeedbackRange(0, 18),
+                        eventId = quoteSel.eventId,
+                        range = quoteSel.range,
                     )
                     .toDraftPart(trimForSend = true),
             ),
@@ -133,7 +133,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             val sent = service.requests.single()
             assertEquals(true, sent.hasTextContent)
             assertEquals("Original assistant", sent.prompt)
-            assertEquals(expectedFeedbackMessage("Original assistant"), sent.userMessage)
+            assertEquals(expectedFeedbackMessage(), sent.userMessage)
             assertFalse(model.uiState.value.hasFeedback(existing))
             assertFalse(model.canSend())
         }
@@ -192,7 +192,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             )
             assertEquals("Original assistant\nExplore alternative", request.prompt)
             assertEquals(
-                expectedFeedbackMessage("Original assistant", "Explore alternative"),
+                expectedFeedbackMessage("Explore alternative"),
                 request.userMessage,
             )
             model.closeFork(fork)

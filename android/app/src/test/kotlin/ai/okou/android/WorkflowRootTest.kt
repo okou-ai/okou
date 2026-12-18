@@ -201,7 +201,7 @@ internal abstract class WorkflowRootTestFixture {
     protected fun openAddAutomation(id: String = WORKFLOW_RELEASE, keyboard: Boolean = false) {
         openAutomations(id)
         val add = text("Add automation")
-        if (keyboard) add.focus().assertIsFocused().press(Key.Enter) else add.performClick()
+        if (keyboard) add.pressEnter() else add.performClick()
     }
 
     protected fun openEditInstructions() {
@@ -618,7 +618,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
                     )
             } + catalog
         }
-        withWindowEnvironment(restoreFontScale = false) {
+        withWindowEnvironment {
             openHubWithCatalog(waitLabel = "Directory item 0")
             val row = tag("workflow_row_$WORKFLOW_RELEASE")
             row.assertDoesNotExist()
@@ -986,7 +986,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun workflowCreationReturnsToTheDirectoryAfterTheWindowNarrows() = withHardwareKeyboard {
-        withWindowEnvironment(restoreFontScale = false) {
+        withWindowEnvironment {
             openAutomations()
             val create = tag("workflow_create").assertIsDisplayed()
             create.pressEnter()
@@ -2530,17 +2530,14 @@ private fun WorkflowRootTestFixture.withFontScale(
     }
 }
 
-private fun WorkflowRootTestFixture.withWindowEnvironment(
-    restoreFontScale: Boolean = true,
-    block: () -> Unit,
-) {
+private fun WorkflowRootTestFixture.withWindowEnvironment(block: () -> Unit) {
     val originalQualifiers = RuntimeEnvironment.getQualifiers()
     val originalScale = RuntimeEnvironment.getFontScale()
     try {
         block()
     } finally {
         RuntimeEnvironment.setQualifiers(originalQualifiers)
-        if (restoreFontScale) RuntimeEnvironment.setFontScale(originalScale)
+        RuntimeEnvironment.setFontScale(originalScale)
     }
 }
 

@@ -183,7 +183,8 @@ class MessageArtifactLinkTest {
     @Test
     fun canonicalUuidReferencesValidateVersionVariantAndNonDegenerateHashes() {
         val parsed = parseMessageArtifact("/artifacts/$uuid.pdf") as? MessageArtifact.Reference
-        assertEquals("$uuid.pdf" to ArtifactKind.Pdf, parsed?.reference to parsed?.kind)
+        assertEquals("$uuid.pdf", parsed?.reference)
+        assertEquals(ArtifactKind.Pdf, parsed?.kind)
         for (bad in
             listOf(
                 "/artifacts/${"0".repeat(32)}.pdf",
@@ -198,17 +199,16 @@ class MessageArtifactLinkTest {
     fun shortPublicOriginsAndPlatformCdnsClassifyAsPublishedFilesWithAccurateKinds() {
         val img = parseMessageArtifact("https://a.okou.io/j0cekeay38.png")
         assertTrue(img is MessageArtifact.PublishedFile)
-        assertEquals(ArtifactKind.Image to "j0cekeay38.png", img?.kind to img?.defaultTitle)
+        assertEquals(ArtifactKind.Image, img?.kind)
+        assertEquals("j0cekeay38.png", img?.defaultTitle)
 
         val hex24 = parseMessageArtifact("https://files.sites.vm7.io/0123456789abcdef01234567.mp4")
         assertEquals(ArtifactKind.Video, (hex24 as? MessageArtifact.PublishedFile)?.kind)
 
         val clip = "/artifacts/user_1/dir/clip.mp3"
         val cdn = pub("https://cdn.okou.io$clip", stagingWeb, stagingApi)
-        assertEquals(
-            ArtifactKind.Audio to "https://cdn.okou.io$clip",
-            cdn?.kind to cdn?.canonicalLink,
-        )
+        assertEquals(ArtifactKind.Audio, cdn?.kind)
+        assertEquals("https://cdn.okou.io$clip", cdn?.canonicalLink)
         assertEquals("https://cdn.vm0.io$clip", pub("https://app.okou.ai$clip")?.canonicalLink)
 
         for (bad in
@@ -229,21 +229,24 @@ class MessageArtifactLinkTest {
         )
         val stg = pub("/f/user_reader/id/slide.pptx", stagingWeb, stagingApi)
         assertEquals(
-            "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx" to
-                ArtifactKind.PresentationFile,
-            stg?.canonicalLink to stg?.kind,
+            "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx",
+            stg?.canonicalLink,
         )
+        assertEquals(ArtifactKind.PresentationFile, stg?.kind)
     }
 
     @Test
     fun authenticatedWebFileUrlsClassifyWithFileIdAndFilename() {
         val relUrl = "${fileApi}file-123&filename=Quarterly%20Chart.png"
         val rel = auth(relUrl)
-        assertEquals("file-123" to "Quarterly Chart.png", rel?.fileId to rel?.filename)
-        assertEquals(ArtifactKind.Image to relUrl, rel?.kind to rel?.canonicalLink)
+        assertEquals("file-123", rel?.fileId)
+        assertEquals("Quarterly Chart.png", rel?.filename)
+        assertEquals(ArtifactKind.Image, rel?.kind)
+        assertEquals(relUrl, rel?.canonicalLink)
 
         val onApi = auth("${TrustedPlatformUrls.defaultApiOrigin}${fileApi}file-456")
-        assertEquals("file-456" to "File", onApi?.fileId to onApi?.defaultTitle)
+        assertEquals("file-456", onApi?.fileId)
+        assertEquals("File", onApi?.defaultTitle)
 
         val plus = auth("${fileApi}file-789&filename=Quarterly+Chart+%2B+Notes.png")
         assertEquals("Quarterly Chart + Notes.png", plus?.filename)
@@ -375,15 +378,18 @@ class MessageArtifactLinkTest {
 
         val pv = "https://pv-demo.okou.app/"
         val slide = parseMessageArtifact("${pv}#slide-2") as? MessageArtifact.PublishedSite
-        assertEquals("${pv}#slide-2" to pv, slide?.canonicalLink to slide?.identityKey)
+        assertEquals("${pv}#slide-2", slide?.canonicalLink)
+        assertEquals(pv, slide?.identityKey)
 
         val host = "https://launch.okou.app"
         val sub1 = parseMessageArtifact("$host/page-1#top", prodWeb) as? MessageArtifact.HostedSite
         val sub1b =
             parseMessageArtifact("$host/page-1#bottom", prodWeb) as? MessageArtifact.HostedSite
         val sub2 = parseMessageArtifact("$host/page-2", prodWeb) as? MessageArtifact.HostedSite
-        assertEquals("$host/" to "$host/page-1#top", sub1?.canonicalLink to sub1?.previewLink)
-        assertEquals("$host/page-1" to "$host/page-1", sub1?.identityKey to sub1b?.identityKey)
+        assertEquals("$host/", sub1?.canonicalLink)
+        assertEquals("$host/page-1#top", sub1?.previewLink)
+        assertEquals("$host/page-1", sub1?.identityKey)
+        assertEquals("$host/page-1", sub1b?.identityKey)
         assertFalse(sub1?.identityKey == sub2?.identityKey)
 
         for (site in

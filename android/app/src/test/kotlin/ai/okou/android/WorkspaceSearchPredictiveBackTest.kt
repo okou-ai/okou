@@ -111,7 +111,8 @@ internal class WorkspaceSearchPredictiveBackTest {
 
             back { backCancelled() }
             step(320)
-            assertEquals(expanded to rowTop, queryBounds() to row.getUnclippedBoundsInRoot().top)
+            assertEquals(expanded, queryBounds())
+            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
             assertQueryState("launch agenda", TextRange(2, 6))
             assertEquals(0, closes)
         }
@@ -161,7 +162,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         compose.onNodeWithTag("home").assertDoesNotExist()
         assertQueryState("restored query")
         back { backCompleted() }
-        assertEquals(Color.Red to 1, bodyPixel() to closes)
+        assertEquals(Color.Red, bodyPixel())
+        assertEquals(1, closes)
     }
 
     @Test
@@ -175,7 +177,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         assertLiveHome()
         assertTrue(queryBounds().width < expanded.width)
         back { backCancelled() }
-        assertEquals(expanded to 0, queryBounds() to closes)
+        assertEquals(expanded, queryBounds())
+        assertEquals(0, closes)
         assertQueryState("launch agenda", TextRange(2, 6))
     }
 
@@ -216,7 +219,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         drag(0.65f)
         assertEquals(expanded, queryBounds())
         back { backCompleted() }
-        assertEquals(0 to 1, closes to otherBacks)
+        assertEquals(0, closes)
+        assertEquals(1, otherBacks)
     }
 
     @Test
@@ -231,7 +235,8 @@ internal class WorkspaceSearchPredictiveBackTest {
         back { backCompleted() }
         compose.runOnIdle { covered = false }
         query.assertIsDisplayed()
-        assertEquals(expanded to 0, queryBounds() to otherBacks)
+        assertEquals(expanded, queryBounds())
+        assertEquals(0, otherBacks)
 
         drag(0.55f)
         completeAndAssertClosed()
@@ -303,7 +308,8 @@ internal class WorkspaceSearchPredictiveBackTest {
             dispatchImeVisibility(true)
             step()
             step(320)
-            assertEquals(expanded to 0, queryBounds() to closes)
+            assertEquals(expanded, queryBounds())
+            assertEquals(0, closes)
             back { backCancelled() }
             step()
         }

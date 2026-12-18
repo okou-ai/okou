@@ -61,13 +61,16 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
     }
 
     private inner class RetryService(
-        var onArchive: suspend (Boolean, String) -> Unit = { _, _ -> },
-        var onDelete: suspend (String) -> Unit = {},
-        var onMarkRead: suspend () -> ReadState = { ReadState(CHAT_DATE) },
+        var onArchive: (suspend (Boolean, String) -> Unit)? = null,
+        var onDelete: (suspend (String) -> Unit)? = null,
+        var onMarkRead: (suspend () -> ReadState)? = null,
+        var onMarkUnread: (suspend () -> ReadState)? = null,
+        private val readIndicators: Boolean = false,
+        private val allowThreadDetail: Boolean = false,
+        private val allowHistory: Boolean = false,
     ) : Service() {
         val events: MutableList<String> = mutableListOf(chatEventWire())
         var unread: Boolean = true
-        var onMarkUnread: suspend () -> ReadState = { ReadState(null) }
         var listReads = 0
 
         override suspend fun chatEvents(since: Long?): ChatEvents {
@@ -76,15 +79,20 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
         }
 
         override suspend fun indicators() =
-            if (unread) unreadIndicators() else Indicators(emptyMap(), emptyMap())
+            if (!readIndicators) super.indicators()
+            else if (unread) unreadIndicators() else Indicators(emptyMap(), emptyMap())
 
         override suspend fun threadDetail(threadId: String) =
-            ThreadDetail(if (unread) null else CHAT_DATE)
+            if (allowThreadDetail) ThreadDetail(if (unread) null else CHAT_DATE)
+            else super.threadDetail(threadId)
 
-        override suspend fun historySnapshot(threadId: String): Nothing =
-            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+            if (allowHistory)
+                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+            else super.historySnapshot(threadId)
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+            if (!allowHistory) return super.historyRows(threadId, cursor)
             val ev =
                 HistoryEvent.decode(historyEventWire(thread = threadId, type = "run.completed"))
             return HistoryPage(
@@ -94,14 +102,22 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
             )
         }
 
-        override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) =
-            onArchive(archived, eventId)
+        override suspend fun setArchived(threadId: String, archived: Boolean, eventId: String) {
+            val handler = onArchive
+            if (handler != null) handler(archived, eventId)
+            else super.setArchived(threadId, archived, eventId)
+        }
 
-        override suspend fun deleteThread(threadId: String, eventId: String) = onDelete(eventId)
+        override suspend fun deleteThread(threadId: String, eventId: String) {
+            val handler = onDelete
+            if (handler != null) handler(eventId) else super.deleteThread(threadId, eventId)
+        }
 
-        override suspend fun markRead(threadId: String, throughEventId: String?) = onMarkRead()
+        override suspend fun markRead(threadId: String, throughEventId: String?) =
+            onMarkRead?.invoke() ?: super.markRead(threadId, throughEventId)
 
-        override suspend fun markUnread(threadId: String) = onMarkUnread()
+        override suspend fun markUnread(threadId: String) =
+            onMarkUnread?.invoke() ?: super.markUnread(threadId)
     }
 
     @Test
@@ -254,16 +270,20 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
     fun markReadAndUnreadRetry429WithRetryAfterAndSettleOnExhaustion() = runTest {
         val readWrites = mutableListOf<Long>()
         val unreadWrites = mutableListOf<Long>()
-        val source = RetryService()
+        val source =
+            RetryService(
+                readIndicators = true,
+                allowThreadDetail = true,
+                onMarkUnread = {
+                    unreadWrites += testScheduler.currentTime
+                    throw tooMany(1L)
+                },
+            )
         source.onMarkRead = {
             readWrites += testScheduler.currentTime
             if (readWrites.size == 1) throw tooMany(2L)
             source.unread = false
             ReadState(CHAT_DATE)
-        }
-        source.onMarkUnread = {
-            unreadWrites += testScheduler.currentTime
-            throw tooMany(1L)
         }
         withRefreshedModel(source) { model ->
             val started = testScheduler.currentTime
@@ -288,6 +308,8 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
         var failWithTimeout = false
         val source =
             RetryService(
+                readIndicators = true,
+                allowHistory = true,
                 onMarkRead = {
                     markTimes += testScheduler.currentTime
                     if (failWithTimeout)

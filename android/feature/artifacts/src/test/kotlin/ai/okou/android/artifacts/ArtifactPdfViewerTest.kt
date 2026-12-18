@@ -198,7 +198,11 @@ internal class ArtifactPdfViewerTest {
     private fun requireLinkListener(): PdfView.LinkClickListener =
         checkNotNull(
             compose.runOnIdle {
-                readField(requirePdfView()) {
+                val pdfView =
+                    checkNotNull(findPdfView(compose.activity.window.decorView)) {
+                        "Expected PdfView in hierarchy"
+                    }
+                readField(pdfView) {
                     PdfView.LinkClickListener::class.java.isAssignableFrom(it.type)
                 }
                     as? PdfView.LinkClickListener

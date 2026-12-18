@@ -94,7 +94,7 @@ internal class WorkspacePageMotionTest {
                 assertEquals(listOf(true), backs)
                 assertEquals(0, homeClicks)
             }
-            assertOpaqueRightOf(detail = true, settled.center, label = "opaque target")
+            assertOpaqueRightOf(settled.center, label = "opaque target")
             compose.onNodeWithTag("detail").assertExists()
             compose.mainClock.advanceTimeBy(250)
             val open = checkNotNull(marker(detail = true))
@@ -126,7 +126,7 @@ internal class WorkspacePageMotionTest {
     fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() =
         withRenderedMotion { settled ->
             navigate(toDetail = true)
-            assertOpaqueRightOf(detail = true, settled.center, label = "opaque target")
+            assertOpaqueRightOf(settled.center, label = "opaque target")
             navigate(toDetail = false)
             val departingTarget = checkNotNull(marker(detail = true))
             assertTrue(departingTarget.center > settled.center)
@@ -347,7 +347,7 @@ internal class WorkspacePageMotionTest {
             assertSettled(detail = true, expected = Marker(settled.center, 1f))
             resumeMotionAndCheck(detail = true, settled.center) { hostEnabled.value = true }
             navigate(toDetail = false)
-            assertOpaqueRightOf(detail = true, settled.center, label = "pop opaque exiting detail")
+            assertOpaqueRightOf(settled.center, label = "pop opaque exiting detail")
             compose.mainClock.advanceTimeBy(250)
             assertSettled(detail = false, expected = Marker(settled.center, 1f))
         }
@@ -460,8 +460,8 @@ internal class WorkspacePageMotionTest {
         )
     }
 
-    private fun assertOpaqueRightOf(detail: Boolean, center: Float, label: String) {
-        val sample = markerInMotion(detail, center, expectDimmed = false)
+    private fun assertOpaqueRightOf(center: Float, label: String) {
+        val sample = markerInMotion(detail = true, center, expectDimmed = false)
         assertTrue(
             "Expected $label right of $center, saw $sample",
             sample.center > center && sample.strength > 0.98f,

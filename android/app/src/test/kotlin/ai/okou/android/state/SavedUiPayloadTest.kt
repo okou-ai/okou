@@ -111,14 +111,10 @@ class SavedUiPayloadTest {
         compose.runOnIdle {
             assertNotSame(previous, selection)
             followUp.moveTo("created")
-            assertEquals(
-                "thread:created" to "replace",
-                selection.value?.draft?.key to selection.value?.replacing,
-            )
-            assertEquals(
-                "thread:created" to "photo",
-                camera.value?.draft?.key to camera.value?.captureId,
-            )
+            assertEquals("thread:created", selection.value?.draft?.key)
+            assertEquals("replace", selection.value?.replacing)
+            assertEquals("thread:created", camera.value?.draft?.key)
+            assertEquals("photo", camera.value?.captureId)
         }
     }
 
@@ -136,11 +132,8 @@ class SavedUiPayloadTest {
                 val photo = checkNotNull(camera.value)
                 for ((label, restored) in listOf("file" to file.draft, "photo" to photo.draft)) {
                     assertNotSame(label, draft, restored)
-                    assertEquals(
-                        label,
-                        "thread:created" to "new:project",
-                        restored.key to restored.source,
-                    )
+                    assertEquals(label, "thread:created", restored.key)
+                    assertEquals(label, "new:project", restored.source)
                 }
                 assertNull(file.replacing)
                 assertTrue(photo.captured)
@@ -240,27 +233,28 @@ class SavedUiPayloadTest {
             restore { (host, codeState) ->
                 assertEquals(code, codeState.value)
                 val find = checkNotNull(host.visit)
-                assertEquals("thread" to "query", find.threadId to find.input.text.toString())
-                assertEquals(
-                    TextRange(1, 4) to "focused",
-                    find.input.selection to find.focusedResult,
-                )
-                assertEquals(
-                    2 to 29,
-                    find.position.firstVisibleItemIndex to
-                        find.position.firstVisibleItemScrollOffset,
-                )
+                assertEquals("thread", find.threadId)
+                assertEquals("query", find.input.text.toString())
+                assertEquals(TextRange(1, 4), find.input.selection)
+                assertEquals("focused", find.focusedResult)
+                assertEquals(2, find.position.firstVisibleItemIndex)
+                assertEquals(29, find.position.firstVisibleItemScrollOffset)
                 assertEquals(DirectoryOpeningRow(3, 11), find.openingRow)
                 assertTrue(find.restoreActionsFocus)
                 assertTrue(find.focusOnEntry)
                 assertTrue(find.needsSnapshot)
                 val f = checkNotNull(find.returnFocus.pending)
-                assertEquals("return" to InputMode.Keyboard, f.rowKey to f.inputMode)
-                assertEquals(7 to 13, f.previousIndex to f.rowOffset)
+                assertEquals("return", f.rowKey)
+                assertEquals(InputMode.Keyboard, f.inputMode)
+                assertEquals(7, f.previousIndex)
+                assertEquals(13, f.rowOffset)
                 val t = checkNotNull(find.target)
-                assertEquals("run" to "block", t.id to t.markdownBlockPath)
-                assertEquals(true to 6, t.isRun to t.bodyIndex)
-                assertEquals("image" to true, t.markdownImage to t.positioned)
+                assertEquals("run", t.id)
+                assertEquals("block", t.markdownBlockPath)
+                assertTrue(t.isRun)
+                assertEquals(6, t.bodyIndex)
+                assertEquals("image", t.markdownImage)
+                assertTrue(t.positioned)
             }
         }
     }
@@ -282,8 +276,10 @@ class SavedUiPayloadTest {
                 page.catalogOpening = opening
             }
             restore { p ->
-                assertEquals(ArtifactFilter.Files to "video", p.filter to p.selectedId)
-                assertEquals("source" to "picker", p.restoreSourceArtifactId to p.pickerArtifactId)
+                assertEquals(ArtifactFilter.Files, p.filter)
+                assertEquals("video", p.selectedId)
+                assertEquals("source", p.restoreSourceArtifactId)
+                assertEquals("picker", p.pickerArtifactId)
                 assertEquals(DirectoryOpeningRow(5, 24), p.openingRow)
                 assertEquals(opening.copy(mode = ArtifactPreviewMode.Video), p.catalogOpening)
             }
@@ -371,11 +367,8 @@ class SavedUiPayloadTest {
                     val label = expected.name
                     assertTrue("$label: nav", transformedNav)
                     assertTrue("$label: page", transformedPage)
-                    assertEquals(
-                        label,
-                        expected to expected,
-                        workspace.value.artifacts?.searchResultMode to page.catalogOpening?.mode,
-                    )
+                    assertEquals(label, expected, workspace.value.artifacts?.searchResultMode)
+                    assertEquals(label, expected, page.catalogOpening?.mode)
                 }
             }
         }
@@ -465,14 +458,15 @@ class SavedUiPayloadTest {
                 }
             }
             restore { s ->
-                assertEquals(
-                    "commonmark" to "commonmark",
-                    s.state.text.toString() to s.committedText,
-                )
+                assertEquals("commonmark", s.state.text.toString())
+                assertEquals("commonmark", s.committedText)
                 assertEquals(TextRange(2, 6), s.state.selection)
                 s.state.setTextAndSelectAll("x".repeat(300))
             }
-            restore { s -> assertEquals("" to "", s.state.text.toString() to s.committedText) }
+            restore { s ->
+                assertEquals("", s.state.text.toString())
+                assertEquals("", s.committedText)
+            }
         }
     }
 
@@ -494,11 +488,10 @@ class SavedUiPayloadTest {
             }
             restore { panel ->
                 val f = (panel.value as ComposerDestinationPanel.NewProject).editor.field
-                assertEquals(raw to raw.trim(), f.input.text.toString() to f.overlongSubmission)
-                assertEquals(
-                    TextRange(2, 6) to TextRange(2, 6),
-                    f.input.selection to f.focusedSelection,
-                )
+                assertEquals(raw, f.input.text.toString())
+                assertEquals(raw.trim(), f.overlongSubmission)
+                assertEquals(TextRange(2, 6), f.input.selection)
+                assertEquals(TextRange(2, 6), f.focusedSelection)
                 val tooLong =
                     ProjectCreationEditor(
                         restoreFocus = false,
