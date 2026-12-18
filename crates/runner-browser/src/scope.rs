@@ -574,11 +574,7 @@ impl WindowScope {
             Some(url) if !is_chrome_extension_url(url) => url.to_owned(),
             Some(_) => return Err(ProtocolError::unavailable_target()),
             None => {
-                return Err(ProtocolError {
-                    code: -32602,
-                    message: "Invalid parameters".into(),
-                    data: None,
-                });
+                return Err(ProtocolError::synthetic(-32602, "Invalid parameters"));
             }
         };
         let marker = format!("{CREATION_PREFIX}{}", Uuid::new_v4());

@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use runner_browser::{AllowAllPolicy, ProxyExitReason, ProxyLimits, ProxyStartupError};
+use runner_browser::{
+    AllowAllPolicy, ExtensionFailureReason, ExtensionStartupDiagnostic, ExtensionStartupStage,
+    ProxyExitReason, ProxyLimits, ProxyStartupError,
+};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -126,7 +129,12 @@ async fn bootstrap_buffer_overflow_invalidates_the_bridge() {
     .await;
     assert!(matches!(
         proxy,
-        Err(ProxyStartupError::ExtensionUnavailable)
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::Hello,
+                reason: ExtensionFailureReason::BootstrapEventOverflow,
+            }
+        ))
     ));
     provider.join().await;
 }
@@ -251,7 +259,12 @@ async fn observer_replacement_shares_the_original_readiness_deadline() {
     let (proxy, ()) = tokio::join!(startup, drive);
     assert!(matches!(
         proxy,
-        Err(ProxyStartupError::ExtensionUnavailable)
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::WaitWorker,
+                reason: ExtensionFailureReason::ReadinessTimeout,
+            }
+        ))
     ));
     provider.join().await;
 }
@@ -274,7 +287,12 @@ async fn observer_failure_without_page_loss_fails_bootstrap_and_cleans_up_sessio
     let (proxy, ()) = tokio::join!(startup, fail);
     assert!(matches!(
         proxy,
-        Err(ProxyStartupError::ExtensionUnavailable)
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::ObserveReadiness,
+                reason: ExtensionFailureReason::CdpRequestFailed { code: Some(-32000) },
+            }
+        ))
     ));
     let browser = provider.join().await;
     assert!(
@@ -310,7 +328,13 @@ async fn worker_destruction_during_bootstrap_fails_immediately() {
     let (proxy, ()) = tokio::join!(startup, destroy);
     assert!(matches!(
         proxy,
-        Err(ProxyStartupError::ExtensionUnavailable)
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::EnableRuntime,
+                reason: ExtensionFailureReason::WorkerSessionDetached
+                    | ExtensionFailureReason::WorkerTargetDestroyed,
+            }
+        ))
     ));
     provider.join().await;
 }
@@ -359,5 +383,272 @@ async fn running_worker_is_selected_even_when_redundant_stopped_version_follows_
     proxy
         .close(runner_browser::ProxyExitReason::Closed.into())
         .await;
+    provider.join().await;
+}
+
+#[tokio::test]
+async fn already_running_worker_skips_redundant_wake_action() {
+    let harness = Harness::new().await;
+    let calls = harness.provider.calls().await;
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.method == "Extensions.triggerAction"),
+        "already-running extension worker should not receive a redundant wake action"
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn vanished_wake_tab_reconciles_via_inventory_while_live_wake_error_fails_closed() {
+    // Part 1: A wake tab distinct from the surviving observer page vanishes concurrently -> retries on TAB-A.
+    let (provider, connector) = Harness::provider();
+    provider
+        .edit(|browser| {
+            browser.ready = false;
+            browser.put("TAB-0", "tab", "", 1, 99, None);
+        })
+        .await;
+    let mut held = provider.hold("Extensions.triggerAction", None).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let vanish_tab = async {
+        let call = held.observed().await;
+        assert_eq!(call.params["targetId"], "TAB-0");
+        provider
+            .edit(|browser| {
+                // Removing TAB-0 (tab 99) leaves observer page A (tab 1) alive.
+                browser.remove("TAB-0");
+            })
+            .await;
+        held.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, vanish_tab);
+    let calls = provider.calls().await;
+    assert!(calls.iter().any(|call| {
+        call.method == "Extensions.triggerAction" && call.params["targetId"] == "TAB-A"
+    }));
+    Harness {
+        proxy: proxy.unwrap(),
+        provider,
+    }
+    .finish()
+    .await;
+
+    // Part 2: Wake error while selected tab still exists fails closed with exact attribution.
+    let (provider, connector) = Harness::provider();
+    provider.edit(|browser| browser.ready = false).await;
+    let mut held = provider.hold("Extensions.triggerAction", None).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let reject = async {
+        held.observed().await;
+        held.reject(&provider, -32602, "Unknown extension id").await;
+    };
+    let (proxy, ()) = tokio::join!(startup, reject);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::WakeExtension,
+                reason: ExtensionFailureReason::CdpRequestFailed { code: Some(-32602) },
+            }
+        ))
+    ));
+    provider.join().await;
+}
+
+#[tokio::test]
+async fn pre_attach_worker_turnover_recovers_once_via_wake_within_readiness_deadline() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.attachToTarget", Some("WORKER")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let turnover = async {
+        held.observed().await;
+        provider
+            .edit(|browser| {
+                browser.remove("WORKER");
+                browser.ready = false;
+                browser.worker_id = "WORKER-2".into();
+            })
+            .await;
+        held.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, turnover);
+    let proxy = proxy.expect("vanished pre-attach worker should recover via wake");
+    let calls = provider.calls().await;
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.method == "Extensions.triggerAction")
+    );
+    assert!(calls.iter().any(|call| {
+        call.method == "Target.attachToTarget" && call.params["targetId"] == "WORKER-2"
+    }));
+    Harness { proxy, provider }.finish().await;
+}
+
+#[tokio::test]
+async fn stale_worker_attach_receipt_with_immediate_detach_recovers_without_aborting() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.attachToTarget", Some("WORKER")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let race = async {
+        let call = held.observed().await;
+        let browser_session = call.session.unwrap();
+        provider
+            .edit(|browser| {
+                browser.remove("WORKER");
+                browser.ready = false;
+                browser.worker_id = "WORKER-2".into();
+            })
+            .await;
+        held.receipt(&provider, json!({"sessionId": "STALE-SESSION"}))
+            .await;
+        provider
+            .edit(move |browser| {
+                browser.emit_session(
+                    &browser_session,
+                    "Target.detachedFromTarget",
+                    json!({"sessionId": "STALE-SESSION"}),
+                );
+            })
+            .await;
+    };
+    let (proxy, ()) = tokio::join!(startup, race);
+    let proxy = proxy.expect("stale attach receipt + detach must recover instead of aborting");
+    let calls = provider.calls().await;
+    assert!(calls.iter().any(|call| {
+        call.method == "Target.detachFromTarget" && call.params["sessionId"] == "STALE-SESSION"
+    }));
+    assert!(calls.iter().any(|call| {
+        call.method == "Target.attachToTarget" && call.params["targetId"] == "WORKER-2"
+    }));
+    Harness { proxy, provider }.finish().await;
+}
+
+#[tokio::test]
+async fn repeated_pre_attach_worker_loss_fails_closed_with_attach_diagnostic() {
+    let (provider, connector) = Harness::provider();
+    let mut first_attach = provider.hold("Target.attachToTarget", Some("WORKER")).await;
+    let mut second_attach = provider
+        .hold("Target.attachToTarget", Some("WORKER-2"))
+        .await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drive = async {
+        first_attach.observed().await;
+        provider
+            .edit(|browser| {
+                browser.remove("WORKER");
+                browser.ready = false;
+                browser.worker_id = "WORKER-2".into();
+            })
+            .await;
+        first_attach.resume(&provider).await;
+
+        second_attach.observed().await;
+        provider
+            .edit(|browser| {
+                browser.remove("WORKER-2");
+                browser.ready = false;
+                browser.worker_id = "WORKER-3".into();
+            })
+            .await;
+        second_attach.resume(&provider).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drive);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::AttachWorker,
+                reason: ExtensionFailureReason::CdpRequestFailed { code: Some(-32000) },
+            }
+        ))
+    ));
+    provider.join().await;
+}
+
+#[tokio::test]
+async fn missing_bridge_reports_hello_bridge_missing_and_retry_attaches_once_ready() {
+    let (provider, connector) = Harness::provider();
+    provider.edit(|browser| browser.bridge_missing = true).await;
+    let failed = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(matches!(
+        failed,
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::Hello,
+                reason: ExtensionFailureReason::BridgeMissing,
+            }
+        ))
+    ));
+    let recovered = Harness::recover_with(provider, |browser| {
+        browser.bridge_missing = false;
+    })
+    .await;
+    let mut client = recovered.client().await;
+    let version = client.result("Target.getTargets", json!({}), None).await;
+    assert!(version["targetInfos"].is_array());
+    recovered.finish().await;
+}
+
+#[tokio::test]
+async fn worker_abort_during_window_scope_startup_is_attributed_to_window_scope() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Target.getTargets", Some("BROWSER")).await;
+    let mut second_get_targets = provider.hold("Target.getTargets", None).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drive = async {
+        held.observed().await;
+        held.resume(&provider).await;
+        second_get_targets.observed().await;
+        provider.edit(|browser| browser.remove("WORKER")).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drive);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable(
+            ExtensionStartupDiagnostic {
+                stage: ExtensionStartupStage::WindowScope,
+                reason: ExtensionFailureReason::WorkerSessionDetached
+                    | ExtensionFailureReason::WorkerTargetDestroyed,
+            }
+        ))
+    ));
     provider.join().await;
 }
