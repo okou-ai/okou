@@ -2150,6 +2150,8 @@
       "deletedEmail": "Gelöschte E-Mail: {{subject}}",
       "details": "E-Mail-Details",
       "email": "E-Mail",
+      "gmailTimeout": "Gmail hat zu lange zum Antworten gebraucht.",
+      "loadFailed": "Entwurf konnte nicht geladen werden",
       "loadingDetails": "E-Mail-Details werden geladen",
       "manager": {
         "all": "Alle",

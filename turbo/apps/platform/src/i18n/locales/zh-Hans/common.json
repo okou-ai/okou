@@ -2131,6 +2131,8 @@
       "deletedEmail": "已删除的邮件：{{subject}}",
       "details": "邮件详情",
       "email": "邮件",
+      "gmailTimeout": "Gmail 响应超时。",
+      "loadFailed": "草稿加载失败",
       "loadingDetails": "正在加载邮件详情",
       "manager": {
         "all": "全部",

@@ -2183,6 +2183,8 @@
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",
       "email": "E-mail",
+      "gmailTimeout": "O Gmail demorou muito para responder.",
+      "loadFailed": "Não foi possível carregar o rascunho",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {
         "all": "Todos",

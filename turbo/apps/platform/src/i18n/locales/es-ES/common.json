@@ -2183,6 +2183,8 @@
       "deletedEmail": "Correo electrónico eliminado: {{subject}}",
       "details": "Detalles del correo electrónico",
       "email": "Correo electrónico",
+      "gmailTimeout": "Gmail tardó demasiado en responder.",
+      "loadFailed": "No se pudo cargar el borrador",
       "loadingDetails": "Cargando detalles del correo electrónico",
       "manager": {
         "all": "Todos",

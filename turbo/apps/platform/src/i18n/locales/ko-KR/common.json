@@ -2131,6 +2131,8 @@
       "deletedEmail": "삭제된 이메일: {{subject}}",
       "details": "이메일 세부정보",
       "email": "이메일",
+      "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
+      "loadFailed": "임시보관 메일을 불러오지 못했습니다",
       "loadingDetails": "이메일 세부정보 로딩 중",
       "manager": {
         "all": "전체",

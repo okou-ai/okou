@@ -68,16 +68,20 @@ private struct MailDraftValueView: View {
   let attempt: MailDraftCardStore.Attempt
   let showsBounce: Bool
   @LoadableValue private var draft: Loadable<ChatMailDraft?>
+  @LoadableStatus<ChatMailDraft?> private var draftStatus: LoadableState
 
   init(store: MailDraftCardStore, attempt: MailDraftCardStore.Attempt, showsBounce: Bool) {
     self.store = store
     self.attempt = attempt
     self.showsBounce = showsBounce
+    _draftStatus = LoadableStatus(task: store.value)
     _draft = LoadableValue(task: store.value, keepLast: true)
   }
 
   var body: some View {
-    MailDraftCardContent(store: store, attempt: attempt, showsBounce: showsBounce, phase: draft)
+    MailDraftCardContent(
+      store: store, attempt: attempt, showsBounce: showsBounce, phase: draft,
+      retrying: draftStatus == .loading)
   }
 }
 
@@ -86,6 +90,7 @@ private struct MailDraftCardContent: View {
   let attempt: MailDraftCardStore.Attempt
   let showsBounce: Bool
   let phase: Loadable<ChatMailDraft?>
+  var retrying = false
   @State private var showsDetails = false
   @State private var confirmsSend = false
   @State private var confirmsDiscard = false
@@ -93,7 +98,33 @@ private struct MailDraftCardContent: View {
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
   private var isLoading: Bool { phase.state == .loading }
 
-  var body: some View {
+  private var timedOut: Bool {
+    guard let error = phase.error as? APIClientError else { return false }
+    return error.statusCode == 409 && error.serverCode == "GMAIL_DRAFT_READ_TIMEOUT"
+  }
+
+  private var retryButton: some View {
+    Button {
+      Task { await store.refresh() }
+    } label: {
+      Text("Try again")
+        .opacity(retrying ? 0 : 1)
+        .overlay {
+          if retrying { ProgressView().controlSize(.small).tint(OkouColor.primaryForeground) }
+        }
+    }
+    .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
+    .fixedSize()
+    .disabled(retrying || attempt.isWorking)
+  }
+
+  private var timeoutMessage: String {
+    retrying
+      ? String(localized: "Loading email draft…")
+      : String(localized: "Gmail took too long to respond.")
+  }
+
+  private var summary: some View {
     Button {
       showsDetails = true
     } label: {
@@ -104,6 +135,28 @@ private struct MailDraftCardContent: View {
     }
     .buttonStyle(.plain)
     .disabled(draft == nil && isLoading)
+  }
+
+  var body: some View {
+    Group {
+      if timedOut {
+        HStack(spacing: OkouSpace.md) {
+          Button {
+            showsDetails = true
+          } label: {
+            ChatCardHeader(title: String(localized: "Couldn’t load draft"), icon: "mail") {
+              Text(timeoutMessage)
+            }
+          }
+          .buttonStyle(.plain)
+          retryButton
+        }
+        .padding(OkouSpace.md)
+        .modifier(ChatCardSurface())
+      } else {
+        summary
+      }
+    }
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(title: String(localized: "Email")) {
         detailSections
@@ -214,6 +267,19 @@ private struct MailDraftCardContent: View {
             title: draft.provider == "outlook" ? "Open in Outlook" : "Open in Gmail",
             destination: link)
         }
+      }
+    } else if timedOut {
+      Section {
+        VStack(spacing: OkouSpace.md) {
+          OkouIcon("clock", size: OkouIconSize.inline)
+            .foregroundStyle(OkouColor.mutedForeground)
+          Text("Couldn’t load draft").font(.okou(.callout).weight(.medium))
+          Text(timeoutMessage).foregroundStyle(OkouColor.mutedForeground)
+          retryButton
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, OkouSpace.lg)
       }
     } else if case .hasData(nil) = phase {
       Section {
