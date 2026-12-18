@@ -829,7 +829,14 @@ class ArtifactService(
             val bitmap =
                 images.bitmap(resized ?: url, deliveryVersion, width, onCached = onCached)
                     ?: throw ApiFailure.IncompatibleResponse()
-            onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
+            onAuthorized(
+                InlineImageGrant(
+                    source,
+                    info.item.title,
+                    info.resolvedAccess.version,
+                    isGif = isGifMediaType(info.resolvedAccess.type, info.item.title),
+                ),
+            )
             return bitmap
         }
         val image = authorizeInlineImage(target)
@@ -875,7 +882,14 @@ class ArtifactService(
         val original = access.url ?: throw ApiFailure.IncompatibleResponse()
         val version = checkNotNull(access.version)
         val displayName = authenticatedFile?.filename ?: access.name
-        val originalGrant = InlineImageGrant(source, displayName, version, isVideo = isVideo)
+        val originalGrant =
+            InlineImageGrant(
+                source,
+                displayName,
+                version,
+                isVideo = isVideo,
+                isGif = resolvedType == "image/gif",
+            )
         val cover =
             try {
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }

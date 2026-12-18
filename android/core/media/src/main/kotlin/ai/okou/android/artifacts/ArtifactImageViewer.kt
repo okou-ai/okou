@@ -16,10 +16,12 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.RepeatMode
@@ -81,10 +83,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
+import coil3.DrawableImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
+import coil3.imageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.github.panpf.zoomimage.ZoomImage
 import com.github.panpf.zoomimage.compose.ZoomState
@@ -169,13 +178,52 @@ fun ImageViewerPage(
     }
     val localReady = (localFileState as? LocalFileState.Ready)?.file
     val data = (sourceFile?.file ?: localReady).takeUnless { unavailable }
+    val reducedMotion = animationScale == 0f || rememberReducedMotion()
+    val context = LocalContext.current
+    val staticViewportKey =
+        if (sourceFile?.cacheKey != null && imageSize.width > 0 && imageSize.height > 0) {
+            MemoryCache.Key(
+                sourceFile.cacheKey,
+                mapOf("viewport" to "${imageSize.width}x${imageSize.height}"),
+            )
+        } else null
+    val knownStaticFromCache =
+        staticViewportKey != null && context.imageLoader.memoryCache?.get(staticViewportKey) != null
+    val animatedFile =
+        if (data == null || knownStaticFromCache) {
+            false
+        } else {
+            produceState<Boolean?>(null, data) {
+                    value = withContext(Dispatchers.IO) { detectAnimatedImage(data) != null }
+                }
+                .value
+        }
+    val playAnimated = animatedFile == true && !adjacent && !reducedMotion
     val decoded =
         data
-            ?.takeIf { imageSize.width > 0 && imageSize.height > 0 }
+            ?.takeIf { imageSize.width > 0 && imageSize.height > 0 && animatedFile != null }
             ?.let {
-                rememberDecodedViewerImage(it, imageSize, sourceFile?.cacheKey)
+                rememberDecodedViewerImage(
+                    data = it,
+                    size = imageSize,
+                    cacheKey = sourceFile?.cacheKey,
+                    animatedFile = animatedFile == true,
+                    playAnimated = playAnimated,
+                )
             }
     val original = decoded as? AsyncImagePainter.State.Success
+    val animatable = (original?.result?.image as? DrawableImage)?.drawable as? Animatable
+    if (animatable != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(animatable, lifecycle) {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) animatable.stop()
+            onDispose {}
+        }
+        LifecycleResumeEffect(animatable) {
+            animatable.start()
+            onPauseOrDispose { animatable.stop() }
+        }
+    }
     if (decoded is AsyncImagePainter.State.Error && sourceFile != null) {
         val discard = source.onDiscardUnreadable
         if (discard != null) {
@@ -186,13 +234,41 @@ fun ImageViewerPage(
         if (bitmap == null && thumbnail == null && original == null && !adjacent && !unavailable) {
             source.rememberFallbackThumbnail?.invoke()
         } else null
-    val fallback = (bitmap ?: thumbnail ?: readThumbnail).takeUnless { unavailable }
+    val cachedStaticFrame =
+        remember(context, data, sourceFile?.cacheKey, imageSize, animatedFile, original) {
+            val cacheKey = sourceFile?.cacheKey
+            if (
+                original != null ||
+                    animatedFile != true ||
+                    cacheKey == null ||
+                    imageSize.width <= 0 ||
+                    imageSize.height <= 0
+            ) {
+                null
+            } else {
+                val frameKey =
+                    MemoryCache.Key(
+                        cacheKey,
+                        mapOf(
+                            "viewport" to "${imageSize.width}x${imageSize.height}",
+                            "frame" to "0",
+                        ),
+                    )
+                (context.imageLoader.memoryCache?.get(frameKey)?.image as? BitmapImage)?.bitmap
+            }
+        }
+    val fallback =
+        (bitmap ?: thumbnail ?: readThumbnail ?: cachedStaticFrame).takeUnless { unavailable }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val tileSource = remember(data) { data?.let { ImageSource.fromFile(it) } }
     if (zoom != null)
-        LaunchedEffect(zoom, data, original) {
-            zoom.setSubsamplingImage(tileSource.takeIf { original != null })
+        LaunchedEffect(zoom, data, original, animatedFile, animatable) {
+            zoom.setSubsamplingImage(
+                tileSource.takeIf {
+                    original != null && animatedFile == false && animatable == null
+                },
+            )
             val decodedBitmap = (original?.result?.image as? BitmapImage)?.bitmap
             if (sourceFile != null && decodedBitmap != null) {
                 source.onRetainDecoded?.invoke(decodedBitmap, original.result.memoryCacheKey)
@@ -260,7 +336,7 @@ fun ImageViewerPage(
                     pagingFocus.actions,
                     focusOnEntry,
                     pagingFocus.onViewportFocusRestored,
-                    reducedMotion = animationScale == 0f,
+                    reducedMotion = reducedMotion,
                 )
             } else if (image != null) {
                 FittedViewerImage(image, Modifier.fillMaxSize())
@@ -544,17 +620,27 @@ private fun rememberDecodedViewerImage(
     data: File,
     size: IntSize,
     cacheKey: String?,
+    animatedFile: Boolean,
+    playAnimated: Boolean,
 ): AsyncImagePainter.State? {
     val context = LocalContext.current
     val request =
-        remember(context, data, size, cacheKey) {
+        remember(context, data, size, cacheKey, animatedFile, playAnimated) {
             ImageRequest.Builder(context)
                 .data(data)
                 .size(size.width, size.height)
+                .allowAnimatedImage(playAnimated)
                 .apply {
-                    if (cacheKey != null) {
-                        memoryCacheKey(cacheKey)
-                        memoryCacheKeyExtra("viewport", "${size.width}x${size.height}")
+                    if (playAnimated) {
+                        memoryCachePolicy(CachePolicy.DISABLED)
+                    } else {
+                        if (cacheKey != null) {
+                            memoryCacheKey(cacheKey)
+                            memoryCacheKeyExtra("viewport", "${size.width}x${size.height}")
+                        }
+                        if (animatedFile) {
+                            memoryCacheKeyExtra("frame", "0")
+                        }
                     }
                 }
                 .build()

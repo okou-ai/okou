@@ -45,6 +45,7 @@ dependencies {
     api(libs.media3.exoplayer)
     api(libs.zoomimage.compose)
     implementation(libs.activity.compose)
+    implementation(libs.coil.gif)
     implementation(libs.coil.video)
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
