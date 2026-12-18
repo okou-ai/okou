@@ -2946,7 +2946,6 @@
     "memberSettingsDescription": "Okou がすべてのチャットで使用できる {{connector}} アカウントを選択します。",
     "permissions": "権限",
     "permissionsDescription": "このルールは、すべてのチャットとアカウントでこのコネクタに適用されます。",
-    "sidebarAccounts_other": "{{count}} 個のアカウント",
     "totalAccounts": "{{value}} 個のアカウント"
   },
   "connectors": {

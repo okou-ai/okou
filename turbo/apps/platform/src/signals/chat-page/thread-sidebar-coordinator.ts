@@ -281,13 +281,9 @@ export const openThreadArtifacts$ = command(
   },
 );
 
-export const openThreadConnections$ = command(
-  (
-    { get, set },
-    thread: ChatPanelSignals,
-    type: "connectors" | "remote-access",
-  ) => {
-    set(openOnThread$, thread, { type }, get(pageSignal$));
+export const openThreadComputers$ = command(
+  ({ get, set }, thread: ChatPanelSignals) => {
+    set(openOnThread$, thread, { type: "remote-access" }, get(pageSignal$));
   },
 );
 

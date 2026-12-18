@@ -2209,27 +2209,10 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(computersEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
   const setTriggerRef = useSet(signals.connector.setTriggerRef$);
-  const triggerElement = useGet(signals.connector.triggerElement$);
-  const downloadDialogOpen = useGet(
-    signals.computer.computerUseDownloadDialogOpen$,
-  );
-  const setDownloadDialogOpen = useSet(
-    signals.computer.setComputerUseDownloadDialogOpen$,
-  );
-  if (sidebar && signals.threadId && !signals.editor.forwardComposer) {
-    return downloadDialogOpen ? (
-      <ComputerUseDownloadDialog
-        downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-        open={downloadDialogOpen}
-        onOpenChange={setDownloadDialogOpen}
-      />
-    ) : null;
-  }
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <TooltipProvider delay={300}>
@@ -2280,16 +2263,6 @@ function ConnectorsPopoverButton({
           />
         )}
       </PopoverContent>
-      {downloadDialogOpen && (
-        <ComputerUseDownloadDialog
-          downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
-          open={downloadDialogOpen}
-          onOpenChange={setDownloadDialogOpen}
-          finalFocus={() => {
-            return triggerElement;
-          }}
-        />
-      )}
     </Popover>
   );
 }
@@ -3823,13 +3796,24 @@ function composerDirectoryBrowseData(
   };
 }
 
-function ComposerConnectorsSlot({
-  signals,
-  actions,
-}: {
-  signals: ComposerSignals;
-  actions: ComposerConnectorActions;
-}) {
+function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
+  const open = useGet(signals.computer.computerUseDownloadDialogOpen$);
+  const setOpen = useSet(signals.computer.setComputerUseDownloadDialogOpen$);
+  const trigger = useGet(signals.connector.triggerElement$);
+  return open ? (
+    <ComputerUseDownloadDialog
+      downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+      open={open}
+      onOpenChange={setOpen}
+      finalFocus={() => {
+        return trigger ?? true;
+      }}
+    />
+  ) : null;
+}
+
+function ComposerConnectorsSlot({ signals }: { signals: ComposerSignals }) {
+  const actions = useComposerConnectorActions();
   const dialogsOpen = useGet(signals.connector.dialogsOpen$);
   const triggerElement = useGet(signals.connector.triggerElement$);
   const permissions = useGet(signals.connector.chatAccess.permissions$);
@@ -3848,7 +3832,7 @@ function ComposerConnectorsSlot({
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={permissions.trigger ?? triggerElement}
+          finalFocus={triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />
@@ -4053,13 +4037,12 @@ function ComposerConnectorDialogsSlot({
 function ComposerIdleControls({
   signals,
   actions,
-  connectorActions,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
-  connectorActions: ComposerConnectorActions;
 }) {
-  const picker = useLastResolved(computersEnabled$) === true;
+  const computers = useLastResolved(computersEnabled$);
+  const picker = computers === true;
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
   return (
@@ -4069,7 +4052,8 @@ function ComposerIdleControls({
       <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
-        <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
+        {computers === false && <ComposerConnectorsSlot signals={signals} />}
+        <ComposerComputerDialog signals={signals} />
         {picker ? (
           <ComposerProjectRow project={active} signals={signals} />
         ) : (
@@ -4200,7 +4184,6 @@ function ComposerCard({
   layout: ComposerLayout;
 }) {
   const actions = useComposerActions(signals);
-  const connectorActions = useComposerConnectorActions();
   const hasTemplateAttachment = useGet(signals.template.hasTemplateAttachment$);
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
@@ -4268,11 +4251,7 @@ function ComposerCard({
               aligned through handoff; the live tray's discard button sits in
               its own 4px start padding. */}
           <ComposerFooter key={signals.voice.key} signals={signals}>
-            <ComposerIdleControls
-              signals={signals}
-              actions={actions}
-              connectorActions={connectorActions}
-            />
+            <ComposerIdleControls signals={signals} actions={actions} />
           </ComposerFooter>
         </div>
       </CardContent>
