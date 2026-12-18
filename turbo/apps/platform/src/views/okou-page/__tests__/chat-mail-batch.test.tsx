@@ -1856,6 +1856,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
     [first, batchGmailDraft(1)],
     [second, batchGmailDraft(2)],
   ]);
+  const followUpId = crypto.randomUUID();
   const calls: string[] = [];
   context.mocks.api(
     mailContract.sendReviewedDraft,
@@ -1868,6 +1869,12 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       }
       if (!body.answer) {
         return respond(202, gmailApproval(id, "Review " + draft.subject));
+      }
+      if (id === first && body.answer.requestId === first) {
+        return respond(202, gmailApproval(followUpId, "Confirm recipient"));
+      }
+      if (id === first && body.answer.requestId !== followUpId) {
+        throw new Error("Unexpected follow-up approval");
       }
       if (body.answer.choice === "DENY_ONCE") {
         return respond(204);
@@ -1908,11 +1915,14 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await within(panel).findByText("Review Proposal 1");
   expect(calls).toStrictEqual([first]);
   click(await findMailButton("Allow once", panel));
+  await within(panel).findByText("Confirm recipient");
+  expect(calls).toStrictEqual([first, first]);
+  click(await findMailButton("Allow once", panel));
   await within(panel).findByText("Review Proposal 2");
-  expect(calls).toStrictEqual([first, first, second]);
+  expect(calls).toStrictEqual([first, first, first, second]);
   click(await findMailButton("Deny", panel));
   await waitFor(() => {
-    expect(calls).toStrictEqual([first, first, second, second]);
+    expect(calls).toStrictEqual([first, first, first, second, second]);
   });
   expect(mailbox.sends).toHaveLength(0);
 });
