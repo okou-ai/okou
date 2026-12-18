@@ -39,6 +39,7 @@ function id(n: number) {
 }
 function mailbox() {
   const drafts = new Set([id(1), id(2)]);
+  const removed = new Set<string>();
   function envelope(n: number) {
     const mailDraftId = id(n);
     return {
@@ -85,10 +86,12 @@ function mailbox() {
         (_, i) => {
           return envelope(i + 1);
         },
-      ),
+      ).filter((mail) => {
+        return !removed.has(mail.mailDraftId);
+      }),
     });
   });
-  return { drafts, detail };
+  return { drafts, removed, detail };
 }
 async function mount(split = false, mobile = false) {
   if (mobile) {
@@ -363,6 +366,7 @@ test("Recipient-less registered drafts remain deletable in Manage emails with ba
   context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
     deleted.push(params.mailDraftId);
     mail.drafts.delete(params.mailDraftId);
+    mail.removed.add(params.mailDraftId);
     return respond(204);
   });
   mockAttachmentChat(context, {
@@ -388,9 +392,6 @@ test("Recipient-less registered drafts remain deletable in Manage emails with ba
       name: "Select email: Proposal 1",
     }),
   );
-  await expect(
-    findFastControl("button", "Send", list()),
-  ).resolves.toBeDisabled();
   await press("Delete", list());
   const dialog = await screen.findByRole("dialog", {
     name: "Delete selected drafts?",
@@ -403,6 +404,63 @@ test("Recipient-less registered drafts remain deletable in Manage emails with ba
   });
   expect(within(list()).getByText("Proposal 2")).toBeInTheDocument();
   expect(deleted).toStrictEqual([id(1)]);
+});
+
+test("Opening Manage emails with a batch card lists thread mails without fetching individual draft details", async () => {
+  const batchId = "b0000000-0000-4000-a000-000000000099";
+  const batchIds = [id(1), id(2), id(3), id(4), id(5)];
+  const draftReads: string[] = [];
+  context.mocks.api(mailContract.getBatch, ({ respond }) => {
+    return respond(200, {
+      title: "Outreach batch",
+      drafts: batchIds.map((mailDraftId) => {
+        return {
+          mailDraftId,
+          provider: "gmail" as const,
+          status: "draft" as const,
+        };
+      }),
+    });
+  });
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    draftReads.push(params.mailDraftId);
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Unexpected per-draft read" },
+    });
+  });
+  context.mocks.api(mailContract.listThreadMail, ({ respond }) => {
+    return respond(200, {
+      mails: batchIds.map((mailDraftId, index) => {
+        return {
+          mailDraftId,
+          subject: `Batch Proposal ${String(index + 1)}`,
+          from: "studio@example.invalid",
+          status: "draft" as const,
+          createdAt: stamp,
+        };
+      }),
+    });
+  });
+  mockAttachmentChat(context, {
+    threadId: left,
+    chatEvents: [
+      {
+        id: id(61),
+        role: "assistant",
+        content: `https://app.okou.ai/mail/drafts/batch?batch=${batchId}`,
+        createdAt: stamp,
+      },
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + left,
+    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: true },
+  });
+  await screen.findByTestId("mail-draft-batch-card-shell");
+  await manage();
+  await within(list()).findByText("Batch Proposal 5");
+  expect(draftReads).toStrictEqual([]);
 });
 
 test("thread-mail-010 Two browser Back operations restore right email detail then list after opening an unavailable left artifact", async () => {

@@ -11,10 +11,16 @@ import type { ApiClientFactory } from "../api-client.ts";
 type Review = MailReviewDraft | null;
 type Receipts = Map<string, DeferredPromise<Review>>;
 
+export interface MailReviewStreamItem {
+  readonly mailDraftId: string;
+  readonly draft: Review;
+}
+
 async function readHeaders(
   client: ApiClientFactory,
   batchId: string,
   receipts: Receipts,
+  onItem: (item: MailReviewStreamItem) => void,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
@@ -50,6 +56,7 @@ async function readHeaders(
         receipt.reject(new Error("Mail review failed"));
       } else {
         receipt.resolve(item.draft);
+        onItem({ mailDraftId: item.mailDraftId, draft: item.draft });
       }
     }
   }
@@ -72,10 +79,29 @@ export function createMailReviewReader(
       createDeferredPromise<Review>({ rejection: "owner" }, signal),
     );
   }
+  const queue: MailReviewStreamItem[] = [];
+  let finished = false;
+  let wake = createDeferredPromise<void>({ rejection: "owner" }, signal);
+  const notify = () => {
+    if (!wake.settled()) {
+      wake.resolve();
+    }
+  };
   const done = (async () => {
     const [result] = await Promise.allSettled([
-      readHeaders(client, batchId, receipts, signal),
+      readHeaders(
+        client,
+        batchId,
+        receipts,
+        (item) => {
+          queue.push(item);
+          notify();
+        },
+        signal,
+      ),
     ]);
+    finished = true;
+    notify();
     for (const entry of receipts.values()) {
       if (!entry.settled()) {
         entry.reject(
@@ -98,6 +124,18 @@ export function createMailReviewReader(
         throw new Error("Missing mail review result");
       }
       return draft;
+    },
+    async *items(): AsyncGenerator<MailReviewStreamItem> {
+      while (true) {
+        while (queue.length > 0) {
+          yield queue.shift()!;
+        }
+        if (finished || signal.aborted) {
+          return;
+        }
+        await wake.promise;
+        wake = createDeferredPromise<void>({ rejection: "owner" }, signal);
+      }
     },
   };
 }

@@ -8,10 +8,7 @@ import {
 } from "./chat-thread-pane-state.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
-import type {
-  MailDraftBatchLinkSignals,
-  MailDraftBatchSignals,
-} from "./mail-draft-batch.ts";
+import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
 import type {
   ArtifactRefInput,
   ThreadSidebarOpenTarget,
@@ -355,7 +352,7 @@ const navigatePreparedThreadMail$ = command(
   },
 );
 
-/** Batch opening is flag-checked and initializes selection without sending. */
+/** Batch opening is flag-checked and prepares the review without sending. */
 export const navigateThreadMail$ = command(
   async (
     { get, set },
@@ -366,7 +363,7 @@ export const navigateThreadMail$ = command(
     signal.throwIfAborted();
     if (
       destination.view !== "batch" &&
-      !(destination.view === "detail" && destination.fromBatch)
+      !(destination.view === "detail" && destination.fromBatchId)
     ) {
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
@@ -380,18 +377,19 @@ export const navigateThreadMail$ = command(
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
     }
-    const signals = await set(
-      thread.mailDraftBatch.resolve$,
-      destination.batch.batchId,
-      signal,
-    );
-    if (!signals) {
+    const signals = set(thread.mailDraftBatch.register$, destination.batchId);
+    set(thread.mailDraftBatch.subscribe$, signal);
+    const stored = await set(signals.preparePanel$, signal);
+    signal.throwIfAborted();
+    if (!stored) {
       return;
     }
-    set(signals.refresh$);
     set(navigatePreparedThreadMail$, thread, destination, signal);
-    await set(signals.initializeSelection$, signal);
+    // Refresh the batch card summary after the streaming review settles so
+    // any status changes discovered during review appear on the chat card.
+    await get(signals.rows$);
     signal.throwIfAborted();
+    set(signals.reloadBatch$);
   },
 );
 
@@ -412,17 +410,17 @@ const resetBatchOpen$ = resetSignal();
 export const openThreadMailBatch$ = command(
   async (
     { get, set },
-    link: MailDraftBatchLinkSignals,
+    signals: MailDraftBatchSignals,
     pageSignal: AbortSignal,
   ): Promise<void> => {
     const signal = set(resetBatchOpen$, pageSignal);
     const previousSidebar = get(activeThreadSidebar$)?.target;
     const previousMail = get(threadMailLocation$);
-    const signals = await get(link.batch$);
+    const stored = await get(signals.storedBatch$);
     signal.throwIfAborted();
     // A delayed card click must not replace a newer sidebar destination.
     if (
-      !signals ||
+      !stored ||
       previousSidebar !== get(activeThreadSidebar$)?.target ||
       previousMail !== get(threadMailLocation$)
     ) {
@@ -437,7 +435,7 @@ export const openThreadMailBatch$ = command(
       await set(
         navigateThreadMail$,
         thread,
-        { view: "batch", batch: signals },
+        { view: "batch", batchId: signals.batchId },
         signal,
       );
     }
@@ -471,8 +469,11 @@ export const openThreadMailDraft$ = command(
         {
           view: "detail",
           mailDraftId: signals.mailDraftId,
-          ...(batch?.mailDraftIds.includes(signals.mailDraftId)
-            ? { fromBatch: batch }
+          ...(batch &&
+          get(batch.memberDrafts$).some((draft) => {
+            return draft.mailDraftId === signals.mailDraftId;
+          })
+            ? { fromBatchId: batch.batchId }
             : {}),
         },
         get(pageSignal$),

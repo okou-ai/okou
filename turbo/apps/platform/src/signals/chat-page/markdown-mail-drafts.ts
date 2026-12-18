@@ -55,7 +55,7 @@ export const embedMarkdownMailDrafts$ = command(
         if (batchEnabled && batch.descriptor) {
           const card = {
             kind: "mail-draft-batch" as const,
-            signals: set(batchRegistry.registerLink$, batch.descriptor.batchId),
+            signals: set(batchRegistry.register$, batch.descriptor.batchId),
           };
           // Marked may trim a URL's punctuation or normalize Unicode. Keep the
           // source descriptor and destination, not an accepted prefix of it.

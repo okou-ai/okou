@@ -22,8 +22,6 @@ import {
   emailConnectDialogOpen$,
   emailConnectionTriggerRef$,
 } from "../../signals/okou-page/email.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { EmailConnectDialog } from "./email-connect-dialog.tsx";
 import { EmailMark } from "./components/email-mark.tsx";
 
@@ -32,7 +30,6 @@ export function EmailCard() {
   const status = useLastLoadable(emailLinkStatus$);
   const setConnectOpen = useSet(setEmailConnectDialogOpen$);
   const addEmail = useSet(addEmailConnection$);
-  const signal = useGet(pageSignal$);
   const dialogOpen = useGet(emailConnectDialogOpen$);
   const setTrigger = useSet(emailConnectionTriggerRef$);
   const emails = status.state === "hasData" ? status.data.emails : [];
@@ -138,7 +135,7 @@ export function EmailCard() {
                     return $.works.actions.connect;
                   })}
                   onClick={() => {
-                    detach(addEmail(signal), Reason.DomCallback);
+                    addEmail();
                   }}
                 >
                   <Link2 size={16} aria-hidden="true" />

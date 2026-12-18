@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { object, number, string, array } from "zod";
 import { now } from "../../lib/time.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -51,30 +51,25 @@ export function gmailBatchSelection(batchId: string) {
       signal.throwIfAborted();
     },
   );
-  const restore$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const [raw] = await Promise.allSettled([
-      (async () => {
-        const enabled = (await get(featureSwitches$))[
-          FeatureSwitchKey.GoogleOAuthRemediation
-        ];
-        signal.throwIfAborted();
-        return enabled ? set(storage.readFresh$) : null;
-      })(),
-    ]);
-    signal.throwIfAborted();
-    if (raw.status !== "fulfilled") {
+  const restored$ = computed(
+    async (get): Promise<ReadonlySet<string> | null> => {
+      const owner = get(authenticatedSessionKey$);
+      const raw = get(storage.get$);
+      const features = await get(featureSwitches$);
+      if (!features[FeatureSwitchKey.GoogleOAuthRemediation]) {
+        return null;
+      }
+      const saved = selection.safeParse(jsonParseOr(raw ?? "null", null));
+      if (
+        saved.success &&
+        saved.data.owner === owner &&
+        saved.data.batchId === batchId &&
+        saved.data.expiresAt > now()
+      ) {
+        return new Set(saved.data.ids);
+      }
       return null;
-    }
-    const saved = selection.safeParse(jsonParseOr(raw.value ?? "null", null));
-    if (
-      saved.success &&
-      saved.data.owner === get(authenticatedSessionKey$) &&
-      saved.data.batchId === batchId &&
-      saved.data.expiresAt > now()
-    ) {
-      return new Set(saved.data.ids);
-    }
-    return null;
-  });
-  return { remember$, restore$ };
+    },
+  );
+  return { remember$, restored$ };
 }

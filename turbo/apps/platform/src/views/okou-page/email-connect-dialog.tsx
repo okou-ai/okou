@@ -230,7 +230,6 @@ export function EmailConnectDialog() {
 
 function EmailAddAddressCode({ address }: { readonly address: string }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
   const generate = useSet(createEmailConnectionCode$);
   const operation = useLoadable(emailConnectionCode$);
   const lastCode = useLastLoadable(emailConnectionCode$);
@@ -249,7 +248,7 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
             code={code}
             pending={operation.state === "loading"}
             onRegenerate={() => {
-              detach(generate(signal), Reason.DomCallback);
+              generate();
             }}
           />
         </>
@@ -260,7 +259,7 @@ function EmailAddAddressCode({ address }: { readonly address: string }) {
             size="sm"
             disabled={operation.state === "loading"}
             onClick={() => {
-              detach(generate(signal), Reason.DomCallback);
+              generate();
             }}
           >
             {operation.state === "loading" ? (

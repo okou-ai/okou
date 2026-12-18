@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 
 import type {
   MailDraftBatchCardPreview,
-  MailDraftBatchLinkSignals,
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import {
@@ -32,22 +31,19 @@ export function MailDraftBatchCard({
   signals,
   children,
 }: {
-  readonly signals: MailDraftBatchLinkSignals;
+  readonly signals: MailDraftBatchSignals;
   readonly children: ReactNode;
 }) {
   const switches = useLoadable(featureSwitches$);
-  const batch = useLoadable(signals.batch$);
-  const resolved = batch.state === "hasData" ? batch.data : undefined;
+  const summary = useLastLoadable(signals.cardSummary$);
   const cached = useGet(signals.cachedPreview$);
-  const summary = useLastLoadable(
-    resolved?.cardSummary$ ?? signals.cachedPreview$,
-  );
+  const resolved = summary.state === "hasData" && summary.data !== null;
+  const preview =
+    summary.state === "hasData" ? (summary.data ?? undefined) : cached;
   const unavailable =
     switches.state === "hasError" ||
     (switches.state === "hasData" &&
       !switches.data[FeatureSwitchKey.MailBatchSend]) ||
-    batch.state === "hasError" ||
-    resolved === null ||
     summary.state === "hasError" ||
     (summary.state === "hasData" && summary.data === null);
   return (
@@ -59,11 +55,9 @@ export function MailDraftBatchCard({
         children
       ) : (
         <MailDraftBatchCardContent
-          link={signals}
+          signals={signals}
           resolved={resolved}
-          preview={
-            summary.state === "hasData" ? (summary.data ?? cached) : cached
-          }
+          preview={preview}
         />
       )}
     </div>
@@ -164,16 +158,13 @@ function useBatchCardBouncedCount(
   );
 }
 
-function useBatchCardLabels(
-  resolved: MailDraftBatchSignals | undefined,
-  preview: MailDraftBatchCardPreview | undefined,
-) {
+function useBatchCardLabels(preview: MailDraftBatchCardPreview | undefined) {
   const { t } = useTranslation();
   const reviewLabel = t(($) => {
     return $.chat.mail.batch.review;
   });
-  const title = resolved?.title ?? preview?.title ?? reviewLabel;
-  const count = resolved?.mailDraftIds.length ?? preview?.count;
+  const title = preview?.title ?? reviewLabel;
+  const count = preview?.count;
   const { drafts = 0, queued = 0, sent = 0, bounced = 0 } = preview ?? {};
   const { badge, badgeStatus } = useBatchCardBadge(
     count,
@@ -224,17 +215,17 @@ function useBatchCardLabels(
 }
 
 function MailDraftBatchCardContent({
-  link,
+  signals,
   resolved,
   preview,
 }: {
-  readonly link: MailDraftBatchLinkSignals;
-  readonly resolved: MailDraftBatchSignals | undefined;
+  readonly signals: MailDraftBatchSignals;
+  readonly resolved: boolean;
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
-  const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
+  const selected = useGet(activeSidebarMailDraftBatch$) === signals;
   const {
     reviewLabel,
     title,
@@ -243,7 +234,7 @@ function MailDraftBatchCardContent({
     description,
     badgeStatus,
     badge,
-  } = useBatchCardLabels(resolved, preview);
+  } = useBatchCardLabels(preview);
   return (
     <button
       type="button"
@@ -252,7 +243,7 @@ function MailDraftBatchCardContent({
       aria-label={reviewLabel}
       aria-description={[title, description, badge].filter(Boolean).join(" · ")}
       onClick={() => {
-        detach(open(link, signal), Reason.DomCallback);
+        detach(open(signals, signal), Reason.DomCallback);
       }}
       className={cn(
         "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors enabled:hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",

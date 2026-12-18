@@ -6,33 +6,32 @@ import { MailDraftBatchPage } from "../../views/mail-draft/mail-draft-batch-page
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import {
-  mailDraftBatchPageSignals$,
-  prepareMailDraftBatchPage$,
-} from "./mail-draft-batch-page-state.ts";
+import { mailDraftBatchPageSignals$ } from "./mail-draft-batch-page-state.ts";
 
 export const setupMailDraftBatchPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    await set(prepareMailDraftBatchPage$, signal);
-    signal.throwIfAborted();
     const signals = get(mailDraftBatchPageSignals$);
+    let stored = null;
+    if (signals) {
+      stored = await set(signals.preparePanel$, signal);
+      signal.throwIfAborted();
+    }
     set(
       updatePage$,
-      createElement(MailDraftBatchPage, { key: signals?.href, signals }),
+      createElement(MailDraftBatchPage, {
+        key: stored ? signals?.href : undefined,
+        signals: stored ? signals : null,
+      }),
       "standalone",
     );
     set(
       updateDocumentTitle$,
-      signals?.title ??
+      stored?.title ??
         i18n.t(($) => {
           return $.chat.mail.email;
         }),
     );
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
-    if (signals) {
-      await set(signals.initializeSelection$, signal);
-      signal.throwIfAborted();
-    }
   },
 );

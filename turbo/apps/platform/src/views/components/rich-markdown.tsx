@@ -297,7 +297,7 @@ function MailDraftBatchLink({
 }: MarkdownAnchorProps & {
   readonly card: Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>;
 }) {
-  const batch = useLoadable(card.signals.batch$);
+  const batch = useLoadable(card.signals.storedBatch$);
   const pageSignal = useGet(pageSignal$);
   const open = useSet(openThreadMailBatch$);
   return (

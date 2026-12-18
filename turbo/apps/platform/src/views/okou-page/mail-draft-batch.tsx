@@ -37,9 +37,10 @@ import type { CSSProperties, ReactElement } from "react";
 import type { Computed } from "ccstate";
 import { useTranslation } from "react-i18next";
 
-import type {
-  MailDraftBatchRow,
-  MailDraftBatchSignals,
+import {
+  isBatchRowSelected,
+  type MailDraftBatchRow,
+  type MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import type {
   MailConfirmation,
@@ -78,9 +79,27 @@ export function MailDraftBatchPanel({
   readonly onClose?: () => void;
   readonly showCloseButton?: boolean;
 }) {
-  const pending = useGet(signals.pending$);
-  const knownMembers = useGet(signals.knownMembers$);
-  const rows = useLoadable(signals.rows$);
+  const stored = useLastLoadable(signals.storedBatch$);
+  const rowById = useGet(signals.rowById$);
+  const reviewStatuses = useGet(signals.reviewStatuses$);
+  const rows = useLastLoadable(signals.rows$);
+  const [confirmation, confirm] = useLoadableSet(signals.confirm$);
+  const confirming = confirmation.state === "loading";
+  const { t } = useTranslation();
+  const title =
+    stored.state === "hasData" && stored.data
+      ? stored.data.title
+      : t(($) => {
+          return $.chat.mail.batch.review;
+        });
+  const knownMembers =
+    stored.state === "hasData" && stored.data
+      ? stored.data.drafts.map((member) => {
+          return reviewStatuses.has(member.mailDraftId)
+            ? { ...member, status: reviewStatuses.get(member.mailDraftId)! }
+            : member;
+        })
+      : [];
   // Filters share the same row elements until the underlying mail data changes.
   const members = (rows.state === "hasData" ? rows.data : knownMembers).map(
     (member): PanelMember => {
@@ -90,18 +109,18 @@ export function MailDraftBatchPanel({
         element: (
           <MailDraftBatchListRow
             key={member.mailDraftId}
-            row$={signals.rowById.get(member.mailDraftId)!}
+            row$={rowById.get(member.mailDraftId)!}
             resolved={"signals" in member ? member : undefined}
+            batchTitle={title}
             signals={signals}
           />
         ),
       };
     },
   );
-  const { t } = useTranslation();
   return (
     <section
-      aria-label={signals.title}
+      aria-label={title}
       data-testid="mail-draft-batch-panel"
       data-chat-thread-container-id={signals.threadId}
       data-mail-draft-batch-panel={signals.href}
@@ -111,7 +130,7 @@ export function MailDraftBatchPanel({
       <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
         <Mail size={18} className="shrink-0 text-muted-foreground" />
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {signals.title}
+          {title}
         </h1>
         {onClose && showCloseButton ? (
           <Button
@@ -119,7 +138,7 @@ export function MailDraftBatchPanel({
             variant="quiet"
             size="icon-sm"
             showTooltip
-            disabled={pending?.confirmed === true}
+            disabled={confirming}
             aria-label={t(($) => {
               return $.chat.mail.manager.close;
             })}
@@ -132,15 +151,23 @@ export function MailDraftBatchPanel({
       <MailFilters
         signals={signals}
         rows={members}
-        batchTotal={signals.mailDraftIds.length}
+        batchTotal={knownMembers.length || members.length}
       />
       <MailDraftBatchRows
         signals={signals}
         members={members}
         failed={rows.state === "hasError"}
       />
-      <MailDraftBatchFooter signals={signals} standalone={!onClose} />
-      <MailDraftBatchConfirmation signals={signals} />
+      <MailDraftBatchFooter
+        signals={signals}
+        standalone={!onClose}
+        confirming={confirming}
+      />
+      <MailDraftBatchConfirmation
+        signals={signals}
+        confirming={confirming}
+        confirm={confirm}
+      />
     </section>
   );
 }
@@ -158,21 +185,39 @@ function MailDraftBatchSelection({
   members,
 }: BatchProps & { readonly members: readonly PanelMember[] }) {
   const { t } = useTranslation();
-  const eligible = useGet(signals.filteredDrafts$);
-  const selected = useGet(signals.selected$);
+  const policy = useGet(signals.selectionPolicy$);
+  const initial = useLastLoadable(signals.initialSelection$);
+  const rowsLoadable = useLastLoadable(signals.rows$);
   const expanded = useGet(signals.expanded$);
   const pending = useGet(signals.pending$);
   const selectAll = useSet(signals.selectAll$);
   const expand = useSet(signals.expand$);
-  const signal = useGet(pageSignal$);
-  const allSelected =
-    eligible.length > 0 &&
-    eligible.every((row) => {
-      return selected.has(row.mailDraftId);
-    });
-  const someSelected = eligible.some((row) => {
-    return selected.has(row.mailDraftId);
+  const hasDrafts = members.some((member) => {
+    return member.status === "draft";
   });
+  let allSelected = false;
+  let someSelected = false;
+  let selectAllDisabled = !hasDrafts || pending !== null;
+  if (rowsLoadable.state === "hasData") {
+    const readyRows = rowsLoadable.data.filter((row) => {
+      return row.ready;
+    });
+    const initialSet = initial.state === "hasData" ? initial.data : undefined;
+    const selectedCount = readyRows.filter((row) => {
+      return isBatchRowSelected(row.mailDraftId, true, policy, initialSet);
+    }).length;
+    allSelected = readyRows.length > 0 && selectedCount === readyRows.length;
+    someSelected = selectedCount > 0;
+    selectAllDisabled = readyRows.length === 0 || pending !== null;
+  } else {
+    allSelected =
+      policy.mode === "all" && policy.deselected.size === 0 && hasDrafts;
+    someSelected =
+      (policy.mode === "all" && hasDrafts) ||
+      (policy.mode === "none" && policy.selected.size > 0) ||
+      (policy.mode === "initial" &&
+        [...policy.overrides.values()].some(Boolean));
+  }
   const allExpanded = members.every((member) => {
     return expanded.has(member.mailDraftId);
   });
@@ -181,18 +226,16 @@ function MailDraftBatchSelection({
   });
   return (
     <>
-      {members.some((member) => {
-        return member.status === "draft";
-      }) ? (
+      {hasDrafts ? (
         <>
           <Checkbox
             checked={allSelected}
             indeterminate={someSelected && !allSelected}
-            disabled={eligible.length === 0 || pending !== null}
+            disabled={selectAllDisabled}
             className={BATCH_CHECKBOX_CLASS_NAME}
             aria-label={selectAllLabel}
             onCheckedChange={(checked) => {
-              detach(selectAll(checked, signal), Reason.DomCallback);
+              selectAll(checked);
             }}
           />
           <span className="truncate text-xs text-muted-foreground">
@@ -296,9 +339,11 @@ function MailDraftBatchListRow({
   signals,
   row$,
   resolved,
+  batchTitle,
 }: BatchProps & {
   readonly row$: Computed<Promise<MailDraftBatchRow | null>>;
   readonly resolved: MailDraftBatchRow | undefined;
+  readonly batchTitle: string;
 }) {
   const current = useLastLoadable(row$);
   const row = current.state === "hasData" ? current.data : resolved;
@@ -306,7 +351,7 @@ function MailDraftBatchListRow({
     return null;
   }
   return row ? (
-    <MailDraftBatchEmail row={row} signals={signals} />
+    <MailDraftBatchEmail row={row} signals={signals} batchTitle={batchTitle} />
   ) : (
     <MailDraftBatchRowSkeleton />
   );
@@ -330,13 +375,18 @@ function MailDraftBatchRowSkeleton() {
 
 interface BatchEmailProps extends BatchProps {
   readonly row: MailDraftBatchRow;
+  readonly batchTitle: string;
 }
 
-function useBatchEmailState(row: MailDraftBatchRow) {
-  const attempt = useGet(row.signals.attempt$);
-  const mutation = useLoadable(row.signals.mutation$);
-  const outcome =
-    mutation.state === "hasData" ? mutation.data?.outcome : undefined;
+function useBatchEmailState(
+  row: MailDraftBatchRow,
+  signals: MailDraftBatchSignals,
+) {
+  const outcome = useGet(row.signals.outcome$);
+  const activeDraft = useGet(signals.activeDraft$);
+  const pending = useGet(signals.pending$);
+  const inProgressAction =
+    activeDraft === row.signals && pending !== null ? pending.action : null;
   const draft = row.draft;
   const discarded = draft?.status === "deleted" || outcome === "deleted";
   const sent = draft?.status === "sent";
@@ -344,16 +394,17 @@ function useBatchEmailState(row: MailDraftBatchRow) {
   const queued =
     !settled && (draft?.status === "queued" || outcome === "queued");
   const locked = settled || queued;
-  const idle = attempt === "idle" && !locked;
+  const unknown = !locked && outcome === "unknown";
+  const idle = !locked && !unknown && inProgressAction === null;
   return {
     draft,
     discarded,
     sent,
     queued,
-    unknown: !locked && attempt === "unknown",
+    unknown,
+    inProgressAction,
     ready: row.ready && idle,
     discardable: row.discardable && idle,
-    attempt,
     outcome,
   };
 }
@@ -374,7 +425,8 @@ function MailDraftBatchEmailStatus({
   readonly state: BatchEmailState;
 }) {
   const { t } = useTranslation();
-  const { draft, sent, queued, discarded, unknown, attempt, outcome } = state;
+  const { draft, sent, queued, discarded, unknown, inProgressAction, outcome } =
+    state;
   let label: string;
   let tone: BatchStatusTone;
   let busy = false;
@@ -399,13 +451,13 @@ function MailDraftBatchEmailStatus({
       return $.chat.mail.batch.unknown;
     });
     tone = "unknown";
-  } else if (attempt === "deleting") {
+  } else if (inProgressAction === "delete") {
     label = t(($) => {
       return $.chat.mail.batch.discarding;
     });
     tone = "deleted";
     busy = true;
-  } else if (attempt === "sending" || draft?.status === "sending") {
+  } else if (inProgressAction === "send" || draft?.status === "sending") {
     label = t(($) => {
       return $.chat.mail.status.sending;
     });
@@ -533,17 +585,25 @@ function useBatchRowIdentity(
 function MailDraftBatchEmailHeader({
   row,
   signals,
+  batchTitle,
   state,
   expanded,
 }: BatchEmailViewProps & { readonly expanded: boolean }) {
   const { t } = useTranslation();
-  const selected = useGet(signals.selected$);
+  const policy = useGet(signals.selectionPolicy$);
+  const initial = useLastLoadable(signals.initialSelection$);
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
   const { ready, sent, discarded } = state;
-  const checked = ready && selected.has(row.mailDraftId);
+  const initialSet = initial.state === "hasData" ? initial.data : undefined;
+  const checked = isBatchRowSelected(
+    row.mailDraftId,
+    ready,
+    policy,
+    initialSet,
+  );
   const { summary, subject, recipients, showSubject, accessibleTitle } =
-    useBatchRowIdentity(row, state, signals.title);
+    useBatchRowIdentity(row, state, batchTitle);
   return (
     <div
       className={cn(
@@ -793,11 +853,11 @@ function MailDraftBatchEmailDetails({
   return <BatchUnavailableDetails draft={draft} readFailed={row.readFailed} />;
 }
 
-function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
+function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
   const { t } = useTranslation();
   const expanded = useGet(signals.expanded$).has(row.mailDraftId);
   const expand = useSet(signals.expand$);
-  const state = useBatchEmailState(row);
+  const state = useBatchEmailState(row, signals);
   // Discarding closes the row through the same height transition.
   const open = expanded && !state.discarded;
   return (
@@ -813,6 +873,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
       <MailDraftBatchEmailHeader
         row={row}
         signals={signals}
+        batchTitle={batchTitle}
         state={state}
         expanded={open}
       />
@@ -832,6 +893,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
             <MailDraftBatchEmailActions
               row={row}
               signals={signals}
+              batchTitle={batchTitle}
               state={state}
             />
           ) : null}
@@ -920,15 +982,16 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
 }
 
 function BatchApproval({ signals }: BatchProps) {
-  const pending = useGet(signals.pending$);
-  return pending?.approval$ ? (
-    <GmailSendReview review$={pending.approval$} />
-  ) : null;
+  return <GmailSendReview review$={signals.approval$} />;
 }
 function MailDraftBatchFooter({
   signals,
   standalone,
-}: BatchProps & { readonly standalone: boolean }) {
+  confirming,
+}: BatchProps & {
+  readonly standalone: boolean;
+  readonly confirming: boolean;
+}) {
   const { t } = useTranslation();
   // Last-value reads: a recount after each send result keeps showing the
   // previous count instead of flashing a placeholder.
@@ -957,8 +1020,9 @@ function MailDraftBatchFooter({
   if (noDrafts && !result) {
     return null;
   }
-  const sending = pending?.confirmed === true && pending.action === "send";
-  const progress = sending ? batchSendProgress(pending, result) : null;
+  const sending = confirming && pending?.action === "send";
+  const progress =
+    sending && pending ? batchSendProgress(pending, result) : null;
   // While the queue runs, the action keeps the count that was confirmed.
   const shownCount = progress ? progress.total : count;
   let status;
@@ -1152,22 +1216,27 @@ function BatchConfirmationHeading({
   );
 }
 
-function MailDraftBatchConfirmation({ signals }: BatchProps) {
+function MailDraftBatchConfirmation({
+  signals,
+  confirming,
+  confirm,
+}: BatchProps & {
+  readonly confirming: boolean;
+  readonly confirm: (signal: AbortSignal) => Promise<void>;
+}) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const cancel = useSet(signals.cancel$);
-  const [confirmation, confirm] = useLoadableSet(signals.confirm$);
   const signal = useGet(pageSignal$);
-  const busy = confirmation.state === "loading" || pending?.confirmed === true;
+  const busy = confirming;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
   const singleDraft = quantity === 1 ? pending?.mails[0]?.draft : undefined;
-  const confirmed = pending?.confirmed === true;
   return (
     <Dialog
       // The dialog only confirms. Once the queue starts it closes and progress
       // continues in the footer, so a long batch never blocks the page.
-      open={pending !== null && !confirmed}
+      open={pending !== null && !confirming}
       onOpenChange={(open, details) => {
         if (!open && busy) {
           details.cancel();
@@ -1188,7 +1257,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
           // A confirmed queue disables the control that opened the dialog, so
           // focus moves to the batch panel instead of falling to the page.
           // The dialog renders inside that panel, so it is mounted here.
-          return confirmed ? mailDraftBatchPanelElement(signals.href) : true;
+          return confirming ? mailDraftBatchPanelElement(signals.href) : true;
         }}
       >
         <BatchConfirmationHeading

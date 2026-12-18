@@ -708,7 +708,8 @@ test("the Gmail panel preserves the draft on denial and only sends after a fresh
     subject: "Release review",
     body: "Please check the dates.",
   });
-  mockMailDrafts(new Map([[id, draft]]));
+  const drafts = new Map([[id, draft]]);
+  mockMailDrafts(drafts);
   const requestId = crypto.randomUUID();
   const calls: unknown[] = [];
   context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
@@ -738,10 +739,12 @@ test("the Gmail panel preserves the draft on denial and only sends after a fresh
         },
       });
     }
+    const sent: MailDraft = { ...draft, status: "sent", sentAt: TIMESTAMP };
+    drafts.set(id, sent);
     return respond(200, {
       mailDraftId: id,
       mailDraftUrl: mailUrl(id),
-      mailDraft: { ...draft, status: "sent", sentAt: TIMESTAMP },
+      mailDraft: sent,
     });
   });
   installCapabilityChat({ events: completedConversation(mailUrl(id)) });

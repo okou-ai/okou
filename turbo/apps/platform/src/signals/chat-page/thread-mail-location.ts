@@ -4,17 +4,16 @@ import { uuid } from "zod";
 
 import { activeRoute$ } from "../active-route.ts";
 import { hash$, searchParams$, updateSearchParams$ } from "../route.ts";
-import { parseMailDraftUrl } from "./mail-draft.ts";
-import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
+import { parseMailDraftUrl } from "./mail-draft-url.ts";
 
 export type ThreadMailDestination =
   | { readonly view: "list" }
-  | { readonly view: "batch"; readonly batch: MailDraftBatchDescriptor }
+  | { readonly view: "batch"; readonly batchId: string }
   | {
       readonly view: "detail";
       readonly mailDraftId: string;
       readonly fromList?: true;
-      readonly fromBatch?: MailDraftBatchDescriptor;
+      readonly fromBatchId?: string;
     };
 
 /** The URL names a stored batch by ID; its members are read before it opens. */
@@ -65,20 +64,20 @@ export function threadMailRoute(
   } else {
     next.delete("mailId");
   }
-  const batch =
+  const batchId =
     destination.view === "batch"
-      ? destination.batch
+      ? destination.batchId
       : destination.view === "detail"
-        ? destination.fromBatch
+        ? destination.fromBatchId
         : undefined;
-  if (batch) {
-    next.set("mailBatch", batch.batchId);
+  if (batchId) {
+    next.set("mailBatch", batchId);
     next.delete("mailFilter");
     next.delete("mailQuery");
   } else {
     next.delete("mailBatch");
   }
-  if (destination.view === "detail" && destination.fromBatch) {
+  if (destination.view === "detail" && destination.fromBatchId) {
     next.set("mailFrom", "batch");
   } else if (destination.view === "detail" && destination.fromList) {
     next.set("mailFrom", "list");
