@@ -12,6 +12,7 @@ export interface ExecutionUserProfile {
 }
 
 export interface ExecutionMemberPreferences {
+  readonly debugRunUntil: Date | null;
   readonly timezone: string | null;
   readonly selectedImageModel: string | null;
   readonly selectedModel: string | null;

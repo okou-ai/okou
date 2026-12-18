@@ -5895,6 +5895,12 @@
           "title": "Preset OpenRouter",
           "unavailable": "Non disponibile"
         },
+        "runLogs": {
+          "deadline": "Fine del periodo: {{time}}",
+          "description": "Carica i log di debug delle esecuzioni avviate nel periodo scelto. Ogni clic fa ripartire il timer.",
+          "title": "Log di debug delle esecuzioni",
+          "warning": "Solo per il team di sviluppo di Okou. Se non fai parte del team di Okou, non attivare mai questa funzione. Attivandola, rinunci alla garanzia Zero Data Retention (ZDR) fino alla scadenza. Okou registra nei log il contenuto di tutte le esecuzioni avviate in questo periodo."
+        },
         "welcomeThread": {
           "create": "Crea chat di benvenuto",
           "creating": "Creazione…",

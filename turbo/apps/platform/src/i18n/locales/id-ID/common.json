@@ -5801,6 +5801,12 @@
           "title": "Preset OpenRouter",
           "unavailable": "Tidak tersedia"
         },
+        "runLogs": {
+          "deadline": "Batas waktu: {{time}}",
+          "description": "Unggah log debug untuk eksekusi yang dimulai selama periode yang dipilih. Setiap klik memulai ulang penghitung waktu.",
+          "title": "Log debug eksekusi",
+          "warning": "Khusus untuk tim pengembang internal Okou. Jika Anda bukan anggota tim Okou, jangan pernah mengaktifkan fitur ini. Dengan mengaktifkannya, Anda melepaskan jaminan Zero Data Retention (ZDR) hingga batas waktu. Okou mencatat isi setiap eksekusi yang dimulai selama periode tersebut dalam log."
+        },
         "welcomeThread": {
           "create": "Buat obrolan sambutan",
           "creating": "Membuat…",

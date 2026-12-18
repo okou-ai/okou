@@ -4,6 +4,8 @@ import {
   userPreferencesContract,
   type UserLocale,
 } from "@okouai/api-contracts/contracts/user-preferences";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { DEFAULT_USER_TIMEZONE, isValidTimeZone } from "@okouai/core/timezone";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
@@ -18,6 +20,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { initializeMemberMemory$ } from "../services/member-memory-initialization.service";
 import {
   updateUserPreferences$,
@@ -56,6 +59,10 @@ export const userPreferencesResponse$ = computed(async (get) => {
   };
 });
 
+const featureSwitches$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+
 const updateUserPreferencesInner$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<unknown> => {
     const auth = get(organizationAuthContext$);
@@ -72,6 +79,20 @@ const updateUserPreferencesInner$ = command(
       return badRequestMessage(
         "Presentation format preferences require a human session",
       );
+    }
+    if (body.data.debugRunDuration !== undefined) {
+      if (
+        auth.tokenType !== "session" ||
+        !isFeatureEnabled(
+          FeatureSwitchKey.OkouDebug,
+          await get(featureSwitches$),
+        )
+      ) {
+        return badRequestMessage(
+          "Debug logging requires a human session with Okou Debug enabled",
+        );
+      }
+      signal.throwIfAborted();
     }
     const result = await set(
       updateUserPreferences$,

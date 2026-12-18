@@ -5832,6 +5832,12 @@
           "title": "OpenRouter-Preset",
           "unavailable": "Nicht verfügbar"
         },
+        "runLogs": {
+          "deadline": "Endzeit: {{time}}",
+          "description": "Debug-Protokolle für Ausführungen hochladen, die im gewählten Zeitraum starten. Jeder Klick startet den Zeitraum neu.",
+          "title": "Debug-Protokolle für Ausführungen",
+          "warning": "Nur für das Entwicklungsteam von Okou. Wer nicht zum Okou-Team gehört, darf diese Funktion niemals aktivieren. Mit der Aktivierung verzichtest du bis zur Endzeit auf Zero Data Retention (ZDR). Okou protokolliert die Inhalte aller in diesem Zeitraum gestarteten Ausführungen."
+        },
         "welcomeThread": {
           "create": "Willkommenschat erstellen",
           "creating": "Wird erstellt…",
