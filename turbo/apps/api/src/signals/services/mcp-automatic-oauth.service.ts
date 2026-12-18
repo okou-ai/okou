@@ -647,13 +647,10 @@ async function validateDiscoveredAuthorizationServer(
     authorizationResponseIssParameterSupported:
       authorizationServerMetadata.authorization_response_iss_parameter_supported ===
       true,
-    scope: withOfflineAccessScope(
-      selectedScope(
-        args.challengeScope,
-        args.protectedResourceMetadata,
-        args.additionalScopes,
-      ),
-      authorizationServerMetadata,
+    scope: selectedScope(
+      args.challengeScope,
+      args.protectedResourceMetadata,
+      args.additionalScopes,
     ),
     authorizationServerMetadata,
   };
@@ -828,6 +825,20 @@ function registrationCoversScope(
   return scopeTokens(scope).every((item) => {
     return registered.has(item);
   });
+}
+
+function authorizationScopeForDcrRegistration(args: {
+  readonly baseScope: string | undefined;
+  readonly metadata: AuthorizationServerMetadata;
+  readonly registration: McpAutomaticOAuthDcrRegistration | null;
+}): string | undefined {
+  if (
+    args.registration !== null &&
+    !registrationCoversScope(args.registration, "offline_access")
+  ) {
+    return args.baseScope;
+  }
+  return withOfflineAccessScope(args.baseScope, args.metadata);
 }
 
 function reusableDcrRegistration(args: {
@@ -1116,23 +1127,38 @@ async function resolveAutomaticOAuthClient(
     readonly dcrClientMetadata: OAuthClientMetadata;
   },
   signal: AbortSignal,
-): Promise<AutomaticOAuthClientSelection> {
+): Promise<{
+  readonly client: AutomaticOAuthClientSelection;
+  readonly requestedScope: string | undefined;
+}> {
   const existing = await args.dcrStore.readByIssuer(args.issuer);
+  const existingScope = authorizationScopeForDcrRegistration({
+    baseScope: args.scope,
+    metadata: args.metadata,
+    registration: existing,
+  });
   if (
     existing &&
     reusableDcrRegistration({
       registration: existing,
       redirectUri: args.redirectUri,
-      scope: args.scope,
+      scope: existingScope,
     })
   ) {
-    return dcrSelection(existing);
+    return {
+      client: dcrSelection(existing),
+      requestedScope: existingScope,
+    };
   }
+  const preferredScope = withOfflineAccessScope(args.scope, args.metadata);
   if (args.metadata.client_id_metadata_document_supported === true) {
     return {
-      clientId: requiredHttpsUrl(args.cimdClientId, "Okou client ID"),
-      tokenEndpointAuthMethod: "none",
-      registrationMethod: "cimd",
+      client: {
+        clientId: requiredHttpsUrl(args.cimdClientId, "Okou client ID"),
+        tokenEndpointAuthMethod: "none",
+        registrationMethod: "cimd",
+      },
+      requestedScope: preferredScope,
     };
   }
   if (!args.metadata.registration_endpoint) {
@@ -1157,13 +1183,21 @@ async function resolveAutomaticOAuthClient(
   // Remote registration runs outside any DB transaction. A concurrent
   // duplicate fails on the issuer unique constraint; a retry reuses it.
   const client = await registerDcrClient(
-    { ...args, clientMetadata: args.dcrClientMetadata },
+    { ...args, scope: preferredScope, clientMetadata: args.dcrClientMetadata },
     signal,
   );
   if (existing) {
     await args.dcrStore.retire(existing.id);
   }
-  return dcrSelection(await args.dcrStore.create(client, signal));
+  const created = await args.dcrStore.create(client, signal);
+  return {
+    client: dcrSelection(created),
+    requestedScope: authorizationScopeForDcrRegistration({
+      baseScope: args.scope,
+      metadata: args.metadata,
+      registration: created,
+    }),
+  };
 }
 
 export type McpAutomaticOAuthContext = {
@@ -1353,15 +1387,14 @@ export async function prepareMcpAutomaticOAuthReauthorization(
     context: boundClientContext(args.binding),
   });
   signal.throwIfAborted();
-  const canRequestOfflineAccess =
-    args.binding.registrationMethod !== "dcr" ||
-    registrationCoversScope(args.binding.dcrRegistration, "offline_access");
-  const requestedScope = canRequestOfflineAccess
-    ? withOfflineAccessScope(
-        args.requestedScope,
-        authority.authorizationServerMetadata,
-      )
-    : args.requestedScope;
+  const requestedScope = authorizationScopeForDcrRegistration({
+    baseScope: args.requestedScope,
+    metadata: authority.authorizationServerMetadata,
+    registration:
+      args.binding.registrationMethod === "dcr"
+        ? args.binding.dcrRegistration
+        : null,
+  });
   const authorization = await automaticOAuthRemote(
     "authorization request",
     signal,
@@ -1556,7 +1589,7 @@ export async function prepareMcpAutomaticOAuthAuthorization(
     },
     signal,
   );
-  const client = await resolveAutomaticOAuthClient(
+  const { client, requestedScope } = await resolveAutomaticOAuthClient(
     {
       ...args,
       issuer: authority.issuer,
@@ -1576,7 +1609,7 @@ export async function prepareMcpAutomaticOAuthAuthorization(
         metadata: authority.authorizationServerMetadata,
         clientInformation,
         redirectUrl: args.redirectUri,
-        scope: authority.scope,
+        scope: requestedScope,
         state: args.state,
         resource: authority.resource,
       });
@@ -1594,7 +1627,7 @@ export async function prepareMcpAutomaticOAuthAuthorization(
     kind: "oauth",
     authorizationUrl: authorization.authorizationUrl.toString(),
     codeVerifier: authorization.codeVerifier,
-    requestedScope: authority.scope ?? null,
+    requestedScope: requestedScope ?? null,
     context: automaticOAuthContext(authority, client),
   };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import { object, string } from "zod";
 import { testContext } from "../../../__tests__/test-context";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -300,5 +301,74 @@ describe("Custom Automatic OAuth DCR retirement", () => {
       });
     expect(secondCompleted.body.status).toBe("success");
     expect(provider.registrationBodies).toHaveLength(1);
+  });
+
+  it("reuses a DCR registration without offline_access when the AS omits it or advertises it later", async () => {
+    const endpoint = `https://automatic-mcp-${randomUUID()}.example.test/server`;
+    const provider = mockAutomaticMcpOAuthProvider(context, {
+      registration: "dcr",
+      authentication: "oauth",
+      endpoint,
+      challengeScope: "read",
+      metadataScopes: ["read"],
+      authorizationServerScopes: ["read", "offline_access"],
+    });
+    const requestedRegistrationScopes: (string | undefined)[] = [];
+    const registrationRequestSchema = object({
+      scope: string().optional(),
+    });
+    server.use(
+      http.post(`${provider.issuer}/register`, async ({ request }) => {
+        const parsed = registrationRequestSchema.parse(await request.json());
+        requestedRegistrationScopes.push(parsed.scope);
+        return HttpResponse.json({
+          client_id: "automatic-dcr-client",
+          client_secret: "automatic-dcr-secret",
+          token_endpoint_auth_method: "client_secret_basic",
+          scope: "read",
+        });
+      }),
+    );
+
+    const admin = bdd.user();
+    const connector = await connectors.createCustomConnector(admin, {
+      kind: "mcp",
+      displayName: "DCR offline_access reuse",
+      endpoint,
+      transport: "streamable-http",
+      authMode: "automatic",
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+    });
+
+    const firstUrl = await connectors.startCustomConnectorOAuth2(
+      admin,
+      connector.id,
+    );
+    expect(requestedRegistrationScopes).toStrictEqual(["read offline_access"]);
+    expect(new URL(firstUrl).searchParams.get("scope")).toBe("read");
+    const firstCompleted =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(firstUrl),
+        code: `code-${randomUUID()}`,
+        iss: provider.issuer,
+      });
+    expect(firstCompleted.body.status).toBe("success");
+
+    const secondUrl = await connectors.startCustomConnectorOAuth2(
+      admin,
+      connector.id,
+      { intent: "add", displayName: "Second" },
+    );
+    expect(new URL(secondUrl).searchParams.get("scope")).toBe("read");
+    const secondCompleted =
+      await connectors.completeCustomConnectorOAuth2CallbackResult({
+        state: stateOf(secondUrl),
+        code: `code-${randomUUID()}`,
+        iss: provider.issuer,
+      });
+    expect(secondCompleted.body.status).toBe("success");
+    expect(requestedRegistrationScopes).toHaveLength(1);
   });
 });
