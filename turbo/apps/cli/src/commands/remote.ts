@@ -90,6 +90,8 @@ async function readDirectory(inspect?: string) {
     return {
       id,
       serviceSessions: item.serviceSessions,
+      v3: item.tunnelV3Enabled,
+      supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
       kind: connection.kind,
       displayName: connection.displayName,
@@ -127,6 +129,14 @@ async function resolveConnection(
     return entry.id === connectionId.toLowerCase();
   });
   if (match) {
+    if (
+      !inspect &&
+      match.v3 &&
+      !(match.supportsTunnelV3 && match.serviceSessions)
+    )
+      throw new Error(
+        "This computer does not support Tunnel v3 service sessions.",
+      );
     return match;
   }
   throw new Error(
@@ -326,6 +336,7 @@ function displayAccess(device: ResolvedConnection) {
 function daemonService(connection: ResolvedConnection) {
   if (!connection.serviceSessions) return {};
   return {
+    v3: connection.v3,
     service: connection.sharedWithMe
       ? ("shared-control" as const)
       : ("control" as const),
@@ -585,10 +596,15 @@ export function createRemoteCommand(): Command {
           assertCapability("computer-use:shell:write", "Remote resources");
           const snapshot = async () => {
             if (resolved.serviceSessions)
-              return requestDaemon(resolved.id, {
-                type: "resources",
-                reason: options.reason,
-              });
+              return requestDaemon(
+                resolved.id,
+                {
+                  type: "resources",
+                  reason: options.reason,
+                },
+                undefined,
+                resolved.v3,
+              );
             const tunnel = await openCliTunnel({
               connectionId: resolved.id,
               services: ["svc:resources"],
@@ -1085,6 +1101,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
                   `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
                 );
               },
+              resolved.v3,
             );
             return;
           }
@@ -1263,10 +1280,17 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     )
     .argument("<connection-id>", "Desktop connection ID")
     .argument("[service]", "Service session")
+    .option("--v3", "Use the native iroh transport")
     .action(
-      withErrorHandler(async (connectionId: string, service?: string) => {
-        await runRemoteDaemonProcess(connectionId, service);
-      }),
+      withErrorHandler(
+        async (
+          connectionId: string,
+          service: string | undefined,
+          options: { v3?: boolean },
+        ) => {
+          await runRemoteDaemonProcess(connectionId, service, options.v3);
+        },
+      ),
     );
 
   remote

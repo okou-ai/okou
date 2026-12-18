@@ -168,9 +168,8 @@ async fn handshake(
 /// A native session never listens on a port. Authenticate before launching
 /// capture and close the private stream on either transport or helper exit.
 pub(super) async fn serve(
-    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    mut stream: super::session::TunnelStream,
     secret: [u8; 32],
-    iroh_conn: Option<iroh::endpoint::Connection>,
     opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
     let (rx, tx) = timeout(
@@ -178,12 +177,13 @@ pub(super) async fn serve(
         handshake(&mut stream, secret, b"okou-screen-v2"),
     )
     .await??;
+    let is_v3 = matches!(&stream, super::session::TunnelStream::Iroh(_));
     let (client, host) = tokio::io::duplex(64 * 1024);
     let (sender, streams) = tokio::sync::mpsc::channel(1);
     opened(sender);
     tokio::select! {
         result = bridge(stream, rx, tx, client) => result,
-        result = super::screen::serve(host, streams, secret, iroh_conn) => result,
+        result = super::screen::serve(host, streams, secret, is_v3) => result,
     }
 }
 

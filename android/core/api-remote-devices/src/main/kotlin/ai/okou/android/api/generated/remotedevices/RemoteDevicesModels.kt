@@ -204,6 +204,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
     val `supportsTunnelV3`: Boolean? = null,
+    val `tunnelV3Enabled`: Boolean? = null,
     val `desktopUpdateRequired`: CanonicalTrue? = null,
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,

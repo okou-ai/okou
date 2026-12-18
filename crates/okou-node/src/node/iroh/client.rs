@@ -7,13 +7,13 @@ use iroh::{Endpoint, EndpointAddr};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 
+use super::CONTROL_VERSION;
 use super::TUNNEL_V3_ALPN;
 use super::endpoint::{ConnectionPathInfo, describe_connection_path};
 use super::stream::IrohBiStream;
 use crate::node::exec;
 use crate::node::exec_codec::{self, Decoder as ExecDecoder, ErrorPayload, ExitPayload};
 use crate::node::frame::{ClientInfo, Control, OpenPayload, read_json, write_json};
-use crate::node::session::PROTOCOL_VERSION;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -115,7 +115,7 @@ impl IrohSession {
 
         let hello = Control::Hello {
             watch_relay: false,
-            versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
+            versions: [CONTROL_VERSION; 2],
             ticket: ticket.to_string(),
             client: ClientInfo {
                 kind: client_kind.to_string(),
@@ -134,6 +134,7 @@ impl IrohSession {
 
         match reply {
             Control::Welcome {
+                version: CONTROL_VERSION,
                 node_id,
                 endpoint_id,
                 transport_path,
@@ -141,19 +142,21 @@ impl IrohSession {
                 session_id,
                 ticket_exp,
                 ..
-            } => Ok(Self {
-                conn,
-                control,
-                welcome: WelcomeInfo {
-                    node_id,
-                    endpoint_id,
-                    transport_path,
-                    services,
-                    session_id,
-                    ticket_exp,
-                    connect_ms: started.elapsed().as_millis() as u64,
-                },
-            }),
+            } if endpoint_id.as_deref() == Some(conn.remote_id().to_string().as_str()) => {
+                Ok(Self {
+                    conn,
+                    control,
+                    welcome: WelcomeInfo {
+                        node_id,
+                        endpoint_id,
+                        transport_path,
+                        services,
+                        session_id,
+                        ticket_exp,
+                        connect_ms: started.elapsed().as_millis() as u64,
+                    },
+                })
+            }
             Control::Error { code, message } => {
                 conn.close(VarInt::from_u32(401), code.as_bytes());
                 Err(format!("Tunnel handshake rejected ({code}): {message}"))

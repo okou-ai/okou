@@ -145,16 +145,12 @@ impl Worker {
         }))
     }
 
-    pub(super) async fn serve<S>(
+    pub(super) async fn open(
         &self,
-        mut io: S,
         ctx: &NodeContext,
         scope: &str,
         link: LinkKind,
-    ) -> io::Result<()>
-    where
-        S: AsyncRead + AsyncWrite + Unpin,
-    {
+    ) -> io::Result<tokio_util::compat::Compat<yamux::Stream>> {
         let managed = match &link {
             LinkKind::WebRtc { managed }
             | LinkKind::Relay { managed, .. }
@@ -177,48 +173,65 @@ impl Worker {
             .await
             .map_err(|_| io::Error::other("Worker unavailable"))?;
         write_json(&mut stream, &Some(request)).await?;
-        // A single HTTP response (including exec upgrades) ends the stream.
-        // A client may keep its input open while waiting for that EOF.
-        let (mut input, mut output) = tokio::io::split(&mut io);
-        let (mut reader, mut writer) = tokio::io::split(stream);
-        let send = async {
-            if scope == SCOPE_EXEC {
-                forward_exec_input(&mut input, &mut writer).await?;
-            } else {
-                tokio::io::copy(&mut input, &mut writer).await?;
-            }
-            writer.shutdown().await
-        };
-        let receive = async {
-            tokio::io::copy(&mut reader, &mut output).await?;
-            output.shutdown().await
-        };
-        tokio::pin!(receive);
-        tokio::select! {
-            result = send => { result?; receive.await }
-            result = &mut receive => result,
-        }
+        Ok(stream)
     }
 }
 
-// A stalled child can exhaust the worker stream's window. While writes
-// block, poll the outer Yamux stream with no capacity just as exec does.
-// ForwardStream reports RST as an error, but a normal FIN must still let
-// the copy finish sending all buffered bytes.
-async fn forward_exec_input(
-    input: &mut (impl AsyncRead + Unpin),
-    writer: &mut (impl AsyncWrite + Unpin),
+pub(super) async fn forward(
+    io: impl AsyncRead + AsyncWrite + Unpin,
+    channel: impl AsyncRead + AsyncWrite + Unpin,
 ) -> io::Result<()> {
-    let mut buf = Vec::with_capacity(8192);
-    while input.read_buf(&mut buf).await? != 0 {
-        tokio::select! {
-            biased;
-            result = writer.write_all(&buf) => result?,
-            Err(err) = input.read(&mut []) => return Err(err),
-        }
-        buf.clear();
+    let (mut input, output) = tokio::io::split(io);
+    exchange(output, channel, async |writer| {
+        tokio::io::copy(&mut input, writer).await?;
+        Ok(())
+    })
+    .await
+}
+
+// A single HTTP response (including exec upgrades) ends the stream.
+// A client may keep its input open while waiting for that EOF.
+async fn exchange<W: AsyncRead + AsyncWrite + Unpin>(
+    mut output: impl AsyncWrite + Unpin,
+    channel: W,
+    copy_input: impl AsyncFnOnce(&mut tokio::io::WriteHalf<W>) -> io::Result<()>,
+) -> io::Result<()> {
+    let (mut reader, mut writer) = tokio::io::split(channel);
+    let send = async {
+        copy_input(&mut writer).await?;
+        writer.shutdown().await
+    };
+    let receive = async {
+        tokio::io::copy(&mut reader, &mut output).await?;
+        output.shutdown().await
+    };
+    tokio::pin!(receive);
+    tokio::select! {
+        result = send => { result?; receive.await }
+        result = &mut receive => result,
     }
-    Ok(())
+}
+
+// Only Yamux 0.14 registers a reset waker on a zero-capacity read.
+// ForwardStream distinguishes a reset from a normal FIN.
+pub(super) async fn forward_yamux_exec(
+    stream: super::session::ForwardStream,
+    channel: impl AsyncRead + AsyncWrite + Unpin,
+) -> io::Result<()> {
+    let (mut input, output) = tokio::io::split(stream);
+    exchange(output, channel, async |writer| {
+        let mut buf = Vec::with_capacity(8192);
+        while input.read_buf(&mut buf).await? != 0 {
+            tokio::select! {
+                biased;
+                result = writer.write_all(&buf) => result?,
+                Err(err) = input.read(&mut []) => return Err(err),
+            }
+            buf.clear();
+        }
+        Ok(())
+    })
+    .await
 }
 
 pub async fn run() -> io::Result<()> {
@@ -286,7 +299,7 @@ async fn handle(
         },
         state.caches.clone(),
     );
-    services::serve_tunnel(stream, ctx, scope, link).await
+    services::serve_tunnel(stream, ctx, scope, link, super::exec::Peer::Yamux).await
 }
 
 #[cfg(test)]
@@ -350,7 +363,11 @@ mod tests {
 
     async fn call_via_supervisor(worker: &Worker, ctx: &NodeContext, http_request: &str) -> String {
         let (server, mut client) = tokio::io::duplex(65536);
-        let serve = worker.serve(server, ctx, SCOPE_FS, LinkKind::WebRtc { managed: None });
+        let channel = worker
+            .open(ctx, SCOPE_FS, LinkKind::WebRtc { managed: None })
+            .await
+            .unwrap();
+        let serve = forward(server, channel);
         let exchange = async {
             client.write_all(http_request.as_bytes()).await.unwrap();
             client.shutdown().await.unwrap();

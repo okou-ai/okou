@@ -3,10 +3,10 @@ import { recordComputer } from "./run-computers";
 import { decodeSandboxTokenPayload } from "../api/config";
 import {
   dialGuestIrohV3,
-  dialGuestRelay,
   dialProcessIrohV3,
   type IrohV3Dial,
-} from "@okouai/core/node-tunnel/guest-relay";
+} from "@okouai/core/node-tunnel/v3/local";
+import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
 import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import type {
@@ -19,7 +19,6 @@ import {
   connectNodeTunnelV3,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
-  tryConnectNodeTunnelV3,
 } from "../api/domains/node-tunnel";
 
 declare const __CLI_VERSION__: string;
@@ -29,17 +28,18 @@ declare const __CLI_VERSION__: string;
 // 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
 // open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
-// Tickets live at most five minutes. Renew one a minute before it expires,
-// and retry a failed renewal after a pause while the old ticket still holds.
+// Renew one minute before expiry. A failed renewal leaves open streams intact.
+const V2_RENEW_RETRY_MS = 15_000;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
-const RENEW_RETRY_MS = 15_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
 export interface CliTunnel {
   readonly session: NodeTunnelSession;
   /** Ticket for service request headers; renewed while the tunnel is open. */
   ticket(): string;
+  /** Stop issuing new credentials while the daemon drains admitted work. */
+  stopRenewal?(): void;
   /** The calling run's chat thread, for the Desktop activity log. */
   readonly managed?: boolean;
   readonly thread: {
@@ -162,6 +162,7 @@ async function openCliTunnelV3(options: {
 }
 
 export async function openCliTunnel(options: {
+  readonly v3?: boolean;
   readonly service?: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
@@ -178,15 +179,13 @@ export async function openCliTunnel(options: {
   };
   const runId = uuid().safeParse(decodeSandboxTokenPayload()?.runId).data;
 
-  // Probe Tunnel v3 first. Only explicit `409 HOST_UNSUPPORTED` selects legacy V2;
-  // any other V3 error or native QUIC dial failure fails closed with zero V2 fallback.
-  const probed = await tryConnectNodeTunnelV3(body, options.service);
-  if (probed.supported) {
+  if (options.v3) {
+    const issuedV3 = await connectNodeTunnelV3(body, options.service);
     return openCliTunnelV3({
       service: options.service,
       connectionId: options.connectionId,
       body,
-      issuedV3: probed.response,
+      issuedV3,
       runId,
       started,
       log: options.log,
@@ -250,7 +249,13 @@ export async function openCliTunnel(options: {
   if (runId && session.welcome.kind !== "sandbox") {
     await recordComputer(runId, options.connectionId);
   }
-  return manageTunnel(session, issued, authorize, options.log);
+  return manageTunnel(
+    session,
+    issued,
+    authorize,
+    options.log,
+    V2_RENEW_RETRY_MS,
+  );
 }
 
 function manageTunnel(
@@ -258,35 +263,38 @@ function manageTunnel(
   issued: NodeTunnelTicket,
   renew: () => Promise<NodeTunnelTicket>,
   log?: (message: string) => void,
+  retryMs?: number,
 ): CliTunnel {
   let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
   let renewing = true;
-  const scheduleRenewal = (delayMs: number) => {
+  function scheduleFromExpiry(ticketExp: number) {
     if (!renewing) return;
+    const delayMs = Math.max(
+      MIN_RENEW_DELAY_MS,
+      ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
+    );
     renewal = setTimeout(renewTicket, delayMs);
     renewal.unref();
-  };
-  const scheduleFromExpiry = (ticketExp: number) => {
-    scheduleRenewal(
-      Math.max(
-        MIN_RENEW_DELAY_MS,
-        ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
-      ),
-    );
-  };
+  }
   function renewTicket() {
     void renew()
       .then(async (next) => {
+        if (!renewing) return;
         await opened.reauth(next.ticket);
+        if (!renewing) return;
         ticket = next.ticket;
         scheduleFromExpiry(next.ticketExp);
       })
       .catch((error: unknown) => {
+        if (!renewing) return;
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
-        scheduleRenewal(RENEW_RETRY_MS);
+        if (retryMs !== undefined) {
+          renewal = setTimeout(renewTicket, retryMs);
+          renewal.unref();
+        }
       });
   }
   scheduleFromExpiry(issued.ticketExp);
@@ -298,6 +306,7 @@ function manageTunnel(
 
   return {
     session: opened,
+    stopRenewal,
     ticket: () => {
       return ticket;
     },

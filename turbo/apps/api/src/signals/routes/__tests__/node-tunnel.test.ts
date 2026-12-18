@@ -1060,16 +1060,43 @@ describe("node tunnel routes", () => {
     return { publicKeyBase64Url, seedBase64Url };
   };
 
-  it("uses independent presence and a generation-bound single-use pairing on a dual host", async () => {
+  it("registers a dual-capable host without Pipe rendezvous when V3 is selected", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    const installationId = randomUUID();
+    const registration = await hosts.startComputerUseHost(owner, {
+      installationId,
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        NODE_TUNNEL_V3_CAPABILITY,
+        "node.service.v1",
+        "node.resources.v1",
+        "node.v3.presence.v1",
+      ],
+      irohTransport: makeIrohTransport(installationId).transport,
+    });
+    expect(registration.rendezvous).toBeFalsy();
+    expect(registration.v3Channel).toBeTypeOf("string");
+  });
+
+  it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {
     setupOkouRelayEnv();
     const owner = member();
     const hosts = createComputerUseBddApi(context);
     const installationId = randomUUID();
     const { connection, v3Channel } = await hosts.startComputerUseHost(owner, {
-      rendezvous: true,
       installationId,
       supportedCapabilities: [
-        "node.tunnel.v2",
         NODE_TUNNEL_V3_CAPABILITY,
         "node.service.v1",
         "node.resources.v1",
@@ -1096,7 +1123,12 @@ describe("node tunnel routes", () => {
     const pair = () => {
       return nodeTunnelApi.pairStream({
         headers,
-        body: { connectionId, sessionId, operation: "terminal" },
+        body: {
+          connectionId,
+          sessionId,
+          operation: "terminal",
+          transport: "iroh",
+        },
       });
     };
     await accept(pair(), [409]);
@@ -1116,6 +1148,8 @@ describe("node tunnel routes", () => {
     );
     const issued = await accept(pair(), [200]);
     const ticket = `${owner.orgId}:${owner.userId}:owner/${sessionId}/svc:terminal/${issued.body.pairId}`;
+    const wrongUser = ticket.replace(owner.userId, randomUUID());
+    expect((await hosts.v3Pair(connection, wrongUser)).status).toBe(409);
     expect(
       (
         await hosts.v3Pair(
@@ -1200,13 +1234,16 @@ describe("node tunnel routes", () => {
       installationId: v3Install,
       hostName: "Okou V3 Mac",
       supportedCapabilities: [
-        "node.tunnel.v2",
+        "node.v3.presence.v1",
         NODE_TUNNEL_V3_CAPABILITY,
         "node.resources.v1",
       ],
       irohTransport: v3Identity.transport,
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
     // 2a. Capability switch defaults OFF: even a V3 host is hidden from
@@ -1304,7 +1341,7 @@ describe("node tunnel routes", () => {
     // and primes the authenticated Clerk host session for the raw schema checks below.
     const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...base.transport,
         relayUrls: ["https://evil.example.com"],
@@ -1317,7 +1354,10 @@ describe("node tunnel routes", () => {
       owner,
       {
         installationId: installId,
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: [
+          "node.v3.presence.v1",
+          NODE_TUNNEL_V3_CAPABILITY,
+        ],
         irohTransport: {
           ...base.transport,
           relayUrls: ["https://unlisted.okou.ai"],
@@ -1351,7 +1391,10 @@ describe("node tunnel routes", () => {
           hostName: "Bad Relay Host",
           appVersion: "1.27.0",
           osVersion: "macOS 15",
-          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          supportedCapabilities: [
+            "node.v3.presence.v1",
+            NODE_TUNNEL_V3_CAPABILITY,
+          ],
           permissions: { accessibility: true, screenRecording: true },
           irohTransport: {
             ...base.transport,
@@ -1378,7 +1421,10 @@ describe("node tunnel routes", () => {
       owner,
       {
         installationId: installId,
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: [
+          "node.v3.presence.v1",
+          NODE_TUNNEL_V3_CAPABILITY,
+        ],
         irohTransport: badProof.transport,
       },
     );
@@ -1388,7 +1434,7 @@ describe("node tunnel routes", () => {
     const good = makeIrohTransport(installId);
     const staleRes = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...good.transport,
         proofTimestamp: good.transport.proofTimestamp - 600,
@@ -1407,11 +1453,10 @@ describe("node tunnel routes", () => {
     );
 
     // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
-    // return 503 IROH_TRANSPORT_UNAVAILABLE (never 409 HOST_UNSUPPORTED, which
-    // would let CLI silently fall back to V2).
+    // return 503 IROH_TRANSPORT_UNAVAILABLE.
     const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
       hostName: "Broken V3 Host",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
     });
     expect(brokenV3Host.irohRelays).toStrictEqual([
       "https://wnam.relay.okou.site",
@@ -1425,6 +1470,9 @@ describe("node tunnel routes", () => {
       orgId: brokenOwner.orgId,
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: brokenOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       brokenOwner.userId,
       brokenOwner.orgId,
@@ -1456,7 +1504,7 @@ describe("node tunnel routes", () => {
     const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
       installationId: installId,
       hostName: "Okou Relay V3 Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...healthyIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
@@ -1468,6 +1516,9 @@ describe("node tunnel routes", () => {
     ]);
     expect(healthyV3Host.irohRelayToken).toBeDefined();
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: healthyOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       healthyOwner.userId,
       healthyOwner.orgId,
@@ -1489,7 +1540,10 @@ describe("node tunnel routes", () => {
         {
           installationId: installId,
           hostName: "Okou Relay V3 Mac",
-          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          supportedCapabilities: [
+            "node.v3.presence.v1",
+            NODE_TUNNEL_V3_CAPABILITY,
+          ],
         },
       );
       expect(hb.ok).toBeTruthy();
@@ -1505,6 +1559,9 @@ describe("node tunnel routes", () => {
         orgId: healthyOwner.orgId,
       });
 
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: healthyOwner.userId }],
+      });
       createRouteMocks(context).clerk.session(
         healthyOwner.userId,
         healthyOwner.orgId,
@@ -1547,13 +1604,16 @@ describe("node tunnel routes", () => {
     const host = await computerUse.startComputerUseHost(owner, {
       installationId: installId,
       hostName: "Fail-Closed V3 Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...identity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
       },
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
       featureSwitchesApi.update({
@@ -1573,7 +1633,13 @@ describe("node tunnel routes", () => {
       await computerUse.heartbeatComputerUseHost(host.connection, {
         installationId: installId,
         hostName: "Fail-Closed V3 Mac",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: [
+          "node.v3.presence.v1",
+          NODE_TUNNEL_V3_CAPABILITY,
+        ],
+      });
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [{ clientId: owner.userId }],
       });
       createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
       const staleOk = await accept(
@@ -1664,7 +1730,10 @@ describe("node tunnel routes", () => {
       {
         installationId: unentitledInstall,
         hostName: "Unentitled CN Mac",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: [
+          "node.v3.presence.v1",
+          NODE_TUNNEL_V3_CAPABILITY,
+        ],
         irohTransport: {
           ...unentitledIdentity.transport,
           relayUrls: [AP_CN2_URL, "https://apac.relay.okou.site"],
@@ -1682,6 +1751,9 @@ describe("node tunnel routes", () => {
     );
     expect(unentitledHostClaims.scopes).toBeUndefined();
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: unentitledOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       unentitledOwner.userId,
       unentitledOwner.orgId,
@@ -1743,7 +1815,7 @@ describe("node tunnel routes", () => {
     const overseasHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: overseasInstall,
       hostName: "Entitled US Mac",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...overseasIdentity.transport,
         relayUrls: ["https://wnam.relay.okou.site"],
@@ -1766,7 +1838,7 @@ describe("node tunnel routes", () => {
     const cnHost = await computerUse.startComputerUseHost(entitledOwner, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...cnIdentity.transport,
         relayUrls: [AP_CN2_URL, US_CN2_URL, "https://apac.relay.okou.site"],
@@ -1788,6 +1860,9 @@ describe("node tunnel routes", () => {
       scopes: ["standard", "cn2-us", "cn2-ap"],
     });
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       entitledOwner.userId,
       entitledOwner.orgId,
@@ -1866,6 +1941,44 @@ describe("node tunnel routes", () => {
         .scopes,
     ).toBeUndefined();
 
+    // A dial can race a home relay change. Keep the advertised AP candidate
+    // even when the last signed registration still lists US first.
+    await computerUse.heartbeatComputerUseHost(cnHost.connection, {
+      installationId: cnInstall,
+      hostName: "Entitled CN DGX",
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...cnIdentity.transport,
+        relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
+      },
+      headers: { "cf-ipcountry": "CN" },
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
+    });
+    createRouteMocks(context).clerk.session(
+      entitledOwner.userId,
+      entitledOwner.orgId,
+    );
+    const duringSwitch = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        extraHeaders: { "cf-ipcountry": "US" },
+        body: { connectionId: cnHost.hostId, services: ["svc:meta"] },
+      }),
+      [200],
+    );
+    expect(duringSwitch.body.target.relayUrls).toStrictEqual([
+      US_CN2_URL,
+      AP_CN2_URL,
+    ]);
+    expect(
+      verifyRelayToken(
+        duringSwitch.body.target.relayToken ?? "",
+        entitledPubKey,
+      ).scopes,
+    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+
     // 2f. Circuit breaker removes ap-cn2: CN host heartbeat drops ap-cn2 and cn2-ap scope;
     // when the host switches home relay to us-cn2, US dialer gets [us-cn2] + cn2-us only.
     mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
@@ -1875,7 +1988,10 @@ describe("node tunnel routes", () => {
       {
         installationId: cnInstall,
         hostName: "Entitled CN DGX",
-        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        supportedCapabilities: [
+          "node.v3.presence.v1",
+          NODE_TUNNEL_V3_CAPABILITY,
+        ],
         irohTransport: {
           ...cnIdentityUsHome.transport,
           relayUrls: [US_CN2_URL, "https://apac.relay.okou.site"],
@@ -1892,6 +2008,9 @@ describe("node tunnel routes", () => {
       verifyRelayToken(hbUsOnly.irohRelayToken ?? "", entitledPubKey).scopes,
     ).toStrictEqual(["standard", "cn2-us"]);
 
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
+    });
     createRouteMocks(context).clerk.session(
       entitledOwner.userId,
       entitledOwner.orgId,
@@ -1919,12 +2038,15 @@ describe("node tunnel routes", () => {
     await computerUse.heartbeatComputerUseHost(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
-      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
       irohTransport: {
         ...cnIdentityCfFallback.transport,
         relayUrls: ["https://apac.relay.okou.site", US_CN2_URL],
       },
       headers: { "cf-ipcountry": "CN" },
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: entitledOwner.userId }],
     });
     createRouteMocks(context).clerk.session(
       entitledOwner.userId,

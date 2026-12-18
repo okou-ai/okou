@@ -28,6 +28,7 @@ function makeV3DirectoryDevice(hostId: string) {
     displayName: "Okou V3 Mac",
     ownerAccess: true,
     serviceSessions: true,
+    tunnelV3Enabled: true,
     supportsTunnelV3: true,
     accessAllowed: false,
     accessExpiresAt: null,
@@ -99,7 +100,7 @@ function createFakeNativeLink(
           if (controlStream && record.type === "hello") {
             push({
               type: "welcome",
-              version: 2,
+              version: 3,
               nodeId: options.nodeId,
               kind: "desktop",
               nodeVersion: "1.27.0",

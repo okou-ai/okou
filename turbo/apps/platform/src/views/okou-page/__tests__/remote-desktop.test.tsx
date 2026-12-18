@@ -774,7 +774,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
     expect(hello.watchRelay).toBeTruthy();
     await control.peer.sendHeader({
       type: "welcome",
-      version: 2,
+      version: 3,
       nodeId,
       kind: "desktop",
       nodeVersion: "1.31.0",
@@ -979,6 +979,7 @@ function mockDevice(
           desktopUpdateRequired,
           serviceSessions,
           supportsTunnelV3,
+          tunnelV3Enabled: supportsTunnelV3,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [

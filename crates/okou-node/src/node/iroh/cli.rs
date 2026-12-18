@@ -22,7 +22,7 @@ use super::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
 use super::relay_server::LocalIrohRelay;
 use super::server::spawn_server;
-use super::stream::IrohBiStream;
+use super::stream::serve_local;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::session::MAX_STREAMS;
@@ -214,7 +214,7 @@ async fn run_relay(listen: SocketAddr, tap_marker: Option<String>) -> Result<(),
     });
     println!("{ready}");
 
-    wait_signal_or_stdin_eof().await;
+    wait_signal_or_stdin_eof(None).await;
     let stats = relay.shutdown().await;
     if let Some(stats) = stats {
         let summary = json!({
@@ -289,7 +289,7 @@ async fn run_serve(
     });
     println!("{ready}");
 
-    wait_signal_or_stdin_eof().await;
+    wait_signal_or_stdin_eof(None).await;
     shutdown.cancel();
     server.shutdown().await;
     ctx.shutdown();
@@ -343,10 +343,6 @@ async fn run_dial(
         },
     )
     .await?;
-
-    if !relay_urls.is_empty() {
-        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
-    }
 
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let session = IrohSession::connect(&endpoint, addr, &ticket, "cli").await?;
@@ -482,10 +478,6 @@ async fn run_mux(
     )
     .await?;
 
-    if !relay_urls.is_empty() {
-        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
-    }
-
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let conn = tokio::time::timeout(
         Duration::from_secs(15),
@@ -504,6 +496,7 @@ async fn run_mux(
     let path_info = describe_connection_path(&conn);
     let ready = json!({
         "type": "ready",
+        "streamProtocol": 4,
         "path": sock_path,
         "remoteEndpointId": conn.remote_id().to_string(),
         "transportPath": path_info.transport_path,
@@ -512,32 +505,18 @@ async fn run_mux(
     });
     println!("{ready}");
 
-    let mut streams = tokio::task::JoinSet::new();
-    let stop = wait_signal_or_stdin_eof();
-    tokio::pin!(stop);
-    loop {
-        tokio::select! {
-            () = &mut stop => break,
-            _ = conn.closed() => break,
-            Some(_) = streams.join_next() => {},
-            accepted = listener.accept(), if streams.len() <= MAX_STREAMS => {
-                let Ok((mut local, _)) = accepted else { break; };
-                let Ok((send, recv)) = conn.open_bi().await else { break; };
-                let mut remote = IrohBiStream::new(send, recv);
-                streams.spawn(async move {
-                    let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
-                });
-            }
-        }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(MAX_STREAMS);
+    let cancellations = futures_util::stream::poll_fn(|cx| rx.poll_recv(cx));
+    tokio::select! {
+        () = wait_signal_or_stdin_eof(Some(tx)) => {}
+        () = serve_local(&conn,listener,cancellations) => {}
     }
-
-    streams.shutdown().await;
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"mux_closed");
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     Ok(())
 }
 
-async fn wait_signal_or_stdin_eof() {
+async fn wait_signal_or_stdin_eof(cancellations: Option<tokio::sync::mpsc::Sender<u32>>) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -558,12 +537,15 @@ async fn wait_signal_or_stdin_eof() {
     std::thread::spawn(move || {
         use std::io::Read;
         let mut stdin = std::io::stdin().lock();
-        let mut buf = [0u8; 256];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
+        if let Some(tx) = cancellations {
+            let mut id = [0u8; 4];
+            while stdin.read_exact(&mut id).is_ok() {
+                if tx.blocking_send(u32::from_be_bytes(id)).is_err() {
+                    break;
+                }
             }
+        } else {
+            let _ = std::io::copy(&mut stdin, &mut std::io::sink());
         }
         let _ = stdin_tx.send(());
     });

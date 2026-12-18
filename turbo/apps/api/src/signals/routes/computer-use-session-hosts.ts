@@ -2,9 +2,13 @@ import { redeemStreamPairing$ } from "../services/node-stream-pairing";
 import { nodeCredentials } from "../services/pipe-grant";
 import {
   NODE_RENDEZVOUS_CAPABILITY,
+  NODE_TUNNEL_CAPABILITY,
   NODE_V3_PRESENCE,
+  supportsTunnelV3,
+  v3HostCapabilities,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
@@ -54,7 +58,11 @@ import {
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
-import { resolveIrohRelaySession$ } from "../services/iroh-transport";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import {
+  isTunnelV3Enabled,
+  resolveIrohRelaySession$,
+} from "../services/iroh-transport";
 import {
   listHostWorkspaceTargets$,
   syncOwnedSkills$,
@@ -347,6 +355,39 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+// Select the host transport once per registration. State updates cannot
+// bring a Pipe socket back into a native-only generation.
+const registrationCapabilities$ = command(
+  async (
+    { set },
+    identity: { orgId: string; userId: string },
+    advertised: readonly string[],
+    signal: AbortSignal,
+  ) => {
+    const capabilities = advertised.filter((name) => {
+      return name !== NODE_RENDEZVOUS_CAPABILITY;
+    });
+    // A shared Node serves callers with independent transport selections.
+    // The owner's switch cannot remove another caller's V2 registration.
+    if (
+      !supportsTunnelV3(capabilities) ||
+      capabilities.includes(REMOTE_SHARE_CAPABILITY)
+    ) {
+      return capabilities;
+    }
+    const flags = await set(
+      loadUserFeatureSwitchContext$,
+      identity.orgId,
+      identity.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    return isTunnelV3Enabled(flags)
+      ? v3HostCapabilities(capabilities)
+      : capabilities;
+  },
+);
+
 const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -355,16 +396,16 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
-    // Old APIs store capabilities verbatim but ignore the separate opt-in.
-    // Retire negotiation after old hosts drain, floors exclude them and
-    // pre-rendezvous APIs are no longer serving or retained for rollback.
-    const supportedCapabilities = body.data.supportedCapabilities.filter(
-      (name) => {
-        return name !== NODE_RENDEZVOUS_CAPABILITY;
-      },
+    const supportedCapabilities = await set(
+      registrationCapabilities$,
+      auth.identity,
+      body.data.supportedCapabilities,
+      signal,
     );
+    signal.throwIfAborted();
     const rendezvous =
       body.data.rendezvous &&
+      supportedCapabilities.includes(NODE_TUNNEL_CAPABILITY) &&
       body.data.livenessMode === "presence" &&
       body.data.presenceOnly &&
       supportedCapabilities.length < 50;
@@ -431,8 +472,9 @@ const register$ = command(
           ? { presenceOnly: true }
           : {}),
         connectionGeneration: result.connectionGeneration,
-        ...(rendezvous ? { rendezvous: true } : {}),
-        ...(rendezvous && supportedCapabilities.includes(NODE_V3_PRESENCE)
+        rendezvous: Boolean(rendezvous),
+        ...(supportsTunnelV3(supportedCapabilities) &&
+        result.livenessMode === "presence-only"
           ? {
               v3Channel: computerUseHostChannelName(
                 auth.identity.userId,

@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { answerNode } from "@okouai/core/node-tunnel/trickle";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
@@ -111,11 +113,12 @@ export const closeNodeTunnelsOnExit$ = command(
   ({ get, set }, signal: AbortSignal) => {
     // Agent grant changes must not close an authenticated user's desktop.
     // On root shutdown close only the sessions owned by this app lifetime.
-    const pool = get(controlPool$);
+    const pools = get(controlPool$);
     signal.addEventListener(
       "abort",
       () => {
-        pool.close();
+        pools.v2.close();
+        pools.v3.close();
         set(invalidateNodeTunnels$);
       },
       { once: true },
@@ -370,7 +373,7 @@ const resolveTunnel$ = command(
 const controlPool$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return createControlPool(now);
+  return { v2: createControlPool(now), v3: createControlPool(now) };
 });
 
 function controlServices(): NodeTunnelService[] {
@@ -496,26 +499,37 @@ export const acquireControl$ = command(
     const devices = await get(remoteDeviceDirectory$);
     signal.throwIfAborted();
     const targetDevice = devices.find((device) => {
-      return (
-        (device.serviceSessions || device.supportsTunnelV3) &&
-        device.connections.some((connection) => {
-          return connection.id === connectionId;
-        })
-      );
+      return device.connections.some((connection) => {
+        return connection.id === connectionId;
+      });
     });
     if (!targetDevice) {
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (features[FeatureSwitchKey.NodeTunnelV3]) {
+        throw new Error("Selected tunnel transport unavailable");
+      }
       return;
     }
-    const supportsTunnelV3 = targetDevice.supportsTunnelV3 === true;
+    if (
+      targetDevice.tunnelV3Enabled &&
+      !(targetDevice.supportsTunnelV3 && targetDevice.serviceSessions)
+    ) {
+      throw new Error("Selected tunnel transport unavailable");
+    }
+    if (!targetDevice.serviceSessions) {
+      return;
+    }
+    const useV3 = targetDevice.tunnelV3Enabled === true;
     const services = controlServices();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
-    const lease = await get(controlPool$).acquire(
+    const lease = await get(controlPool$)[useV3 ? "v3" : "v2"].acquire(
       connectionId,
       signal,
       async (owner, existing) => {
-        if (supportsTunnelV3) {
+        if (useV3) {
           return await acquireControlV3({
             api,
             connectionId,

@@ -1,4 +1,4 @@
-import { decodeJson } from "../frames";
+import { decodeJson } from "../protocol";
 import type { NodeTunnelStream, StreamChannel } from "../session";
 
 const encoder = new TextEncoder();

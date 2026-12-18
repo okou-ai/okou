@@ -49,7 +49,10 @@ describe("Tunnel v3 pure-browser connector", () => {
       code: "no_v3_transport",
     });
 
-    const dialWithWelcomeEndpoint = (welcomeEndpointId: string) => {
+    const dialWithWelcomeEndpoint = (
+      welcomeEndpointId: string | undefined,
+      revision = 3,
+    ) => {
       return () => {
         return Promise.resolve({
           link: {
@@ -64,11 +67,14 @@ describe("Tunnel v3 pure-browser connector", () => {
                 },
               });
               const writable = new WritableStream<Uint8Array>({
-                write() {
+                write(frame) {
+                  expect(
+                    JSON.parse(new TextDecoder().decode(frame.subarray(4))),
+                  ).toMatchObject({ type: "hello", versions: [3, 3] });
                   controller.enqueue(
                     frameJson({
                       type: "welcome",
-                      version: 2,
+                      version: revision,
                       nodeId,
                       kind: "standalone",
                       nodeVersion: "1.27.0",
@@ -96,6 +102,19 @@ describe("Tunnel v3 pure-browser connector", () => {
       };
     };
 
+    for (const [eid, revision, code] of [
+      [endpointId, 2, "protocol_error"],
+      [undefined, 3, "endpoint_mismatch"],
+    ] as const) {
+      await expect(
+        connectNodeTunnelV3({
+          connect,
+          client: { kind: "web", version: "test" },
+          signal: AbortSignal.timeout(5000),
+          pureBrowserDialer: dialWithWelcomeEndpoint(eid, revision),
+        }),
+      ).rejects.toMatchObject({ code });
+    }
     const result = await connectNodeTunnelV3({
       connect,
       client: { kind: "web", version: "test" },
@@ -156,7 +175,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
                 controller.enqueue(
                   frameJson({
                     type: "welcome",
-                    version: 2,
+                    version: 3,
                     nodeId,
                     kind: "standalone",
                     nodeVersion: "1.27.0",
@@ -199,6 +218,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
       },
       {
         ticket: "signed-ticket",
+        expectedEndpointId: endpointId,
         client: { kind: "web", version: "test" },
         expectedNodeId: nodeId,
         signal: AbortSignal.timeout(5000),

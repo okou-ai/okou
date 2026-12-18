@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { object, string, array } from "zod";
+import { dialGuestIrohV3, dialProcessIrohV3 } from "../v3/local";
 import { terminalChannel } from "../terminal";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
@@ -20,7 +23,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { openBrowserService, secureDesktopStream } from "../browser";
 import { openNodeExec } from "../exec";
@@ -209,6 +219,99 @@ if (!existsSync(binary)) {
     `okou-node binary not found at ${binary}; build it with cargo build -p okou-node or run from crates/`,
   );
 }
+
+it.each(["guest", "process"])(
+  "carries a large native QUIC command through the %s socket and cancels another stream",
+  async (mode) => {
+    const host = spawn(binary, [
+      "iroh",
+      "serve",
+      "--node-id",
+      NODE_ID,
+      "--ticket-keys",
+      ticketFixture,
+      "--bind-addr",
+      "127.0.0.1:0",
+    ]);
+    const exit = once(host, "exit");
+    onTestFinished(async () => {
+      host.stdin.end();
+      await exit;
+    });
+    const lines = createInterface({ input: host.stdout });
+    const [ready] = await once(lines, "line");
+    const target = object({
+      endpointId: string(),
+      relayUrls: array(string()),
+      directAddrs: array(string()),
+    }).parse(JSON.parse(string().parse(ready)));
+    const runId = randomUUID();
+    if (mode === "guest") {
+      const guest = spawn(binary, ["sandbox", runId], {
+        env: {
+          ...process.env,
+          OKOU_TOKEN: "interop",
+          OKOU_API_BACKEND_URL: "http://127.0.0.1:1",
+        },
+      });
+      const stopped = once(guest, "exit");
+      onTestFinished(async () => {
+        guest.stdin.end();
+        await stopped;
+      });
+      await once(guest.stdout, "data");
+    }
+    const dial =
+      mode === "guest" ? dialGuestIrohV3(runId) : dialProcessIrohV3(binary);
+    const signed = ticket({ eid: target.endpointId });
+    const session = await dial({
+      target,
+      ticket: signed,
+      expectedNodeId: NODE_ID,
+      client,
+      signal: AbortSignal.timeout(10000),
+    });
+    onTestFinished(() => {
+      session.close();
+    });
+    expect(session.welcome).toMatchObject({
+      version: 3,
+      kind: "standalone",
+      endpointId: target.endpointId,
+    });
+    const stalled = await openNodeExec(session, {
+      ticket: signed,
+      argv: ["sh", "-c", "echo $$; exec sleep 60"],
+    });
+    const reader = stalled.stdout.getReader();
+    const pid = Number(
+      new TextDecoder().decode((await reader.read()).value).trim(),
+    );
+    expect(processRuns(pid)).toBe(true);
+    // Fill stdin while the child is not reading. A sibling must still work,
+    // and cancelling this stream must bypass its blocked data socket.
+    const upload = stalled.writeStdin(new Uint8Array(32 * 1024 * 1024));
+    const interrupted = expect(upload).rejects.toThrow();
+    const command = await openNodeExec(session, {
+      ticket: signed,
+      argv: ["wc", "-c"],
+    });
+    await command.writeStdin(new Uint8Array(4 * 1024 * 1024));
+    stalled.cancel();
+    await expect
+      .poll(
+        () => {
+          return processRuns(pid);
+        },
+        { timeout: 5000 },
+      )
+      .toBe(false);
+    await interrupted;
+    await command.closeStdin();
+    expect((await readAll(command.stdout)).trim()).toBe("4194304");
+    expect((await command.exit).code).toBe(0);
+  },
+);
 
 describe("Rust node ↔ TypeScript client", () => {
   let node: NodeProcess;

@@ -35,6 +35,7 @@ function writeRshShim(connectionId: string): string {
 
 export interface RemoteRsyncOptions {
   readonly connectionId: string;
+  readonly v3?: boolean;
   readonly service?: "control" | "shared-control";
   readonly direction: RemoteTransferDirection;
   readonly sourcePath: string;
@@ -52,6 +53,7 @@ export async function runDesktopRemoteRsync(
   const sockPath = await ensureRemoteDaemon(
     options.connectionId,
     options.service,
+    options.v3,
   );
   const rshProgram = writeRshShim(options.connectionId);
 

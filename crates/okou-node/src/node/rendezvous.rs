@@ -97,20 +97,17 @@ impl Connection {
                     return "accessChanged";
                 }
                 Some(Notification::State("agents")) => {
-                    ctx.revoke_agents();
+                    ctx.control_revocations.send_replace(());
+                    ctx.network_revocations.send_replace(());
                     return "accessChanged";
                 }
                 Some(Notification::State("revoked")) => {
-                    ctx.revoke_all();
+                    ctx.disconnect_v2();
                     return "accessChanged";
                 }
                 Some(Notification::State(state)) => return state,
                 None => {
-                    if ctx.v3().is_some() {
-                        ctx.disconnect_v2();
-                    } else {
-                        ctx.revoke_all();
-                    }
+                    ctx.disconnect_v2();
                     return "disconnected";
                 }
             }

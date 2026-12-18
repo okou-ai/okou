@@ -1158,7 +1158,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         "node.service.v1",
         "node.terminal.v1",
         "node.rendezvous.v1",
-        "node.v3.presence.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
     let configuration = first.messages.last { $0["type"].string == "configure" }

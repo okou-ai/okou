@@ -3,7 +3,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createConnection, createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
-import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
+import { localChannel } from "@okouai/core/node-tunnel/local-channel";
 import { onTestFinished } from "vitest";
 import { object } from "zod";
 

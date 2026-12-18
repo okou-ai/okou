@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
 import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
-import { PROTOCOL_VERSION } from "@okouai/core/node-tunnel/frames";
-import { MAX_STREAMS } from "@okouai/core/node-tunnel/links";
+import {
+  PROTOCOL_VERSION,
+  MAX_STREAMS,
+} from "@okouai/core/node-tunnel/protocol";
 import { http, HttpResponse, ws } from "msw";
 import { describe, it, expect, onTestFinished, vi } from "vitest";
 import { testContext } from "../../test/cli-context";

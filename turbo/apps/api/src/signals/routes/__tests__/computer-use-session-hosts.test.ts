@@ -851,7 +851,6 @@ describe("Native Computer Use session authentication", () => {
 
   it("selects presence for each caller sharing the same registered Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
-    const connectionId = await registerShareableNode(oauthHeaders, true);
     const recipient = createBddApi(context).user({
       orgId: owner.orgId,
       orgRole: "org:member",
@@ -866,10 +865,24 @@ describe("Native Computer Use session authentication", () => {
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
-    const pair = () => {
+    signInDesktop(owner);
+    await accept(
+      flags.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    const connectionId = await registerShareableNode(oauthHeaders, true);
+    const pair = (transport?: "iroh") => {
       return node.pairStream({
         headers,
-        body: { connectionId, operation: "terminal", sessionId: randomUUID() },
+        body: {
+          connectionId,
+          operation: "terminal",
+          sessionId: randomUUID(),
+          transport,
+        },
       });
     };
     signInDesktop(recipient);
@@ -885,12 +898,18 @@ describe("Native Computer Use session authentication", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
     });
+    let v2Online = true;
     server.use(
       http.get("*/v1/nodes/" + connectionId + "/:generation/presence", () => {
-        return new HttpResponse(null, { status: 409 });
+        return new HttpResponse(null, { status: v2Online ? 204 : 409 });
+      }),
+      http.post("*/v1/nodes/" + connectionId + "/:generation/event", () => {
+        return new HttpResponse(null, { status: 204 });
       }),
     );
     signInDesktop(recipient);
+    await accept(pair(), [200]);
+    v2Online = false;
     await accept(
       flags.update({
         headers,
@@ -898,8 +917,17 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await accept(pair(), [200]);
+    await accept(pair("iroh"), [200]);
     signInDesktop(owner);
+    await accept(
+      flags.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: false } },
+      }),
+      [200],
+    );
+    const mismatch = await accept(pair("iroh"), [409]);
+    expect(mismatch.body.error.code).toBe("TRANSPORT_MISMATCH");
     const offline = await accept(pair(), [409]);
     expect(offline.body.error.code).toBe("HOST_OFFLINE");
   });

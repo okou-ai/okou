@@ -1,4 +1,57 @@
-# Node Tunnel Protocol (v2)
+# Node Tunnel Protocol
+
+## Tunnel v3
+
+Select the transport before dialing. A V3 registration uses `node.tunnel.v3`
+and `node.v3.presence.v1`. Grouped sessions additionally require
+`node.service.v1` and `node.resources.v1`. A V3 host joins the authenticated
+Ably channel returned by registration. The API verifies endpoint ownership,
+issues endpoint-bound tickets and authorizes single-use interactive pairings.
+The host can register and serve requests without a Pipe Worker or a
+rendezvous socket. Shared Nodes can also maintain an independent V2 socket.
+Each caller selects their own transport, regardless of the owner's switch.
+Changes to the registration mode require a fresh generation.
+
+The browser and CLI keep separate sessions for each transport. A V3 client
+uses iroh with ALPN `okou/tunnel/3`, directly or via an authenticated iroh
+relay. Each operation uses a QUIC bidirectional stream. The control handshake
+requires version 3 and the expected endpoint ID. A missing capability, failed
+dial, rejected pairing or expired authorization fails that operation. There is
+no protocol downgrade. Upgrade the API, host, Web, CLI and Guest together.
+Earlier experimental V3 peers used a version 2 control handshake.
+
+Flow control, FIN, STOP_SENDING and RESET_STREAM belong to QUIC. A full stdin
+queue suspends reads until there is space. The local process and Guest socket
+adapters use local socket protocol 4. The adapter starts each data socket with
+a unique 32-bit big-endian stream ID. A zero-length record signals FIN.
+To cancel even under backpressure, the CLI writes the ID to the existing
+control socket or child stdin. IDs and records stay on the local machine. The named services,
+operation payloads and screen codec are application protocols shared by both
+transports.
+
+A V3 Sandbox advertises its own iroh endpoint. The API returns an opaque
+lease ID, subject and relay credentials. Rotation names the previous lease.
+A claim must match the published transport and returns an endpoint-bound
+ticket and iroh addresses. No Pipe signature or wake event is required.
+
+### Presence and pairing
+
+A host registered for V3 receives `v3Channel` and `rendezvous: false`.
+A dual-capable host can serve each protocol independently when both are
+advertised. The caller’s transport determines which presence source to check.
+Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
+until attach and a successful generation-bound access read. Notifications
+carry no grants, credentials or operation payloads. The host reads revocation
+versions on attach and on access changes. Each version advances in the same
+statement as the corresponding revocation, including across a rapid regrant.
+
+The V3 browser sends its `pairId` in the iroh stream header. The node constructs
+the ticket ID from the signed subject, live session, requested service and
+pair ID. The authenticated host API atomically consumes the matching grant
+within 45 seconds and returns the key. The browser includes `transport: "iroh"` on the pairing request. A transport
+mismatch returns HTTP 409.
+
+## Tunnel v2
 
 Okou Desktop, standalone Okou Node and the Sandbox Guest ship the same Rust
 binary. All three use v2 with Rust `yamux`. Browser clients use
@@ -56,7 +109,7 @@ scope confirm device-wide access for the current recipient. Explicit denials
 and longer grants are retained. Device management surfaces expose Control,
 with Network available through the CLI and explicit requests.
 
-## Layers
+## Tunnel v2 layers
 
 | Layer | Responsibility                                                                  |
 | ----- | ------------------------------------------------------------------------------- |
@@ -70,8 +123,8 @@ with Network available through the CLI and explicit requests.
 
 Web and CLI use the same connection procedure on and off the host. The node
 accepts service requests only through authenticated tunnel streams. It does
-not bind a local HTTP or WebSocket listener. Desktop waits for a protocol-v2
-`ready` message from its bundled node before advertising tunnel capabilities.
+not bind a local HTTP or WebSocket listener. Desktop reads the V2 protocol range and
+the V3 control version independently from its bundled node’s `ready` message.
 The API ignores ports reported by older hosts and returns `localPort: null`
 to clients that still require the field. Service targets and forwarding
 listeners can still use loopback addresses.
@@ -132,9 +185,9 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Node rendezvous
 
-Current hosts register with `rendezvous: true`, `livenessMode: "presence"`
+V2 hosts register with `rendezvous: true`, `livenessMode: "presence"`
 and `presenceOnly: true`. The API records `node.rendezvous.v1` for that
-generation and confirms rendezvous in the response. Current hosts require
+generation and confirms rendezvous in the response. V2 hosts require
 that confirmation, ignore legacy notification metadata and include the
 capability in state updates. The authenticated host exchanges its generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
@@ -145,20 +198,6 @@ generation cannot replace a newer one. Presence requires the active socket
 and a recent heartbeat, in addition to API session and permission checks.
 Losing that socket ends its V2 sessions. The host makes one socket request per
 registration. A new registration obtains fresh credentials.
-
-Hosts supporting `node.v3.presence.v1` also join the Ably channel returned in
-`v3Channel`. The caller's Tunnel V3 switch selects the presence source for
-compatible targets. An unavailable source never selects the other protocol.
-Ably owns reconnects. A disconnect closes V3 sessions and blocks admission
-until attach and a successful generation-bound access read. Notifications
-carry no grants, credentials or operation payloads. The host reads revocation
-versions on attach and on access changes. Each version advances in the same
-statement as the corresponding revocation, including across a rapid regrant.
-
-The V3 browser sends its `pairId` in the iroh stream header. The node constructs
-the ticket ID from the signed subject, live session, requested service and
-pair ID. The authenticated host API atomically consumes the matching grant
-within 45 seconds and returns the key. V2 retains encrypted push pairing.
 
 The Worker checks HMAC-SHA256 over `node-v1:{path}:{exp}:{body}` for each
 admission. The path identifies the host, generation and action (host,
@@ -446,7 +485,12 @@ available.
 A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence
 depends on display changes, refresh rate and encoder capacity.
 
-The browser sends a big-endian u32 length and UTF-8 SDP offer, or zero for
+Tunnel v3 carries video on this reliable stream. The browser sends a
+big-endian u32 zero, followed by no offer. The node starts with the latency
+probe. For a legacy nonzero v3 selector the node first replies with a single
+zero byte to decline the alternate mode.
+
+On v2 the browser sends a big-endian u32 length and UTF-8 SDP offer, or zero for
 in-stream video. Only a direct tunnel with a compatible video receiver
 offers a track. The node answers a nonempty offer with a length-prefixed
 SDP answer or zero to decline. After a nonempty answer the browser sends
@@ -484,11 +528,6 @@ The browser uses `pixelScroll` to select the host's wheel input format.
   pixels and signed big-endian i16 horizontal and vertical scroll distances
   in CSS pixels. Positive values scroll right and down. Linux uses the wheel
   button bits of command 3 for discrete scrolling.
-- Command 6 (zero payload bytes) requests an immediate encoder keyframe (`I\n`)
-  over the reliable `OKS2` stream. Tunnel v3 QUIC datagram video receivers emit
-  command 6 (rate-limited to at most once per 300 ms, retried after 500 ms)
-  whenever packet loss exceeds Reed-Solomon FEC recovery capacity and dependent
-  inter-frames are dropped.
 
 Only coalesce adjacent unsent moves with unchanged buttons or adjacent
 unsent pixel scrolls. Keep the newest position and sum both scroll axes.
@@ -720,7 +759,7 @@ and output. Local machine access is not a credential isolation boundary.
 - `pipe`: one record per host, port and session, `running` at the first
   `tcp` stream to that destination and `succeeded` when the session ends.
 
-## Sandbox nodes
+## Tunnel v2 Sandbox nodes
 
 For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
 its stdin and process handle. CLI exit or cancellation closes the pipe. The

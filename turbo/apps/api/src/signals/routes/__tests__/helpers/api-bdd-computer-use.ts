@@ -57,9 +57,10 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    ...(options.rendezvous
+    ...(options.rendezvous ||
+    options.supportedCapabilities?.includes("node.v3.presence.v1")
       ? {
-          rendezvous: true,
+          rendezvous: options.rendezvous === true,
           presenceOnly: true,
           livenessMode: "presence" as const,
         }

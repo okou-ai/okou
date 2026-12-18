@@ -6,7 +6,7 @@ use super::{
     iroh::{
         endpoint::{
             IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-            is_home_relay_connected, ordered_host_relay_urls, wait_relay_online,
+            ordered_host_relay_urls, relay_auth_denied, wait_relay_online,
         },
         identity::IrohIdentity,
         server::spawn_server_sandbox,
@@ -29,6 +29,20 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+/// The owning future can be dropped while waiting for the first offer,
+/// between listener generations, or during a dial. A listener alone cannot
+/// own cleanup. Never share this guard across publications.
+pub(super) struct GuestEndpoint(pub(super) iroh::Endpoint);
+
+impl Drop for GuestEndpoint {
+    fn drop(&mut self) {
+        if !self.0.is_closed() {
+            let endpoint = self.0.clone();
+            tokio::spawn(async move { endpoint.close().await });
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
@@ -188,7 +202,9 @@ struct Offer {
     run_id: Uuid,
     node_id: Uuid,
     lease_seconds: u64,
-    grant: Value,
+    grant: Option<Value>,
+    lease_id: Option<Uuid>,
+    subject: Option<String>,
     #[serde(flatten)]
     keys: PublicKeySet,
     #[serde(default)]
@@ -312,6 +328,7 @@ impl Node {
         let mut lease = Instant::now() + Duration::from_secs(15);
         let mut previous: Option<String> = None;
         let mut v3_relay_urls = self.iroh_relay_urls.clone();
+        let mut v3_relay_token = None;
         let v3_identity = self.tunnel_v3.then(IrohIdentity::ephemeral);
         let mut v3_endpoint = if let Some(identity) = &v3_identity {
             let ep = build_endpoint(
@@ -325,23 +342,33 @@ impl Node {
                 },
             )
             .await?;
+            let ep = GuestEndpoint(ep);
             if !v3_relay_urls.is_empty() {
-                let _ = wait_relay_online(&ep, Duration::from_secs(5)).await;
+                let _ = wait_relay_online(&ep.0, Duration::from_secs(5)).await;
             }
             Some(ep)
         } else {
             None
         };
+        // Rotation replaces only the accept loop. Releasing the publication
+        // must stop every generation and its accepted QUIC connections.
+        let publication_lifetime = self.shutdown.child_token();
+        let _release = publication_lifetime.clone().drop_guard();
         let mut v3_server = Option::<super::iroh::server::IrohServerHandle>::None;
         let v3_proof_binding = format!("sandbox:{}:{node_id}", self.run_id);
         loop {
             let mut body = json!({"nodeId":node_id,"targets":[target]});
-            if let Some(pipe_id) = previous.as_ref() {
+            if let Some(id) = previous.as_ref() {
+                let key = if v3_identity.is_some() {
+                    "previousLeaseId"
+                } else {
+                    "previousPipeId"
+                };
                 body.as_object_mut()
                     .ok_or("Invalid registration")?
-                    .insert("previousPipeId".into(), json!(pipe_id));
+                    .insert(key.into(), json!(id));
             }
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, &v3_endpoint) {
+            if let (Some(identity), Some(GuestEndpoint(endpoint))) = (&v3_identity, &v3_endpoint) {
                 let proof_ts = now_unix();
                 let proof = identity.sign_endpoint_proof(&v3_proof_binding, proof_ts);
                 body.as_object_mut().ok_or("Invalid registration")?.insert(
@@ -374,9 +401,30 @@ impl Node {
                 return Err("Wrong Sandbox assignment".into());
             }
             lease = start + Duration::from_secs(offer.lease_seconds);
-            let wake = parse_pipe_wake_payload(&offer.grant)?;
+            let (lease_id, subject, host_url) = if v3_identity.is_some() {
+                if offer.iroh_relays.is_empty() || offer.iroh_relay_token.is_none() {
+                    return Err("Missing Sandbox iroh credentials".into());
+                }
+                (
+                    offer.lease_id.ok_or("Missing Sandbox lease")?.to_string(),
+                    offer.subject.ok_or("Missing Sandbox subject")?,
+                    None,
+                )
+            } else {
+                let grant = offer.grant.ok_or("Missing Pipe grant")?;
+                let wake = parse_pipe_wake_payload(&grant)?;
+                (
+                    wake.pipe_id,
+                    grant
+                        .get("sub")
+                        .and_then(Value::as_str)
+                        .ok_or("Missing subject")?
+                        .to_owned(),
+                    Some(wake.host_url),
+                )
+            };
             let id = if registration.context {
-                format!("context:{}:{}:{}", self.run_id, node_id, wake.pipe_id)
+                format!("context:{}:{}:{}", self.run_id, node_id, lease_id)
             } else {
                 format!("sandbox:{}:{}", self.run_id, node_id)
             };
@@ -391,12 +439,7 @@ impl Node {
                 ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
             }
             let publication = Publication {
-                subject: offer
-                    .grant
-                    .get("sub")
-                    .and_then(Value::as_str)
-                    .ok_or("Missing subject")?
-                    .into(),
+                subject,
                 targets: if registration.context {
                     vec!["svc:agent".into()]
                 } else {
@@ -410,22 +453,25 @@ impl Node {
                 transport_path: None,
             };
             let first = previous.is_none();
-            previous = Some(wake.pipe_id);
+            previous = Some(lease_id);
             while sessions.try_join_next().is_some() {}
-            if let (Some(identity), Some(endpoint)) = (&v3_identity, v3_endpoint.as_mut()) {
+            if let (Some(identity), Some(GuestEndpoint(endpoint))) =
+                (&v3_identity, v3_endpoint.as_mut())
+            {
                 if !offer.iroh_relays.is_empty() {
                     if v3_relay_urls.is_empty() {
-                        if let Ok(applied) = apply_relay_urls(
+                        v3_relay_urls = apply_relay_urls(
                             endpoint,
                             &offer.iroh_relays,
                             offer.iroh_relay_token.as_deref(),
                         )
                         .await
-                        {
-                            v3_relay_urls = applied;
-                            let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
-                        }
-                    } else if !is_home_relay_connected(endpoint)
+                        .map_err(|_| "Invalid Sandbox relay configuration")?;
+                        v3_relay_token = offer.iroh_relay_token;
+                        let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
+                    } else if offer.iroh_relay_token.is_some()
+                        && offer.iroh_relay_token != v3_relay_token
+                        && relay_auth_denied(endpoint)
                         && let Ok(rebound) = build_endpoint(
                             identity,
                             &IrohEndpointConfig {
@@ -438,23 +484,27 @@ impl Node {
                         )
                         .await
                     {
+                        let old_ep = GuestEndpoint(std::mem::replace(endpoint, rebound));
                         if let Some(old_server) = v3_server.take() {
                             old_server.shutdown().await;
                         }
-                        let old_ep = std::mem::replace(endpoint, rebound);
-                        let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
+                        drop(old_ep);
                         v3_relay_urls = offer.iroh_relays.clone();
+                        v3_relay_token = offer.iroh_relay_token;
                         let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                     }
                 }
                 if let Some(old_server) = v3_server.take() {
                     old_server.shutdown().await;
                 }
+                if Instant::now() >= lease {
+                    return Err("Sandbox lease expired".into());
+                }
                 v3_server = Some(spawn_server_sandbox(
                     endpoint.clone(),
                     ctx.clone(),
                     Arc::new(publication),
-                    self.shutdown.child_token(),
+                    publication_lifetime.clone(),
                 ));
                 if first {
                     registered.send(()).await.map_err(|_| "Publisher closed")?;
@@ -464,9 +514,10 @@ impl Node {
                 continue;
             }
             let (tx, rx) = oneshot::channel();
+            let host_url = host_url.ok_or("Missing Pipe relay")?;
             let (ready, connected) = oneshot::channel();
             let waiting = sessions.spawn(async move {
-                let url = format!("{}&mode=tunnel", wake.host_url);
+                let url = format!("{host_url}&mode=tunnel");
                 let (ws, _) = match link_relay::pair(&url, Some(ready)).await {
                     Ok(ws) => ws,
                     Err(err) => return err,

@@ -10,11 +10,7 @@ import {
   type RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import type {
-  NodeTunnelPipeGrant,
-  NodeTunnelTicket,
-  SandboxV3Connect,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import type { SandboxClaim } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import {
   connectNodeTunnelV3,
@@ -35,11 +31,7 @@ const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
   options: {
-    readonly issued: {
-      readonly authorization: NodeTunnelTicket;
-      readonly grant: NodeTunnelPipeGrant;
-      readonly v3?: SandboxV3Connect;
-    };
+    readonly issued: SandboxClaim;
     readonly pureBrowserDialer: PureBrowserIrohDialer;
     readonly progress: boolean;
     readonly activity: boolean;
@@ -172,11 +164,7 @@ async function connectLiveDiagnosticsOnce(
     ) => Promise<
       | {
           readonly status: 200;
-          readonly body: {
-            readonly authorization: NodeTunnelTicket;
-            readonly grant: NodeTunnelPipeGrant;
-            readonly v3?: SandboxV3Connect;
-          };
+          readonly body: SandboxClaim;
         }
       | { readonly status: 400 | 403 | 404 | 409 | 503 }
     >;

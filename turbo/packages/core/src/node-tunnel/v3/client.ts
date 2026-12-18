@@ -25,7 +25,6 @@ export type PureBrowserIrohDialer = (
   params: PureBrowserIrohDialParams,
 ) => Promise<{
   readonly link: NativeTunnelLink;
-  readonly sendDatagram?: (payload: Uint8Array) => void | Promise<void>;
 }>;
 
 export interface ConnectNodeTunnelV3Options {
@@ -38,7 +37,6 @@ export interface ConnectNodeTunnelV3Options {
 export interface NodeTunnelV3SessionResult {
   readonly session: NodeTunnelSession;
   readonly transport: TunnelV3TransportKind;
-  readonly sendDatagram?: (payload: Uint8Array) => void | Promise<void>;
 }
 
 /**
@@ -68,21 +66,11 @@ export async function connectNodeTunnelV3(
     ticket: connect.ticket,
     client,
     expectedNodeId: connect.target.nodeId,
+    expectedEndpointId: connect.target.endpointId,
     signal,
   });
-  if (
-    session.welcome.endpointId &&
-    session.welcome.endpointId !== connect.target.endpointId
-  ) {
-    session.close("Endpoint ID mismatch");
-    throw new NodeTunnelError(
-      "endpoint_mismatch",
-      "Target node answered with an unexpected iroh EndpointId",
-    );
-  }
   return {
     session,
     transport: "pure-browser-iroh",
-    sendDatagram: dialed.sendDatagram,
   };
 }

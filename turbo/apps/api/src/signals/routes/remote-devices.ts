@@ -1,4 +1,9 @@
-import { supportsServiceSessions } from "@okouai/api-contracts/contracts/node-tunnel";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { isTunnelV3Enabled } from "../services/iroh-transport";
+import {
+  supportsServiceSessions,
+  supportsV3ServiceSessions,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   checkReverification$,
   verificationDecision$,
@@ -301,7 +306,8 @@ const notifyDesktopHostsAccessChanged$ = command(
         publishComputerUseAccessRevokedSafely({
           ...target,
           agentsOnly: true,
-          ...(supportsServiceSessions(host.supportedCapabilities) &&
+          ...((supportsServiceSessions(host.supportedCapabilities) ||
+            supportsV3ServiceSessions(host.supportedCapabilities)) &&
           network !== control
             ? { service: network ? ("network" as const) : ("control" as const) }
             : {}),
@@ -593,18 +599,27 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return conflict("Refresh the computer list or update on the computer.");
   }
+  const flags = await set(
+    loadUserFeatureSwitchContext$,
+    owner.orgId,
+    owner.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  const v3 = isTunnelV3Enabled(flags);
   const availability = await set(
     computerUseHostAvailability$,
     host,
     nowDate(),
     signal,
+    { v3 },
   );
   signal.throwIfAborted();
   if (!availability.online) {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    requestComputerUpdate({ ...host, hostId: host.id }, signal),
+    requestComputerUpdate({ ...host, hostId: host.id }, signal, v3),
     signal,
   );
   signal.throwIfAborted();

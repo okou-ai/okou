@@ -387,31 +387,33 @@ function publishComputerUseHostEventSafely(
   payload: unknown,
   warningMessage: string,
 ): void {
-  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
-    if (target.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
-      // The API serves the actual policy. A narrower revoke also emits accessChanged.
-      if (event !== computerUseAccessRevokedEvent || payload === null) {
-        publishChannelEventSafely(
-          computerUseHostChannelName(
-            target.userId,
-            target.orgId,
-            target.hostId,
-            target.connectionGeneration,
-          ),
-          event === computerUseAccessRevokedEvent
-            ? computerUseAccessChangedEvent
-            : event,
-          null,
-          warningMessage,
-        );
-      }
-      if (
-        event === computerUseAccessChangedEvent ||
-        event === computerUseWorkspacesChangedEvent
-      ) {
-        return;
-      }
+  const v2 = target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY);
+  if (target.supportedCapabilities?.includes(NODE_V3_PRESENCE)) {
+    // The API serves the actual policy. A narrower revoke also emits accessChanged.
+    if (event !== computerUseAccessRevokedEvent || payload === null) {
+      publishChannelEventSafely(
+        computerUseHostChannelName(
+          target.userId,
+          target.orgId,
+          target.hostId,
+          target.connectionGeneration,
+        ),
+        event === computerUseAccessRevokedEvent
+          ? computerUseAccessChangedEvent
+          : event,
+        null,
+        warningMessage,
+      );
     }
+    if (
+      !v2 ||
+      event === computerUseAccessChangedEvent ||
+      event === computerUseWorkspacesChangedEvent
+    ) {
+      return;
+    }
+  }
+  if (v2) {
     waitUntil(
       tapError(
         nodeRequest(target, undefined, { name: event, data: payload }),
@@ -440,9 +442,13 @@ function publishComputerUseHostEventSafely(
 export async function requestComputerUpdate(
   target: ComputerUseHostTarget,
   signal: AbortSignal,
+  v3: boolean,
 ) {
   const event = computerUseUpdateRequestedEvent;
-  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+  if (
+    !v3 &&
+    target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)
+  ) {
     return nodeRequest(target, signal, { name: event, data: null });
   }
   const channel = computerUseHostChannelName(

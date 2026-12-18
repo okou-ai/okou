@@ -1,7 +1,7 @@
 //! End-to-end integration tests for Okou Tunnel v3:
 //! - Native `iroh` QUIC direct multi-stream (`meta`, `fs`, `exec`, revocation, `eid` enforcement)
 //! - Forced loopback standard `iroh-relay` + TCP tap proving `relayedBytes > 0` and `markerHits == 0`
-//! - 1-RTT pipelined stream open, QUIC datagram RS-FEC video, and token-expiry recovery
+//! - 1-RTT pipelined stream open and token-expiry recovery
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -252,6 +252,44 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
     assert!(exec_out.stdout.contains("iroh-v3-ok"), "{exec_out:?}");
 
+    // The child produces output before consuming its input. Queue more than the
+    // exec stdin budget while the two QUIC halves flow independently.
+    tokio::time::timeout(Duration::from_secs(15), async {
+        use okou_node::node::exec_codec::{self, Decoder};
+        let mut stream = session.open_target(&OpenPayload {
+            target: "svc:exec".into(), pair_id: None, operation: None,
+            address: None, reason: None, thread_id: None, thread_title: None,
+        }).await.unwrap();
+        let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
+        let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let (send,recv) = stream.into_split();
+        let mut reader = tokio::io::BufReader::new(recv);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(line.starts_with("HTTP/1.1 101"),"{line}");
+        while line != "\r\n" {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(),0);
+        }
+        let mut send = send;
+        let input = exec_codec::encode(exec_codec::STDIN,&vec![7;65536]);
+        for _ in 0..64 { send.write_all(&input).await.unwrap(); }
+        send.write_all(&exec_codec::encode(exec_codec::STDIN_EOF,&[])).await.unwrap();
+        let mut decoder = Decoder::default();
+        let mut stdout = Vec::new();
+        let mut buf = vec![0;65536];
+        loop {
+            let n = reader.read(&mut buf).await.unwrap();
+            if n==0 { break; }
+            decoder.push(&buf[..n]);
+            while let Some((kind, payload))=decoder.next_message().unwrap(){
+                if kind == exec_codec::STDOUT { stdout.extend_from_slice(&payload); }
+            }
+        }
+        assert_eq!(std::str::from_utf8(&stdout[2097152..]).unwrap().trim(),"4194304");
+    }).await.expect("QUIC exec must resume when the child drains stdin");
+
     // Revoking access closes the QUIC connection immediately.
     let closed_fut = session.connection().closed();
     ctx.revoke_all();
@@ -310,6 +348,48 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
     )
     .await
     .unwrap();
+
+    for (versions, expected) in [
+        ([2, 2], None),
+        ([2, 3], Some(3)),
+        ([3, 3], Some(3)),
+        ([4, 4], None),
+        ([3, 2], None),
+    ] {
+        use okou_node::node::frame::{read_json, write_json};
+        use okou_node::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+        let conn = client_ep
+            .connect(server_ep.addr(), TUNNEL_V3_ALPN)
+            .await
+            .unwrap();
+        let (send, recv) = conn.open_bi().await.unwrap();
+        let mut stream = IrohBiStream::new(send, recv);
+        let ticket = signer.sign_node_ticket(
+            "node-sec",
+            Some(&server_id.endpoint_id_hex()),
+            &[SCOPE_META],
+        );
+        write_json(
+            &mut stream,
+            &json!({
+                "type": "hello", "versions": versions, "ticket": ticket,
+                "client":{"kind":"cli","version":"test"}
+            }),
+        )
+        .await
+        .unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(5), read_json::<Value>(&mut stream))
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(version) = expected {
+            assert_eq!(reply["type"], "welcome");
+            assert_eq!(reply["version"], version);
+            assert_eq!(reply["endpointId"], server_id.endpoint_id_hex());
+        } else {
+            assert_eq!(reply["code"], "unsupported_version");
+        }
+    }
 
     // 1. Ticket missing `eid` claim must be rejected on LinkKind::Iroh.
     let no_eid_ticket = signer.sign_node_ticket("node-sec", None, &[SCOPE_META]);
@@ -506,7 +586,7 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         .unwrap();
     let v3_ready: Value = serde_json::from_str(&v3_ready_line).unwrap();
     assert_eq!(v3_ready["type"], "ready");
-    assert_eq!(v3_ready["tunnelV3"], true);
+    assert_eq!(v3_ready["tunnelV3Version"], 3);
     let endpoint_id_hex = v3_ready["endpointId"].as_str().unwrap().to_string();
 
     // Send Configure with installationId -> node emits signed irohTransport.
@@ -597,13 +677,16 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
         let local_relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
             .await
             .unwrap();
+        let alternate = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
         let relay_cfg = serde_json::json!({
             "type": "configure",
             "hostId": "desktop-v3-on",
             "installationId": "install-desktop-v3",
             "workspaces": [],
             "permissions": { "accessibility": false, "screenRecording": false },
-            "irohRelays": [local_relay.url()],
+            "irohRelays": [local_relay.url(), alternate.url()],
         });
         v3_stdin
             .write_all(format!("{relay_cfg}\n").as_bytes())
@@ -624,8 +707,56 @@ async fn desktop_node_enables_v3_by_default_and_emits_iroh_transport() {
             .iter()
             .filter_map(|v| v.as_str().map(str::to_string))
             .collect();
-        assert_eq!(advertised_relays, vec![local_relay.url().to_string()]);
-        let _ = local_relay.shutdown().await;
+        assert_eq!(advertised_relays.len(), 2);
+        let (active, standby) = if advertised_relays[0] == local_relay.url() {
+            (local_relay, alternate)
+        } else {
+            (alternate, local_relay)
+        };
+        assert_eq!(advertised_relays, [active.url(), standby.url()]);
+        // No Configure, token refresh, direct route or periodic proof refresh.
+        let _ = active.shutdown().await;
+        let switched = tokio::time::timeout(Duration::from_secs(35), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                if msg["irohTransport"]["relayUrls"][0] == standby.url() {
+                    break msg;
+                }
+            }
+        })
+        .await
+        .expect("desktop must report a new home relay");
+        assert_eq!(switched["irohTransport"]["endpointId"], endpoint_id_hex);
+        let urls = vec![standby.url()];
+        let dialer = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: urls.clone(),
+                relay_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(target_id, &urls, &[]).unwrap();
+        let ticket =
+            signer.sign_node_ticket("desktop-v3-on", Some(&endpoint_id_hex), &[SCOPE_META]);
+        let reconnected = IrohSession::connect(&dialer, addr, &ticket, "web")
+            .await
+            .unwrap();
+        assert_eq!(reconnected.path_info().transport_path, "relay");
+        assert_eq!(
+            reconnected
+                .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+                .await
+                .unwrap()
+                .0,
+            200
+        );
+        reconnected.close();
+        dialer.close().await;
+        let _ = standby.shutdown().await;
     }
 
     drop(v3_stdin);
@@ -760,7 +891,7 @@ async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection
     write_json(
         &mut stream,
         &json!({
-            "type":"hello", "versions":[2,2], "ticket":ticket,
+            "type":"hello", "versions":[3,3], "ticket":ticket,
             "client":{"kind":"web","version":"test"}, "watchRelay":true
         }),
     )
@@ -1510,8 +1641,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
             .send_window(send_window)
             .max_concurrent_bidi_streams(VarInt::from_u32(256))
             .max_concurrent_uni_streams(VarInt::from_u32(64))
-            .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
-            .datagram_send_buffer_size(2 * 1024 * 1024)
             .keep_alive_interval(p.keep_alive)
             .max_idle_timeout(Some(VarInt::from_u32(60_000).into()))
             .enable_segmentation_offload(true);
@@ -2352,598 +2481,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     }
 }
 
-/// Proves V3 remote-screen video over QUIC Datagrams + Adaptive GF(2^8) Cauchy RS-FEC (zero WebRTC):
-/// 1. Direct QUIC path: datagram video active (`reply == 1`), reports first-frame latency & FPS.
-/// 2. Relayed (`iroh-relay`) path: datagram video ALSO active over relay (`reply == 1`), reports latency & FPS.
-/// 3. Lossy WAN (`5%` loss): Cauchy RS-FEC recovers frames + receiver sends `KIND_REPORT` feedback.
-/// 4. Severe loss (`45%` s2c drop): receiver emits `KIND_KEYFRAME` and helper receives `I\n`.
-/// 5. Browser stream mode (`mode_token == 0`) & tiny-MTU fallback (`max_datagram_size < 1024` -> `0u8`).
-#[cfg(feature = "dev-relay")]
-#[tokio::test]
-async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallback() {
-    use iroh::endpoint::{QuicTransportConfig, presets};
-    use iroh::{Endpoint, RelayMap, RelayMode};
-    use okou_node::node::iroh::TUNNEL_V3_ALPN;
-    use okou_node::node::iroh::screen_dgram::{FRAME_DELTA, FRAME_KEY, ScreenDgramReceiver};
-    use okou_node::node::iroh::stream::IrohBiStream;
-    use okou_node::node::screen::serve_v3_with_helper;
-
-    ensure_crypto_provider();
-    let secret = [0xA5u8; 32];
-
-    fn make_frames(count: usize, key_size: usize, delta_size: usize) -> Vec<(u8, Vec<u8>)> {
-        (0..count)
-            .map(|idx| {
-                let kind = if idx == 0 { FRAME_KEY } else { FRAME_DELTA };
-                let size = if idx == 0 { key_size } else { delta_size };
-                let payload: Vec<u8> = (0..size)
-                    .map(|j| ((idx * 37 + j * 13 + 7) % 251) as u8)
-                    .collect();
-                (kind, payload)
-            })
-            .collect()
-    }
-
-    async fn spawn_screen_host(
-        server_ep: iroh::Endpoint,
-        frames: Vec<(u8, Vec<u8>)>,
-        frame_interval: Duration,
-        secret: [u8; 32],
-    ) -> (
-        tokio::sync::mpsc::UnboundedReceiver<String>,
-        tokio::task::JoinHandle<()>,
-    ) {
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-        let handle = tokio::spawn(async move {
-            let Some(incoming) = server_ep.accept().await else {
-                return;
-            };
-            let Ok(conn) = incoming.await else { return };
-            let Ok((send, recv)) = conn.accept_bi().await else {
-                return;
-            };
-            let mut stream = IrohBiStream::new(send, recv);
-            // QUIC bidi streams are materialized on the wire when the initiator writes
-            // its first bytes (OpenPayload in production); consume the 4-byte test preface.
-            let mut open_tag = [0u8; 4];
-            if stream.read_exact(&mut open_tag).await.is_err() || &open_tag != b"OPEN" {
-                return;
-            }
-            let (helper_in_w, helper_in_r) = tokio::io::duplex(4096);
-            let (mut helper_out_w, helper_out_r) = tokio::io::duplex(256 * 1024);
-
-            // Capture commands written by screen.rs to the mock helper's stdin (`1\n`, `D\n`, `I\n`).
-            // Mirror the real screen helper: when `I` arrives, emit the next frame as a keyframe.
-            let force_keyframe = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let force_keyframe_rx = force_keyframe.clone();
-            let cmd_reader = tokio::spawn(async move {
-                let mut lines = tokio::io::BufReader::new(helper_in_r).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if line == "I" {
-                        force_keyframe_rx.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    let _ = cmd_tx.send(line);
-                }
-            });
-
-            // Feed 5-byte OKS2 display header (1920x1080 AVC=1) then encoded frames.
-            let feeder = tokio::spawn(async move {
-                let mut hdr = [0u8; 5];
-                hdr[0..2].copy_from_slice(&1920u16.to_be_bytes());
-                hdr[2..4].copy_from_slice(&1080u16.to_be_bytes());
-                hdr[4] = 1; // AVC
-                if helper_out_w.write_all(&hdr).await.is_err() {
-                    return;
-                }
-                for (kind, payload) in frames {
-                    if !frame_interval.is_zero() {
-                        tokio::time::sleep(frame_interval).await;
-                    }
-                    let effective_kind =
-                        if force_keyframe.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                            FRAME_KEY
-                        } else {
-                            kind
-                        };
-                    if helper_out_w.write_u8(effective_kind).await.is_err()
-                        || helper_out_w.write_u32(payload.len() as u32).await.is_err()
-                        || helper_out_w.write_all(&payload).await.is_err()
-                    {
-                        break;
-                    }
-                }
-                // Keep helper stdout open briefly so receiver feedback / I-frame requests can settle.
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            });
-
-            let _ = serve_v3_with_helper(stream, helper_in_w, helper_out_r, secret, conn).await;
-            feeder.abort();
-            cmd_reader.abort();
-        });
-        (cmd_rx, handle)
-    }
-
-    async fn negotiate_oks2_client(
-        conn: &iroh::endpoint::Connection,
-        mode_token: u32,
-    ) -> (IrohBiStream, Option<u8>) {
-        let (send, recv) = conn.open_bi().await.unwrap();
-        let mut bi = IrohBiStream::new(send, recv);
-        bi.write_all(b"OPEN").await.unwrap();
-        bi.flush().await.unwrap();
-        let mut magic = [0u8; 4];
-        bi.read_exact(&mut magic).await.unwrap();
-        assert_eq!(&magic, b"OKS2");
-        bi.write_u8(1).await.unwrap(); // AVC
-        let mut hdr = [0u8; 5];
-        bi.read_exact(&mut hdr).await.unwrap();
-        assert_eq!(u16::from_be_bytes([hdr[0], hdr[1]]), 1920);
-        assert_eq!(u16::from_be_bytes([hdr[2], hdr[3]]), 1080);
-        assert_eq!(hdr[4], 1);
-        let _local_cursor = bi.read_u8().await.unwrap();
-        bi.write_u32(mode_token).await.unwrap();
-        bi.flush().await.unwrap();
-        let reply = if mode_token != 0 {
-            Some(bi.read_u8().await.unwrap())
-        } else {
-            None
-        };
-        (bi, reply)
-    }
-
-    // ---- 1. Direct Path (QUIC Datagram + RS-FEC, Zero WebRTC) ----
-    {
-        let frames = make_frames(30, 24 * 1024, 8 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            &[],
-            &endpoint_direct_addrs(&server_ep),
-        )
-        .unwrap();
-        let (mut cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let started = std::time::Instant::now();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x1020_3040;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1), "direct V3 screen must use QUIC datagrams");
-
-        let mut first_frame_ms = 0u128;
-        let stream_start = std::time::Instant::now();
-        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
-            let (kind, payload) = tokio::time::timeout(Duration::from_secs(5), rx.recv_frame())
-                .await
-                .expect("direct datagram frame timed out")
-                .unwrap();
-            if idx == 0 {
-                first_frame_ms = started.elapsed().as_millis();
-            }
-            assert_eq!(kind, *exp_kind);
-            assert_eq!(&payload, exp_payload);
-        }
-        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
-        let fps = frames.len() as f64 / elapsed;
-        println!(
-            "[BENCH][V3-SCREEN][direct] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
-            frames.len(),
-            first_frame_ms,
-            rx.stats()
-        );
-        // Verify mock helper received mode "D" (direct/datagram).
-        let mut saw_d = false;
-        while let Ok(line) = cmd_rx.try_recv() {
-            if line == "D" {
-                saw_d = true;
-            }
-        }
-        assert!(saw_d, "helper must receive D command in datagram mode");
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 2. Relayed Path (QUIC Datagram + RS-FEC over iroh-relay, Zero WebRTC) ----
-    {
-        let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
-            .await
-            .unwrap();
-        let relay_url = relay.url();
-        let frames = make_frames(30, 24 * 1024, 8 * 1024);
-
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url.clone()],
-                relay_auth_token: None,
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(wait_relay_online(&server_ep, Duration::from_secs(5)).await);
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            std::slice::from_ref(&relay_url),
-            &[],
-        )
-        .unwrap();
-        let (_cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![relay_url],
-                relay_auth_token: None,
-                relay_only: true,
-                bind_addr: None,
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(wait_relay_online(&client_ep, Duration::from_secs(5)).await);
-
-        let started = std::time::Instant::now();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x2030_4050;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(
-            reply,
-            Some(1),
-            "relayed V3 screen must ALSO use QUIC datagrams (not fall back to stream)"
-        );
-
-        let mut first_frame_ms = 0u128;
-        let stream_start = std::time::Instant::now();
-        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
-            let (kind, payload) = tokio::time::timeout(Duration::from_secs(10), rx.recv_frame())
-                .await
-                .expect("relayed datagram frame timed out")
-                .unwrap();
-            if idx == 0 {
-                first_frame_ms = started.elapsed().as_millis();
-            }
-            assert_eq!(kind, *exp_kind);
-            assert_eq!(&payload, exp_payload);
-        }
-        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
-        let fps = frames.len() as f64 / elapsed;
-        println!(
-            "[BENCH][V3-SCREEN][relay] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
-            frames.len(),
-            first_frame_ms,
-            rx.stats()
-        );
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-        let _ = relay.shutdown().await;
-    }
-
-    // ---- 3a. Packet-Loss Recovery (5% loss, 40ms RTT): RS-FEC recovery + KIND_REPORT ----
-    {
-        // Under default noq Cubic (no custom initial_window override), 40 ms RTT + 5% loss
-        // sustains ~160 KB/s; pace 35 frames (12 KiB key + 6 KiB deltas @ 50 ms = ~120 KB/s)
-        // so the test measures RS-FEC recovery rather than saturating default Cubic's cwnd.
-        let frames = make_frames(35, 12 * 1024, 6 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let server_udp = server_ep.bound_sockets()[0];
-        let wan_shutdown = CancellationToken::new();
-        let (proxy_addr, _) = spawn_udp_wan_proxy(
-            server_udp,
-            Duration::from_millis(20),
-            0,
-            50, // 5% server->client packet drop
-            wan_shutdown.clone(),
-        )
-        .await;
-        let (_cmd_rx, host_task) = spawn_screen_host(
-            server_ep.clone(),
-            frames.clone(),
-            Duration::from_millis(50),
-            secret,
-        )
-        .await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let addr =
-            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x3040_5060;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1));
-
-        let mut received = 0usize;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        while received < frames.len() && tokio::time::Instant::now() < deadline {
-            match tokio::time::timeout(
-                Duration::from_millis(500),
-                rx.recv_frame_with_stream(&mut bi),
-            )
-            .await
-            {
-                Ok(Ok((kind, payload))) => {
-                    assert!(matches!(kind, FRAME_KEY | FRAME_DELTA));
-                    assert!(
-                        frames.iter().any(|(_, p)| p == &payload),
-                        "decoded frame must match an authentic transmitted frame"
-                    );
-                    received += 1;
-                }
-                _ => break,
-            }
-        }
-        let stats = rx.stats();
-        println!(
-            "[BENCH][V3-SCREEN][loss-5pct] sent={} delivered={} fec_recovered={} given_up={} reports={} kf_requests={}",
-            frames.len(),
-            stats.frames_delivered,
-            stats.frames_recovered_fec,
-            stats.frames_given_up,
-            stats.reports_sent,
-            stats.keyframe_requests
-        );
-        assert!(
-            stats.frames_delivered >= 20,
-            "5% loss must still deliver smooth video via RS-FEC: {stats:?}"
-        );
-        assert!(
-            stats.frames_recovered_fec >= 1,
-            "Cauchy RS-FEC must recover dropped shards under 5% loss: {stats:?}"
-        );
-        assert!(
-            stats.reports_sent >= 1,
-            "receiver must emit KIND_REPORT loss feedback: {stats:?}"
-        );
-
-        conn.close(0u32.into(), b"done");
-        wan_shutdown.cancel();
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 3b. Severe Bidirectional Loss (45% s2c + 30% c2s drop): reliable stream opcode 6 -> helper stdin `I` ----
-    {
-        let frames = make_frames(18, 24 * 1024, 16 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let server_udp = server_ep.bound_sockets()[0];
-        let wan_shutdown = CancellationToken::new();
-        let (proxy_addr, _) = spawn_udp_wan_proxy(
-            server_udp,
-            Duration::from_millis(10),
-            300, // 30% c2s loss proves reliable OKS2 stream opcode 6 still delivers `I\n`
-            450, // 45% s2c drop exceeds RS-FEC ceiling
-            wan_shutdown.clone(),
-        )
-        .await;
-        let (mut cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames, Duration::from_millis(25), secret).await;
-
-        let client_ep = build_endpoint(
-            &IrohIdentity::ephemeral(),
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: false,
-            },
-        )
-        .await
-        .unwrap();
-        let addr =
-            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let token = 0x4050_6070;
-        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
-        assert_eq!(reply, Some(1));
-
-        let mut saw_i = false;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        while !saw_i && tokio::time::Instant::now() < deadline {
-            tokio::select! {
-                _ = tokio::time::timeout(Duration::from_millis(100), rx.recv_frame_with_stream(&mut bi)) => {}
-                maybe_cmd = cmd_rx.recv() => {
-                    if maybe_cmd.as_deref() == Some("I") {
-                        saw_i = true;
-                    }
-                }
-            }
-        }
-        let stats = rx.stats();
-        println!(
-            "[BENCH][V3-SCREEN][loss-45pct-s2c-30pct-c2s-stream-kf] delivered={} given_up={} kf_requests={} helper_received_I={saw_i}",
-            stats.frames_delivered, stats.frames_given_up, stats.keyframe_requests
-        );
-        assert!(
-            stats.keyframe_requests >= 1,
-            "unrecoverable loss must trigger reliable stream keyframe request: {stats:?}"
-        );
-        assert!(
-            saw_i,
-            "host screen.rs must write I\\n to helper stdin upon reliable OKS2 stream opcode 6"
-        );
-
-        conn.close(0u32.into(), b"done");
-        wan_shutdown.cancel();
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-
-    // ---- 4. Browser Stream Mode (mode_token == 0 -> OKS2 stream, Zero WebRTC) ----
-    // ---- 5. Tiny-MTU Fallback (datagrams disabled -> reply 0 -> OKS2 stream) ----
-    for (label, mode_token, disable_dgrams) in [
-        ("browser-stream-mode", 0u32, false),
-        ("tiny-mtu-fallback", 0x5566_7788u32, true),
-    ] {
-        let frames = make_frames(5, 8 * 1024, 4 * 1024);
-        let server_id = IrohIdentity::ephemeral();
-        let server_ep = build_endpoint(
-            &server_id,
-            &IrohEndpointConfig {
-                relay_urls: vec![],
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                accept_inbound: true,
-            },
-        )
-        .await
-        .unwrap();
-        let addr = build_endpoint_addr(
-            server_id.endpoint_id(),
-            &[],
-            &endpoint_direct_addrs(&server_ep),
-        )
-        .unwrap();
-        let (_cmd_rx, host_task) =
-            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
-
-        let client_ep = if disable_dgrams {
-            let cfg = QuicTransportConfig::builder()
-                .datagram_receive_buffer_size(None)
-                .build();
-            Endpoint::builder(presets::Minimal)
-                .secret_key(IrohIdentity::ephemeral().secret_key())
-                .clear_address_lookup()
-                .clear_ip_transports()
-                .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-                .unwrap()
-                .relay_mode(RelayMode::Custom(RelayMap::empty()))
-                .transport_config(cfg)
-                .bind()
-                .await
-                .unwrap()
-        } else {
-            build_endpoint(
-                &IrohIdentity::ephemeral(),
-                &IrohEndpointConfig {
-                    relay_urls: vec![],
-                    relay_auth_token: None,
-                    relay_only: false,
-                    bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-                    accept_inbound: false,
-                },
-            )
-            .await
-            .unwrap()
-        };
-
-        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
-        let (mut bi, reply) = negotiate_oks2_client(&conn, mode_token).await;
-        if disable_dgrams {
-            assert_eq!(
-                reply,
-                Some(0),
-                "{label}: host must reply 0 when QUIC datagrams are unavailable / < 1024 B"
-            );
-        } else {
-            assert_eq!(reply, None, "{label}: mode_token == 0 has no reply byte");
-        }
-
-        // Stream mode begins with 5-byte RTT probe [0; 5]; ack with 0u8 then read frames.
-        let mut probe = [0u8; 5];
-        bi.read_exact(&mut probe).await.unwrap();
-        assert_eq!(probe, [0; 5], "{label}: expected OKS2 stream RTT probe");
-        bi.write_u8(0).await.unwrap();
-        bi.flush().await.unwrap();
-
-        for (exp_kind, exp_payload) in &frames {
-            let kind = bi.read_u8().await.unwrap();
-            let len = bi.read_u32().await.unwrap() as usize;
-            let mut payload = vec![0u8; len];
-            bi.read_exact(&mut payload).await.unwrap();
-            bi.write_u8(0).await.unwrap();
-            assert_eq!(kind, *exp_kind, "{label}");
-            assert_eq!(&payload, exp_payload, "{label}");
-        }
-        println!(
-            "[BENCH][V3-SCREEN][{label}] frames={} verified=ok",
-            frames.len()
-        );
-
-        conn.close(0u32.into(), b"done");
-        host_task.abort();
-        client_ep.close().await;
-        server_ep.close().await;
-    }
-}
-
 /// Verifies that production `okou-node` (`relay_ca_tls_config()` -> `CaTlsConfig::system()`)
 /// dials an external HTTPS relay (e.g. `https://wnam.relay.okou.site`)
 /// without passing any extra CA overrides and without hitting `UnknownIssuer` under a
@@ -3413,4 +2950,35 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
     proxy_shutdown.cancel();
     let _ = proxy_task.await;
     let _ = upstream_relay.shutdown().await;
+}
+
+#[tokio::test]
+async fn desktop_keeps_v2_ready_when_the_iroh_identity_is_unreadable() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".okou");
+    std::fs::create_dir(&config).unwrap();
+    let key = config.join("iroh-identity.key");
+    std::fs::write(&key, b"invalid").unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--dev-ticket-keys",
+        ])
+        .arg(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/node-tunnel/tickets.json"),
+        )
+        .env("HOME", home.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success());
+    let ready: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(ready["protocol"], json!({"min":2,"max":2}));
+    assert!(ready.get("tunnelV3Version").is_none());
+    assert!(ready.get("endpointId").is_none());
+    assert_eq!(std::fs::read(&key).unwrap(), b"invalid");
 }

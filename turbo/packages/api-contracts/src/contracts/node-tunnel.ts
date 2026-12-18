@@ -2,6 +2,7 @@ import {
   array,
   literal,
   union,
+  undefined as zUndefined,
   number,
   object,
   string,
@@ -35,6 +36,36 @@ export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 export const NODE_TUNNEL_V3_CAPABILITY = "node.tunnel.v3";
 /** Independent presence and authenticated API pairing for V3 sessions. */
 export const NODE_V3_PRESENCE = "node.v3.presence.v1";
+
+export function supportsTunnelV3(capabilities: readonly string[]) {
+  return (
+    capabilities.includes(NODE_TUNNEL_V3_CAPABILITY) &&
+    capabilities.includes(NODE_V3_PRESENCE)
+  );
+}
+
+/** Keep a V3-only registration isolated across subsequent state publications. */
+export function v3HostCapabilities(capabilities: readonly string[]) {
+  const pipeCapabilities = new Set([
+    NODE_TUNNEL_CAPABILITY,
+    NODE_RENDEZVOUS_CAPABILITY,
+    NODE_DELEGATE_CAPABILITY,
+    NODE_WEBRTC_CAPABILITY,
+    NODE_TRICKLE_CAPABILITY,
+    NODE_MANAGED_RTC_CAPABILITY,
+  ]);
+  return capabilities.filter((name) => {
+    return !pipeCapabilities.has(name);
+  });
+}
+
+export function supportsV3ServiceSessions(capabilities: readonly string[]) {
+  return (
+    supportsTunnelV3(capabilities) &&
+    capabilities.includes(NODE_SERVICE_CAPABILITY) &&
+    capabilities.includes(NODE_RESOURCES_CAPABILITY)
+  );
+}
 
 export const irohRelayUrlSchema = url();
 
@@ -157,19 +188,44 @@ const sandboxErrors = {
   404: apiErrorSchema,
   409: apiErrorSchema,
 };
-const sandboxOfferSchema = object({
+const sandboxLease = object({
   runId: uuid(),
   nodeId: uuid(),
   leaseSeconds: number().int().positive(),
-  keys: array(object({ kid: string(), publicKey: pipeTokenSchema })),
-  grant: nodeTunnelPipeGrantSchema
-    .omit({ clientSig: true })
-    .extend({ hostSig: pipeTokenSchema }),
-  /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
-  irohRelays: array(irohRelayUrlSchema).optional(),
-  /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
-  irohRelayToken: string().min(1).optional(),
+  keys: array(
+    object({ kid: string(), publicKey: string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+  ),
 });
+
+const sandboxOfferSchema = union([
+  sandboxLease.extend({
+    leaseId: uuid(),
+    subject: string().min(1),
+    irohRelays: array(irohRelayUrlSchema).min(1),
+    irohRelayToken: string().min(1),
+    grant: zUndefined().optional(),
+  }),
+  sandboxLease.extend({
+    grant: nodeTunnelPipeGrantSchema
+      .omit({ clientSig: true })
+      .extend({ hostSig: pipeTokenSchema }),
+    leaseId: zUndefined().optional(),
+  }),
+]);
+
+const sandboxClaimSchema = union([
+  object({
+    authorization: nodeTunnelTicketSchema,
+    v3: sandboxV3ConnectSchema,
+    grant: zUndefined().optional(),
+  }),
+  object({
+    authorization: nodeTunnelTicketSchema,
+    grant: nodeTunnelPipeGrantSchema,
+    v3: zUndefined().optional(),
+  }),
+]);
+export type SandboxClaim = zInfer<typeof sandboxClaimSchema>;
 
 export const nodeTunnelContract = initContract().router({
   openSandboxPort: {
@@ -181,11 +237,7 @@ export const nodeTunnelContract = initContract().router({
       port: number().int().min(1).max(65535),
     }).strict(),
     responses: {
-      200: object({
-        authorization: nodeTunnelTicketSchema,
-        grant: nodeTunnelPipeGrantSchema,
-        v3: sandboxV3ConnectSchema.optional(),
-      }),
+      200: sandboxClaimSchema,
       ...sandboxErrors,
       503: apiErrorSchema,
     },
@@ -199,11 +251,7 @@ export const nodeTunnelContract = initContract().router({
       runId: uuid(),
     }).strict(),
     responses: {
-      200: object({
-        authorization: nodeTunnelTicketSchema,
-        grant: nodeTunnelPipeGrantSchema,
-        v3: sandboxV3ConnectSchema.optional(),
-      }),
+      200: sandboxClaimSchema,
       ...sandboxErrors,
       503: apiErrorSchema,
     },
@@ -217,10 +265,15 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       nodeId: uuid(),
       previousPipeId: pipeTokenSchema.optional(),
+      previousLeaseId: uuid().optional(),
       targets: array(sandboxTargetSchema).min(1).max(32),
       irohTransport: irohSandboxTransportSchema.optional(),
     }).strict(),
-    responses: { 200: sandboxOfferSchema, ...sandboxErrors },
+    responses: {
+      200: sandboxOfferSchema,
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
     summary:
       "Register or replace the waiting relay on the current running Sandbox",
   },
@@ -315,6 +368,7 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       connectionId: uuid(),
       sessionId: uuid(),
+      transport: literal("iroh").optional(),
       operation: zEnum(["terminal", "desktop"]),
     }).strict(),
     responses: {
