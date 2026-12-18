@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
@@ -224,16 +227,26 @@ fun rememberArtifactExportControls(
     key(id) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        val interactive = LocalDestinationInteractive.current
+        val currentInteractive by rememberUpdatedState(interactive)
         val snackbar = remember { SnackbarHostState() }
         val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         var sharing by remember { mutableStateOf(false) }
         var opening by remember { mutableStateOf(false) }
+        var openingJob by remember { mutableStateOf<Job?>(null) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
         LaunchedEffect(saveResult) {
             if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
+        }
+        LaunchedEffect(interactive) {
+            if (!interactive && opening) {
+                openingJob?.cancel()
+                openingJob = null
+                opening = false
+            }
         }
 
         ArtifactExportFeedback(
@@ -284,20 +297,31 @@ fun rememberArtifactExportControls(
                 ?.takeIf { canOpenOriginalExternally(it.contentType, it.filename) }
                 ?.let { file ->
                     {
-                        if (!isBusyNow()) {
+                        if (currentInteractive && !isBusyNow()) {
                             model.previewStore.clearSaveResult()
+                            copyResult = null
+                            actionFailures.clear()
                             opening = true
-                            scope.launch {
-                                val outcome =
-                                    try {
-                                        executeExportOpen {
-                                            openArtifactOriginal(context, model, id, file)
+                            lateinit var launchedJob: Job
+                            launchedJob =
+                                scope.launch(start = CoroutineStart.LAZY) {
+                                    val outcome =
+                                        try {
+                                            executeExportOpen {
+                                                openArtifactOriginal(context, model, id, file)
+                                            }
+                                        } finally {
+                                            if (openingJob === launchedJob) {
+                                                openingJob = null
+                                                opening = false
+                                            }
                                         }
-                                    } finally {
-                                        opening = false
+                                    if (currentInteractive) {
+                                        outcome.toOpenFailureMessageRes()?.let(::reportFailure)
                                     }
-                                outcome.toOpenFailureMessageRes()?.let(::reportFailure)
-                            }
+                                }
+                            openingJob = launchedJob
+                            launchedJob.start()
                         }
                     }
                 }
@@ -326,6 +350,9 @@ fun rememberArtifactExportControls(
             onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
+                openingJob?.cancel()
+                openingJob = null
+                opening = false
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()
                 copyResult = null

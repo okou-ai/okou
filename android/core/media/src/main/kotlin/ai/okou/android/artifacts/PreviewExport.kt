@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -256,6 +257,7 @@ fun rememberLocalPreviewExport(
     shouldReportShareFailure: (String) -> Boolean = { true },
 ): LocalPreviewExport {
     val scope = rememberCoroutineScope()
+    val interactive = LocalDestinationInteractive.current
     val snackbar = remember(feedbackKey) { SnackbarHostState() }
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
@@ -266,14 +268,15 @@ fun rememberLocalPreviewExport(
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
     }
-    LaunchedEffect(activeKey) {
-        if (openingKey != null && openingKey != activeKey) {
+    LaunchedEffect(activeKey, interactive) {
+        if (openingKey != null && (!interactive || openingKey != activeKey)) {
             openingJob?.cancel()
             openingJob = null
             openingKey = null
         }
     }
 
+    val currentInteractive by rememberUpdatedState(interactive)
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCopyResult by rememberUpdatedState(copyResultState)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
@@ -354,7 +357,7 @@ fun rememberLocalPreviewExport(
             }
         },
         openAction = { key, performOpen ->
-            if (!isBusyNow() && currentCanStartExport(key)) {
+            if (currentInteractive && !isBusyNow() && currentCanStartExport(key)) {
                 saveResult = null
                 currentCopyResult.value = null
                 currentActionFailures.clear()
@@ -372,7 +375,11 @@ fun rememberLocalPreviewExport(
                                 }
                             }
                         val message = outcome.toOpenFailureMessageRes()
-                        if (message != null && currentShouldReportShareFailure(key)) {
+                        if (
+                            message != null &&
+                                currentInteractive &&
+                                currentShouldReportShareFailure(key)
+                        ) {
                             reportFailure(message)
                         }
                     }

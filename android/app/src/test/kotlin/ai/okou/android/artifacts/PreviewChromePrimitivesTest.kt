@@ -559,6 +559,72 @@ class PreviewChromePrimitivesTest {
         compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
     }
 
+    @Test
+    fun localPreviewExportCancelsInFlightOpenWithWhenDestinationBecomesNonInteractive() {
+        val interactive = mutableStateOf(true)
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme(interactive = interactive.value) {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = "archive",
+                        pickerTarget = pickerTarget,
+                        feedbackKey = "archive",
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing("archive"),
+                                saveResult = export.saveResultFor("archive"),
+                                opening = export.isOpening("archive"),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("archive") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+        compose.runOnIdle {
+            assertTrue(export.isOpening("archive"))
+            assertFalse(export.enabled)
+        }
+
+        // Pushing an overlay or starting a back transition cancels openWith without switching key.
+        compose.runOnIdle { interactive.value = false }
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("archive"))
+            assertTrue(export.enabled)
+            // Non-interactive destination refuses new openWith starts.
+            export.openWith("archive") { ArtifactOpenResult.Opened }
+            assertFalse(export.isOpening("archive"))
+            assertTrue(export.enabled)
+        }
+    }
+
     @Composable
     private fun InteractiveTheme(
         interactive: Boolean = true,
