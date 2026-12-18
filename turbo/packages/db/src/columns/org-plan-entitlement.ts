@@ -37,6 +37,7 @@ export function orgPlanEntitlementColumns() {
     computerAccessLimitAllowed: boolean("computer_access_limit_allowed")
       .notNull()
       .default(false),
+    cn2RelayAllowed: boolean("cn2_relay_allowed").notNull().default(false),
     // Applies only while this workspace is Free, including after a downgrade.
     freeMemberLimit: integer("free_member_limit").notNull().default(3),
     // Preserve any pre-existing Clerk limit when releasing the Free policy.

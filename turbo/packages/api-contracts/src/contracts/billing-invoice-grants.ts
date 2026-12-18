@@ -1,4 +1,4 @@
-import { iso, object, string, uuid } from "zod";
+import { enum as zEnum, iso, object, string, uuid } from "zod";
 import { getStartedQuestKeySchema } from "./get-started";
 
 export const invoiceGrantMetadata = object({
@@ -6,6 +6,7 @@ export const invoiceGrantMetadata = object({
   userId: string().min(1).optional(),
   type: string().optional(),
   planExpiresAt: iso.datetime({ offset: true }).optional(),
+  cn2RelayAllowed: zEnum(["true", "false"]).optional(),
   creditsExpiresAt: iso.datetime({ offset: true }).optional(),
   taskKey: getStartedQuestKeySchema.optional(),
   taskInstance: string().min(1).optional(),

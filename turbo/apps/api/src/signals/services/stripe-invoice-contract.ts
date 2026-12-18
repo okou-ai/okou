@@ -136,6 +136,7 @@ export interface PlanGrantInvoiceDetails {
   readonly creditExpiresAt: Date;
   readonly customerId: string | null;
   readonly credits: number;
+  readonly cn2RelayAllowed?: boolean;
 }
 
 export interface OrgGrantInvoiceDetails {
@@ -257,6 +258,9 @@ function planGrant(
     creditExpiresAt: end,
     customerId,
     credits: 0,
+    ...(m.cn2RelayAllowed !== undefined
+      ? { cn2RelayAllowed: m.cn2RelayAllowed === "true" }
+      : {}),
   };
 }
 function creditGrant(

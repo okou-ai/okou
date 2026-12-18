@@ -31,16 +31,16 @@ import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { cfIpCountry$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
   isTunnelV3Enabled,
-  resolveIrohRelaySession,
-  resolveTargetRelayUrls,
+  resolveIrohRelaySession$,
   verifySandboxIrohTransport,
+  type IrohRelaySession,
 } from "../services/iroh-transport";
 import {
   sandboxClientGrant,
@@ -130,7 +130,7 @@ function verifyOfferIrohTransport(
 
 const buildSandboxV3Connect$ = command(
   async (
-    { set },
+    { get, set },
     params: {
       readonly auth: {
         readonly orgId: string;
@@ -156,19 +156,18 @@ const buildSandboxV3Connect$ = command(
     if (!isTunnelV3Enabled(featureFlags)) {
       return { status: "disabled" };
     }
-    const relaySession = await resolveIrohRelaySession(
-      { userId: auth.userId, orgId: auth.orgId },
+    const relaySession = await set(
+      resolveIrohRelaySession$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        callerCountry: get(cfIpCountry$),
+        targetRelayUrls: transport.relayUrls,
+      },
       signal,
     );
     signal.throwIfAborted();
-    if (!relaySession) {
-      return { status: "relay_unavailable" };
-    }
-    const relayUrls = resolveTargetRelayUrls(
-      transport.relayUrls,
-      relaySession.relayUrls,
-    );
-    if (relayUrls.length === 0) {
+    if (!relaySession || relaySession.relayUrls.length === 0) {
       return { status: "relay_unavailable" };
     }
     return {
@@ -177,7 +176,7 @@ const buildSandboxV3Connect$ = command(
         target: {
           nodeId,
           endpointId: transport.endpointId,
-          relayUrls,
+          relayUrls: [...relaySession.relayUrls],
           relayToken: relaySession.relayToken,
           directAddrs: [...transport.directAddrs],
         },
@@ -185,6 +184,38 @@ const buildSandboxV3Connect$ = command(
     };
   },
 );
+
+function buildSandboxOfferResponse(
+  runId: string,
+  nodeId: string,
+  grant: ReturnType<typeof createHostPipeGrant>,
+  relaySession: IrohRelaySession | null,
+) {
+  return {
+    status: 200 as const,
+    body: {
+      runId,
+      nodeId,
+      leaseSeconds: LEASE_SECONDS,
+      keys: nodeTicketPublicKeys(),
+      grant: {
+        mode: "tunnel" as const,
+        pipeId: grant.pipeId,
+        port: grant.port,
+        sub: grant.sub,
+        hostSig: grant.hostSig,
+        exp: grant.exp,
+        relayUrl: pipeRelayUrl(),
+      },
+      ...(relaySession
+        ? {
+            irohRelays: [...relaySession.relayUrls],
+            irohRelayToken: relaySession.relayToken,
+          }
+        : {}),
+    },
+  };
+}
 
 // Sandbox publishes an outbound, single-use relay instead of receiving device
 // wakes. Only the current Runner assignment may replace its waiting relay.
@@ -234,7 +265,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     orgId: auth.orgId,
     userId: auth.userId,
   });
-  const { pipeId, port, sub, hostSig, exp } = grant;
+  const { pipeId, exp } = grant;
   const values = {
     nodeId,
     runnerId: assignment.runnerId,
@@ -284,36 +315,18 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return occupied;
   }
   const relaySession = irohCheck.transport
-    ? await resolveIrohRelaySession(
-        { userId: auth.userId, orgId: auth.orgId },
+    ? await set(
+        resolveIrohRelaySession$,
+        {
+          userId: auth.userId,
+          orgId: auth.orgId,
+          callerCountry: get(cfIpCountry$),
+        },
         signal,
       )
     : null;
   signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      runId,
-      nodeId,
-      leaseSeconds: LEASE_SECONDS,
-      keys: nodeTicketPublicKeys(),
-      grant: {
-        mode: "tunnel" as const,
-        pipeId,
-        port,
-        sub,
-        hostSig,
-        exp,
-        relayUrl: pipeRelayUrl(),
-      },
-      ...(relaySession
-        ? {
-            irohRelays: [...relaySession.relayUrls],
-            irohRelayToken: relaySession.relayToken,
-          }
-        : {}),
-    },
-  };
+  return buildSandboxOfferResponse(runId, nodeId, grant, relaySession);
 });
 
 const release$ = command(async ({ get, set }, signal: AbortSignal) => {

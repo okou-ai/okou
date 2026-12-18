@@ -48,6 +48,7 @@ interface ComputerUseHostStartOptions {
   readonly supportedCapabilities?: readonly string[];
   readonly localPort?: number;
   readonly irohTransport?: IrohHostTransport | null;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
@@ -199,6 +200,7 @@ export function createComputerUseBddApi(
         const response = await accept(
           sessionHostsClient().register({
             headers: authenticateHost(actor),
+            ...(options.headers ? { extraHeaders: options.headers } : {}),
             body: hostRuntimeBody(options),
           }),
           [200],
@@ -303,9 +305,11 @@ export function createComputerUseBddApi(
       readonly irohRelayToken?: string;
     }> {
       return await run(async () => {
+        const baseRequest = hostRequest(connection);
         const response = await accept(
           sessionHostsClient().heartbeat({
-            ...hostRequest(connection),
+            ...baseRequest,
+            ...(options.headers ? { extraHeaders: options.headers } : {}),
             body: {
               ...hostRuntimeBody(options),
               connectionGeneration: connection.connectionGeneration,
