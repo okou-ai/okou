@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.109.2](https://github.com/okou-ai/okou/compare/ios-v0.109.1...ios-v0.109.2) (2026-12-18)
+
+
+### CI
+
+* **ios:** bound mini pickup to 20s and retry infrastructure failures ([#57631](https://github.com/okou-ai/okou/issues/57631)) ([e6dfc98](https://github.com/okou-ai/okou/commit/e6dfc9871cf18268d6a8b54961c6660ab5fff30f))
+
 ## [0.109.1](https://github.com/okou-ai/okou/compare/ios-v0.109.0...ios-v0.109.1) (2026-12-18)
 
 

@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.137.1"
+version = "0.137.2"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.31.2"
+version = "1.32.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -5023,7 +5023,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.276.4"
+version = "0.276.5"
 dependencies = [
  "api-contracts",
  "async-trait",

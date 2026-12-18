@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.168.0](https://github.com/okou-ai/okou/compare/android-v0.167.3...android-v0.168.0) (2026-12-18)
+
+
+### Features
+
+* **android:** play animated gif and webp in image viewer with badges ([#57608](https://github.com/okou-ai/okou/issues/57608)) ([76bb507](https://github.com/okou-ai/okou/commit/76bb507921cdc56547db0feb0fbe1b9853e6b515))
+* **android:** support truncated preview for oversized text documents ([#57624](https://github.com/okou-ai/okou/issues/57624)) ([d34d668](https://github.com/okou-ai/okou/commit/d34d66873b56cf827b527fb4a599480e5b3fe1e3))
+
 ## [0.167.3](https://github.com/okou-ai/okou/compare/android-v0.167.2...android-v0.167.3) (2026-12-18)
 
 
