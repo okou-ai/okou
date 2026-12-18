@@ -287,6 +287,27 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
+  func testV3PairingUsesTheHostRequestStreamWhenRendezvousDisconnects() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    let requests = await manager.startPresence("generation-channel")
+    var iterator = requests.makeAsyncIterator()
+    let legacy = await manager.rendezvous(.object([:]))
+    var events = try XCTUnwrap(legacy).makeAsyncIterator()
+    node.output(#"{"type":"rendezvous","event":"disconnected"}"#)
+    let ended = await events.next()
+    XCTAssertNil(ended)
+    node.output(#"{"type":"v3Request","id":"request","route":"v3-pair","ticketId":"ticket"}"#)
+    let request = await iterator.next()
+    XCTAssertEqual(request?["ticketId"].string, "ticket")
+    await manager.respondToNode("request", body: .object(["pairingKey": .string("secret")]))
+    XCTAssertEqual(node.messages.last?["type"].string, "v3Response")
+    XCTAssertEqual(node.messages.last?["body"]["pairingKey"].string, "secret")
+    await manager.stop()
+  }
+
   func testRendezvousCredentialsStayOnStdinAndExitEndsTheSubscription() async throws {
     let recorder = NodeLaunchRecorder(automaticallyReady: false)
     let manager = makeManager(recorder)

@@ -32,6 +32,7 @@ export const swiftTypeBindings = [
       .pick({
         connectionGeneration: true,
         hostId: true,
+        v3Channel: true,
         irohRelays: true,
         irohRelayToken: true,
       })

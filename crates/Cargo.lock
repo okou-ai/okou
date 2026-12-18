@@ -4039,6 +4039,7 @@ dependencies = [
 name = "okou-node"
 version = "1.31.2"
 dependencies = [
+ "ably-subscriber",
  "aws-lc-rs",
  "base64 0.23.1",
  "bytes",

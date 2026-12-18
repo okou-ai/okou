@@ -41,6 +41,14 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.rendezvous,
   },
   {
+    swiftName: "computerUseHostV3Access",
+    route: computerUseSessionHostsContract.v3Access,
+  },
+  {
+    swiftName: "computerUseHostV3Pair",
+    route: computerUseSessionHostsContract.v3Pair,
+  },
+  {
     swiftName: "computerUseHostRealtimeToken",
     route: computerUseSessionHostsContract.realtimeToken,
   },

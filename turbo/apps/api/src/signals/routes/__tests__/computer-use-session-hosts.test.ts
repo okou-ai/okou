@@ -21,6 +21,9 @@ import {
   computerUseAccessChangedEvent,
   computerUseAccessRevokedEvent,
 } from "@okouai/api-contracts/contracts/realtime";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { http, HttpResponse } from "msw";
@@ -800,9 +803,12 @@ describe("Native Computer Use session authentication", () => {
     expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
   });
 
-  async function registerShareableNode(oauthHeaders: {
-    authorization: string;
-  }) {
+  async function registerShareableNode(
+    oauthHeaders: {
+      authorization: string;
+    },
+    dual = false,
+  ) {
     const installationId = randomUUID();
     const host = {
       installationId,
@@ -822,8 +828,12 @@ describe("Native Computer Use session authentication", () => {
           ...host,
           livenessMode: "presence",
           presenceOnly: true,
+          ...(dual ? { rendezvous: true } : {}),
           supportedCapabilities: [
             "node.tunnel.v2",
+            ...(dual
+              ? ["node.tunnel.v3", "node.v3.presence.v1", "node.service.v1"]
+              : []),
             "node.team.v1",
             "node.update.v1",
             "node.resources.v1",
@@ -838,6 +848,61 @@ describe("Native Computer Use session authentication", () => {
     );
     return register.body.hostId;
   }
+
+  it("selects presence for each caller sharing the same registered Node", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const connectionId = await registerShareableNode(oauthHeaders, true);
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    const headers = sessionHeaders;
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const flags = setupApp({ context, routes: featureSwitchesRoutes })(
+      featureSwitchesContract,
+    );
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const pair = () => {
+      return node.pairStream({
+        headers,
+        body: { connectionId, operation: "terminal", sessionId: randomUUID() },
+      });
+    };
+    signInDesktop(recipient);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers,
+        params: { deviceId: connectionId },
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    server.use(
+      http.get("*/v1/nodes/" + connectionId + "/:generation/presence", () => {
+        return new HttpResponse(null, { status: 409 });
+      }),
+    );
+    signInDesktop(recipient);
+    await accept(
+      flags.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    await accept(pair(), [200]);
+    signInDesktop(owner);
+    const offline = await accept(pair(), [409]);
+    expect(offline.body.error.code).toBe("HOST_OFFLINE");
+  });
 
   it("keeps a device private when revocation wins during a stale session's audience edit", async () => {
     mockEnv("ENV", "development");

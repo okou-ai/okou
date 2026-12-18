@@ -106,7 +106,11 @@ impl Connection {
                 }
                 Some(Notification::State(state)) => return state,
                 None => {
-                    ctx.revoke_all();
+                    if ctx.v3().is_some() {
+                        ctx.disconnect_v2();
+                    } else {
+                        ctx.revoke_all();
+                    }
                     return "disconnected";
                 }
             }

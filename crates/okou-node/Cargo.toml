@@ -8,6 +8,7 @@ name = "okou-node"
 path = "src/main.rs"
 
 [dependencies]
+ably-subscriber = { workspace = true }
 nix = { workspace = true, features = ["term", "fs", "user"] }
 vt100 = { workspace = true, features = ["std"] }
 sysinfo = { workspace = true, features = ["system", "network", "disk"] }

@@ -1,5 +1,6 @@
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 
@@ -9,6 +10,7 @@ import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
+  NODE_V3_PRESENCE,
   supportsServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
@@ -74,7 +76,10 @@ import {
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
 import { remoteDeviceRunActive } from "./remote-device-access";
-import { verifyIrohTransportRegistration } from "./iroh-transport";
+import {
+  verifyIrohTransportRegistration,
+  isTunnelV3Enabled,
+} from "./iroh-transport";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -303,7 +308,7 @@ export const computerUseHostAvailability$ = command(
     host: AvailabilityHost,
     now: Date,
     signal: AbortSignal,
-    sessions?: ReadonlyMap<string, Date | null>,
+    options?: { sessions?: ReadonlyMap<string, Date | null>; v3?: boolean },
   ): Promise<HostAvailability> => {
     // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
     // registration/selection and its endpoint after a live presence-capable
@@ -317,7 +322,7 @@ export const computerUseHostAvailability$ = command(
       return { online: false };
     }
     const authorization = await settle(
-      set(checkPresenceAuthority$, authority, sessions, signal),
+      set(checkPresenceAuthority$, authority, options?.sessions, signal),
       signal,
     );
     if (!authorization.ok) {
@@ -335,7 +340,14 @@ export const computerUseHostAvailability$ = command(
     if (!authorization.value) {
       return { online: false };
     }
-    if (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    if (
+      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
+      !(
+        options?.v3 &&
+        host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY) &&
+        host.supportedCapabilities.includes(NODE_V3_PRESENCE)
+      )
+    ) {
       // An unreachable rendezvous is unknown presence, not an offline host.
       const presence = await settle(nodeRequest(authority, signal), signal);
       if (!presence.ok) {
@@ -1058,6 +1070,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
         host.supportedCapabilities.includes(NODE_MANAGED_RTC_CAPABILITY)) &&
       host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
     v3,
+    v3Presence: v3 && host.supportedCapabilities.includes(NODE_V3_PRESENCE),
     irohTransport,
   };
 }
@@ -1069,6 +1082,7 @@ const availableCommandHosts$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly runId?: string;
+      readonly v3Presence?: boolean;
       readonly ownerSession?: boolean;
       readonly targetHostId: string;
     },
@@ -1099,7 +1113,9 @@ const availableCommandHosts$ = command(
     signal.throwIfAborted();
     const availability = await joinAll(
       hosts.map((host) => {
-        return set(computerUseHostAvailability$, host, now, signal);
+        return set(computerUseHostAvailability$, host, now, signal, {
+          v3: params.v3Presence === true,
+        });
       }),
     );
     signal.throwIfAborted();
@@ -1113,6 +1129,7 @@ const availableCommandHosts$ = command(
 );
 
 interface NodeAccessParams {
+  readonly v3Presence?: boolean;
   readonly service?: ComputerService;
   readonly terminal?: boolean;
   readonly orgId: string;
@@ -1138,6 +1155,7 @@ const resolveOnlineTargetHost$ = command(
         orgId: params.orgId,
         userId: params.userId,
         targetHostId: params.targetHostId,
+        v3Presence: params.v3Presence === true,
         ...(params.runId !== undefined && params.runId !== null
           ? { runId: params.runId }
           : {}),
@@ -1196,6 +1214,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
         readonly v3: boolean;
+        readonly v3Presence: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1269,6 +1288,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
         readonly v3: boolean;
+        readonly v3Presence: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
       }
     | { readonly status: "not_found" }
@@ -1560,7 +1580,19 @@ export const readComputerUseHost$ = command(
       host,
       now,
       signal,
-      sessions,
+      {
+        sessions,
+        v3:
+          host.supportedCapabilities.includes(NODE_V3_PRESENCE) &&
+          isTunnelV3Enabled(
+            await set(
+              loadUserFeatureSwitchContext$,
+              params.orgId,
+              params.userId,
+              signal,
+            ),
+          ),
+      },
     );
     signal.throwIfAborted();
     return serializeHost(host, availability);
