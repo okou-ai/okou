@@ -1079,6 +1079,8 @@ async function mockBoundedRequestModule<TModule extends object>(
     .request;
   const { EventEmitter } = await import("node:events");
   const { Readable } = await import("node:stream");
+  const { createBrotliCompress, createDeflate, createGzip } =
+    await import("node:zlib");
   const request = (...args: unknown[]) => {
     if (!isBoundedRequest(args)) {
       return actualRequest(...args);
@@ -1116,9 +1118,38 @@ async function mockBoundedRequestModule<TModule extends object>(
           ) {
             throw new Error("Parse Error: Header overflow");
           }
-          const body = fetched.body
-            ? Readable.from([new Uint8Array(await fetched.arrayBuffer())])
+          const rawBody = fetched.body
+            ? Readable.from(fetched.body, { objectMode: false })
             : Readable.from([]);
+          // MSW's FetchInterceptor transparently decompresses responses while
+          // keeping Content-Encoding, whereas real node:https yields wire bytes.
+          const contentEncoding = (headers["content-encoding"] ?? "")
+            .trim()
+            .toLowerCase();
+          const encoder = !fetched.body
+            ? null
+            : contentEncoding === "gzip" || contentEncoding === "x-gzip"
+              ? createGzip()
+              : contentEncoding === "deflate"
+                ? createDeflate()
+                : contentEncoding === "br"
+                  ? createBrotliCompress()
+                  : null;
+          let body: NodeJS.ReadableStream = rawBody;
+          if (encoder) {
+            rawBody.on("error", (error) => {
+              if (!encoder.destroyed) {
+                encoder.destroy(error);
+              }
+            });
+            encoder.on("close", () => {
+              if (!rawBody.destroyed) {
+                rawBody.destroy();
+              }
+            });
+            rawBody.pipe(encoder);
+            body = encoder;
+          }
           callback(
             Object.assign(body, {
               headers,

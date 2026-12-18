@@ -443,14 +443,14 @@ function collectBoundedResponse(
   if (responseHeaderByteLength(response.headers) > MCP_OAUTH_MAX_HEADER_BYTES) {
     const error = new Error("MCP OAuth response headers are too large");
     settleOutcome({ ok: false, error });
-    response.destroy(error);
+    response.destroy();
     return;
   }
   const status = response.statusCode ?? 502;
   if (status < 200 || status > 599) {
     const error = new Error("MCP OAuth response status is invalid");
     settleOutcome({ ok: false, error });
-    response.destroy(error);
+    response.destroy();
     return;
   }
   const headers = responseHeaders(response.headers);

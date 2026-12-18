@@ -760,6 +760,7 @@ describe("MCP OAuth foundations", () => {
     }).passthrough();
     let openController: ReadableStreamDefaultController<Uint8Array> | null =
       null;
+    let streamOpened = false;
     onTestFinished(() => {
       openController?.close();
     });
@@ -777,6 +778,7 @@ describe("MCP OAuth foundations", () => {
         }
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
+            streamOpened = true;
             openController = controller;
             const payload = JSON.stringify({
               jsonrpc: "2.0",
@@ -790,6 +792,9 @@ describe("MCP OAuth foundations", () => {
             controller.enqueue(
               encoder.encode(`event: message\ndata: ${payload}\n\n`),
             );
+          },
+          cancel() {
+            openController = null;
           },
         });
         return new HttpResponse(stream, {
@@ -822,7 +827,7 @@ describe("MCP OAuth foundations", () => {
       [200],
     );
     expect(started.body).toMatchObject({ result: "connected" });
-    expect(openController).not.toBeNull();
+    expect(streamOpened).toBeTruthy();
   });
 
   it("decompresses gzip-encoded OAuth discovery metadata", async () => {

@@ -10,7 +10,6 @@ import {
   exchangeAuthorization,
   extractWWWAuthenticateParams,
   refreshAuthorization,
-  registerClient,
   resourceUrlFromServerUrl,
   selectClientAuthMethod,
   startAuthorization,
@@ -1032,23 +1031,49 @@ async function registerDcrClient(
   ).find((method) => {
     return supportedMethods.includes(method);
   });
+  const registrationEndpoint = args.metadata.registration_endpoint;
+  if (!registrationEndpoint) {
+    throw new McpAutomaticOAuthError(
+      { kind: "incompatible", reason: "registration-unavailable" },
+      "MCP OAuth server requires a Custom OAuth app",
+    );
+  }
+  const registrationUrl = requiredHttpsUrl(
+    registrationEndpoint,
+    "registration endpoint",
+  );
+  const submittedMetadata: OAuthClientMetadata = {
+    ...(requestedTokenAuthMethod === undefined
+      ? args.clientMetadata
+      : {
+          ...args.clientMetadata,
+          token_endpoint_auth_method: requestedTokenAuthMethod,
+        }),
+    ...(args.scope === undefined ? {} : { scope: args.scope }),
+  };
   const client = await automaticOAuthRemote(
     "dynamic client registration",
     signal,
     async () => {
-      const registered = await registerClient(args.issuer, {
-        metadata: args.metadata,
-        clientMetadata:
-          requestedTokenAuthMethod === undefined
-            ? args.clientMetadata
-            : {
-                ...args.clientMetadata,
-                token_endpoint_auth_method: requestedTokenAuthMethod,
-              },
-        scope: args.scope,
-        fetchFn: fetchWithSignal(signal, args.fetchFn),
-      });
-      return dcrClientInformationSchema.parse(registered);
+      // Perform RFC 7591 registration directly so `dcrClientInformationSchema`
+      // can normalize provider-emitted `null`/empty optional fields before
+      // validation instead of letting the SDK's stricter schema reject them.
+      const response = await fetchWithSignal(signal, args.fetchFn)(
+        registrationUrl,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(submittedMetadata),
+        },
+      );
+      if (!response.ok) {
+        throw new RegistrationRejectedError({
+          status: response.status,
+          body: await response.text(),
+          submittedMetadata,
+        });
+      }
+      return dcrClientInformationSchema.parse(await response.json());
     },
   );
   const tokenEndpointAuthMethod = dcrTokenAuthMethod({
