@@ -700,11 +700,13 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api:test`,
+The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api-common:test`,
+`:core:api-push:test`, `:core:api-remote-devices:test`, `:core:api:test`,
 `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`,
 `:core:network:test`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`,
 `:feature:artifacts:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
-`:feature:settings:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
+`:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest` and
+`:feature:workflows:testDebugUnitTest`. The parallel `lint`
 job runs Debug lint for the app and all Android libraries. Both jobs must pass when Android checks
 are selected.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
@@ -716,7 +718,7 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api-common/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 

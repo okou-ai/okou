@@ -144,7 +144,12 @@ class RemoteDeviceActionModel(
                 }
             }
                 ?: mutable.map {
-                    project(request, it, recorded = null, maxOf(it.evaluatedAt, clock.now()))
+                    project(
+                        request,
+                        it,
+                        continuation.recorded(request.threadId, request.actionId),
+                        maxOf(it.evaluatedAt, clock.now()),
+                    )
                 })
             .distinctUntilChanged()
     }
