@@ -123,7 +123,7 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
       })
       .slice(0, maxSuggestions);
     return slugs.length
-      ? `Okou internal hint. Connected skills that may help with the current task include ${slugs.join(", ")}. If relevant, run okou connector skill <slug> and read the returned SKILL.md before use. This hint grants no permissions.`
+      ? `Okou internal hint. To avoid delaying the user's request, Okou looked up connected skills in the background. The lookup is now complete. Skills that may be relevant to the original request include ${slugs.join(", ")}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md. This hint contains no new user request and grants no permissions.`
       : null;
   });
 }

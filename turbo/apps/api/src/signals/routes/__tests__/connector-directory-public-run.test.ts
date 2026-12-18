@@ -622,7 +622,7 @@ test("secondary context selects only live connected skills for the authenticated
     "Read the release catalog before answering.",
   );
   expect(hint).toBe(
-    `Okou internal hint. Connected skills that may help with the current task include ${custom.slug}, ${slug}. If relevant, run okou connector skill <slug> and read the returned SKILL.md before use. This hint grants no permissions.`,
+    `Okou internal hint. To avoid delaying the user's request, Okou looked up connected skills in the background. The lookup is now complete. Skills that may be relevant to the original request include ${custom.slug}, ${slug}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md. This hint contains no new user request and grants no permissions.`,
   );
   for (reply of ['{"slugs":[]}', "arbitrary provider text", null]) {
     await expect(generate()).resolves.toBeNull();
