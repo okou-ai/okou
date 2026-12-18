@@ -951,31 +951,26 @@ function planHighlights(
   const slots = numberFormat.format(plan.slots);
   const { tier } = plan;
   if (tier === "team") {
-    return [
-      i18n.t(
-        ($) => {
-          return computers
-            ? $.computers.plan
-            : $.billing.plans.highlights.teamCloudComputers;
-        },
-        { slots },
-      ),
-      i18n.t(($) => {
+    const cloudComputers = i18n.t(
+      ($) => {
         return computers
-          ? $.computers.increase
-          : $.billing.plans.highlights.addOnConcurrency;
-      }),
+          ? $.computers.plan
+          : $.billing.plans.highlights.teamCloudComputers;
+      },
+      { slots },
+    );
+    const addComputers = i18n.t(($) => {
+      return computers
+        ? $.computers.increase
+        : $.billing.plans.highlights.addOnConcurrency;
+    });
+    return [
+      `${cloudComputers} · ${addComputers}`,
       i18n.t(($) => {
         return $.billing.plans.highlights.sharedWorkflows;
       }),
       i18n.t(($) => {
         return $.billing.plans.highlights.memberManagement;
-      }),
-      i18n.t(($) => {
-        return $.billing.plans.highlights.appPermissions;
-      }),
-      i18n.t(($) => {
-        return $.billing.plans.highlights.webhookAutomations;
       }),
       i18n.t(($) => {
         return $.billing.plans.highlights.supportPriority;
@@ -1060,7 +1055,7 @@ function PlanHighlights({
       return $.billing.plans.highlights.connectedComputers;
     },
     {
-      count: numberFormat.format(
+      limit: numberFormat.format(
         tier === "team"
           ? TEAM_CONNECTED_COMPUTER_LIMIT
           : PRO_CONNECTED_COMPUTER_LIMIT,
@@ -1072,19 +1067,16 @@ function PlanHighlights({
     const fullAuditLogs = i18n.t(($) => {
       return $.billing.plans.highlights.fullAuditLogs;
     });
-    const securityControls = [
-      i18n.t(($) => {
-        return $.settings.workspace.security.title;
-      }),
-      ...(switches.state === "hasData" &&
+    const verificationTitle = i18n.t(($) => {
+      return $.settings.workspace.security.title;
+    });
+    const securityControl =
+      switches.state === "hasData" &&
       switches.data[FeatureSwitchKey.ComputerAccessLimit]
-        ? [
-            i18n.t(($) => {
-              return $.settings.workspace.security.computerLimit;
-            }),
-          ]
-        : []),
-    ];
+        ? `${verificationTitle} · ${i18n.t(($) => {
+            return $.settings.workspace.security.computerLimit;
+          })}`
+        : verificationTitle;
     const teamTail = [
       teamVoiceDetails(numberFormat),
       i18n.t(($) => {
@@ -1093,7 +1085,7 @@ function PlanHighlights({
     ];
     if (entryPoint === "workspace_security") {
       highlights = [
-        ...securityControls,
+        securityControl,
         ...baseHighlights,
         fullAuditLogs,
         connectedComputers,
@@ -1104,7 +1096,7 @@ function PlanHighlights({
         fullAuditLogs,
         ...baseHighlights,
         connectedComputers,
-        ...securityControls,
+        securityControl,
         ...teamTail,
       ];
     } else if (entryPoint === "computer_limit") {
@@ -1112,7 +1104,7 @@ function PlanHighlights({
         connectedComputers,
         ...baseHighlights,
         fullAuditLogs,
-        ...securityControls,
+        securityControl,
         ...teamTail,
       ];
     } else {
@@ -1120,7 +1112,7 @@ function PlanHighlights({
         ...baseHighlights,
         fullAuditLogs,
         connectedComputers,
-        ...securityControls,
+        securityControl,
         ...teamTail,
       ];
     }
@@ -1160,6 +1152,7 @@ function PlanSelectionCard({
   action,
   catalog,
   enterpriseLayout = false,
+  hasDivider,
   primary,
   entryPoint,
   onAction,
@@ -1168,6 +1161,7 @@ function PlanSelectionCard({
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly enterpriseLayout?: boolean;
+  readonly hasDivider: boolean;
   readonly primary: boolean;
   readonly entryPoint: string | undefined;
   readonly onAction: () => void;
@@ -1214,7 +1208,7 @@ function PlanSelectionCard({
         enterpriseLayout
           ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
           : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
-        !primary &&
+        hasDivider &&
           (enterpriseLayout
             ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
             : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
@@ -1732,12 +1726,12 @@ function PlanSelectionStep({
   ) => PlanSelectionAction;
 }) {
   const entryPoint = useGet(billingEntryAttribution$)?.entry_point;
-  const teamFirst =
+  const highlightTeam =
     entryPoint === "workspace_security" ||
     entryPoint === "audit_upgrade" ||
     (entryPoint === "computer_limit" && currentTier === "pro");
   const [pro, team] = useUsagePackPlans();
-  const plans = teamFirst ? [team, pro] : [pro, team];
+  const plans = [pro, team];
   const features = useLastResolved(featureSwitches$);
   const enterpriseVisible =
     showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
@@ -1764,7 +1758,8 @@ function PlanSelectionStep({
               action={action}
               catalog={catalog}
               enterpriseLayout={enterpriseVisible}
-              primary={index === 0}
+              hasDivider={index > 0}
+              primary={highlightTeam ? plan.tier === "team" : plan.tier === "pro"}
               entryPoint={entryPoint}
               plan={plan}
               onAction={() => {
