@@ -401,8 +401,8 @@ internal fun SessionRoot(
                                 workspaceName = ready?.organization?.name ?: workspace?.name,
                                 computerLimit = ready?.organization?.computerLimit?.toInt(),
                                 isWorkspaceAdmin =
-                                    ready?.organization?.role == OrganizationRole.ADMIN ||
-                                        workspace?.role == "org:admin",
+                                    ready?.organization?.role?.let { it == OrganizationRole.ADMIN }
+                                        ?: (workspace?.role == "org:admin"),
                                 updateToolbarAction = updateToolbarAction,
                                 incomingShare =
                                     incomingShare.takeUnless {

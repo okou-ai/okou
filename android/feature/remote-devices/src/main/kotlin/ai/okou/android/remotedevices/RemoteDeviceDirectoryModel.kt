@@ -96,8 +96,9 @@ data class RemoteDeviceDirectoryUiState(
             )
         }
         val bestLastSeen =
-            (statuses.mapNotNull { it.lastSeenAt } + listOfNotNull(device.latestConnectionSeenAt))
-                .maxOrNull()
+            latestRemoteDeviceTimestamp(
+                statuses.map { it.lastSeenAt } + device.latestConnectionSeenAt,
+            )
         val state =
             when {
                 statuses.any { it.state == RemoteDeviceHostLiveState.Online } ->

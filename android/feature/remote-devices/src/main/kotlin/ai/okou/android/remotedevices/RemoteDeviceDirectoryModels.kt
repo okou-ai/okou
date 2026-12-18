@@ -111,7 +111,7 @@ data class RemoteDeviceItem(
         }
 
     val latestConnectionSeenAt: String?
-        get() = connections.mapNotNull { it.lastSeenAt }.maxOrNull()
+        get() = latestRemoteDeviceTimestamp(connections.map { it.lastSeenAt })
 
     fun controlPolicy(now: Instant): RemoteDeviceControlPolicy? {
         val raw = services ?: return null
@@ -278,3 +278,9 @@ fun isSharingAudienceExpanded(
 fun parseRemoteDeviceInstant(value: String?): Instant? = value?.let {
     runCatching { Instant.parse(it) }.getOrNull()
 }
+
+fun latestRemoteDeviceTimestamp(values: Iterable<String?>): String? =
+    values
+        .mapNotNull { raw -> parseRemoteDeviceInstant(raw)?.let { instant -> instant to raw } }
+        .maxByOrNull { it.first }
+        ?.second

@@ -55,7 +55,7 @@ requests) and show up to eight recently opened authorized unarchived chats
 (falling back to recent chats).
 
 In blank `All`, place four equal-width Material 3 cards—`Workflows`,
-`Connectors`, `Computers`, and `Artifacts`—in a `2 × 2` grid above recents
+`Connectors`, `Artifacts`, and `Computers`—in a `2 × 2` grid above recents
 (`16dp` outer horizontal inset, `8dp` below the filter strip, `8dp` horizontal
 and vertical gaps between cards, `16dp` corners, `SurfaceContainerLow` surface,
 `28dp` `SecondaryContainer` / `OnSecondaryContainer` leading icon tile with

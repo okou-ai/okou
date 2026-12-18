@@ -445,7 +445,9 @@ internal fun WorkspaceHubPane(
                     listSnapshot.threadsByRecency
                         .asSequence()
                         .filter {
-                            it.hidden != true && indicators[it.id] == IndicatorsThreadsValue.ACTIVE
+                            it.hidden != true &&
+                                !it.archived &&
+                                indicators[it.id] == IndicatorsThreadsValue.ACTIVE
                         }
                         .map { chat ->
                             ActiveCloudChat(
@@ -493,7 +495,7 @@ internal fun WorkspaceHubPane(
                 onSelectDevice = onSelectComputerItem,
                 onOpenChat = { chatId ->
                     listState.value.threadsByRecency
-                        .firstOrNull { it.id == chatId && it.hidden != true }
+                        .firstOrNull { it.id == chatId && it.hidden != true && !it.archived }
                         ?.let(onOpenChat)
                 },
                 onManageLimit = onManageCloudLimit,

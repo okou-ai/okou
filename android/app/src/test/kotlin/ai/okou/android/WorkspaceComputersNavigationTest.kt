@@ -179,5 +179,6 @@ internal class WorkspaceComputersNavigationTest {
         val change = chatChanges("computerUseHostsChanged")
         assertEquals(ChatChanges(computerUseHosts = true), change)
         assertTrue((ChatChanges() + change!!).computerUseHosts)
+        assertEquals(ChatChanges(remoteDevices = true), chatChanges("computerAccessLimitChanged"))
     }
 }

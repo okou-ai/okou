@@ -65,9 +65,15 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         h.service.listDevicesHandler = { listOf(device) }
         h.service.hostStatusHandler = { hostId ->
             if (hostId == "host-a") {
-                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T10:00:00Z")
+                RemoteDeviceHostPresence(
+                    RemoteDeviceHostLiveState.Offline,
+                    "2026-12-18T12:00:00Z",
+                )
             } else {
-                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+                RemoteDeviceHostPresence(
+                    RemoteDeviceHostLiveState.Online,
+                    "2026-12-18T12:00:00.500Z",
+                )
             }
         }
 
@@ -75,7 +81,10 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         runCurrent()
 
         assertTrue(h.model.uiState.value.isOnline(device))
-        assertEquals("2026-12-18T12:00:00Z", h.model.uiState.value.presenceFor(device)?.lastSeenAt)
+        assertEquals(
+            "2026-12-18T12:00:00.500Z",
+            h.model.uiState.value.presenceFor(device)?.lastSeenAt,
+        )
     }
 
     @Test

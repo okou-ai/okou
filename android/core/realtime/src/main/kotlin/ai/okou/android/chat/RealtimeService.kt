@@ -96,7 +96,8 @@ fun chatChanges(topic: String?): ChatChanges? {
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
-        "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
+        "remoteDevicesChanged",
+        "computerAccessLimitChanged" -> return ChatChanges(remoteDevices = true)
         "computerUseHostsChanged" -> return ChatChanges(computerUseHosts = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
         "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)

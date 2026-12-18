@@ -169,14 +169,29 @@ class WorkspaceComputersScreenTest {
                 archived = false,
                 renamedAt = null,
             )
+        val archivedActiveChat =
+            ConfirmedChat(
+                id = "chat-archived-active",
+                title = "Archived run",
+                sortAt = "2026-12-18T11:55:00Z",
+                createdAt = "2026-12-18T11:00:00Z",
+                updatedAt = "2026-12-18T11:55:00Z",
+                pinnedAt = null,
+                archived = true,
+                renamedAt = null,
+            )
         val chatsState =
             ChatListUiState(
                 confirmedAt = 1,
-                threads = listOf(activeChat),
-                threadsByRecency = listOf(activeChat),
+                threads = listOf(activeChat, archivedActiveChat),
+                threadsByRecency = listOf(activeChat, archivedActiveChat),
                 indicators =
                     Indicators(
-                        threads = mapOf("chat-active" to IndicatorsThreadsValue.ACTIVE),
+                        threads =
+                            mapOf(
+                                "chat-active" to IndicatorsThreadsValue.ACTIVE,
+                                "chat-archived-active" to IndicatorsThreadsValue.ACTIVE,
+                            ),
                         unreadAt = emptyMap(),
                     ),
             )
@@ -201,6 +216,7 @@ class WorkspaceComputersScreenTest {
             .onNodeWithTag("cloud-active-chat-chat-active")
             .assertIsDisplayed()
             .assertTextContains("Deploy build")
+        compose.onNodeWithTag("cloud-active-chat-chat-archived-active").assertDoesNotExist()
         compose.onNodeWithTag("cloud-scope-hint").assertIsDisplayed()
 
         compose
