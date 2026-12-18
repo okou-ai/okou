@@ -143,7 +143,6 @@ cmd_deploy() {
 
   runner_guest_binaries_load
   local release_dir="${CARGO_TARGET_DIR:-target}/$TARGET/release"
-  local guest_cargo_args=()
   local guest_env=(
     "GUEST_CLI_PATH=$CLI_DIR/package.tgz"
     "GUEST_CLI_MANIFEST_PATH=$CLI_DIR/manifest.json"
@@ -152,24 +151,14 @@ cmd_deploy() {
   for index in "${!RUNNER_GUEST_PACKAGES[@]}"; do
     guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=$release_dir/${RUNNER_GUEST_BINARIES[$index]}")
   done
-  local package
-  if [ "${#RUNNER_GUEST_BATCH_PACKAGES[@]}" -gt 0 ]; then
-    for package in "${RUNNER_GUEST_BATCH_PACKAGES[@]}"; do
-      guest_cargo_args+=("-p" "$package")
-    done
-  fi
 
-  # Build guests (okou-node separately to avoid feature unification into guest-agent)
+  # Build each guest package separately so Cargo does not unify features across guests
   log "Building guest binaries..."
   cd "$CRATES_DIR"
-  if [ "${#RUNNER_GUEST_ISOLATED_PACKAGES[@]}" -gt 0 ]; then
-    for package in "${RUNNER_GUEST_ISOLATED_PACKAGES[@]}"; do
-      cargo build --locked --release --target "$TARGET" -p "$package"
-    done
-  fi
-  if [ "${#guest_cargo_args[@]}" -gt 0 ]; then
-    cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
-  fi
+  local package
+  for package in "${RUNNER_GUEST_PACKAGES[@]}"; do
+    cargo build --locked --release --target "$TARGET" -p "$package"
+  done
 
   # Build runner
   log "Building runner with embedded guests..."

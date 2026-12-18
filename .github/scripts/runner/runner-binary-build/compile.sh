@@ -62,18 +62,11 @@ if ! jq -e '
   exit 1
 fi
 
-isolated_guest_packages=()
-batch_guest_cargo_args=()
+guest_packages=()
 guest_env=()
 guest_binaries=()
 while IFS=$'\t' read -r package binary path_env; do
-  # Build okou-node separately so its transitive iroh/webrtc features do not
-  # unify into guest-agent or the smaller guest binaries.
-  if [ "$package" = "okou-node" ]; then
-    isolated_guest_packages+=("$package")
-  else
-    batch_guest_cargo_args+=("-p" "$package")
-  fi
+  guest_packages+=("$package")
   guest_env+=("${path_env}=${CARGO_TARGET_DIR}/${TARGET_TRIPLE}/${RUNNER_BINARY_PROFILE}/${binary}")
   guest_binaries+=("$binary")
 done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
@@ -81,22 +74,15 @@ done < <(jq -r '.[] | [.package, .binary, .pathEnv] | @tsv' "$inventory")
 echo "=== Cross-compiling guest binaries for ${TARGET_TRIPLE} ==="
 (
   cd "$CRATES_DIR"
-  if [ "${#isolated_guest_packages[@]}" -gt 0 ]; then
-    for package in "${isolated_guest_packages[@]}"; do
-      CARGO_INCREMENTAL=0 cargo build \
-        --locked \
-        --profile "$RUNNER_BINARY_PROFILE" \
-        --target "$TARGET_TRIPLE" \
-        -p "$package"
-    done
-  fi
-  if [ "${#batch_guest_cargo_args[@]}" -gt 0 ]; then
+  # Build each guest package in its own Cargo invocation so Cargo does not
+  # unify features across independent guest binaries.
+  for package in "${guest_packages[@]}"; do
     CARGO_INCREMENTAL=0 cargo build \
       --locked \
       --profile "$RUNNER_BINARY_PROFILE" \
       --target "$TARGET_TRIPLE" \
-      "${batch_guest_cargo_args[@]}"
-  fi
+      -p "$package"
+  done
 )
 
 echo "=== Cross-compiling runner with embedded guests and CLI for ${TARGET_TRIPLE} ==="
