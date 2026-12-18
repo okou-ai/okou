@@ -1,3 +1,5 @@
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import {
   mailContract,
   type MailDraft,
@@ -11,6 +13,8 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { browserAuthMethod } from "../../okou-page/__tests__/chat-capability-connector-test-helpers.ts";
+import { publicStatusItem } from "../../okou-page/__tests__/connector-page-test-helpers.ts";
 
 const context = testContext();
 const DRAFT_ID = "a0000000-0000-4000-a000-000000000f01";
@@ -335,6 +339,57 @@ test("A draft whose Gmail access expired reopens once Gmail is reconnected", asy
       "You no longer have permission to access this email. Reconnect Gmail to continue.",
     ),
   ).not.toBeInTheDocument();
+});
+
+test("Reconnect Gmail opens the linked MCP account and reloads the review on its connection event", async () => {
+  const connectorSlug = "google-gmail-mcp";
+  const connectionId = crypto.randomUUID();
+  const server = mockDraft(
+    gmailDraft({
+      connectorSlug,
+      accessStatus: "reconnect",
+      reconnectConnectionId: connectionId,
+    }),
+  );
+  const connector = publicStatusItem({
+    connectorSlug,
+    label: "Gmail MCP",
+    authMethods: [browserAuthMethod()],
+    singleAuthCodeAuthMethodId: "oauth",
+  });
+  context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+    return params.connectorSlug === connectorSlug
+      ? respond(200, { connector })
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Connector not found" },
+        });
+  });
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  context.mocks.browser.open(popup);
+  const destination = "https://provider.example.org/oauth/gmail-mcp";
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, params, respond }) => {
+      expect(params.connectorSlug).toBe(connectorSlug);
+      expect(body.account).toStrictEqual({ intent: "reconnect", connectionId });
+      return respond(200, {
+        authorizationUrl: destination,
+        oauthAttemptId: crypto.randomUUID(),
+      });
+    },
+  );
+  await openDraftPage();
+  const reconnect = await findEnabledButton("Reconnect Gmail");
+  click(reconnect);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(destination);
+  });
+  server.draft = gmailDraft({ connectorSlug, accessStatus: "ready" });
+  context.mocks.ably.trigger("connector:changed", { connectorSlug });
+  await expect(screen.findByText("Budget review")).resolves.toBeInTheDocument();
+  popup.close();
 });
 
 test("A Gmail connection timeout lets the user retry the read in place", async () => {
