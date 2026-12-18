@@ -12,6 +12,7 @@ import {
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
+import { connectorSkillRollout } from "./connector-skill-rollout";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
@@ -170,18 +171,22 @@ export function connectedSkillBundle(
   return computed(async (get) => {
     const db = get(db$);
     const { slug } = get(query$);
-    const scope = connectedSkills(get(owner$));
+    const owner = get(owner$);
+    const scope = connectedSkills(owner);
+    const rollout = connectorSkillRollout(owner);
     const [skill] = slug.startsWith("_")
       ? await db
           .select({ bundle: orgCustomConnectors.skillContentBundle })
           .from(orgCustomConnectors)
-          .where(and(scope.custom, eq(orgCustomConnectors.slug, slug)))
+          .where(and(rollout, scope.custom, eq(orgCustomConnectors.slug, slug)))
           .limit(1)
       : await db
           .select({ bundle: connectorCatalogEntries.skillContentBundle })
           .from(connectorCatalogEntries)
           .innerJoin(connectorCatalog, currentGeneration)
-          .where(and(scope.builtin, eq(connectorCatalogEntries.slug, slug)))
+          .where(
+            and(rollout, scope.builtin, eq(connectorCatalogEntries.slug, slug)),
+          )
           .limit(1);
     return skill?.bundle;
   });

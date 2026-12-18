@@ -17,12 +17,19 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { searchCommand } from "../search";
 import chalk from "chalk";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  authCodeMethod,
+  catalogItem,
+  stubConnectorCatalog,
+} from "../../__tests__/helpers/connector-catalog";
 import { stubConnectedConnectors } from "../../__tests__/helpers/connector-accounts";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   customConnector,
   customMcpConnector,
+  stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import {
   stubRunConnectorAccountInspection,
@@ -62,6 +69,7 @@ function customResult(
   };
 }
 
+const featuresUrl = "http://localhost:3000/api/feature-switches/enabled";
 const searchUrl = "http://localhost:3000/api/connectors/search";
 function stubSearch(
   connectors: BuiltinConnectorSearchItem[],
@@ -112,7 +120,15 @@ describe("okou connector search command", () => {
     searchCommand.setOptionValue("limit", undefined);
     searchCommand.setOptionValue("callbackPrompt", undefined);
     searchCommand.setOptionValue("json", false);
-    server.use(stubSearch([builtin("github")]), stubConnectedConnectors([]));
+    server.use(
+      http.get(featuresUrl, () => {
+        return HttpResponse.json({
+          enabled: [FeatureSwitchKey.OnDemandConnectorSkills],
+        });
+      }),
+      stubSearch([builtin("github")]),
+      stubConnectedConnectors([]),
+    );
   });
 
   afterEach(() => {
@@ -121,6 +137,36 @@ describe("okou connector search command", () => {
     mockConsoleError.mockClear();
     vi.unstubAllEnvs();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("keeps local catalog search and unrestricted limits when the beta is off", async () => {
+    server.use(
+      http.get(featuresUrl, () => {
+        return HttpResponse.json({ enabled: [] });
+      }),
+      stubConnectorCatalog([
+        catalogItem({
+          connectorSlug: "mercury",
+          authMethods: [authCodeMethod("oauth")],
+          tags: ["finance"],
+        }),
+      ]),
+      stubCustomConnectors([]),
+    );
+    await searchCommand.parseAsync([
+      "node",
+      "cli",
+      "finance",
+      "--limit",
+      "101",
+      "--json",
+    ]);
+    const output = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(JSON.parse(output)).toMatchObject({
+      total: 1,
+      connectors: [{ slug: "mercury", score: 70 }],
+    });
+    expect(output).not.toContain("skillCommand");
   });
 
   describe("JSON output", () => {
@@ -470,7 +516,10 @@ describe("okou connector search command", () => {
     it("rejects a limit above the API cap", async () => {
       await expect(
         searchCommand.parseAsync(["node", "cli", "github", "--limit", "101"]),
-      ).rejects.toThrow("--limit cannot exceed 100");
+      ).rejects.toThrow("process.exit called");
+      expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
+        "--limit cannot exceed 100",
+      );
     });
 
     it("rejects a non-positive --limit", async () => {

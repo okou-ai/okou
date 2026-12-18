@@ -148,7 +148,7 @@ interface CatalogSearchSnapshotArgs {
   readonly catalog: AcceptedSearchCatalogSnapshot;
   readonly custom: readonly SearchableConnector[];
   readonly limit: number | undefined;
-  readonly skillSlugs: ReadonlySet<string>;
+  readonly skillSlugs: ReadonlySet<string> | null;
   readonly featureStates: ConnectorFeatureStates;
   readonly keyword: string | undefined;
 }
@@ -735,6 +735,27 @@ function categoryEffectiveConnectors(
   );
 }
 
+function searchEffectiveConnectors<
+  Connector extends ConnectorCatalogSearchConnector,
+>(
+  effective: readonly EffectiveConnector<Connector>[],
+  keyword: string | undefined,
+  options: { readonly excludeInternal: boolean } = { excludeInternal: false },
+): EffectiveConnector<Connector>[] {
+  const ranked = options.excludeInternal
+    ? withoutInternalConnectors(sortedByPopularity(effective))
+    : sortedByPopularity(effective);
+  const normalizedKeyword = keyword?.trim().toLowerCase();
+  if (!normalizedKeyword) {
+    return ranked.slice(0, CONNECTOR_SEARCH_LIMIT);
+  }
+  return ranked
+    .filter((entry) => {
+      return connectorMatchesKeyword(entry, normalizedKeyword);
+    })
+    .slice(0, CONNECTOR_SEARCH_LIMIT);
+}
+
 /** How many connectors each category holds, before the per-category slice. */
 function categoryConnectorCounts(
   effective: readonly EffectiveConnector[],
@@ -757,13 +778,10 @@ function discoveryEffectiveConnectors(
     "keyword" | "category" | "savedConnectorSlugs"
   >,
 ): EffectiveConnector[] {
-  const keyword = args.keyword?.trim().toLowerCase();
-  if (keyword) {
-    return withoutInternalConnectors(sortedByPopularity(effective))
-      .filter((entry) => {
-        return connectorMatchesKeyword(entry, keyword);
-      })
-      .slice(0, CONNECTOR_SEARCH_LIMIT);
+  if (args.keyword?.trim()) {
+    return searchEffectiveConnectors(effective, args.keyword, {
+      excludeInternal: true,
+    });
   }
   const category = args.category?.trim();
   if (category) {
@@ -791,11 +809,28 @@ export function connectorCatalogSearchFromSnapshot(
     catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
+  const { skillSlugs } = args;
+  if (skillSlugs === null) {
+    return {
+      connectors: searchEffectiveConnectors(effective, args.keyword).map(
+        ({ connector, authMethods }) => {
+          return {
+            slug: connector.slug,
+            label: connector.label,
+            description: connector.description,
+            authMethods: authMethods.map((method) => {
+              return method.id;
+            }),
+          };
+        },
+      ),
+    };
+  }
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
   const limit = args.limit ?? CONNECTOR_SEARCH_LIMIT;
-  function collect(connector: SearchableConnector) {
+  const collect = (connector: SearchableConnector) => {
     const score = relevance ? relevance(connector) : 0;
     if (keyword && score === 0) {
       return;
@@ -808,10 +843,10 @@ export function connectorCatalogSearchFromSnapshot(
         return method.id;
       }),
       ...(connector.custom ? { custom: connector.custom } : {}),
-      skillAvailable: args.skillSlugs.has(connector.slug),
+      skillAvailable: skillSlugs.has(connector.slug),
       score,
     });
-  }
+  };
   for (const { connector, authMethods } of keyword
     ? effective
     : sortedByPopularity(effective)) {

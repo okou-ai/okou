@@ -105,10 +105,7 @@ import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
 } from "./crypto.utils";
-import {
-  userFeatureSwitchContext,
-  userFeatureSwitchOverrides,
-} from "./feature-switches.service";
+import { userFeatureSwitchContext } from "./feature-switches.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,
@@ -2118,24 +2115,16 @@ export function builtinConnectorScopeDiff(
 
 export const builtinConnectorSearch$ = command(
   async (
-    { get, set },
+    { set },
     args: {
-      readonly orgId: string | undefined;
-      readonly userId: string;
+      readonly features: FeatureSwitchContext;
       readonly keyword: string | undefined;
       readonly limit: number | undefined;
       readonly custom: readonly SearchableConnector[];
-      readonly skillSlugs: ReadonlySet<string>;
+      readonly skillSlugs: ReadonlySet<string> | null;
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
-    const overrides = args.orgId
-      ? await get(userFeatureSwitchOverrides(args.orgId, args.userId))
-      : {};
-    const featureStates = getAllFeatureStates({
-      userId: args.userId,
-      orgId: args.orgId,
-      overrides,
-    });
+    const featureStates = getAllFeatureStates(args.features);
     const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,

@@ -8,7 +8,7 @@ import { db$ } from "../external/db";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import { generateOpenRouterTextWithUsage } from "../external/openrouter-text";
 import { safeJsonParse } from "../utils";
-import { connectorSkillRollout } from "./agent-run-context.signals";
+import { connectorSkillRollout } from "./connector-skill-rollout";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
 import { secondaryConnectorContext } from "./connector-skill.service";

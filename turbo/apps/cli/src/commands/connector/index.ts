@@ -20,7 +20,7 @@ export const connectorCommand = new Command()
   .addCommand(connectorOAuthCommand)
   .addCommand(listCommand)
   .addCommand(searchCommand)
-  .addCommand(skillCommand)
+  .addCommand(skillCommand, { hidden: true })
   .addCommand(statusCommand)
   .addCommand(permissionRequestCommand)
   .addHelpText(
@@ -45,10 +45,6 @@ Permission recovery
   Custom connector permissions are managed in Connectors settings.
   Web Chat permission requests require --callback-prompt with the next step
   after approval. Use --batch-file for multiple permissions. Return the URL verbatim.
-
-Connector skills
-  Use okou connector search <keyword> to find skills for your connected accounts.
-  Run okou connector skill <slug> and read SKILL.md at the returned path.
 
 Examples
   okou connector status builtin:github

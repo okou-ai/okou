@@ -3,6 +3,9 @@ import chalk from "chalk";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   searchConnectors,
+  onDemandConnectorSkillsEnabled,
+  listConnectorCatalog,
+  listCustomConnectors,
   listConnectedConnectors,
 } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -10,12 +13,14 @@ import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
 import {
   connectorHasSavedAccounts,
+  connectorDiscoveryItems,
   connectorDiscoveryJson,
   connectorDiscoveryTarget,
   renderConnectorDiscoveryConnectedAsCell,
   type ConnectorDiscoveryDefinition,
 } from "./discovery";
 import { CONNECTOR_SEARCH_LIMIT } from "@okouai/api-contracts/contracts/connectors";
+import { searchConnectorCatalog } from "./public-catalog";
 import { customConnectorIdFromSelector } from "./custom-connector-guidance";
 import {
   currentConnectorSearchAction,
@@ -42,9 +47,6 @@ function parseLimit(raw: string): number {
   const n = Number(trimmed);
   if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(n) || n <= 0) {
     throw new Error(`--limit must be a positive integer, got "${raw}".`);
-  }
-  if (n > CONNECTOR_SEARCH_LIMIT) {
-    throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
   return n;
 }
@@ -77,8 +79,59 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
   }
 }
 
-async function searchDefinitions(keyword: string, limit: number | undefined) {
-  customConnectorIdFromSelector(keyword);
+interface SearchMatches {
+  readonly total: number;
+  readonly results: readonly {
+    readonly connector: ConnectorDiscoveryDefinition;
+    readonly score: number;
+    readonly skillCommand?: string;
+  }[];
+}
+
+async function searchDefinitions(
+  keyword: string,
+  limit: number | undefined,
+): Promise<SearchMatches> {
+  const customId = customConnectorIdFromSelector(keyword);
+  if (!(await onDemandConnectorSkillsEnabled())) {
+    const [{ connectors }, custom] = await Promise.all([
+      listConnectorCatalog(),
+      listCustomConnectors(),
+    ]);
+    const items = connectorDiscoveryItems(connectors, custom);
+    if (customId !== undefined) {
+      const connector = items.find((item) => {
+        return (
+          item.kind === "custom" &&
+          item.customConnector.id.toLowerCase() === customId.toLowerCase()
+        );
+      });
+      return {
+        results: connector ? [{ connector, score: 100 }] : [],
+        total: connector ? 1 : 0,
+      };
+    }
+    const definitions = items.map((item) => {
+      return item.kind === "catalog"
+        ? { ...item.catalogConnector, ...item }
+        : {
+            ...item,
+            description: "",
+            category: "custom",
+            tags: [],
+            generation: [],
+            authMethods: [],
+          };
+    });
+    return searchConnectorCatalog(
+      definitions,
+      keyword,
+      limit ?? definitions.length,
+    );
+  }
+  if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
+    throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
+  }
   const { connectors, total } = await searchConnectors(keyword, limit);
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
@@ -104,7 +157,7 @@ async function searchDefinitions(keyword: string, limit: number | undefined) {
 }
 
 function printSearchResults(args: {
-  readonly matches: Awaited<ReturnType<typeof searchDefinitions>>;
+  readonly matches: SearchMatches;
   readonly keyword: string;
   readonly limit: number | undefined;
   readonly json: boolean | undefined;
@@ -253,18 +306,12 @@ export const searchCommand = new Command()
     "--callback-prompt <prompt>",
     `Required for a Web Chat connection link (use --limit 1; max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
   )
-  .option(
-    "--limit <n>",
-    `Maximum number of results to display (default and maximum: ${CONNECTOR_SEARCH_LIMIT})`,
-    parseLimit,
-  )
+  .option("--limit <n>", "Maximum number of results to display", parseLimit)
   .addHelpText(
     "after",
     `
 Search the builtin catalog and workspace custom HTTP/MCP definitions.
 Inside a Run, availability and account identity come from the Run's accounts.
-Skill downloads use your current workspace connections and do not change Run access.
-When shown, run okou connector skill <slug> and read SKILL.md at the returned path.
 Outside a Run, saved-account presence includes accounts that need reconnect.
 Use custom:<uuid> to target an exact custom connector. A reconnect link may
 also identify this Chat's selected account when stale credentials kept it out of the Run.

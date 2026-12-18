@@ -1,3 +1,5 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { featureSwitchesRoutes } from "../feature-switches";
 import {
   builtinConnectorNoAuthGrantContract,
   builtinConnectorsSearchContract,
@@ -69,6 +71,9 @@ const secondary = setupApp({ context, routes: runSecondaryContextRoutes })(
 );
 const mcpGuidance =
   "# MCP Connectors\nokou mcp --help and okou mcp list --json. Verify connectivity.";
+const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+  featureSwitchesContract,
+);
 const skills = connectorClient(connectorSkillContract);
 const search = connectorClient(builtinConnectorsSearchContract);
 const gitlab = { kind: "builtin", connectorSlug: "gitlab" } as const;
@@ -479,6 +484,11 @@ test(
       [FeatureSwitchKey.OnDemandConnectorSkills]: true,
     });
     const run = await launch(owner);
+    const headers = bearer(okouTokenFromExecution(run));
+    const flags = await accept(switches.enabled({ headers }), [200]);
+    expect(flags.body.enabled).not.toContain(
+      FeatureSwitchKey.OnDemandConnectorSkills,
+    );
     expect(run.featureFlags?.onDemandConnectorSkills).toBeUndefined();
     expect(run.appendSystemPrompt).toContain(
       "Private: skill, okou connector search.",
@@ -750,6 +760,10 @@ test(
       getCustomConnectorSkillName(custom.slug, custom.id),
     );
     expect(run.appendSystemPrompt).toContain("okou connector skill <slug>");
+    const flags = await accept(switches.enabled({ headers }), [200]);
+    expect(flags.body.enabled).toContain(
+      FeatureSwitchKey.OnDemandConnectorSkills,
+    );
     const matches = await accept(
       search.search({
         headers,
@@ -846,11 +860,29 @@ test("skill access follows the current workspace member and publication without 
   const query = { slug: custom.slug };
   const headers = bearer(token);
   await connectors.setCustomConnectorValues(actor, custom.id, []);
+  await connectors.updateFeatureSwitches(actor, {
+    [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+  });
+  await accept(skills.download({ headers, query }), [404]);
+  const standard = await accept(
+    search.search({
+      headers,
+      query: { keyword: `custom:${custom.id}`, includeCustom: "true" },
+    }),
+    [200],
+  );
+  expect(standard.body).toStrictEqual({ connectors: [] });
+  await connectors.updateFeatureSwitches(actor, {
+    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+  });
   const first = await accept(skills.download({ headers, query }), [200]);
   for (const other of [
     api.user({ orgId: actor.orgId }),
     api.user({ userId: actor.userId }),
   ]) {
+    await connectors.updateFeatureSwitches(other, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
+    });
     await accept(skills.download({ headers: session(other), query }), [404]);
   }
   await connectors.updateCustomConnector(actor, custom.id, {

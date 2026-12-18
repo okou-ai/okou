@@ -1,8 +1,7 @@
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { connectorSkillRollout } from "./connector-skill-rollout";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { secrets } from "@okouai/db/schema/secret";
@@ -28,7 +27,6 @@ import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { env, optionalEnv } from "../../lib/env";
 import { waitUntil } from "../context/wait-until";
 import { safeSync, settle } from "../utils";
 import {
@@ -852,41 +850,6 @@ function bootstrapConnectorAccountRows(
       ),
     )
     .where(and(eq(connectors.orgId, orgId), eq(connectors.userId, userId)));
-}
-
-export function connectorSkillRollout(
-  member: ConnectorMember,
-  features?: BootstrapFeatureSwitchContext,
-) {
-  // The API is promoted before the Runner that carries the new CLI.
-  if (
-    env("ENV") === "production" &&
-    optionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY") !== "true"
-  ) {
-    return sql`false`;
-  }
-  const key = FeatureSwitchKey.OnDemandConnectorSkills;
-  if (features) {
-    // Folded sends have already read the member's switches.
-    return isFeatureEnabled(key, features) ? sql`true` : sql`false`;
-  }
-  // Standalone bootstrap runs in parallel with the member read. Resolve the
-  // per-user override once in this statement without waiting for that read.
-  const override = new QueryBuilder()
-    .select({
-      enabled:
-        sql`${userFeatureSwitches.switches} -> ${key}::text = 'true'::jsonb`.mapWith(
-          nullableDriverValueDecoder(pgBooleanDecoder),
-        ),
-    })
-    .from(userFeatureSwitches)
-    .where(
-      and(
-        eq(userFeatureSwitches.orgId, member.orgId),
-        eq(userFeatureSwitches.userId, member.userId),
-      ),
-    );
-  return sql`COALESCE((${override}), ${isFeatureEnabled(key, member)})`;
 }
 
 function bootstrapEnvironmentCtes(

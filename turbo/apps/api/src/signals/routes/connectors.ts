@@ -1,3 +1,5 @@
+import { connectorSkillsEnabled } from "../services/connector-skill-rollout";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   connectedSkillBundle,
   connectedSkillSlugs,
@@ -213,18 +215,21 @@ const downloadConnectorSkill$ = command(
 );
 
 const customCandidates$ = customSearchCandidates(organizationAuthContext$);
+const searchFeatures$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
 const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
-  const auth = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
+  const features = await get(searchFeatures$);
+  const onDemand = connectorSkillsEnabled(features);
   const [custom, skillSlugs] = await Promise.all([
-    query.includeCustom ? get(customCandidates$) : [],
-    get(skillSlugs$),
+    onDemand && query.includeCustom ? get(customCandidates$) : [],
+    onDemand ? get(skillSlugs$) : null,
   ]);
   const connectors = await settle(
     set(builtinConnectorSearch$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
+      features,
       keyword: query.keyword,
       limit: query.limit,
       custom,
