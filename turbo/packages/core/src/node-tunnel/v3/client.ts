@@ -25,7 +25,6 @@ export type PureBrowserIrohDialer = (
   params: PureBrowserIrohDialParams,
 ) => Promise<{
   readonly link: NativeTunnelLink;
-  readonly sendDatagram?: (payload: Uint8Array) => void | Promise<void>;
 }>;
 
 export interface ConnectNodeTunnelV3Options {
@@ -38,7 +37,6 @@ export interface ConnectNodeTunnelV3Options {
 export interface NodeTunnelV3SessionResult {
   readonly session: NodeTunnelSession;
   readonly transport: TunnelV3TransportKind;
-  readonly sendDatagram?: (payload: Uint8Array) => void | Promise<void>;
 }
 
 /**
@@ -83,6 +81,5 @@ export async function connectNodeTunnelV3(
   return {
     session,
     transport: "pure-browser-iroh",
-    sendDatagram: dialed.sendDatagram,
   };
 }

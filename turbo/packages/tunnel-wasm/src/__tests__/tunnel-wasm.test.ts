@@ -133,7 +133,6 @@ describe("createIrohWasmDialer", () => {
     const closedPromise = new Promise<string>((resolve) => {
       resolveClosed = resolve;
     });
-    const sendDatagram = vi.fn();
     const closeConn = vi.fn(() => {
       resolveClosed("done");
       return Promise.resolve();
@@ -146,7 +145,6 @@ describe("createIrohWasmDialer", () => {
       openBiStream: () => {
         return Promise.resolve(mockBi.stream);
       },
-      sendDatagram,
       waitClosed: () => {
         return closedPromise;
       },
@@ -203,10 +201,6 @@ describe("createIrohWasmDialer", () => {
     expect(eof.done).toBe(true);
     expect(result.link.streamCount).toBe(0);
 
-    const dgram = new Uint8Array([1, 2, 3]);
-    await result.sendDatagram?.(dgram);
-    expect(sendDatagram).toHaveBeenCalledWith(dgram);
-
     result.link.close("bye");
     expect(closeConn).toHaveBeenCalledWith("bye");
     expect(await result.link.closed).toBe("done");
@@ -229,7 +223,6 @@ describe("createIrohWasmDialer", () => {
           openBiStream: () => {
             return Promise.reject(new Error("unused"));
           },
-          sendDatagram: vi.fn(),
           waitClosed: () => {
             return Promise.resolve("closed");
           },
@@ -267,7 +260,6 @@ describe("createIrohWasmDialer", () => {
         openBiStream: () => {
           return Promise.reject(new Error("unused"));
         },
-        sendDatagram: vi.fn(),
         waitClosed: () => {
           return Promise.resolve("closed");
         },

@@ -29,11 +29,9 @@ declare const __CLI_VERSION__: string;
 // 0/5/15/35 s, close to the legacy pipe's re-wakes at 3/8/18/35 s, and the
 // open gives up after 90 s, the legacy pipe's pairing timeout.
 const RELAY_WINDOWS_MS: readonly number[] = [5_000, 10_000, 20_000, 55_000];
-// Tickets live at most five minutes. Renew one a minute before it expires,
-// and retry a failed renewal after a pause while the old ticket still holds.
+// Renew once a minute before expiry. A failed renewal leaves open streams intact.
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
-const RENEW_RETRY_MS = 15_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
 export interface CliTunnel {
@@ -262,31 +260,28 @@ function manageTunnel(
   let ticket = issued.ticket;
   let renewal: ReturnType<typeof setTimeout> | null = null;
   let renewing = true;
-  const scheduleRenewal = (delayMs: number) => {
+  function scheduleFromExpiry(ticketExp: number) {
     if (!renewing) return;
+    const delayMs = Math.max(
+      MIN_RENEW_DELAY_MS,
+      ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
+    );
     renewal = setTimeout(renewTicket, delayMs);
     renewal.unref();
-  };
-  const scheduleFromExpiry = (ticketExp: number) => {
-    scheduleRenewal(
-      Math.max(
-        MIN_RENEW_DELAY_MS,
-        ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
-      ),
-    );
-  };
+  }
   function renewTicket() {
     void renew()
       .then(async (next) => {
+        if (!renewing) return;
         await opened.reauth(next.ticket);
         ticket = next.ticket;
         scheduleFromExpiry(next.ticketExp);
       })
       .catch((error: unknown) => {
+        if (!renewing) return;
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
-        scheduleRenewal(RENEW_RETRY_MS);
       });
   }
   scheduleFromExpiry(issued.ticketExp);

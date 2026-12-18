@@ -16,7 +16,7 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::endpoint::{
     IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-    ordered_host_relay_urls, wait_home_relay_disconnected, wait_relay_online,
+    ordered_host_relay_urls, wait_relay_auth_failure, wait_relay_online,
 };
 use crate::node::iroh::identity::{IrohIdentity, IrohTransportRegistration};
 use crate::node::iroh::server::spawn_server;
@@ -341,7 +341,7 @@ pub async fn run_node_service(
                 let current_ep = endpoint_rx.borrow().clone();
                 let failure = tokio::select! {
                     _ = cancel.cancelled() => break,
-                    reason = wait_home_relay_disconnected(&current_ep, Duration::from_secs(2)) => reason,
+                    reason = wait_relay_auth_failure(&current_ep) => reason,
                 };
                 let Some(reason) = failure else {
                     if tokio::select! {
@@ -354,7 +354,7 @@ pub async fn run_node_service(
                 };
                 tracing::warn!(
                     reason = %reason,
-                    "Host iroh home relay disconnected and failed to reconnect; refreshing relay token from API"
+                    "Relay rejected authentication, requesting new credentials"
                 );
                 let current_relays = relay_urls.lock().await.clone();
                 let refresh_body = HostRuntimeBody {
