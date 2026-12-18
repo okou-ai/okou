@@ -54,6 +54,8 @@ const COMMAND_CAPABILITY_MAP: Record<
   ],
   mcp: "connector:read",
   run: null,
+  wait: null,
+  finish: null,
   mail: "connector:read",
   email: "email:write",
   notify: "notify:write",
@@ -101,7 +103,14 @@ const COMMAND_CAPABILITY_MAP: Record<
   wallet: ["wallet:read", "wallet:write"],
 };
 
-const RUN_ONLY_COMMANDS = new Set(["mcp", "run", "feed", "proactive"]);
+const RUN_ONLY_COMMANDS = new Set([
+  "mcp",
+  "run",
+  "wait",
+  "finish",
+  "feed",
+  "proactive",
+]);
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   {
@@ -148,6 +157,22 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
       "Run commands, transfer files, forward ports, and manage access on Remote Devices",
     load: async () => {
       return (await import("./commands/remote")).remoteCommand;
+    },
+  },
+  {
+    name: "wait",
+    description: "Wait for the current Instant answer and read it",
+    load: async () => {
+      return (await import("./commands/instant")).createInstantCommand("wait");
+    },
+  },
+  {
+    name: "finish",
+    description: "Accept the complete Instant answer and end this Run",
+    load: async () => {
+      return (await import("./commands/instant")).createInstantCommand(
+        "finish",
+      );
     },
   },
   {

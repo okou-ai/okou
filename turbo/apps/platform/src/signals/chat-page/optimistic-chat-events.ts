@@ -27,7 +27,7 @@ export function createOptimisticChatEventEntry(
 type SessionOutputPreview = Extract<
   OptimisticChatEvent,
   { readonly eventType: "output.message" }
->;
+> & { readonly instantInputId?: string };
 
 const localChatEvents$ = state<OptimisticChatEventEntry[]>([]);
 // Each thread holds at most one live streaming preview. A new preview's
@@ -36,10 +36,16 @@ const sessionOutputPreviews$ = state<ReadonlyMap<string, SessionOutputPreview>>(
   new Map(),
 );
 
+type DraftDelta = Omit<SessionOutputDelta, "runId" | "runEventId"> & {
+  readonly instantInputId: string;
+  readonly runId?: never;
+  readonly runEventId?: never;
+};
+
 export const appendOptimisticSessionOutput$ = command(
   (
     { get, set },
-    chunk: SessionOutputDelta,
+    chunk: SessionOutputDelta | DraftDelta,
     persistedIds: ReadonlySet<string>,
   ): boolean => {
     if (persistedIds.has(chunk.eventId)) {
@@ -59,12 +65,18 @@ export const appendOptimisticSessionOutput$ = command(
       set(sessionOutputPreviews$, next);
       return true;
     }
-    if (chunk.chunkIndex !== 0) {
+    if (
+      chunk.chunkIndex !== 0 ||
+      (chunk.runId === undefined && existing?.runId !== undefined)
+    ) {
       return false;
     }
     const next = new Map(previews);
     next.set(chunk.threadId, {
       id: chunk.eventId,
+      ...(chunk.runId === undefined
+        ? { instantInputId: chunk.instantInputId }
+        : {}),
       threadId: chunk.threadId,
       runId: chunk.runId,
       runEventId: chunk.runEventId,
@@ -131,7 +143,16 @@ export function createOptimisticChatEventsForThread(threadId: string) {
 
 export function createSessionOutputPreviewForThread(threadId: string) {
   return computed((get): SessionOutputPreview | undefined => {
-    return get(sessionOutputPreviews$).get(threadId);
+    const preview = get(sessionOutputPreviews$).get(threadId);
+    // A failed input can be retried with the same ID or confirmed by a
+    // delayed server event. Keep its reply until the stream is superseded.
+    if (
+      preview?.instantInputId &&
+      get(userMessageDelivery$).get(preview.instantInputId) === "failed"
+    ) {
+      return undefined;
+    }
+    return preview;
   });
 }
 

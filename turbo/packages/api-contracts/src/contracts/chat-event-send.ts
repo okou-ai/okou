@@ -88,6 +88,8 @@ const incompatibleComputerAccess = {
 
 export const chatEventNormalSendBodySchema = object({
   ...chatNormalSendBodyShape,
+  // Advisory only. Empty means pending, omitted means no Instant request.
+  instantPreview: string().max(600).optional(),
   // Client-generated UUID used as the user event's primary key.
   clientEventId: uuid().optional(),
   revokesEventId: string().min(1).optional(),

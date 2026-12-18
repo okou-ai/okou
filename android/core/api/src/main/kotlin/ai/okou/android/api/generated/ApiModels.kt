@@ -8255,6 +8255,7 @@ data class SendRequestVariant1(
     val `hasTextContent`: Boolean,
     val `realAgentInPreview`: Boolean? = null,
     val `captureNetworkBodies`: Boolean? = null,
+    val `instantPreview`: String? = null,
     val `clientEventId`: String? = null,
     val `revokesEventId`: String? = null,
 ) : SendRequest

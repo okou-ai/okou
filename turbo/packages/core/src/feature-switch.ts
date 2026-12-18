@@ -97,6 +97,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.InstantMode]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Preview replies while typing in existing Web chats. Sends unsent plain text and recent messages to DeepSeek via OpenRouter before you press Send.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:

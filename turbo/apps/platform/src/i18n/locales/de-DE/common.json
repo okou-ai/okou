@@ -2390,6 +2390,7 @@
       "viewLogs": "Ausführungsprotokolle anzeigen",
       "waitingIn": "Warten",
       "workedFor": "Ausgeführt in {{duration}}",
+      "working": "In Arbeit…",
       "workingFor": "Seit {{duration}} in Arbeit"
     },
     "sharing": {

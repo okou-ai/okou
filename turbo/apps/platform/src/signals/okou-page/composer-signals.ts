@@ -1,3 +1,4 @@
+import type { InstantPreviewSignals } from "../chat-page/instant-preview.ts";
 import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
@@ -286,6 +287,7 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
+  readonly draftChanged$: Command<Promise<void>, [AbortSignal]>;
   readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
@@ -332,6 +334,7 @@ export interface ComposerSignals {
 }
 
 interface CreateComposerSignalsOptions {
+  readonly instant?: InstantPreviewSignals;
   readonly draft: {
     readonly signals: DraftSignals;
     readonly load$: ComposerDraftSignals["load$"];
@@ -663,6 +666,22 @@ function createComposerMentionSources(
   return { artifacts, workspaceFiles, onMentionQueryChange$ };
 }
 
+function createDraftChanged(
+  options: CreateComposerSignalsOptions,
+  create: ComposerCreateSignals,
+) {
+  const { instant, draft } = options;
+  if (!instant) {
+    return draft.save$;
+  }
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    await Promise.all([
+      set(draft.save$, signal),
+      set(instant.changed$, get(create.mode$) === null, signal),
+    ]);
+  });
+}
+
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {
@@ -716,6 +735,7 @@ export function createComposerSignals(
     saveDraft$: options.draft.save$,
   });
   return {
+    draftChanged$: createDraftChanged(options, create),
     threadId: options.threadId,
     activeProject$,
     localProject$,

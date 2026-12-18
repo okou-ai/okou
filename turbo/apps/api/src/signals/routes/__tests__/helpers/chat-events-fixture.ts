@@ -92,6 +92,7 @@ export interface EntitledChatActor {
 }
 
 export interface ChatRunSendBody {
+  readonly instantPreview?: string;
   readonly prompt: string;
   readonly userMessage?: UserMessageInputDocument;
   readonly threadId?: string;

@@ -2371,6 +2371,7 @@
       "viewLogs": "実行ログを表示する",
       "waitingIn": "待機中",
       "workedFor": "{{duration}}で働いていました",
+      "working": "作業中…",
       "workingFor": "{{duration}}作業中"
     },
     "sharing": {
