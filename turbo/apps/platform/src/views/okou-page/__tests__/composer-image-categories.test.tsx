@@ -281,17 +281,26 @@ test("Social media changes the layout on the inline template and sends the chose
   click(cards.getByLabelText("Use template Solar Veil"));
   const chip = await expectInlineTemplate("Solar Veil");
   expect(editor).not.toHaveTextContent("In Motion");
-  click(getAction("button", "Instagram · Portrait post 1080 × 1350", chip));
+  click(within(chip).getByText("Solar Veil"));
   const dialog = within(await screen.findByRole("dialog"));
   click(dialog.getByLabelText("X"));
   const header = dialog.getByLabelText("Header 1500 × 500");
   expect(header.querySelector("img")?.src).toContain("solar-veil/header.webp");
   click(header);
-  await findAction("button", "X · Header 1500 × 500");
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
   click(cards.getByLabelText("Use template In Motion"));
-  await findAction("button", "Instagram · Portrait post 1080 × 1350");
+  const inMotion = await findAction(
+    "button",
+    "In Motion · Instagram · Portrait post 1080 × 1350",
+  );
+  click(await findAction("button", "Remove template In Motion"));
+  await waitFor(() => {
+    expect(inMotion).not.toBeInTheDocument();
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(editor).toHaveTextContent(brief);
   click(cards.getByLabelText("Use template Solar Veil"));
-  await findAction("button", "X · Header 1500 × 500");
+  await findAction("button", "Solar Veil · X · Header 1500 × 500");
   expect(editor).toHaveTextContent(brief);
   click(await findAction("button", "Send"));
   await waitFor(() => {

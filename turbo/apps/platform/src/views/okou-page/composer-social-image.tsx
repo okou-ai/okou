@@ -201,21 +201,15 @@ function SocialImagePicker({
     }
     detach(saveDraft(pageSignal), Reason.DomCallback);
   }
-  const label = `${format.platform} · ${labels[format.placement]} ${dimensions(format)}`;
+  const label = `${design.title} · ${format.platform} · ${labels[format.placement]} ${dimensions(format)}`;
   return (
     <InlineReferenceContent host={chip.host}>
       <span
-        className={inlineReferenceVariants({
-          padding: "none",
-          className: "max-w-full gap-1 px-1 select-none",
-        })}
+        className={cn(
+          inlineReferenceVariants({ padding: "none" }),
+          "max-w-full gap-0 select-none",
+        )}
       >
-        <img
-          alt=""
-          src={r2ImageTransformUrl(url, { width: 96 })}
-          className="size-5 shrink-0 rounded-sm object-contain"
-        />
-        <span className="min-w-0 truncate">{design.title}</span>
         <Popover
           onOpenChange={(open) => {
             if (open) {
@@ -225,9 +219,14 @@ function SocialImagePicker({
         >
           <PopoverTrigger
             aria-label={label}
-            title={label}
-            className="flex h-6 min-w-0 items-center gap-1 rounded-sm px-1 hover:bg-state-hover data-popup-open:bg-state-hover"
+            className="group flex h-full min-w-0 items-center gap-1 rounded-l-md px-1.5 transition-colors hover:bg-state-hover focus-visible:bg-state-hover data-popup-open:bg-state-hover"
           >
+            <img
+              alt=""
+              src={r2ImageTransformUrl(url, { width: 96 })}
+              className="size-5 shrink-0 rounded-sm object-contain"
+            />
+            <span className="mr-1 min-w-0 truncate">{design.title}</span>
             <PlatformIcon platform={format.platform} />
             <span className="hidden truncate sm:block">
               {format.platform} · {labels[format.placement]}
@@ -235,7 +234,10 @@ function SocialImagePicker({
             <span className="whitespace-nowrap text-xs text-muted-foreground">
               {dimensions(format)}
             </span>
-            <ChevronDown className="size-3 shrink-0" aria-hidden />
+            <ChevronDown
+              className="size-3 shrink-0 text-muted-foreground group-data-[popup-open]:rotate-180"
+              aria-hidden
+            />
           </PopoverTrigger>
           <PopoverContent
             side="top"
@@ -254,7 +256,7 @@ function SocialImagePicker({
             },
             { title: design.title },
           )}
-          className="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-state-hover"
+          className="flex h-full w-7 shrink-0 items-center justify-center rounded-r-md border-l border-state-pressed text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover"
           onClick={() => {
             commit(null);
           }}
