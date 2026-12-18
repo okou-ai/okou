@@ -1107,7 +1107,7 @@ describe("Google AI subscription usage", () => {
     const start = Date.UTC(2030, 0, 10, 12, 0, 0);
     mockNow(start);
     const expectedUserAgent =
-      "antigravity/cli/1.5.31 (aidev_client; os_type=linux; arch=amd64; cl=1044443475; auth_method=consumer)";
+      "antigravity/cli/1.6.0 (aidev_client; os_type=linux; arch=amd64; cl=1046865824; auth_method=consumer)";
     const loadHeaders: Headers[] = [];
     const quotaHeaders: Headers[] = [];
     let loadMode:
