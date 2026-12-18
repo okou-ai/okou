@@ -25,6 +25,9 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.MailReviewItem
 import ai.okou.android.api.generated.MarkAllReadRequest
 import ai.okou.android.api.generated.MoveThreadToProjectRequest
+import ai.okou.android.api.generated.OrgMembers
+import ai.okou.android.api.generated.OrgMembersQuery
+import ai.okou.android.api.generated.OrgMembersQueryView
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
@@ -33,6 +36,7 @@ import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivityRequest
+import ai.okou.android.api.generated.RunsQueue
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
 import ai.okou.android.api.generated.SendMailDraftsRequest
@@ -42,6 +46,7 @@ import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
+import ai.okou.android.api.generated.orgMembers
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
 import java.io.Closeable
@@ -92,6 +97,12 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     private val service = transport.createService<CanonicalApi>()
 
     suspend fun organization(): Organization = read { organization(it) }
+
+    suspend fun orgMembers(): OrgMembers = read {
+        orgMembers(it, OrgMembersQuery(view = OrgMembersQueryView.MEMBERS))
+    }
+
+    suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
     suspend fun composerWorkflows() = read { composerWorkflows(it) }
 

@@ -513,6 +513,7 @@ private constructor(
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (ConnectorTarget, String?) -> Unit,
+            onRemoteDeviceChanged: () -> Unit = {},
             recovery: AssistantRecoveryModel? = null,
             composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,
@@ -535,6 +536,7 @@ private constructor(
                                 onSessionFailure = onSessionFailure,
                                 batchEnabled = { "remoteBatchApproval" in featureSwitches.read() },
                                 clock = clock,
+                                onDirectoryChanged = onRemoteDeviceChanged,
                             )
                         },
                     connectors =

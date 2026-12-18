@@ -48,6 +48,7 @@ class RemoteDeviceActionModel(
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val batchEnabled: suspend () -> Boolean,
     private val clock: Clock = Clock.System,
+    private val onDirectoryChanged: () -> Unit = {},
 ) {
     enum class DirectoryStatus {
         Initial,
@@ -341,6 +342,7 @@ class RemoteDeviceActionModel(
                                 clock.now(),
                             ) == true)
                     ) {
+                        onDirectoryChanged()
                         settleGrant(request)
                     } else if (!publishRecorded(request)) {
                         updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
@@ -368,6 +370,7 @@ class RemoteDeviceActionModel(
                         lastPublishedEpoch = maxOf(snapshot.lastPublishedEpoch, epoch),
                     )
                 }
+                onDirectoryChanged()
                 settleGrant(request)
             } catch (cancelled: CancellationException) {
                 if (

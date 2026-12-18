@@ -48,7 +48,7 @@ session or terminal preparation failure.
 
 | Entry                           | Behavior during workspace preparation                                                                                                                                                  |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace search hub & catalogs | Open immediately from the Home search pill (`All` shows local matches; `Artifacts`, `Workflows`, `Connectors` show cache or skeleton). Keep `New`, connect, authorize, and export controls disabled in place until ready. |
+| Workspace search hub & catalogs | Open immediately from the Home search pill (`All` shows local matches; `Artifacts`, `Workflows`, `Connectors`, `Computers` show cache or skeleton). Keep `New`, connect, authorize, and export controls disabled in place until ready. |
 | Settings & subpages             | Open immediately; remote writes and account switching wait for readiness.                                                                                                              |
 | Switch workspace & New Project  | Open their panel or form and allow typing; submission waits for readiness.                                                                                                             |
 | New chat & system share         | Open immediately with an editable composer. System shares during startup populate shared text and locally staged attachments right away and start remote uploads once access confirms. |

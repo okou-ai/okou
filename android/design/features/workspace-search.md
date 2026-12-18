@@ -1,8 +1,8 @@
 # Workspace search
 
 Workspace search is the unified omnibox hub for workspace search and tool
-browsing across `All`, `Chats`, `Messages`, `Artifacts`, `Workflows`, and
-`Connectors`. It shares the `720dp`-capped toolbar frame and
+browsing across `All`, `Chats`, `Messages`, `Artifacts`, `Workflows`,
+`Connectors`, and `Computers`. It shares the `720dp`-capped toolbar frame and
 [search bar](../shared/components.md#search-bars-and-filters) with Home,
 placing Back in the workspace avatar's leading slot and Clear inside the input
 when text is present.
@@ -30,13 +30,13 @@ search destination, restore Search directly without replaying the Home morph.
 Opening from Home starts on `All` with input focus and the keyboard open.
 Update the placeholder to match the active category (`Search workspace`,
 `Search chats`, `Search messages`, `Search artifacts`, `Search workflows`,
-`Search connectors`). Clearing text keeps the active category, secondary
+`Search connectors`, `Search computers`). Clearing text keeps the active category, secondary
 filter, and input focus.
 
-- Place the six fixed `FilterChip` categories (`All`, `Chats`, `Messages`,
-  `Artifacts`, `Workflows`, `Connectors`) immediately below the search pill,
+- Place the seven fixed `FilterChip` categories (`All`, `Chats`, `Messages`,
+  `Artifacts`, `Workflows`, `Connectors`, `Computers`) immediately below the search pill,
   never adding or removing chips while typing.
-- On `Artifacts`, `Workflows`, and `Connectors`, include the shared trailing
+- On `Artifacts`, `Workflows`, `Connectors`, and `Computers`, include the shared trailing
   `filter_list` [secondary-filter button](../shared/components.md#search-bars-and-filters)
   opening that category's anchored filter menu.
 - Selecting `Messages` with a blank query focuses the field and opens the IME
@@ -54,20 +54,21 @@ Before a query is entered, `All` and `Chats` stay strictly local (no remote
 requests) and show up to eight recently opened authorized unarchived chats
 (falling back to recent chats).
 
-In blank `All`, place three equal-width Material 3 cards—`Workflows`,
-`Connectors`, and `Artifacts`—above recents (`16dp` outer horizontal inset,
-`8dp` below the filter strip, `8dp` gap between cards, `16dp` corners,
-`SurfaceContainerLow` surface, `28dp` `SecondaryContainer` /
-`OnSecondaryContainer` leading icon tile with `20dp` glyph, single-line
-`labelLarge` title and `bodySmall` `OnSurfaceVariant` subtitle):
+In blank `All`, place four equal-width Material 3 cards—`Workflows`,
+`Connectors`, `Computers`, and `Artifacts`—in a `2 × 2` grid above recents
+(`16dp` outer horizontal inset, `8dp` below the filter strip, `8dp` horizontal
+and vertical gaps between cards, `16dp` corners, `SurfaceContainerLow` surface,
+`28dp` `SecondaryContainer` / `OnSecondaryContainer` leading icon tile with
+`20dp` glyph, single-line `labelLarge` title and `bodySmall` `OnSurfaceVariant`
+subtitle):
 
-- Use the workspace's already cached workflow count and connected service count
-  when available (including confirmed zero) without issuing fresh reads;
-  otherwise show localized `Yours & shared` and `Apps & MCP`. `Artifacts`
-  always shows `Files & sites`.
+- Use the workspace's already cached workflow count, connected service count,
+  and linked computer count when available (including confirmed zero) without
+  issuing fresh reads; otherwise show localized `Yours & shared`, `Apps & MCP`,
+  and `Cloud & devices`. `Artifacts` always shows `Files & sites`.
 - If inset content width drops below `19em` or a localized title does not fit
-  cleanly in a card, switch to shared segmented directory rows with wrapping
-  text and trailing chevrons.
+  cleanly in a card, switch to four shared segmented directory rows with
+  wrapping text and trailing chevrons.
 - Activating a card switches to that category (obeying the same IME dismissal
   and unsaved-editor guards as chips); keyboard Back to blank `All` restores
   focus to that entry. Hide cards as soon as a non-blank query commits or
@@ -80,11 +81,12 @@ After a query commits, display resolved result counts on each category chip
 with more pages show `N+` with lower-bound TalkBack wording).
 
 - **`All` layout:** Lead with up to two `Top match` rows for exact or prefix
-  workflow names/commands or connector service names (exact first, personal
-  workflows favored on ties, each promoted item shown once with its domain
-  label). Below `Top match`, show up to two hits per non-empty group across
-  `Chats`, `Messages`, `Workflows`, `Artifacts`, and `Connectors` with a
-  trailing `View all` `TextButton` switching to that category.
+  workflow names/commands, connector service names, or computer display names
+  (exact first, personal workflows favored on ties, each promoted item shown
+  once with its domain label). Below `Top match`, show up to two hits per
+  non-empty group across `Chats`, `Messages`, `Workflows`, `Artifacts`,
+  `Connectors`, and `Computers` with a trailing `View all` `TextButton`
+  switching to that category.
 
 | Domain    | Row presentation & action                                         | Data behavior                                                                                                                               |
 | --------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -93,6 +95,7 @@ with more pages show `N+` with lower-bound TalkBack wording).
 | Workflow  | Name + purpose; opens [workflow detail](workflows.md#catalog-and-detail) directly | Matches personal (`Only me`) before workspace-shared workflows; `Workflows` tab hosts the full browsable catalog.                   |
 | Artifact  | Name + type; opens [artifact preview](artifacts-and-viewers.md)   | Queries first page in `All`; `Artifacts` tab hosts the full date-grouped, type-filtered, paginated catalog.                                 |
 | Connector | Service name + account status, description, or custom protocol · target; opens [service detail](connectors.md#service-detail-and-accounts) | Matches connected built-in and user-managed custom services (including saved account names/identities and custom endpoints/prefixes, excluding integration-managed connectors) above discovery matches; `Connectors` tab hosts full catalog. |
+| Computer  | Computer name + ownership/access summary; opens [computer detail](computers.md#computer-detail) | Matches owned and shared computer display names and connection names locally from the workspace remote-device directory; `Computers` tab hosts Cloud Computers concurrency and full device management. |
 
 - **Cross-tab consistency & partial failures:** When the unfiltered `Artifacts`
   tab refreshes the same keyword, update `All` artifact hits and counts
@@ -110,8 +113,8 @@ with more pages show `N+` with lower-bound TalkBack wording).
   hub with query, category, secondary filter, scroll position, and originating
   row focus. System Back closes IME first; toolbar Back exits directly to Home.
 - **Wide two-pane windows:** Selecting a chat/message opens it in the detail
-  pane; selecting a workflow, connector, or artifact keeps the omnibox hub in
-  the start pane and displays the detail/preview in the right pane (with
+  pane; selecting a workflow, connector, computer, or artifact keeps the omnibox
+  hub in the start pane and displays the detail/preview in the right pane (with
   full-window expand/collapse for previews). Guard category switches or hub
   exit with discard confirmation if an inline workflow editor, connector
   permissions draft, or custom connector editor is dirty.

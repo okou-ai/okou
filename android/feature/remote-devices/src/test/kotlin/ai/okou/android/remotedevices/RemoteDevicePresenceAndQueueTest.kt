@@ -1,0 +1,182 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.state.ComputersDirectoryScope
+import java.io.IOException
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture() {
+    @Test
+    fun ownedDevicesAreProbedWhileSharedWithMeDevicesAreNeverProbed() = runHarness { h ->
+        val mine = ownedDevice(id = "dev-mine", hostIds = listOf("host-mine"))
+        val shared = sharedDevice(id = "dev-shared")
+        h.service.listDevicesHandler = { listOf(mine, shared) }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        assertEquals(listOf("host-mine"), h.service.hostCalls)
+        assertEquals(
+            RemoteDeviceHostLiveState.Online,
+            h.model.uiState.value.presenceFor(mine)?.state,
+        )
+        assertNull(h.model.uiState.value.presenceFor(shared))
+
+        h.model.select(shared.id)
+        runCurrent()
+        assertEquals(listOf("host-mine"), h.service.hostCalls)
+    }
+
+    @Test
+    fun isolatedHost503FailureDegradesSingleHostWithoutFailingDirectory() = runHarness { h ->
+        val healthy = ownedDevice(id = "dev-1", hostIds = listOf("host-ok"))
+        val broken = ownedDevice(id = "dev-2", hostIds = listOf("host-503"))
+        h.service.listDevicesHandler = { listOf(healthy, broken) }
+        h.service.hostStatusHandler = { hostId ->
+            if (hostId == "host-503") throw ApiFailure.Http(503, null, "Host offline", null)
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        assertNull(h.model.uiState.value.directoryFailure)
+        assertEquals(
+            RemoteDeviceHostLiveState.Online,
+            h.model.uiState.value.presenceFor(healthy)?.state,
+        )
+        val degraded = h.model.uiState.value.presenceFor(broken)
+        assertEquals(RemoteDeviceHostLiveState.Unavailable, degraded?.state)
+        assertEquals("2026-12-18T11:00:00Z", degraded?.lastSeenAt)
+    }
+
+    @Test
+    fun multiConnectionDeviceResolvesOnlineWhenAnyHostOnline() = runHarness { h ->
+        val device = ownedDevice(id = "dev-multi", hostIds = listOf("host-a", "host-b"))
+        h.service.listDevicesHandler = { listOf(device) }
+        h.service.hostStatusHandler = { hostId ->
+            if (hostId == "host-a") {
+                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T10:00:00Z")
+            } else {
+                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+            }
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        assertTrue(h.model.uiState.value.isOnline(device))
+        assertEquals("2026-12-18T12:00:00Z", h.model.uiState.value.presenceFor(device)?.lastSeenAt)
+    }
+
+    @Test
+    fun cloudUsageComputesActiveForCurrentUserAndOthersIndependently() = runHarness { h ->
+        h.service.listDevicesHandler = { listOf(ownedDevice()) }
+        h.service.cloudUsageHandler = {
+            CloudComputersUsage(
+                limit = 5,
+                active = 3,
+                available = 2,
+                memberUsage =
+                    listOf(
+                        CloudComputersMemberUsage("user-1", "Alice", 2),
+                        CloudComputersMemberUsage("user-2", "Bob", 1),
+                    ),
+            )
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        val usage = h.model.uiState.value.cloudUsage!!
+        assertEquals(2, usage.activeFor("user-1"))
+        assertEquals(1, usage.othersActiveFor("user-1"))
+        assertEquals(0, usage.activeFor("user-99"))
+        assertEquals(3, usage.othersActiveFor("user-99"))
+    }
+
+    @Test
+    fun cloudUsageFailureDegradesIndependentlyWhileDevicesStayUsable() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.service.cloudUsageHandler = { throw IOException("network down") }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertNull(h.model.uiState.value.directoryFailure)
+        assertNull(h.model.uiState.value.cloudUsage)
+        assertTrue(h.model.uiState.value.cloudFailed)
+    }
+
+    @Test
+    fun staleCloudSnapshotClearsOnCatalogReentryWithoutDroppingFreshDevices() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(4, h.model.uiState.value.cloudUsage?.limit)
+
+        // Close catalog only (keep open via allSearchOpen) while cloud snapshot ages past 10m.
+        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        h.clock += 11.minutes
+        val cloudGate = CompletableDeferred<CloudComputersUsage>()
+        h.service.cloudUsageHandler = { cloudGate.await() }
+        h.model.setOpen(open = true, catalogOpen = true, allSearchOpen = false)
+        runCurrent()
+
+        assertNull(h.model.uiState.value.cloudUsage)
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        cloudGate.complete(CloudComputersUsage(limit = 6, active = 0, available = 6))
+        runCurrent()
+        assertEquals(6, h.model.uiState.value.cloudUsage?.limit)
+    }
+
+    @Test
+    fun catalogSectionsFilterByScopeAndSearchDisplayOrConnectionNames() {
+        val mine =
+            ownedDevice(id = "dev-1", displayName = "Mac Studio", hostIds = listOf("h-1"))
+                .copy(
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                id = "h-1",
+                                displayName = "Thunderbolt Bridge",
+                                lastSeenAt = "2026-12-18T11:00:00Z",
+                            ),
+                        ),
+                )
+        val shared = sharedDevice(id = "dev-2", displayName = "Linux Box")
+        val state = RemoteDeviceDirectoryUiState(devices = listOf(mine, shared))
+
+        val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")!!
+        assertEquals(listOf(mine), all.mine)
+        assertEquals(listOf(shared), all.shared)
+
+        val onlyMine = computersCatalogSections(state, ComputersDirectoryScope.Mine, "")!!
+        assertEquals(listOf(mine), onlyMine.mine)
+        assertTrue(onlyMine.shared.isEmpty())
+
+        val onlyShared = computersCatalogSections(state, ComputersDirectoryScope.SharedWithMe, "")!!
+        assertTrue(onlyShared.mine.isEmpty())
+        assertEquals(listOf(shared), onlyShared.shared)
+
+        val byConnection =
+            computersCatalogSections(state, ComputersDirectoryScope.All, "thunderbolt")!!
+        assertEquals(listOf(mine), byConnection.mine)
+        assertTrue(byConnection.shared.isEmpty())
+
+        assertFalse(byConnection.containsId("dev-2"))
+        assertTrue(byConnection.containsId("dev-1"))
+    }
+}

@@ -1,0 +1,318 @@
+package ai.okou.android
+
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceResourcePolicy
+import ai.okou.android.chat.RemoteDeviceServicePolicy
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.remotedevices.CloudComputersMemberUsage
+import ai.okou.android.remotedevices.CloudComputersUsage
+import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.RemoteDeviceHostPresence
+import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.RemoteDevicePolicyChoice
+import ai.okou.android.remotedevices.RemoteDeviceReleasesInfo
+import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
+import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
+import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
+import ai.okou.android.remotedevices.WorkspaceMemberSummary
+import ai.okou.android.remotedevices.computerRowKey
+import ai.okou.android.remotedevices.formatRemoteDeviceDuration
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import java.util.Locale
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WorkspaceComputersScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private class StubDirectoryService(
+        private val devices: List<RemoteDeviceItem>,
+        private val usage: CloudComputersUsage =
+            CloudComputersUsage(
+                limit = 2,
+                active = 2,
+                available = 0,
+                memberUsage =
+                    listOf(
+                        CloudComputersMemberUsage("user-1", "You", 2),
+                    ),
+            ),
+        private val releases: RemoteDeviceReleasesInfo =
+            RemoteDeviceReleasesInfo(desktop = "2.0.0"),
+        private val members: List<WorkspaceMemberSummary> =
+            listOf(
+                WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false),
+            ),
+    ) : RemoteDeviceDirectoryService {
+        override suspend fun listDevices(): List<RemoteDeviceItem> = devices
+
+        override suspend fun releases(): RemoteDeviceReleasesInfo = releases
+
+        override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+
+        override suspend fun orgMembers(): List<WorkspaceMemberSummary> = members
+
+        override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
+
+        override suspend fun setServiceAccess(
+            deviceId: String,
+            target: RemoteDeviceAccessTarget,
+            choice: RemoteDevicePolicyChoice,
+        ) = Unit
+
+        override suspend fun setSharing(
+            deviceId: String,
+            audience: RemoteDeviceSharingAudience,
+            requireReverification: Boolean,
+        ) = Unit
+
+        override suspend fun renameDevice(deviceId: String, displayName: String): String =
+            displayName
+
+        override suspend fun deleteDevice(deviceId: String) = Unit
+
+        override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
+    }
+
+    private fun ownedDevice() =
+        RemoteDeviceItem(
+            id = "dev-owned",
+            displayName = "Mac Studio",
+            accessAllowed = true,
+            connections =
+                listOf(
+                    RemoteDeviceConnectionInfo(
+                        "host-1",
+                        "Mac Studio Desktop",
+                        "2026-12-18T11:30:00Z",
+                    ),
+                ),
+            accessDurations = listOf("1h", "24h", "always"),
+            sharing = RemoteDeviceSharingAudience.Private,
+            sharedWithMe = false,
+            services =
+                listOf(
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.EXEC,
+                        RemoteDevicePolicyAction.ASK,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.ALLOW,
+                    ),
+                ),
+            resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
+            software =
+                RemoteDeviceSoftwareInfo(
+                    product = RemoteDeviceSoftwareProduct.DESKTOP,
+                    version = "1.5.0",
+                    supportsRemoteUpdate = true,
+                ),
+        )
+
+    private fun sharedDevice() =
+        ownedDevice()
+            .copy(
+                id = "dev-shared",
+                displayName = "Shared Build Mac",
+                sharedWithMe = true,
+            )
+
+    private fun buildModel(service: RemoteDeviceDirectoryService) =
+        RemoteDeviceDirectoryModel(
+            service = service,
+            authorized = { true },
+            onSessionFailure = {},
+        )
+
+    @Test
+    fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice(), sharedDevice())))
+        val activeChat =
+            ConfirmedChat(
+                id = "chat-active",
+                title = "Deploy build",
+                sortAt = "2026-12-18T12:00:00Z",
+                createdAt = "2026-12-18T11:00:00Z",
+                updatedAt = "2026-12-18T12:00:00Z",
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val chatsState =
+            ChatListUiState(
+                confirmedAt = 1,
+                threads = listOf(activeChat),
+                threadsByRecency = listOf(activeChat),
+                indicators =
+                    Indicators(
+                        threads = mapOf("chat-active" to IndicatorsThreadsValue.ACTIVE),
+                        unreadAt = emptyMap(),
+                    ),
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    chatsState = chatsState,
+                    computers = model,
+                    currentUserId = "user-1",
+                    computerLimit = 5,
+                    isWorkspaceAdmin = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Okou Cloud Computers").assertIsDisplayed()
+        compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
+        compose.onNodeWithTag("cloud-busy-callout").assertIsDisplayed()
+        compose
+            .onNodeWithTag("cloud-active-chat-chat-active")
+            .assertIsDisplayed()
+            .assertTextContains("Deploy build")
+        compose.onNodeWithTag("cloud-scope-hint").assertIsDisplayed()
+
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
+        compose.onNodeWithText("1 / 5").assertIsDisplayed()
+        compose
+            .onNodeWithTag(computerRowKey("dev-owned"))
+            .assertIsDisplayed()
+            .assertTextContains("Mac Studio")
+            .assertTextContains("Update available")
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey("dev-shared")))
+        compose
+            .onNodeWithTag(computerRowKey("dev-shared"))
+            .assertIsDisplayed()
+            .assertTextContains("Shared Build Mac")
+            .assertTextContains("Shared with you", substring = true)
+    }
+
+    @Test
+    fun scopeFilterHidesCloudCardAndShowsSharedEmptyRecovery() {
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = false,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+        compose.onNodeWithTag("computers_scope_filter").performClick()
+        compose.onNodeWithText("Shared with me").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud-computers-section").assertDoesNotExist()
+        compose.onNodeWithText("No shared computers").assertIsDisplayed()
+        compose.onNodeWithText("Show all computers").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("cloud-computers-section").assertIsDisplayed()
+    }
+
+    @Test
+    fun ownedComputerDetailExposesUpdatesAccessSharingRenameAndDelete() {
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice())))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    initialComputerId = "dev-owned",
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose.onNodeWithTag("computer-update-button").assertIsDisplayed()
+        compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
+        compose.onNodeWithText("Block access").assertIsDisplayed()
+        compose.onNodeWithText("Stop network access").assertIsDisplayed()
+        compose.onNodeWithText("Allow for 1 hour").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("computer-sharing-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("computer-rename-row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("computer-delete-row").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun sharedComputerDetailStrictlyHidesOwnerManagementControls() {
+        val model = buildModel(StubDirectoryService(listOf(sharedDevice())))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    initialComputerId = "dev-shared",
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose.onNodeWithText("Shared with you").assertIsDisplayed()
+        compose.onNodeWithTag("computer-agent-access-row").assertIsDisplayed()
+        compose.onNodeWithText("Connections").assertIsDisplayed()
+
+        compose.onNodeWithTag("computer-update-button").assertDoesNotExist()
+        compose.onNodeWithTag("computer-sharing-row").assertDoesNotExist()
+        compose.onNodeWithTag("computer-rename-row").assertDoesNotExist()
+        compose.onNodeWithTag("computer-delete-row").assertDoesNotExist()
+    }
+
+    @Test
+    fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
+        assertEquals("1 minute", formatRemoteDeviceDuration(Locale.US, 10.seconds))
+        assertEquals("45 minutes", formatRemoteDeviceDuration(Locale.US, 45.minutes))
+        assertEquals(
+            "2 hours, 30 minutes",
+            formatRemoteDeviceDuration(Locale.US, 2.hours + 30.minutes),
+        )
+        assertEquals("1 day, 2 hours", formatRemoteDeviceDuration(Locale.US, 26.hours))
+    }
+}

@@ -1,0 +1,237 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceResourcePolicy
+import ai.okou.android.chat.RemoteDeviceServicePolicy
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
+    @Test
+    fun freshMemoryCacheSurvivesCloseAndReopenWhileStaleSnapshotExpires() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertEquals(1, h.service.listCalls)
+
+        h.model.setOpen(open = false)
+        h.clock += 5.minutes
+        val gate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { gate.await() }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+        gate.complete(listOf(device))
+        runCurrent()
+
+        h.model.setOpen(open = false)
+        h.clock += 11.minutes
+        val staleGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { staleGate.await() }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertNull(h.model.uiState.value.devices)
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+        staleGate.complete(listOf(device))
+        runCurrent()
+        assertEquals(listOf(device), h.model.uiState.value.devices)
+    }
+
+    @Test
+    fun foregroundReturnRefreshesOnceAndPauseCancelsInFlightRead() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+
+        val gate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { gate.await() }
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+
+        h.model.foregroundChanged(false)
+        runCurrent()
+        assertFalse(h.model.uiState.value.directoryRefreshing)
+    }
+
+    @Test
+    fun realtimeInvalidationsRefreshMatchingSlicesOnly() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(1, h.service.cloudUsageCalls)
+        assertEquals(1, h.service.hostCalls.size)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(chatActivity = true))
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(2, h.service.cloudUsageCalls)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(computerUseHosts = true))
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(2, h.service.hostCalls.size)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true))
+        runCurrent()
+        assertEquals(3, h.service.listCalls)
+        assertEquals(3, h.service.cloudUsageCalls)
+    }
+
+    @Test
+    fun externalChangeInvalidatesCacheAndRefreshesWhenOpen() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+
+        h.model.onExternalChange()
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+
+        h.model.setOpen(open = false)
+        h.model.onExternalChange()
+        assertNull(h.model.uiState.value.directoryConfirmedAt)
+        assertEquals(2, h.service.listCalls)
+    }
+
+    @Test
+    fun hasComputerUpdateComparesStrictSemverOnly() {
+        assertTrue(hasComputerUpdate("1.2.3", "1.2.4"))
+        assertTrue(hasComputerUpdate("1.2.3", "1.10.0"))
+        assertTrue(hasComputerUpdate("1.9.9", "2.0.0"))
+        assertFalse(hasComputerUpdate("1.2.3", "1.2.3"))
+        assertFalse(hasComputerUpdate("1.2.4", "1.2.3"))
+        assertFalse(hasComputerUpdate("1.2.3-beta.1", "1.2.4"))
+        assertFalse(hasComputerUpdate("1.2.3", "v1.2.4"))
+        assertFalse(hasComputerUpdate("1.2.3", null))
+    }
+
+    @Test
+    fun controlPolicyAggregatesControlServicesAndResourcePolicy() {
+        val now = Instant.parse("2026-12-18T12:00:00Z")
+        val futureEarly = "2026-12-18T13:00:00Z"
+        val futureLate = "2026-12-18T15:00:00Z"
+        val past = "2026-12-18T11:00:00Z"
+
+        val allAllowed =
+            ownedDevice(
+                services =
+                    listOf(
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.EXEC,
+                            RemoteDevicePolicyAction.ALLOW,
+                            futureLate,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FS,
+                            RemoteDevicePolicyAction.ALLOW,
+                            futureEarly,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FORWARD,
+                            RemoteDevicePolicyAction.DENY,
+                        ),
+                    ),
+                resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ALLOW, null),
+            )
+        assertEquals(
+            RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly)),
+            allAllowed.controlPolicy(now),
+        )
+
+        val partialExpired =
+            ownedDevice(
+                services =
+                    listOf(
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.EXEC,
+                            RemoteDevicePolicyAction.ALLOW,
+                            past,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FS,
+                            RemoteDevicePolicyAction.ALLOW,
+                            futureEarly,
+                        ),
+                    ),
+                resourcePolicy = null,
+            )
+        assertEquals(RemoteDeviceControlPolicy.Partial, partialExpired.controlPolicy(now))
+
+        val denied =
+            ownedDevice(
+                services =
+                    listOf(
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.EXEC,
+                            RemoteDevicePolicyAction.DENY,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FS,
+                            RemoteDevicePolicyAction.ASK,
+                        ),
+                    ),
+                resourcePolicy = null,
+            )
+        assertEquals(RemoteDeviceControlPolicy.Deny, denied.controlPolicy(now))
+    }
+
+    @Test
+    fun forwardAccessDurationsAndUnifiedAccessFlagsRespectServerSemantics() {
+        val now = Instant.parse("2026-12-18T12:00:00Z")
+        val device =
+            ownedDevice(
+                accessDurations = listOf("1h", "14d", "always"),
+                unifiedAccess = true,
+                batchAccess = true,
+                services =
+                    listOf(
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FORWARD,
+                            RemoteDevicePolicyAction.ALLOW,
+                            "2026-12-18T13:00:00Z",
+                        ),
+                    ),
+            )
+        assertTrue(device.isForwardAccessAllowed(now))
+        assertEquals(
+            listOf(
+                RemoteDeviceDuration.HOUR_1,
+                RemoteDeviceDuration.DAYS_14,
+                RemoteDeviceDuration.ALWAYS,
+            ),
+            device.availableDurations,
+        )
+        assertFalse(device.effectiveUnifiedAccess)
+
+        val defaultDurations = ownedDevice(accessDurations = null, unifiedAccess = true)
+        assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
+        assertTrue(defaultDurations.effectiveUnifiedAccess)
+    }
+}

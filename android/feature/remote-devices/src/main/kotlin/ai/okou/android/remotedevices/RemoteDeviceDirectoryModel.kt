@@ -1,0 +1,878 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.markContentReadStart
+import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.normalizedRenameName
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class RemoteDeviceReadFailure {
+    Transient,
+    Unavailable,
+}
+
+enum class RemoteDeviceFeedbackKind {
+    AccessLimit,
+    RevocationPending,
+    PolicySaveFailed,
+    SharingSaveFailed,
+    RenameFailed,
+    DeleteFailed,
+    UpdateOffline,
+    UpdateUnconfirmed,
+}
+
+data class RemoteDeviceRealtimeInvalidation(
+    val remoteDevices: Boolean = false,
+    val computerUseHosts: Boolean = false,
+    val chatActivity: Boolean = false,
+    val resync: Boolean = false,
+)
+
+data class RemoteDeviceDirectoryUiState(
+    val devices: List<RemoteDeviceItem>? = null,
+    val directoryConfirmedAt: TimeMark? = null,
+    val directoryRefreshing: Boolean = false,
+    val directoryStartedAt: TimeMark? = null,
+    val directoryFailure: RemoteDeviceReadFailure? = null,
+    val directoryFailureRound: Long? = null,
+    val presenceByHostId: Map<String, RemoteDeviceHostPresence> = emptyMap(),
+    val releases: RemoteDeviceReleasesInfo? = null,
+    val updatingDeviceVersions: Map<String, String> = emptyMap(),
+    val updateInFlightDeviceIds: Set<String> = emptySet(),
+    val pendingPolicyDeviceIds: Set<String> = emptySet(),
+    val pendingSharingDeviceIds: Set<String> = emptySet(),
+    val pendingRenameDeviceIds: Set<String> = emptySet(),
+    val pendingDeleteDeviceIds: Set<String> = emptySet(),
+    val orgMembers: List<WorkspaceMemberSummary>? = null,
+    val orgMembersLoading: Boolean = false,
+    val orgMembersFailed: Boolean = false,
+    val cloudUsage: CloudComputersUsage? = null,
+    val cloudConfirmedAt: TimeMark? = null,
+    val cloudRefreshing: Boolean = false,
+    val cloudStartedAt: TimeMark? = null,
+    val cloudFailed: Boolean = false,
+    val cloudFailureRound: Long? = null,
+    val detailFeedback: List<FeedbackReceipt<RemoteDeviceFeedbackKind>> = emptyList(),
+) {
+    val myDevices: List<RemoteDeviceItem>
+        get() = devices?.filter { !it.sharedWithMe }.orEmpty()
+
+    val sharedDevices: List<RemoteDeviceItem>
+        get() = devices?.filter { it.sharedWithMe }.orEmpty()
+
+    val hasUsableDirectory: Boolean
+        get() = devices != null
+
+    fun deviceById(id: String?): RemoteDeviceItem? =
+        if (id == null) null else devices?.firstOrNull { it.id == id }
+
+    fun presenceFor(device: RemoteDeviceItem): RemoteDeviceHostPresence? {
+        if (device.sharedWithMe) return null
+        if (device.connections.isEmpty()) return null
+        val statuses = device.connections.mapNotNull { presenceByHostId[it.id] }
+        if (statuses.isEmpty()) {
+            return RemoteDeviceHostPresence(
+                state = RemoteDeviceHostLiveState.Checking,
+                lastSeenAt = device.latestConnectionSeenAt,
+            )
+        }
+        val bestLastSeen =
+            (statuses.mapNotNull { it.lastSeenAt } + listOfNotNull(device.latestConnectionSeenAt))
+                .maxOrNull()
+        val state =
+            when {
+                statuses.any { it.state == RemoteDeviceHostLiveState.Online } ->
+                    RemoteDeviceHostLiveState.Online
+                statuses.any { it.state == RemoteDeviceHostLiveState.Checking } ->
+                    RemoteDeviceHostLiveState.Checking
+                statuses.any { it.state == RemoteDeviceHostLiveState.Offline } ->
+                    RemoteDeviceHostLiveState.Offline
+                else -> RemoteDeviceHostLiveState.Unavailable
+            }
+        return RemoteDeviceHostPresence(state = state, lastSeenAt = bestLastSeen)
+    }
+
+    fun isOnline(device: RemoteDeviceItem): Boolean =
+        presenceFor(device)?.state == RemoteDeviceHostLiveState.Online
+
+    fun latestReleaseFor(device: RemoteDeviceItem): String? {
+        if (device.sharedWithMe) return null
+        val product = device.software?.product ?: return null
+        return releases?.latestFor(product)
+    }
+
+    fun hasAvailableUpdate(device: RemoteDeviceItem): Boolean {
+        if (device.sharedWithMe) return false
+        val software = device.software ?: return false
+        return hasComputerUpdate(software.version, latestReleaseFor(device))
+    }
+
+    fun isUpdating(device: RemoteDeviceItem): Boolean {
+        if (device.id in updateInFlightDeviceIds) return true
+        val software = device.software ?: return false
+        return updatingDeviceVersions[device.id] == software.version
+    }
+}
+
+class RemoteDeviceDirectoryModel(
+    private val service: RemoteDeviceDirectoryService,
+    private val authorized: () -> Boolean,
+    private val snapshotClock: TimeSource = MemorySnapshotClock,
+    realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+    private val onDirectoryMutated: () -> Unit = {},
+    private val onSessionFailure: (Exception) -> Unit,
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
+    val uiState = mutableState.asStateFlow()
+
+    private var open = false
+    private var catalogOpen = false
+    private var allSearchOpen = false
+    private var foreground = true
+    private var selectedDeviceId: String? = null
+
+    private var directoryJob: Job? = null
+    private var directoryPendingRefresh = false
+    private var cloudJob: Job? = null
+    private var cloudPendingRefresh = false
+    private var releasesJob: Job? = null
+    private var orgMembersJob: Job? = null
+    private val presenceJobs = mutableMapOf<String, Job>()
+    private var presenceGeneration = 0L
+
+    init {
+        viewModelScope.launch {
+            realtimeInvalidations.collect { invalidation ->
+                handleRealtimeInvalidation(invalidation)
+            }
+        }
+    }
+
+    private fun canLoad(): Boolean = authorized() && open && foreground
+
+    fun setOpen(
+        open: Boolean,
+        catalogOpen: Boolean = open,
+        allSearchOpen: Boolean = false,
+    ) {
+        val wasActive = this.open && foreground
+        val wasCatalogActive = wasActive && this.catalogOpen
+        this.open = open
+        this.catalogOpen = open && catalogOpen
+        this.allSearchOpen = open && allSearchOpen
+        val nowActive = this.open && foreground
+        val nowCatalogActive = nowActive && this.catalogOpen
+        if (!nowActive) {
+            cancelActiveReads()
+            if (!open) {
+                mutableState.update { it.copy(detailFeedback = emptyList()) }
+            }
+            return
+        }
+        if (!wasActive) {
+            expireStaleSnapshotsOnEntry(enteringCatalog = nowCatalogActive)
+            refreshDirectory()
+            refreshReleasesIfNeeded()
+        } else if (nowCatalogActive && !wasCatalogActive) {
+            expireStaleCloudSnapshotOnEntry()
+        } else if (wasCatalogActive && !nowCatalogActive) {
+            cancelCloudRead()
+        }
+        if (nowCatalogActive && !wasCatalogActive) {
+            refreshCloudUsage()
+            refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+        }
+    }
+
+    fun foregroundChanged(resumed: Boolean) {
+        if (foreground == resumed) return
+        val wasActive = open && foreground
+        foreground = resumed
+        val nowActive = open && foreground
+        if (!nowActive) {
+            cancelActiveReads()
+            return
+        }
+        if (!wasActive) {
+            refreshDirectory()
+            if (catalogOpen) {
+                refreshCloudUsage()
+            }
+            refreshReleasesIfNeeded()
+            refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+        }
+    }
+
+    fun select(deviceId: String?) {
+        selectedDeviceId = deviceId
+        if (deviceId != null && canLoad()) {
+            val device = mutableState.value.deviceById(deviceId)
+            if (device != null && !device.sharedWithMe) {
+                refreshReleasesIfNeeded()
+                refreshDeviceHostPresences(device, force = false)
+            }
+        }
+    }
+
+    fun onExternalChange() {
+        mutableState.update { it.copy(directoryConfirmedAt = null) }
+        if (canLoad()) {
+            refreshDirectory()
+        }
+    }
+
+    fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceFeedbackKind>) {
+        mutableState.update { state ->
+            state.copy(detailFeedback = state.detailFeedback.filterNot { it == receipt })
+        }
+    }
+
+    fun loadOrgMembers(force: Boolean = false) {
+        if (!authorized()) return
+        val current = mutableState.value
+        if (!force && (current.orgMembers != null || orgMembersJob?.isActive == true)) return
+        orgMembersJob?.cancel()
+        mutableState.update { it.copy(orgMembersLoading = true, orgMembersFailed = false) }
+        orgMembersJob = viewModelScope.launch {
+            try {
+                val members = readWithBoundedRetry({ authorized() }) { service.orgMembers() }
+                mutableState.update {
+                    it.copy(
+                        orgMembers = members,
+                        orgMembersLoading = false,
+                        orgMembersFailed = false,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                mutableState.update {
+                    it.copy(orgMembersLoading = false, orgMembersFailed = true)
+                }
+            }
+        }
+    }
+
+    fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
+        if (!authorized()) return
+        val state = mutableState.value
+        if (deviceId in state.pendingPolicyDeviceIds) return
+        val device = state.deviceById(deviceId) ?: return
+        if (device.services == null) return
+        mutableState.update {
+            it.copy(pendingPolicyDeviceIds = it.pendingPolicyDeviceIds + deviceId)
+        }
+        viewModelScope.launch {
+            try {
+                service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
+                onDirectoryMutated()
+                refreshDirectoryAfterMutation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                val http = error as? ApiFailure.Http
+                when {
+                    http?.status == 403 && http.code == "COMPUTER_ACCESS_LIMIT" -> {
+                        refreshDirectoryAfterMutation()
+                        emitFeedback(RemoteDeviceFeedbackKind.AccessLimit)
+                    }
+                    http?.status == 503 && http.code == "REVOCATION_PENDING" -> {
+                        emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                    }
+                    else -> {
+                        emitFeedback(RemoteDeviceFeedbackKind.PolicySaveFailed)
+                    }
+                }
+            } finally {
+                mutableState.update {
+                    it.copy(pendingPolicyDeviceIds = it.pendingPolicyDeviceIds - deviceId)
+                }
+            }
+        }
+    }
+
+    fun saveSharing(
+        deviceId: String,
+        audience: RemoteDeviceSharingAudience,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (!authorized()) {
+            onResult(false)
+            return
+        }
+        val state = mutableState.value
+        if (deviceId in state.pendingSharingDeviceIds) {
+            onResult(false)
+            return
+        }
+        val device = state.deviceById(deviceId)
+        val currentSharing = device?.sharing
+        if (device == null || !device.canShare || currentSharing == null) {
+            onResult(false)
+            return
+        }
+        if (audience is RemoteDeviceSharingAudience.Members && audience.userIds.isEmpty()) {
+            onResult(false)
+            return
+        }
+        val requireReverification = isSharingAudienceExpanded(currentSharing, audience)
+        mutableState.update {
+            it.copy(pendingSharingDeviceIds = it.pendingSharingDeviceIds + deviceId)
+        }
+        viewModelScope.launch {
+            var succeeded = false
+            try {
+                service.setSharing(deviceId, audience, requireReverification)
+                mutableState.update { current ->
+                    current.copy(
+                        devices =
+                            current.devices?.map { item ->
+                                if (item.id == deviceId) item.copy(sharing = audience) else item
+                            },
+                    )
+                }
+                onDirectoryMutated()
+                refreshDirectoryAfterMutation()
+                succeeded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                val http = error as? ApiFailure.Http
+                if (http?.status == 503 && http.code == "REVOCATION_PENDING") {
+                    emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                } else {
+                    emitFeedback(RemoteDeviceFeedbackKind.SharingSaveFailed)
+                }
+            } finally {
+                mutableState.update {
+                    it.copy(pendingSharingDeviceIds = it.pendingSharingDeviceIds - deviceId)
+                }
+                onResult(succeeded)
+            }
+        }
+    }
+
+    fun renameDevice(
+        deviceId: String,
+        rawName: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (!authorized()) {
+            onResult(false)
+            return
+        }
+        val trimmed = normalizedRenameName(rawName)
+        if (trimmed.isEmpty() || trimmed.length > RemoteDeviceNameMaxLength) {
+            onResult(false)
+            return
+        }
+        val state = mutableState.value
+        if (deviceId in state.pendingRenameDeviceIds) {
+            onResult(false)
+            return
+        }
+        val device = state.deviceById(deviceId)
+        if (device == null || !device.canManage) {
+            onResult(false)
+            return
+        }
+        mutableState.update {
+            it.copy(pendingRenameDeviceIds = it.pendingRenameDeviceIds + deviceId)
+        }
+        viewModelScope.launch {
+            var succeeded = false
+            try {
+                val confirmedName = service.renameDevice(deviceId, trimmed)
+                mutableState.update { current ->
+                    current.copy(
+                        devices =
+                            current.devices?.map { item ->
+                                if (item.id == deviceId) item.copy(displayName = confirmedName)
+                                else item
+                            },
+                    )
+                }
+                onDirectoryMutated()
+                refreshDirectoryAfterMutation()
+                succeeded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                emitFeedback(RemoteDeviceFeedbackKind.RenameFailed)
+            } finally {
+                mutableState.update {
+                    it.copy(pendingRenameDeviceIds = it.pendingRenameDeviceIds - deviceId)
+                }
+                onResult(succeeded)
+            }
+        }
+    }
+
+    fun deleteDevice(deviceId: String, onResult: (Boolean) -> Unit = {}) {
+        if (!authorized()) {
+            onResult(false)
+            return
+        }
+        val state = mutableState.value
+        if (deviceId in state.pendingDeleteDeviceIds) {
+            onResult(false)
+            return
+        }
+        val device = state.deviceById(deviceId)
+        if (device == null || !device.canManage) {
+            onResult(false)
+            return
+        }
+        val removedHostIds = device.connections.mapTo(mutableSetOf()) { it.id }
+        mutableState.update {
+            it.copy(pendingDeleteDeviceIds = it.pendingDeleteDeviceIds + deviceId)
+        }
+        viewModelScope.launch {
+            var deleted = false
+            try {
+                service.deleteDevice(deviceId)
+                removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
+                mutableState.update { current ->
+                    current.copy(
+                        devices = current.devices?.filterNot { it.id == deviceId },
+                        presenceByHostId = current.presenceByHostId - removedHostIds,
+                        updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
+                    )
+                }
+                onDirectoryMutated()
+                deleted = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                val http = error as? ApiFailure.Http
+                if (http?.status == 409 && http.code == "REVOCATION_PENDING") {
+                    emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                } else {
+                    emitFeedback(RemoteDeviceFeedbackKind.DeleteFailed)
+                }
+            } finally {
+                mutableState.update {
+                    it.copy(pendingDeleteDeviceIds = it.pendingDeleteDeviceIds - deviceId)
+                }
+                onResult(deleted)
+            }
+        }
+    }
+
+    fun requestRemoteUpdate(deviceId: String) {
+        if (!authorized()) return
+        val state = mutableState.value
+        if (deviceId in state.updateInFlightDeviceIds) return
+        val device = state.deviceById(deviceId) ?: return
+        val software = device.software ?: return
+        if (!device.canManage || !software.supportsRemoteUpdate) return
+        mutableState.update {
+            it.copy(updateInFlightDeviceIds = it.updateInFlightDeviceIds + deviceId)
+        }
+        viewModelScope.launch {
+            try {
+                service.updateDevice(deviceId, software.version)
+                mutableState.update { current ->
+                    current.copy(
+                        updatingDeviceVersions =
+                            current.updatingDeviceVersions + (deviceId to software.version),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                val http = error as? ApiFailure.Http
+                if (http?.status == 409) {
+                    refreshDirectoryAfterMutation()
+                    emitFeedback(RemoteDeviceFeedbackKind.UpdateOffline)
+                } else {
+                    emitFeedback(RemoteDeviceFeedbackKind.UpdateUnconfirmed)
+                }
+            } finally {
+                mutableState.update {
+                    it.copy(updateInFlightDeviceIds = it.updateInFlightDeviceIds - deviceId)
+                }
+            }
+        }
+    }
+
+    private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
+        if (invalidation.resync || invalidation.remoteDevices) {
+            mutableState.update { it.copy(directoryConfirmedAt = null) }
+            if (canLoad()) {
+                refreshDirectory()
+            }
+        }
+        if (invalidation.resync || invalidation.computerUseHosts) {
+            if (canLoad()) {
+                refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+            }
+        }
+        if (invalidation.resync || invalidation.chatActivity) {
+            if (invalidation.resync) {
+                mutableState.update { it.copy(cloudConfirmedAt = null) }
+            }
+            if (canLoad() && catalogOpen) {
+                refreshCloudUsage()
+            }
+        }
+    }
+
+    private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {
+        mutableState.update { current ->
+            val keepDirectory = current.directoryConfirmedAt.isFreshMemorySnapshot()
+            val keepCloud = !enteringCatalog || current.cloudConfirmedAt.isFreshMemorySnapshot()
+            current.copy(
+                devices = if (keepDirectory) current.devices else null,
+                directoryConfirmedAt = if (keepDirectory) current.directoryConfirmedAt else null,
+                directoryFailure = if (keepDirectory) current.directoryFailure else null,
+                directoryFailureRound = if (keepDirectory) current.directoryFailureRound else null,
+                presenceByHostId = if (keepDirectory) current.presenceByHostId else emptyMap(),
+                cloudUsage = if (keepCloud) current.cloudUsage else null,
+                cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
+                cloudFailed = if (keepCloud) current.cloudFailed else false,
+                cloudFailureRound = if (keepCloud) current.cloudFailureRound else null,
+            )
+        }
+    }
+
+    private fun expireStaleCloudSnapshotOnEntry() {
+        mutableState.update { current ->
+            if (current.cloudConfirmedAt.isFreshMemorySnapshot()) {
+                current
+            } else {
+                current.copy(
+                    cloudUsage = null,
+                    cloudConfirmedAt = null,
+                    cloudFailed = false,
+                    cloudFailureRound = null,
+                )
+            }
+        }
+    }
+
+    private fun cancelCloudRead() {
+        cloudPendingRefresh = false
+        cloudJob?.cancel()
+        cloudJob = null
+        mutableState.update { it.copy(cloudRefreshing = false, cloudStartedAt = null) }
+    }
+
+    private fun cancelActiveReads() {
+        directoryPendingRefresh = false
+        directoryJob?.cancel()
+        directoryJob = null
+        cloudPendingRefresh = false
+        cloudJob?.cancel()
+        cloudJob = null
+        releasesJob?.cancel()
+        releasesJob = null
+        presenceJobs.values.forEach { it.cancel() }
+        presenceJobs.clear()
+        mutableState.update {
+            it.copy(
+                directoryRefreshing = false,
+                directoryStartedAt = null,
+                cloudRefreshing = false,
+                cloudStartedAt = null,
+            )
+        }
+    }
+
+    private fun refreshDirectoryAfterMutation() {
+        if (canLoad()) {
+            refreshDirectory()
+        } else if (authorized()) {
+            // Keep mutations reflected even if invoked right as pane is transitioning.
+            viewModelScope.launch {
+                try {
+                    val devices = readWithBoundedRetry({ authorized() }) { service.listDevices() }
+                    applyConfirmedDevices(devices)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                }
+            }
+        }
+    }
+
+    private fun refreshDirectory() {
+        if (!canLoad()) return
+        if (directoryJob?.isActive == true) {
+            directoryPendingRefresh = true
+            return
+        }
+        directoryPendingRefresh = false
+        val startedAt = markContentReadStart(snapshotClock)
+        mutableState.update {
+            it.copy(
+                directoryRefreshing = true,
+                directoryStartedAt = it.directoryStartedAt ?: startedAt,
+                directoryFailure = if (it.devices == null) null else it.directoryFailure,
+            )
+        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val devices = readWithBoundedRetry({ canLoad() }) { service.listDevices() }
+                    applyConfirmedDevices(devices)
+                    if (canLoad() && (catalogOpen || selectedDeviceId != null)) {
+                        refreshOwnedHostPresences(devices)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                    val failure =
+                        if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
+                            RemoteDeviceReadFailure.Unavailable
+                        } else {
+                            RemoteDeviceReadFailure.Transient
+                        }
+                    mutableState.update { current ->
+                        val clearData = failure == RemoteDeviceReadFailure.Unavailable
+                        current.copy(
+                            devices = if (clearData) null else current.devices,
+                            directoryConfirmedAt =
+                                if (clearData) null else current.directoryConfirmedAt,
+                            directoryRefreshing = false,
+                            directoryStartedAt = null,
+                            directoryFailure = failure,
+                            directoryFailureRound = nextPaneFeedbackOrder(),
+                        )
+                    }
+                } finally {
+                    val rerun = directoryPendingRefresh && canLoad()
+                    directoryPendingRefresh = false
+                    if (rerun) {
+                        directoryJob = null
+                        refreshDirectory()
+                    }
+                }
+            }
+        directoryJob = job
+        job.start()
+    }
+
+    private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>) {
+        val ownedHostIds =
+            devices
+                .asSequence()
+                .filterNot { it.sharedWithMe }
+                .flatMap { it.connections.asSequence() }
+                .mapTo(mutableSetOf()) { it.id }
+        val byId = devices.associateBy { it.id }
+        mutableState.update { current ->
+            val retainedUpdating =
+                current.updatingDeviceVersions.filter { (id, requestedVersion) ->
+                    val currentVersion = byId[id]?.software?.version
+                    currentVersion != null && currentVersion == requestedVersion
+                }
+            current.copy(
+                devices = devices,
+                directoryConfirmedAt = snapshotClock.markNow(),
+                directoryRefreshing = false,
+                directoryStartedAt = null,
+                directoryFailure = null,
+                directoryFailureRound = null,
+                presenceByHostId = current.presenceByHostId.filterKeys { it in ownedHostIds },
+                updatingDeviceVersions = retainedUpdating,
+            )
+        }
+    }
+
+    private fun refreshOwnedHostPresences(devices: List<RemoteDeviceItem>) {
+        if (!canLoad()) return
+        val ownedHosts =
+            devices
+                .asSequence()
+                .filterNot { it.sharedWithMe }
+                .flatMap { it.connections.asSequence() }
+                .distinctBy { it.id }
+                .toList()
+        val validIds = ownedHosts.mapTo(mutableSetOf()) { it.id }
+        val staleIds = presenceJobs.keys - validIds
+        staleIds.forEach { presenceJobs.remove(it)?.cancel() }
+        val generation = ++presenceGeneration
+        for (connection in ownedHosts) {
+            launchHostPresenceProbe(connection, generation)
+        }
+    }
+
+    private fun refreshDeviceHostPresences(device: RemoteDeviceItem, force: Boolean) {
+        if (!canLoad() || device.sharedWithMe) return
+        val generation = if (force) ++presenceGeneration else presenceGeneration
+        for (connection in device.connections) {
+            if (!force && connection.id in mutableState.value.presenceByHostId) continue
+            launchHostPresenceProbe(connection, generation)
+        }
+    }
+
+    private fun launchHostPresenceProbe(
+        connection: RemoteDeviceConnectionInfo,
+        generation: Long,
+    ) {
+        presenceJobs.remove(connection.id)?.cancel()
+        mutableState.update { current ->
+            if (connection.id in current.presenceByHostId) {
+                current
+            } else {
+                current.copy(
+                    presenceByHostId =
+                        current.presenceByHostId +
+                            (connection.id to
+                                RemoteDeviceHostPresence(
+                                    state = RemoteDeviceHostLiveState.Checking,
+                                    lastSeenAt = connection.lastSeenAt,
+                                )),
+                )
+            }
+        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val presence = service.hostPresence(connection.id)
+                    if (!canLoad() || generation < presenceGeneration) return@launch
+                    mutableState.update { current ->
+                        current.copy(
+                            presenceByHostId =
+                                current.presenceByHostId + (connection.id to presence),
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                    if (!canLoad() || generation < presenceGeneration) return@launch
+                    mutableState.update { current ->
+                        current.copy(
+                            presenceByHostId =
+                                current.presenceByHostId +
+                                    (connection.id to
+                                        RemoteDeviceHostPresence(
+                                            state = RemoteDeviceHostLiveState.Unavailable,
+                                            lastSeenAt = connection.lastSeenAt,
+                                        )),
+                        )
+                    }
+                }
+            }
+        presenceJobs[connection.id] = job
+        job.start()
+    }
+
+    private fun refreshReleasesIfNeeded() {
+        if (!canLoad()) return
+        if (mutableState.value.releases != null || releasesJob?.isActive == true) return
+        releasesJob = viewModelScope.launch {
+            try {
+                val releases = readWithBoundedRetry({ canLoad() }) { service.releases() }
+                mutableState.update { it.copy(releases = releases) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportIfSessionFailure(error)
+                // Releases are optional enhancement metadata; leave version badge read-only.
+            }
+        }
+    }
+
+    private fun refreshCloudUsage() {
+        if (!canLoad() || !catalogOpen) return
+        if (cloudJob?.isActive == true) {
+            cloudPendingRefresh = true
+            return
+        }
+        cloudPendingRefresh = false
+        val startedAt = markContentReadStart(snapshotClock)
+        mutableState.update {
+            it.copy(
+                cloudRefreshing = true,
+                cloudStartedAt = it.cloudStartedAt ?: startedAt,
+                cloudFailed = if (it.cloudUsage == null) false else it.cloudFailed,
+            )
+        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val usage =
+                        readWithBoundedRetry({ canLoad() && catalogOpen }) {
+                            service.cloudComputersUsage()
+                        }
+                    mutableState.update {
+                        it.copy(
+                            cloudUsage = usage,
+                            cloudConfirmedAt = snapshotClock.markNow(),
+                            cloudRefreshing = false,
+                            cloudStartedAt = null,
+                            cloudFailed = false,
+                            cloudFailureRound = null,
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                    val clearData =
+                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                    mutableState.update { current ->
+                        current.copy(
+                            cloudUsage = if (clearData) null else current.cloudUsage,
+                            cloudConfirmedAt = if (clearData) null else current.cloudConfirmedAt,
+                            cloudRefreshing = false,
+                            cloudStartedAt = null,
+                            cloudFailed = true,
+                            cloudFailureRound = nextPaneFeedbackOrder(),
+                        )
+                    }
+                } finally {
+                    val rerun = cloudPendingRefresh && canLoad() && catalogOpen
+                    cloudPendingRefresh = false
+                    if (rerun) {
+                        cloudJob = null
+                        refreshCloudUsage()
+                    }
+                }
+            }
+        cloudJob = job
+        job.start()
+    }
+
+    private fun emitFeedback(kind: RemoteDeviceFeedbackKind) {
+        mutableState.update { current ->
+            current.copy(detailFeedback = current.detailFeedback + FeedbackReceipt(kind))
+        }
+    }
+
+    private fun reportIfSessionFailure(error: Exception) {
+        if (error.isWorkspaceSessionFailure()) {
+            onSessionFailure(error)
+        }
+    }
+}

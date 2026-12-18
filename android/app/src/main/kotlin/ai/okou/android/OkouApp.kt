@@ -23,6 +23,7 @@ import ai.okou.android.entry.targetsNewChat
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
@@ -58,6 +59,7 @@ internal data class OkouAppModels(
     val chatArtifacts: ArtifactCatalogModel? = null,
     val workspaceSearch: WorkspaceSearchModel? = null,
     val connectors: ConnectorModel? = null,
+    val computers: RemoteDeviceDirectoryModel? = null,
     val workflows: WorkflowModel? = null,
     val defaultModel: DefaultModelSettings? = null,
     val memberPreferences: MemberPreferencesModel? = null,
@@ -77,6 +79,8 @@ internal data class OkouAppConfig(
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
+    val computerLimit: Int? = null,
+    val isWorkspaceAdmin: Boolean = false,
     val updateToolbarAction: UpdateToolbarAction? = null,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
@@ -177,6 +181,8 @@ internal fun OkouApp(
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
+            computerLimit = config.computerLimit,
+            isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
         )
