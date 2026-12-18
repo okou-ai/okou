@@ -325,10 +325,16 @@ deployment steps. Android passes them only to its dependency restore command.
 
 The production release job retains its separate guest and embedded Runner
 compilation phases together with the existing release creation, asset upload,
-Slack notification, and deployment behavior.
+Slack notification, and deployment behavior. The guest phase compiles
+`okou-node` in its own `cargo build` invocation separate from the remaining
+guest packages so its transitive features do not unify into `guest-agent` or
+smaller guest binaries.
 
-Both Cargo builds use stable `--timings`. Each phase uploads its current HTML
-report immediately, before the next build can overwrite it. Download the
+All release Cargo builds use stable `--timings`. The guest phase clears
+`target/cargo-timings` before starting and uploads every timestamped
+`cargo-timing-*.html` report from its isolated and batch guest builds before
+the embedded Runner build runs; the embedded Runner phase then uploads its own
+`cargo-timing.html` report. Download the
 `runner-release-guest-build-timings-<target>-<attempt>` and
 `runner-release-build-timings-<target>-<attempt>` artifacts from the release-please
 run; they are retained for seven days. Uploads are attempted after success or

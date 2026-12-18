@@ -330,7 +330,7 @@ async def test_h2_api_allow_recovers_after_transient_tls_failure_with_concurrent
         failed_session = next(iter(sessions.values()))
         assert failed_session.tls_failed is True
         assert _client_h2_statuses(client_h2, first_history) == {1: "502", 3: "502"}
-        # Failed Server is evicted from active connections and tracked in retired map until close.
+        # Failed Server is evicted from active connections and tracked in retired set until close.
         assert failed_session.server not in http_layer.connections
         retired = getattr(http_layer, mitmproxy_compat._RETIRED_ERRORED_SERVERS)
         assert failed_session.server in retired
@@ -559,7 +559,7 @@ async def test_h2_ordinary_https_recovers_from_eager_error_and_repeated_failures
             )
             assert _client_h2_statuses(client_h2, hist) == {sid: "502"}
 
-        # Failed reconnect attempts must not accumulate in http_layer.connections or retired map.
+        # Failed reconnect attempts must not accumulate in http_layer.connections or retired set.
         failed_servers = [s.server for s in sessions.values() if s.mode == "tcp_error"]
         assert len(failed_servers) == 3
         for failed_srv in failed_servers:
