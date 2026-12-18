@@ -163,6 +163,20 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
     "refs/flow-visualization/ref-slipstream.png":
       "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
+    "refs/point-cloud/ref-sailboat.png":
+      "b2fd9314-8fe6-4371-908d-c5732677b9aa/ref-sailboat.png",
+    "refs/clay-render/ref-coupe.png":
+      "b057fdf9-e921-4317-9d57-69a07128a6dc/ref-coupe.png",
+    "refs/x-ray-view/ref-film-camera.png":
+      "98eac2cd-ae86-43d3-84bf-f79b7878d855/ref-film-camera.png",
+    "refs/parametric-design/ref-pavilion.png":
+      "bcad46de-38c6-4d23-87bb-dbccab86c560/ref-pavilion.png",
+    "refs/low-poly/ref-fox.png":
+      "230dcfd0-0bcb-4746-9d12-28ecf674991a/ref-fox.png",
+    "refs/voxel-art/voxel-art-lunar.png":
+      "5df255f4-d6ee-4576-9820-bd84beb9909b/voxel-art-lunar.png",
+    "refs/topographic-map/ref-alpine-lake.png":
+      "9a9cdab9-da5f-4d4f-a0de-950a6ba9be72/ref-alpine-lake.png",
     "refs/precision-minimalism/ref-camera.png":
       "5f094ec7-03b4-4593-826a-f1eaf261a3d4/ref-camera.png",
     "refs/functional-design/ref-table-radio.png":

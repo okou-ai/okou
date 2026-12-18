@@ -154,6 +154,21 @@ test.each([
     title: "Flow Visualization",
     slug: "flow-visualization",
   },
+  { category: "3D & Technical", title: "Point Cloud", slug: "point-cloud" },
+  { category: "3D & Technical", title: "Clay Render", slug: "clay-render" },
+  { category: "3D & Technical", title: "X-Ray View", slug: "x-ray-view" },
+  {
+    category: "3D & Technical",
+    title: "Parametric Design",
+    slug: "parametric-design",
+  },
+  { category: "3D & Technical", title: "Low Poly", slug: "low-poly" },
+  { category: "3D & Technical", title: "Voxel Art", slug: "voxel-art" },
+  {
+    category: "3D & Technical",
+    title: "Topographic Map",
+    slug: "topographic-map",
+  },
   {
     category: "Product & Material",
     title: "Precision Minimalism",
@@ -246,6 +261,82 @@ test.each([
     });
   },
 );
+
+test("3D & Technical shows all twelve styles in order with matching All covers", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  const expectedTechnical = [
+    { title: "Exploded View", slug: "exploded-view" },
+    { title: "Technical Blueprint", slug: "technical-blueprint" },
+    { title: "Wireframe 3D", slug: "wireframe-3d" },
+    { title: "Cutaway View", slug: "cutaway-view" },
+    { title: "Flow Visualization", slug: "flow-visualization" },
+    { title: "Point Cloud", slug: "point-cloud" },
+    { title: "Clay Render", slug: "clay-render" },
+    { title: "X-Ray View", slug: "x-ray-view" },
+    { title: "Parametric Design", slug: "parametric-design" },
+    { title: "Low Poly", slug: "low-poly" },
+    { title: "Voxel Art", slug: "voxel-art" },
+    { title: "Topographic Map", slug: "topographic-map" },
+  ];
+  const allCards = picker.getAllByLabelText(/^Use template /u);
+  const allByTitle = expectedTechnical.map(({ title }) => {
+    const matches = allCards.filter((card) => {
+      return card.textContent === title;
+    });
+    return {
+      title,
+      count: matches.length,
+      src: matches[0]?.querySelector("img")?.src,
+    };
+  });
+  expect(
+    allByTitle.map(({ title, count }) => {
+      return [title, count];
+    }),
+  ).toStrictEqual(
+    expectedTechnical.map(({ title }) => {
+      return [title, 1];
+    }),
+  );
+  const tabs = await picker.findByRole("tablist", {
+    name: "Filter by category",
+  });
+  click(getAction("tab", "3D & Technical", tabs));
+  const technical = within(
+    await picker.findByRole("tabpanel", { name: "3D & Technical" }),
+  );
+  const technicalCards = technical.getAllByLabelText(/^Use template /u);
+  expect(
+    technicalCards.map((card) => {
+      return card.textContent;
+    }),
+  ).toStrictEqual(
+    expectedTechnical.map((item) => {
+      return item.title;
+    }),
+  );
+  expect(
+    expectedTechnical.map(({ title }) => {
+      return [
+        title,
+        technical.getByLabelText(`Use template ${title}`).querySelector("img")
+          ?.src,
+      ];
+    }),
+  ).toStrictEqual(
+    allByTitle.map(({ title, src }) => {
+      return [title, src];
+    }),
+  );
+  for (const { title, slug } of expectedTechnical) {
+    expect(
+      technical.getByLabelText(`Use template ${title}`).querySelector("img")
+        ?.src,
+    ).toContain(`template-card-illustration-${slug}-512.jpg`);
+  }
+});
 
 test("Product & Material shows the twelve styles in order", async () => {
   await setupImagePage();

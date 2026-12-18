@@ -173,6 +173,21 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
   "image-style:flow-visualization":
     "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
+  // 3D & Technical (06-12) from okou-ai/okou-skills@98d5056.
+  "image-style:point-cloud":
+    "1881f7a14a1c4f8493dd300831aa7bbd6577e8d3da1a14bb0ba59f2024046f84",
+  "image-style:clay-render":
+    "402126a8c56143bf69bf3cbe1ed574242780d31a186f847e69b3118b51062b05",
+  "image-style:x-ray-view":
+    "5b5f9c43119a0b58698086661334076a6e16c3ce663915c0be822f718306ea7b",
+  "image-style:parametric-design":
+    "fefa3cbe26be0b13d4f1595de281aa6c10198dae38ae7f518f957dc08becd6a5",
+  "image-style:low-poly":
+    "b13601b81ee0272423a40575479081565bbdc14451bbc4e5e81dff5d72132796",
+  "image-style:voxel-art":
+    "1a5d4046dd5b0164537cdfe604878c3a6f184f27eb79a83fb04c2528136df45f",
+  "image-style:topographic-map":
+    "7b574c0aa5891384a5abe2d6c9728fd2bf00fa1accb31b281d221ada62b22006",
   // Product & Material from okou-ai/okou-skills@d523e1c.
   "image-style:precision-minimalism":
     "5452a73c64d1df3e59cc880688eafc3994d4c6240cd73acb36c7b186606a0a82",
