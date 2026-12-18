@@ -98,6 +98,18 @@ function serializeErrorWithSeen(
       serializeErrorValue(cause, state, depth + 1),
     );
   }
+  if (err instanceof AggregateError) {
+    const errors = safeReadValue(() => {
+      return err.errors;
+    });
+    if (errors !== undefined) {
+      setSerializedField(
+        serialized,
+        "errors",
+        serializeErrorValue(errors, state, depth + 1),
+      );
+    }
+  }
   const result = safeOwnEnumerableEntries(err);
   if (!result) {
     serialized.__unreadable = true;
@@ -296,11 +308,106 @@ function serializeErrorValue(
   return serializePlainObjectValue(value, state, depth);
 }
 
+function safeOwnKeys(value: object): readonly string[] | null {
+  try {
+    return Object.keys(value);
+  } catch {
+    return null;
+  }
+}
+
+function isPlainRecord(value: object): value is Record<string, unknown> {
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function serializeNestedErrorsInArray(
+  value: readonly unknown[],
+  ancestors: WeakSet<object>,
+  depth: number,
+): readonly unknown[] {
+  const items: unknown[] = [];
+  let changed = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const child = safeReadValue(() => {
+      return value[index];
+    });
+    const serialized = serializeNestedErrors(child, ancestors, depth + 1);
+    if (!Object.is(serialized, child)) {
+      changed = true;
+    }
+    items.push(serialized);
+  }
+  return changed ? items : value;
+}
+
+function serializeNestedErrorsInRecord(
+  value: Record<string, unknown>,
+  ancestors: WeakSet<object>,
+  depth: number,
+): Record<string, unknown> {
+  const keys = safeOwnKeys(value);
+  if (!keys) {
+    return value;
+  }
+  const entries: [string, unknown][] = [];
+  let changed = false;
+  for (const key of keys) {
+    const child = safeReadValue(() => {
+      return value[key];
+    });
+    const serialized = serializeNestedErrors(child, ancestors, depth + 1);
+    if (!Object.is(serialized, child)) {
+      changed = true;
+    }
+    entries.push([key, serialized]);
+  }
+  if (!changed) {
+    return value;
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [key, serialized] of entries) {
+    setSerializedField(copy, key, serialized);
+  }
+  return copy;
+}
+
+function serializeNestedErrors(
+  value: unknown,
+  ancestors: WeakSet<object>,
+  depth: number,
+): unknown {
+  if (value instanceof Error) {
+    return serializeError(value);
+  }
+  if (
+    !isObjectValue(value) ||
+    depth >= SERIALIZED_VALUE_MAX_DEPTH ||
+    ancestors.has(value)
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    ancestors.add(value);
+    const result = serializeNestedErrorsInArray(value, ancestors, depth);
+    ancestors.delete(value);
+    return result;
+  }
+  if (isPlainRecord(value)) {
+    ancestors.add(value);
+    const result = serializeNestedErrorsInRecord(value, ancestors, depth);
+    ancestors.delete(value);
+    return result;
+  }
+  return value;
+}
+
 /**
  * Extract structured fields from log arguments.
- * If second argument is an object, use it as fields.
- * If second argument is an Error, wrap it under `error` with non-enumerable
- * properties (name/message/stack/cause) explicitly serialized.
+ * If second argument is an object, use it as fields with nested Error values
+ * explicitly serialized (preserving non-enumerable name/message/stack/cause
+ * and AggregateError.errors) without mutating the caller's object.
+ * If second argument is an Error, wrap it under `error`.
  * Otherwise, wrap remaining arguments in an 'args' field.
  */
 export function extractFields(args: unknown[]): Record<string, unknown> {
@@ -314,13 +421,19 @@ export function extractFields(args: unknown[]): Record<string, unknown> {
   if (
     fields.length === 1 &&
     typeof fields[0] === "object" &&
-    fields[0] !== null
+    fields[0] !== null &&
+    !Array.isArray(fields[0])
   ) {
     const value = fields[0];
     if (value instanceof Error) {
       return { error: serializeError(value) };
     }
-    return value as Record<string, unknown>;
+    return serializeNestedErrors(value, new WeakSet<object>(), 0) as Record<
+      string,
+      unknown
+    >;
   }
-  return { args: fields };
+  return {
+    args: serializeNestedErrors(fields, new WeakSet<object>(), 0),
+  };
 }
