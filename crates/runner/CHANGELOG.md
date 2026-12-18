@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.276.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.0...runner-rs-v0.276.1) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.275.9...runner-rs-v0.276.0) (2026-12-18)
+
+
+### Features
+
+* **runner:** measure latency to the first llm request ([#57540](https://github.com/okou-ai/okou/issues/57540)) ([317ff6f](https://github.com/okou-ai/okou/commit/317ff6f6e9c012ad0d92a55e1fc50b9008d65d57))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.275.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.275.8...runner-rs-v0.275.9) (2026-12-18)
 
 

@@ -89,12 +89,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Let agents update your own Desktop and Node installations through okou remote update.",
     enabled: true,
   },
-  [FeatureSwitchKey.PiDelegation]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description:

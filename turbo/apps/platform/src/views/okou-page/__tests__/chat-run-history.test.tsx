@@ -1082,8 +1082,8 @@ test.each(["empty", "completed"])(
                         label:
                           savedId === prior
                             ? "Previous activity"
-                            : "Review complete",
-                        status: "completed",
+                            : "Report review",
+                        status: "inProgress",
                       },
                     ],
                   },
@@ -1133,6 +1133,11 @@ test.each(["empty", "completed"])(
       },
     });
     await screen.findByText("Review the launch metrics");
+    const live = within(
+      await screen.findByRole("complementary", { name: "Run activity" }),
+    );
+    expect(live.getByText("In progress")).toBeInTheDocument();
+    expect(live.queryByText("Last run")).toBeNull();
     expect(screen.queryByText("Previous activity")).toBeNull();
     if (initial === "completed") {
       const close = await disconnect.promise;
@@ -1143,7 +1148,12 @@ test.each(["empty", "completed"])(
     events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
     publishRunUpdate();
     await screen.findByText("Report ready");
-    await screen.findByText("Review complete");
+    await screen.findByText("Report review");
+    const history = within(
+      await screen.findByRole("complementary", { name: "Run activity" }),
+    );
+    expect(history.getByText("Last run")).toBeInTheDocument();
+    expect(history.queryByText("In progress")).toBeNull();
     expect(screen.queryByText("Review the launch metrics")).toBeNull();
   },
 );

@@ -9,15 +9,33 @@ fn config_hash_is_deterministic() {
 }
 
 #[test]
-fn prewarm_script_warms_both_frameworks() {
+fn prewarm_script_warms_all_frameworks() {
     assert!(
         PREWARM_SCRIPT.contains("claude"),
         "PREWARM_SCRIPT must warm the claude CLI"
     );
     assert!(
-        PREWARM_SCRIPT.contains("codex"),
-        "PREWARM_SCRIPT must warm the codex CLI"
+        PREWARM_SCRIPT.contains("codex") && PREWARM_SCRIPT.contains("app-server"),
+        "PREWARM_SCRIPT must warm the codex app-server path"
     );
+    assert!(
+        PREWARM_SCRIPT.contains("okou __agent-loop --help"),
+        "PREWARM_SCRIPT must warm the Pi CLI command module graph"
+    );
+    assert!(
+        PREWARM_SCRIPT.contains("agy acp"),
+        "PREWARM_SCRIPT must warm the Antigravity ACP path"
+    );
+}
+
+#[test]
+fn prewarm_script_change_changes_config_hash() {
+    let invariant = InvariantConfig::new();
+    let config = canonical_snapshot_boot_config(&invariant);
+    let original = config_hash_for(&config, invariant.tap_mac, invariant.prewarm_script).unwrap();
+    let changed = config_hash_for(&config, invariant.tap_mac, "true").unwrap();
+
+    assert_ne!(original, changed);
 }
 
 #[test]

@@ -173,6 +173,22 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "adee8a76-6da4-40f2-a2be-d857a7b656a8/ref-concept-car.png",
     "refs/screen-print/ref-coastal-egret.png":
       "3c880b6e-943f-4281-a3b7-4571971e08c4/ref-coastal-egret.png",
+    "refs/liquid-metal/liquid-metal.png":
+      "5f7dfdda-6a48-48d7-ae0e-dd70bd962632/liquid-metal.png",
+    "refs/anodized-aluminium/anodized-aluminium.png":
+      "53062112-ee44-48e9-ab38-638be616b7aa/anodized-aluminium.png",
+    "refs/brushed-metal/brushed-metal.png":
+      "ba61bbb7-e143-4c1d-8fcf-b32f67adb51c/brushed-metal.png",
+    "refs/glazed-ceramic/glazed-ceramic.png":
+      "6e79a7d6-9e2e-44d8-9f6d-7c460d8c15b9/glazed-ceramic.png",
+    "refs/translucent-resin/translucent-resin.png":
+      "f1217676-bddd-4090-b78f-3feb582937cb/translucent-resin.png",
+    "refs/fluted-glass/fluted-glass.png":
+      "fc4d8dd1-9301-4995-850c-ec0cac6fa5c4/fluted-glass.png",
+    "refs/soft-textile/soft-textile.png":
+      "930a50c6-d2a7-431a-a758-9c0e8a1fa083/soft-textile.png",
+    "refs/carbon-fiber/carbon-fiber.png":
+      "823300f6-2227-4309-baf3-437b903eeeb8/carbon-fiber.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

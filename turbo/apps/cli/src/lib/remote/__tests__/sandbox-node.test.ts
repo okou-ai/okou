@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import { piControlFixture } from "../../../test/fixtures/pi-control";
+import { agentContextFixture } from "../../../test/fixtures/agent-context";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import {
@@ -638,7 +638,7 @@ it(
   "shares one lazy five-second activity feed and replays the last panel to a new viewer",
   { timeout: 12000 },
   async () => {
-    const node = await piControlFixture();
+    const node = await agentContextFixture();
     vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
     const requests: unknown[] = [];
     const panel = {
@@ -685,12 +685,12 @@ it(
     try {
       await node.register();
       const popover = node.connect("S");
-      expect((await popover.next(undefined)).panel).toBeUndefined();
+      expect((await popover.next()).panel).toBeUndefined();
       expect(requests).toHaveLength(0);
       const first = node.connect("T");
       async function readPanel(viewer: typeof first) {
         for (;;) {
-          const frame = await viewer.next(undefined);
+          const frame = await viewer.next();
           if (frame.panel) return frame.panel;
         }
       }

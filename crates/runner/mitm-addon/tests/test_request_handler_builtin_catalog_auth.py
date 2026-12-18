@@ -13,6 +13,7 @@ from tests.firewall_helpers import cancel_pending_task
 from tests.registry_builtin_helpers import write_catalog_cache
 from tests.registry_helpers import write_multi_sandbox_registry
 from tests.requestheaders_helpers import await_requestheaders_result
+from tests.upstream_connection_helpers import mark_connected_tls_upstream
 
 _CLIENT_IP = "10.200.0.5"
 _BUILTIN = "automatic-service"
@@ -400,12 +401,13 @@ async def test_builtin_static_headers_follow_catalog_across_mcp_requests_and_pro
         )
 
 
+@pytest.mark.parametrize("slug", ["gmail", "google-gmail-mcp"])
+@pytest.mark.parametrize("transparent", [False, True])
 async def test_tool_permission_checks_the_actual_message_on_every_request(
-    tmp_path, real_flow, mitm_ctx
+    tmp_path, real_flow, mitm_ctx, slug, transparent
 ):
     registry_path = tmp_path / "registry.json"
     cache_path = tmp_path / "catalog.json"
-    slug = "gmail"
     policy = {
         "allow": [],
         "deny": [],
@@ -446,10 +448,22 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         flow = real_flow(
             with_response=False,
             client_ip=_CLIENT_IP,
-            host="shared.example.com",
+            host="203.0.113.10" if transparent else "shared.example.com",
+            sni="shared.example.com",
             path=path,
             method="POST",
         )
+        if transparent:
+            # SO_ORIGINAL_DST stays on the flow even after the TLS handshake.
+            flow.request.headers["Host"] = "shared.example.com"
+            destination = (flow.request.host, 443)
+            mark_connected_tls_upstream(
+                flow,
+                sni="shared.example.com",
+                server_address=destination,
+                peername=destination,
+                client_sockname=destination,
+            )
         flow.request.content = body if isinstance(body, bytes) else json.dumps(body).encode()
         flow.request.headers["Content-Type"] = "application/json"
         flow.request.headers.update(headers or {})
@@ -458,6 +472,15 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         assert "Authorization" not in flow.request.headers
         await mitm_addon.request(flow)
         return flow
+
+    async def check_denied(body, reason, **options):
+        flow = await send(body, **options)
+        assert flow.response.status_code == 403
+        assert "Authorization" not in flow.request.headers
+        error = json.loads(flow.response.content)
+        assert error["error"] == "mcp_request_denied"
+        assert error["failureReason"] == reason
+        assert flow.metadata[metadata_keys.FIREWALL_ERROR] == f"mcp_request_denied_{reason}"
 
     with (
         endpoint.run(),
@@ -492,51 +515,62 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         assert revoked.response.status_code == 409
         assert "Authorization" not in revoked.request.headers
         assert (await send(listing)).response is None
-        policy["mcpTools"] = {_BASE: ["search_threads", "create_filter"]}
+        policy["mcpTools"] = {_BASE: ["search_threads", "create_filter", "list_labels"]}
         write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
-        for msg in (call, listing, {**call, "params": {"name": "create_filter"}}):
+        for msg in (
+            {**listing, "method": "server/discover"},
+            listing,
+            {**call, "params": {"name": "list_labels"}},
+            call,
+            {**call, "params": {"name": "create_filter"}},
+        ):
             allowed = await send(msg)
             assert allowed.response is None
             assert allowed.request.headers["Authorization"] == "Bearer selected-account"
         assert endpoint.request_count == 2
         for auth in endpoint.requests:
             assert auth.json_body()["mcpRequest"] == {"endpoint": _BASE}
-        for invalid in (
-            await send({**call, "params": {"name": "trash_message"}}),
-            await send(
-                {
-                    **call,
-                    "params": {
-                        "name": "create_filter",
-                        "arguments": {"rules": [{"forward": "blocked"}]},
-                    },
-                }
-            ),
-            await send([listing, call]),
-            await send(b'{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"tools/call"}'),
-            await send({**call, "params": {"name": "search_threads", "inputResponses": {}}}),
-            await send({**listing, "method": "resources/read"}),
-            await send(call, headers={"Mcp-Name": "elsewhere"}),
-            await send(call, path="/server?changed=1"),
-            await send(call, headers={"Content-Encoding": "gzip"}),
-        ):
-            assert invalid.response.status_code == 403
-            assert "Authorization" not in invalid.request.headers
+        await check_denied({**call, "params": {"name": "trash_message"}}, "tool_not_allowed")
+        await check_denied(
+            {
+                **call,
+                "params": {
+                    "name": "create_filter",
+                    "arguments": {"rules": [{"forward": "blocked"}]},
+                },
+            },
+            "arguments_denied",
+        )
+        await check_denied(
+            {**call, "params": {"name": "search_threads", "inputResponses": {}}},
+            "invalid_confirmation",
+        )
+        await check_denied([listing, call], "invalid_request")
+        await check_denied(
+            b'{"jsonrpc":"2.0","id":1,"method":"tools/list","method":"tools/call"}',
+            "invalid_request",
+        )
+        await check_denied({**listing, "method": "resources/read"}, "invalid_request")
+        await check_denied(call, "invalid_request", headers={"Mcp-Name": "elsewhere"})
+        await check_denied(call, "endpoint_mismatch", path="/server?changed=1")
+        await check_denied(call, "invalid_request", headers={"Content-Encoding": "gzip"})
         # A cached credential must not outlive a tool grant. An absent or
         # malformed policy cannot turn a protected route into an open one.
-        for tools in (
-            {_BASE: []},
-            {},
-            {_BASE: ["search_threads", None]},
-            {"https://elsewhere.example": ["search_threads"]},
+        for tools, reason in (
+            ({_BASE: []}, "tool_not_allowed"),
+            ({}, "policy_missing"),
+            ({_BASE: ["search_threads", None]}, "policy_missing"),
+            ({"https://elsewhere.example": ["search_threads"]}, "policy_missing"),
         ):
             policy["mcpTools"] = tools
             write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
-            revoked = await send(call)
-            assert revoked.response.status_code == 403
-            assert "Authorization" not in revoked.request.headers
-        assert endpoint.request_count == 2
+            await check_denied(call, reason)
         policy["mcpTools"] = {_BASE: ["search_threads"]}
+        sandbox["connectorRoutingVariables"] = {}
+        write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
+        await check_denied(listing, "firewall_binding_missing")
+        assert endpoint.request_count == 2
+        sandbox["connectorRoutingVariables"] = {f"builtin:{slug}": {}}
         write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
 
         # Check concurrent calls separately, even for identical provider answers.

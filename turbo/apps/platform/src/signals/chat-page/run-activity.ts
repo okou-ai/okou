@@ -102,11 +102,11 @@ function createSavedActivity(
       get(apiClient$)(chatThreadActivitySummaryContract).readActivity({
         params: { id: events.threadId },
       }),
-      [200, 404],
+      [200],
       undefined,
       { showErrorToast: false },
     );
-    return response.status === 200 ? response.body : null;
+    return response.body;
   });
 }
 
@@ -225,6 +225,7 @@ export function createRunActivity(
     });
     return {
       runId,
+      historical: saved !== null,
       panel$,
       connectors$,
       devices$,

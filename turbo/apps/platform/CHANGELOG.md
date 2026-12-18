@@ -14,6 +14,49 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1324.0](https://github.com/okou-ai/okou/compare/app-v0.1323.0...app-v0.1324.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add eight material & finish cube covers and move screen print to poster ([#57474](https://github.com/okou-ai/okou/issues/57474)) ([131796f](https://github.com/okou-ai/okou/commit/131796fa6bcafc4b9a497157390374a4411df7cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.997.0
+    * @okouai/ui bumped to 1.32.9
+
+## [0.1323.0](https://github.com/okou-ai/okou/compare/app-v0.1322.2...app-v0.1323.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add five styles to the product & material image category ([#57380](https://github.com/okou-ai/okou/issues/57380)) ([e36a617](https://github.com/okou-ai/okou/commit/e36a617b09aa9876e89830d2d7fd5d73043fa759))
+* **app:** show inline chat forms one question at a time ([#57509](https://github.com/okou-ai/okou/issues/57509)) ([b2aaa91](https://github.com/okou-ai/okou/commit/b2aaa916efb3d44da92530c6736e3794b5c474c1))
+
+
+### Bug Fixes
+
+* **connectors:** fix custom http mcp static oauth, public pkce clients, and runtime refresh ([#57489](https://github.com/okou-ai/okou/issues/57489)) ([a2e2a54](https://github.com/okou-ai/okou/commit/a2e2a544fe285ed57d984db3434249548a198178))
+
+
+### Refactoring
+
+* remove newTemplate feature switch ([#57515](https://github.com/okou-ai/okou/issues/57515)) ([e5c4bd9](https://github.com/okou-ai/okou/commit/e5c4bd98e0b161f7a26dfd04faa94ec9105056c8))
+* remove workflow recap feature switch ([#57514](https://github.com/okou-ai/okou/issues/57514)) ([0640887](https://github.com/okou-ai/okou/commit/06408875b8da467d19a51ed3fcf4d8eb66469a0f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.70.0
+    * @okouai/core bumped to 8.996.0
+    * @okouai/ui bumped to 1.32.8
+
 ## [0.1322.2](https://github.com/okou-ai/okou/compare/app-v0.1322.1...app-v0.1322.2) (2026-12-18)
 
 

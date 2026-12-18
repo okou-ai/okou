@@ -85,12 +85,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)
-        ? {
-            OKOU_SANDBOX_NODE: "1",
-            ...(framework === "pi" && facts.piDelegation
-              ? { OKOU_PI_DELEGATION: "1" }
-              : {}),
-          }
+        ? { OKOU_SANDBOX_NODE: "1" }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),

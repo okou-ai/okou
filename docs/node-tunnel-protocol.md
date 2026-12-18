@@ -715,7 +715,7 @@ Manual publications receive only a host grant. Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
 `--agent-port`, even for the Run owner.
 
-### Agent context and Pi delegation
+### Read-only agent context
 
 A turn-scoped publisher owns the agent lease. Independent TCP publishers
 can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
@@ -728,8 +728,8 @@ after five minutes. Reconnection requires another authorized claim.
 Each newline-delimited JSON frame carries the runtime name, token usage
 (`input`), window size (`window`) and visible UTF-8 byte counts by category
 (`bytes`). Unknown token values are null. The browser validates these frames
-as untrusted Sandbox data. The relay can observe the counts. By default the publisher
-sends no messages, tool payloads or session files. It stops with the turn.
+as untrusted Sandbox data. The relay can observe the counts. The publisher
+sends no messages, tool payloads or session files and stops with the turn.
 
 - On a context stream the viewer can send one byte (`0x53`) to request live
   subagent and plan progress. Without it the publisher preserves the
@@ -778,49 +778,6 @@ sends no messages, tool payloads or session files. It stops with the turn.
 
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.
-
-#### Pi control stream
-
-For Pi Runs admitted with `piDelegation` enabled, send `0x44` (ASCII `D`)
-as the first byte instead of `0x53` to opt into
-delegation and results. Wait for a typed `subagents` snapshot before sending
-commands. Ignore any initial untyped diagnostics. An older publisher may
-continue sending diagnostics or close the stream. A client must treat a missing
-handshake as unavailable.
-
-The Guest node issues a random `contextKey` in the local registration reply.
-After authorizing a stream, it inserts that registration's 36 ASCII UUID
-bytes immediately after `D` on the local Unix socket only. The CLI requires
-a matching key before accepting commands or returning results. Old nodes
-lack a key, so only passive diagnostics and progress work with them. The
-browser never sends or receives the key. The relay can observe delegated
-messages and final text. Treat Sandbox results as untrusted data.
-
-Both directions use newline-delimited UTF-8 JSON after the initial byte.
-
-```jsonl
-{"type":"subagents","subagents":[{"id":0,"name":"Sales","task":"Count orders","status":"running","activity":null,"elapsed":1}]}
-{"type":"delegate","requestId":"m1","target":0,"message":"Count only Tuesday orders"}
-{"type":"delegate","requestId":"m1","status":"accepted"}
-{"type":"subagents","subagents":[{"id":0,"name":"Sales","task":"Count orders","status":"completed","activity":null,"elapsed":4,"result":"55 orders"}]}
-```
-
-- Only the second line is a client command. Use `"main"` for the active Pi
-  turn or the zero-based numeric ID from the snapshot for a running child.
-  A message must contain non-whitespace text. The request ID is a correlation
-  string of 1–128 UTF-16 units. Malformed JSON, invalid UTF-8 and lines over
-  8192 bytes close the stream.
-- `accepted` means Main accepted steering or the child's atomic FIFO write
-  succeeded (4096 bytes including JSON framing). Execution may still race
-  settlement. Invalid commands, unavailable targets and failed writes return
-  `rejected`. There is no hard stop, implicit rerouting or replay protection.
-  Losing a receipt leaves delivery unknown.
-- A snapshot replaces the previous list. Changes are pushed when observed by
-  the Pi watcher. Completed children can include up to 512 Unicode code points
-  of final assistant text. Failures use a generic result to exclude provider
-  errors. Reasoning, tool blocks and intermediate output stay off this feed.
-  A reconnect receives the latest snapshot, so clients can deduplicate
-  notifications by Run and child ID. Ordinary diagnostics keep their schema.
 
 ### Connect two active Sandboxes
 

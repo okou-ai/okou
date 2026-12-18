@@ -35,7 +35,6 @@ export const chatThreadActivitySummaryContract = c.router({
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
-      404: apiErrorSchema,
       500: apiErrorSchema,
     },
     summary: "Read the last terminal run's activity for a private chat",

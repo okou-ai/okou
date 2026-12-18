@@ -1,12 +1,12 @@
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
 import { and, eq } from "drizzle-orm";
-import { writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
+import { db$ } from "../external/db";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { requestActivitySummary$ } from "../services/chat-activity-summary.service";
@@ -17,8 +17,7 @@ const readActivity$ = command(async ({ get, set }) => {
     pathParamsOf(chatThreadActivitySummaryContract.readActivity),
   );
   set(setResHeader$, "Cache-Control", "private, no-store");
-  // The terminal event can arrive before a replica has replayed the upsert.
-  const [row] = await set(writeDb$)
+  const [row] = await get(db$)
     .select({
       runId: meta.lastRunId,
       activity: meta.activity,
@@ -39,7 +38,7 @@ const readActivity$ = command(async ({ get, set }) => {
       ? {
           runId: row.runId,
           completedAt: row.completedAt.toISOString(),
-          // An older writer can advance last_run_id without touching activity.
+          // Only the payload belonging to this thread’s latest run is displayable.
           activity:
             activity?.runId === row.runId
               ? {

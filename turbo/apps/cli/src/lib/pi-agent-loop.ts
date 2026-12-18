@@ -53,7 +53,6 @@ export interface PiSandboxAgentConfig {
   /** guest-agent owns the sandbox operation log and opts this child in. */
   readonly reportPreparationTiming: boolean;
   readonly liveContext?: boolean;
-  readonly piDelegation?: boolean;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -117,7 +116,6 @@ export async function piSandboxAgentConfigFromEnv(
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
       ...(env.OKOU_SANDBOX_NODE === "1" ? { liveContext: true } : {}),
-      ...(env.OKOU_PI_DELEGATION === "1" ? { piDelegation: true } : {}),
       reportPreparationTiming: env[PI_PREPARATION_TIMING_ENV] === "1",
       model: await materializeSandboxModel(parsedModel, env),
     };
@@ -177,7 +175,7 @@ export async function runPiSandboxAgentLoop(args: {
     sessionRole: "parent",
     ...(args.config.liveContext
       ? {
-          onContextReady(read, steer) {
+          onContextReady(read) {
             const controller = new AbortController();
             let subagentsDirectory: string | undefined;
             try {
@@ -189,11 +187,7 @@ export async function runPiSandboxAgentLoop(args: {
             void publishSandbox(
               {
                 ports: [],
-                context: piContextService(
-                  read,
-                  subagentsDirectory,
-                  args.config.piDelegation ? steer : undefined,
-                ),
+                context: piContextService(read, subagentsDirectory),
                 log: console.error,
                 ready: () => {
                   return undefined;
