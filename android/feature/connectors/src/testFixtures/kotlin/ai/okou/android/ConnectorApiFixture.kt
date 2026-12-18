@@ -141,10 +141,13 @@ class ConnectorApiFixture(
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     val oauthStartRequests = AtomicInteger()
+    val oauthCompletionRequests = AtomicInteger()
     @Volatile var failOauthCompletion = false
     val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
     @Volatile var oauthCompletion: String? = null
+    @Volatile var oauthCompletionReplyStarted: CountDownLatch? = null
     @Volatile var oauthCompletionReplyGate: CountDownLatch? = null
+    @Volatile var oauthCompletionReplyGateAttempt = 1
     val calendarReadbackStarted = CountDownLatch(1)
     @Volatile var calendarReadbackReplyGate: CountDownLatch? = null
     @Volatile var rejectConnection = false
@@ -361,8 +364,12 @@ class ConnectorApiFixture(
                         overviewReplyStarted?.countDown()
                         gate?.await()
                     }
-                    if (url.pathSegments.getOrNull(2) == "oauth-completions")
-                        oauthCompletionReplyGate?.await()
+                    if (url.pathSegments.getOrNull(2) == "oauth-completions") {
+                        val attempt = oauthCompletionRequests.incrementAndGet()
+                        val gate = oauthCompletionReplyGate
+                        oauthCompletionReplyStarted?.countDown()
+                        if (attempt >= oauthCompletionReplyGateAttempt) gate?.await()
+                    }
                     if (url.encodedPath == "/api/connector-accounts/inspect")
                         inspectionReplyGate?.await()
                     if (url.encodedPath == "/api/connector-account-access/policies") {

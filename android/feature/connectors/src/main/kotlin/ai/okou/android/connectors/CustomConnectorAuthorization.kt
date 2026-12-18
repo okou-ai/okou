@@ -90,6 +90,7 @@ class CustomConnectorAuthorization(
     private var verificationFailures = 0
     private var verificationNotBefore: TimeMark? = null
     private var authorizationDeadline: TimeMark? = null
+    private var pendingNativeReturnAttemptId: String? = null
     private var foreground = true
 
     val canDismiss: Boolean
@@ -134,6 +135,7 @@ class CustomConnectorAuthorization(
         verificationFailures = 0
         verificationNotBefore = null
         authorizationDeadline = null
+        pendingNativeReturnAttemptId = null
         mutable.value = null
     }
 
@@ -160,7 +162,12 @@ class CustomConnectorAuthorization(
         verificationJob = null
         verificationNotBefore = null
         verificationFailures = 0
-        checkAuthorization()
+        if (actionJob?.isActive == true) {
+            pendingNativeReturnAttemptId = step.attemptId
+        } else {
+            pendingNativeReturnAttemptId = null
+            checkAuthorization()
+        }
         return true
     }
 
@@ -347,6 +354,7 @@ class CustomConnectorAuthorization(
         authorizationDeadline = null
         verificationFailures = 0
         verificationNotBefore = null
+        pendingNativeReturnAttemptId = null
         updateState {
             it.copy(
                 step = null,
@@ -406,7 +414,24 @@ class CustomConnectorAuthorization(
                 }
             } finally {
                 updateState { if (it.busy) it.copy(busy = false) else it }
-                scheduleVerification()
+                val pendingNativeReturn = pendingNativeReturnAttemptId
+                pendingNativeReturnAttemptId = null
+                val currentJob = coroutineContext.job
+                val current = mutable.value
+                val browser = current?.step as? CustomConnectorAuthorizationStep.Browser
+                if (
+                    currentJob.isActive &&
+                        current != null &&
+                        current.authorizedConnectionId == null &&
+                        current.browserOpened &&
+                        pendingNativeReturn != null &&
+                        browser?.attemptId == pendingNativeReturn
+                ) {
+                    if (actionJob === currentJob) actionJob = null
+                    checkAuthorization()
+                } else {
+                    scheduleVerification()
+                }
             }
         }
     }

@@ -13,6 +13,8 @@ import ai.okou.android.connectors.CustomConnectorAuthorizationStep
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -88,7 +90,7 @@ class CustomConnectorConversationModelTest {
         }
 
     @Test
-    fun oauthAuthorizationOmitsNativeCallbackHeaderRetries404CompletionAndCompletes() =
+    fun oauthAuthorizationSendsAndroidNativeCallbackHeaderRetries404CompletionAndCompletes() =
         runCustomTest(
             CustomApi(authMode = "oauth", fieldsJson = "[]", oauthCompletion404Count = 1),
         ) {
@@ -117,6 +119,43 @@ class CustomConnectorConversationModelTest {
             assertEquals(2, api.oauthCompletionRequests.get())
             assertEquals("Resume after OAuth", sent.single().prompt)
         }
+
+    @Test
+    fun nativeAuthorizationReturnDuringInFlight404CheckTriggersImmediateFollowupCheck() {
+        val firstCheckGate = CountDownLatch(1)
+        runCustomTest(
+            CustomApi(
+                authMode = "oauth",
+                fieldsJson = "[]",
+                oauthCompletion404Count = 2,
+                firstOauthCompletionGate = firstCheckGate,
+            ),
+        ) {
+            try {
+                val id = "custom-oauth-in-flight-return"
+                openCustomAuth(id, connectRequest("Resume after in-flight return"))
+                customAuth.startOAuth()
+                customAuth.state.first { it?.step is CustomConnectorAuthorizationStep.Browser }
+                customAuth.openBrowser { true }
+
+                customAuth.checkAuthorization()
+                scope.runCurrent()
+                withContext(Dispatchers.IO) {
+                    assertTrue(api.firstOauthCompletionStarted.await(10, TimeUnit.SECONDS))
+                }
+                assertTrue(customAuth.state.value?.busy == true)
+                assertEquals(1, api.oauthCompletionRequests.get())
+
+                assertTrue(customAuth.onNativeAuthorizationReturn("ATTEMPT-123"))
+            } finally {
+                firstCheckGate.countDown()
+            }
+            awaitFollowup("custom-oauth-in-flight-return", FollowupState.Sent)
+
+            assertEquals(3, api.oauthCompletionRequests.get())
+            assertEquals("Resume after in-flight return", sent.single().prompt)
+        }
+    }
 
     @Test
     fun automaticOAuthImmediateConnectedReconcilesWithoutOpeningBrowser() =
@@ -673,6 +712,7 @@ class CustomConnectorConversationModelTest {
         private val accountTargetConnectorId: String = customId,
         private val oauthStartResult: String = "authorization",
         private val oauthCompletion404Count: Int = 0,
+        private val firstOauthCompletionGate: CountDownLatch? = null,
         private val initialAccounts: MutableList<CustomAccountFixture> = mutableListOf(),
         @Volatile var defaultConnectionId: String? = null,
         @Volatile var failValuesWriteStatus: Int? = null,
@@ -684,6 +724,7 @@ class CustomConnectorConversationModelTest {
         val oauthStartBodies = CopyOnWriteArrayList<String>()
         val oauthStartNativeCallbackHeaders = CopyOnWriteArrayList<String?>()
         val oauthCompletionRequests = AtomicInteger()
+        val firstOauthCompletionStarted = CountDownLatch(1)
         val connectionsReadCount = AtomicInteger()
 
         private fun List<String>.jsonStrings() = joinToString(",") { """"$it"""" }
@@ -775,7 +816,12 @@ class CustomConnectorConversationModelTest {
                     request.method == "GET" -> {
                     assertEquals("custom", url.queryParameter("kind"))
                     assertEquals(customId, url.queryParameter("customConnectorId"))
-                    if (oauthCompletionRequests.incrementAndGet() <= oauthCompletion404Count) {
+                    val attempt = oauthCompletionRequests.incrementAndGet()
+                    if (attempt == 1) {
+                        firstOauthCompletionStarted.countDown()
+                        firstOauthCompletionGate?.await()
+                    }
+                    if (attempt <= oauthCompletion404Count) {
                         status(404)
                     } else {
                         upsertConnectedAccount(connectionId)

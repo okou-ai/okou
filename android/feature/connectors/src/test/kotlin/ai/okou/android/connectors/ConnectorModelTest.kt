@@ -1187,4 +1187,27 @@ internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixtur
             val confirmed = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
         }
+
+    @Test
+    fun nativeAuthorizationReturnDuringInFlight404CheckTriggersImmediateFollowupCheck() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            val secondCheckStarted = CountDownLatch(2)
+            fixture.oauthCompletionReplyStarted = secondCheckStarted
+            fixture.oauthCompletionReplyGateAttempt = 2
+            withLatch({ fixture.oauthCompletionReplyGate = it }) { gate ->
+                model.checkAuthorization()
+                secondCheckStarted.awaitReady()
+                assertTrue(model.uiState.value.action?.busy == true)
+
+                fixture.authorizeGmail()
+                assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT))
+                fixture.oauthCompletionReplyGate = null
+                gate.countDown()
+            }
+
+            val confirmed = model.awaitAuthorized()
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
+            assertEquals(3, fixture.oauthCompletionRequests.get())
+        }
 }

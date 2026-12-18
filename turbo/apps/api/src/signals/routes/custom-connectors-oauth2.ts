@@ -782,11 +782,14 @@ const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
     const nativeReturn = nativeConnectorReturn(response);
     if (nativeReturn) {
       const callbackResult = callbackResultFromRedirect(response);
-      response.headers.set(
-        "Location",
+      const resultUrl =
         connectorNativeDirectCallbackUrl(callbackResult) ??
-          connectorCallbackResultUrl("custom", callbackResult),
-      );
+        connectorCallbackResultUrl("custom", callbackResult);
+      const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
+      nativeResponse.headers.set("Cache-Control", "no-store");
+      nativeResponse.headers.set("Referrer-Policy", "no-referrer");
+      clearConnectorOAuthCookies(nativeResponse);
+      return nativeResponse;
     }
     return response;
   }
