@@ -65,6 +65,7 @@ import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact
 import { BrowserSessionCard } from "./browser-session-card.tsx";
 import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
+import { OptionsActionCard } from "./options-action-card.tsx";
 import { BrowserAuthorizationCard } from "./browser-authorization-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
@@ -370,6 +371,9 @@ function renderMarkdownActionCard(
     }
     case "elicitation-action": {
       return <ElicitationActionCard signals={card.signals} />;
+    }
+    case "options-action": {
+      return <OptionsActionCard signals={card.signals} />;
     }
     case "browser-authorization": {
       return <BrowserAuthorizationCard signals={card.signals} />;
