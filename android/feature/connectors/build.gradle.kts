@@ -54,4 +54,5 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core.ktx)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
 }

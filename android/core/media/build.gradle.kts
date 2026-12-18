@@ -57,6 +57,7 @@ dependencies {
     implementation(libs.media3.ui.compose.material3)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

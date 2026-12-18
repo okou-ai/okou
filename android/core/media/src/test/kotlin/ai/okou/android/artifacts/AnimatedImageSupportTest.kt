@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.testing.WarmedNativeRuntimeLoader
 import android.util.Base64
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
@@ -11,6 +12,9 @@ import coil3.request.Options
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import okio.Buffer
 import okio.FileSystem
 import org.junit.Assert.assertEquals
@@ -310,6 +314,46 @@ class AnimatedImageSupportTest {
         assertNull(probeImageHeader(svgFile))
         assertNull(probeImageHeader(corruptFile))
         assertNull(probeImageHeader(File(temporary.root, "missing.png")))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun probeImageHeaderAndIsAnimatedImageAreSafeAcrossConcurrentWorkerThreads() {
+        assertTrue(WarmedNativeRuntimeLoader.isJniConstantsWarmed)
+
+        val pngA = temporary.newFile("concurrent-a.png")
+        pngA.writeBytes(AnimatedImageTestFixtures.staticPng)
+        val pngB = temporary.newFile("concurrent-b.png")
+        pngB.writeBytes(AnimatedImageTestFixtures.staticPng)
+        val gif = temporary.newFile("concurrent-anim.gif")
+        gif.writeBytes(AnimatedImageTestFixtures.animatedGif)
+        val webp = temporary.newFile("concurrent-anim.webp")
+        webp.writeBytes(AnimatedImageTestFixtures.animatedWebP)
+        val cases =
+            listOf(
+                Triple(pngA, "image/png", false),
+                Triple(pngB, "image/png", false),
+                Triple(gif, "image/gif", true),
+                Triple(webp, "image/webp", true),
+            )
+        val workers = Executors.newFixedThreadPool(cases.size)
+        val start = CyclicBarrier(cases.size)
+        try {
+            val tasks = cases.map { (file, expectedMime, expectedAnimated) ->
+                workers.submit {
+                    repeat(4) {
+                        start.await(5, TimeUnit.SECONDS)
+                        val header = checkNotNull(probeImageHeader(file))
+                        assertEquals(expectedMime, header.mimeType)
+                        assertEquals(expectedAnimated, header.isAnimated)
+                        assertEquals(expectedAnimated, isAnimatedImage(file))
+                    }
+                }
+            }
+            tasks.forEach { it.get(5, TimeUnit.SECONDS) }
+        } finally {
+            workers.shutdownNow()
+        }
     }
 
     @Test

@@ -14,6 +14,7 @@ android {
         buildConfig = false
         resValues = false
     }
+    testFixtures { enable = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -76,6 +77,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.test.manifest)
+    testFixturesImplementation(libs.robolectric)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
