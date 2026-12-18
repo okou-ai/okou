@@ -1,9 +1,11 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -12,6 +14,7 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
+import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -295,6 +298,35 @@ async function connectorRun(
         [200, 502],
       );
     },
+    async requestUnsupportedIntent(phase: "credentials" | "admission") {
+      const intent = { kind: "unsupported" };
+      const request = setupRawAppRequest({
+        context,
+        routes: webhooksAgentFirewallAuthRoutes,
+      });
+      return await request(runWebhookContract.firewallAuth.path, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(
+          phase === "credentials"
+            ? {
+                ...shared,
+                authHeaders: api.auth.headers ?? {},
+                networkIntent: intent,
+              }
+            : {
+                ...shared,
+                authHeaders: {},
+                networkAdmission: true,
+                networkRequest: {
+                  method: "GET",
+                  url: `${API_BASE}records`,
+                  intent,
+                },
+              },
+        ),
+      });
+    },
     async admitDirect() {
       return await firewall.requestFirewallAuth(
         headers,
@@ -551,6 +583,12 @@ test(
     await fixture.run(async () => {
       const { connector } = await connectConfiguredApi(fixture);
       const run = await connectorRun(fixture, connector.id);
+
+      for (const phase of ["credentials", "admission"] as const) {
+        const denied = await run.requestUnsupportedIntent(phase);
+        expect(denied.status).toBe(400);
+        expect(denied.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
+      }
 
       const installed = await run.authorize(false);
       expect(installed.status).toBe(200);
