@@ -34,9 +34,11 @@ export const mailDrafts = pgTable(
       },
       { onDelete: "set null" },
     ),
-    // Unlike connectorId, the source survives disconnect and principal changes.
-    // Older links predate the standalone Gmail MCP connector.
-    connectorSlug: text("connector_slug").$type<MailConnectorSlug>(),
+    // Exact account links keep their binding even when the FK is cleared.
+    // Null denotes ordinary provider selection with legacy sender recovery.
+    boundConnectorSlug: text("connector_slug").$type<
+      "gmail" | "google-gmail-mcp"
+    >(),
     provider: text("provider").$type<MailProvider>().default("gmail").notNull(),
     outlookMessageId: text("outlook_message_id"),
     outlookConversationId: text("outlook_conversation_id"),

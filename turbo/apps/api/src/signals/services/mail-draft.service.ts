@@ -324,7 +324,7 @@ function reconnectMailError(provider: MailProvider): MailAccessFailure {
 
 interface MailDraftRow {
   readonly provider: MailProvider;
-  readonly connectorSlug: MailConnectorSlug;
+  readonly boundConnectorSlug: typeof mailDrafts.$inferSelect.boundConnectorSlug;
   readonly webLink: string | null;
   readonly id: string;
   readonly chatThreadId: string;
@@ -345,7 +345,7 @@ interface MailDraftRow {
 
 interface StoredMailDraftRow {
   readonly provider: MailProvider | null;
-  readonly connectorSlug: MailConnectorSlug | null;
+  readonly boundConnectorSlug: MailDraftRow["boundConnectorSlug"];
   readonly outlookMessageId: string | null;
   readonly outlookConversationId: string | null;
   readonly outlookWebLink: string | null;
@@ -598,7 +598,7 @@ function storedMailDraftColumns(
     id: mailDrafts.id,
     chatThreadId: chatThreadIdColumn,
     connectorId: mailDrafts.connectorId,
-    connectorSlug: mailDrafts.connectorSlug,
+    boundConnectorSlug: mailDrafts.boundConnectorSlug,
     provider: mailDrafts.provider,
     outlookMessageId: mailDrafts.outlookMessageId,
     outlookConversationId: mailDrafts.outlookConversationId,
@@ -852,15 +852,14 @@ export function mailDraftBatchSummary(
   };
 }
 
-function storedMailConnectorSlug(
-  provider: MailProvider,
-  stored: MailConnectorSlug | null,
-) {
-  // Links written before connector_slug could only use the legacy provider.
-  const source = stored ?? (provider === "gmail" ? "gmail" : "outlook-mail");
-  return MAIL_PROVIDER_CONFIG[provider].connectorSlugs.find((slug) => {
-    return slug === source;
-  });
+function hasValidMailBinding(row: StoredMailDraftRow) {
+  return (
+    row.boundConnectorSlug === null ||
+    (row.provider === "gmail" &&
+      MAIL_PROVIDER_CONFIG.gmail.connectorSlugs.includes(
+        row.boundConnectorSlug,
+      ))
+  );
 }
 
 function mailDraftRow(
@@ -878,14 +877,10 @@ function mailDraftRow(
     return null;
   }
   const status = mailDraftStatusSchema.safeParse(row.status);
-  if (!status.success) {
+  if (!status.success || !hasValidMailBinding(row)) {
     return null;
   }
   const provider = mailProviderSchema.parse(row.provider);
-  const connectorSlug = storedMailConnectorSlug(provider, row.connectorSlug);
-  if (!connectorSlug) {
-    return null;
-  }
   const draftId =
     provider === "gmail" ? row.gmailDraftId : row.outlookMessageId;
   const threadId =
@@ -902,7 +897,6 @@ function mailDraftRow(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     provider,
-    connectorSlug,
     draftId,
     threadId,
     messageId,
@@ -1539,8 +1533,8 @@ function responseDraft(args: {
     detailAvailable: args.detailAvailable,
     ...(args.row.provider === "gmail"
       ? {
-          ...(args.row.connectorSlug === "google-gmail-mcp"
-            ? { connectorSlug: args.row.connectorSlug }
+          ...(args.row.boundConnectorSlug
+            ? { connectorSlug: args.row.boundConnectorSlug }
             : {}),
           gmailDraftId: args.row.draftId,
           gmailThreadId: args.row.threadId,
@@ -1699,25 +1693,23 @@ const connectionForRow$ = command(
       readonly row: MailDraftRow;
     },
   ): Promise<MailConnection | null> => {
-    // Only legacy links support sender-based recovery. From can be an alias
-    // and cannot establish which grant produced an MCP draft.
-    if (
-      args.row.connectorSlug === "google-gmail-mcp" &&
-      !args.row.connectorId
-    ) {
+    const { boundConnectorSlug, connectorId, provider } = args.row;
+    // A From address can be an alias. It cannot replace a pinned grant.
+    if (boundConnectorSlug && !connectorId) {
       return null;
     }
     const connections = await set(loadMailConnections$, {
-      connectorSlug: args.row.connectorSlug,
+      connectorSlug:
+        boundConnectorSlug ?? (provider === "gmail" ? "gmail" : "outlook-mail"),
       snapshot: args.snapshot,
       orgId: args.orgId,
       userId: args.userId,
-      sourceId: args.row.connectorId ?? undefined,
+      sourceId: connectorId ?? undefined,
     });
     const linked = connections.find((connection) => {
-      return connection.connectorId === args.row.connectorId;
+      return connection.connectorId === connectorId;
     });
-    if (linked || args.row.connectorId !== null) {
+    if (linked || connectorId !== null) {
       return linked ?? null;
     }
     const senderAddress = args.row.senderAddress.toLowerCase();
@@ -1828,23 +1820,79 @@ const loadOwnedMailDraftAccess$ = command(
   },
 );
 
+interface MailLinkTarget {
+  readonly provider: MailProvider;
+  readonly threadId: string;
+  readonly connection: MailConnection;
+  readonly boundConnectorSlug: MailDraftRow["boundConnectorSlug"];
+}
+
+const existingMailLink$ = command(
+  async (
+    { set },
+    args: MailLinkTarget & { readonly draftId: string },
+    signal: AbortSignal,
+  ): Promise<MailDraftLinkResult | MailAccessFailure | null> => {
+    const db = set(writeDb$);
+    const identity = and(
+      eq(mailDrafts.connectorId, args.connection.connectorId),
+      args.provider === "gmail"
+        ? eq(mailDrafts.gmailDraftId, args.draftId)
+        : eq(mailDrafts.outlookMessageId, args.draftId),
+    );
+    const [row] = await db
+      .select({
+        id: mailDrafts.id,
+        chatThreadId: mailDrafts.chatThreadId,
+        boundConnectorSlug: mailDrafts.boundConnectorSlug,
+      })
+      .from(mailDrafts)
+      .where(identity)
+      .limit(1);
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    if (row.chatThreadId !== args.threadId) {
+      const name = MAIL_PROVIDER_CONFIG[args.provider].name;
+      return {
+        kind: "conflict",
+        message: `This ${name} draft is already linked to another chat`,
+      };
+    }
+    if (
+      row.boundConnectorSlug !== null &&
+      row.boundConnectorSlug !== args.connection.connectorSlug
+    ) {
+      return reconnectMailError(args.provider);
+    }
+    // An explicit relink can pin a provider-selected draft, never unpin it.
+    if (row.boundConnectorSlug === null && args.boundConnectorSlug) {
+      const pinned = await db
+        .update(mailDrafts)
+        .set({ boundConnectorSlug: args.boundConnectorSlug })
+        .where(
+          and(
+            identity,
+            eq(mailDrafts.id, row.id),
+            eq(mailDrafts.chatThreadId, args.threadId),
+          ),
+        );
+      signal.throwIfAborted();
+      if (!pinned.rowCount) {
+        return reconnectMailError(args.provider);
+      }
+    }
+    return linkResult(row.id);
+  },
+);
+
 const persistLinkedDraft$ = command(
   async (
     { set },
-    args: {
-      readonly mail: LinkMetadata;
-      readonly provider: MailProvider;
-      readonly connection: MailConnection;
-      readonly threadId: string;
-    },
-  ): Promise<
-    | { readonly kind: "created"; readonly mailDraftId: string }
-    | {
-        readonly kind: "existing";
-        readonly mailDraftId: string;
-        readonly chatThreadId: string;
-      }
-  > => {
+    args: MailLinkTarget & { readonly mail: LinkMetadata },
+    signal: AbortSignal,
+  ): Promise<MailDraftLinkResult | MailAccessFailure> => {
     const db = set(writeDb$);
     const mailDraftId = randomUUID();
     const createdAt = nowDate();
@@ -1854,7 +1902,7 @@ const persistLinkedDraft$ = command(
         id: mailDraftId,
         chatThreadId: args.threadId,
         connectorId: args.connection.connectorId,
-        connectorSlug: args.connection.connectorSlug,
+        boundConnectorSlug: args.boundConnectorSlug,
         provider: args.provider,
         ...mailIdentityValues(args.provider, args.mail),
         status: "draft",
@@ -1872,32 +1920,14 @@ const persistLinkedDraft$ = command(
             : mailDrafts.outlookMessageId,
         ],
       });
-    if (!inserted.rowCount) {
-      const [existing] = await db
-        .select({ id: mailDrafts.id, chatThreadId: mailDrafts.chatThreadId })
-        .from(mailDrafts)
-        .where(
-          and(
-            eq(mailDrafts.connectorId, args.connection.connectorId),
-            args.provider === "gmail"
-              ? eq(mailDrafts.gmailDraftId, args.mail.draftId)
-              : eq(mailDrafts.outlookMessageId, args.mail.messageId),
-          ),
-        )
-        .limit(1);
-      if (!existing?.chatThreadId) {
-        throw new Error("Linked mail draft row could not be loaded");
-      }
-      return {
-        kind: "existing" as const,
-        mailDraftId: existing.id,
-        chatThreadId: existing.chatThreadId,
-      };
+    signal.throwIfAborted();
+    if (inserted.rowCount) {
+      return linkResult(mailDraftId);
     }
-    return {
-      kind: "created" as const,
-      mailDraftId,
-    };
+    const draftId =
+      args.provider === "gmail" ? args.mail.draftId : args.mail.messageId;
+    const existing = await set(existingMailLink$, { ...args, draftId }, signal);
+    return existing ?? reconnectMailError(args.provider);
   },
 );
 
@@ -2367,6 +2397,12 @@ interface MailReadInput {
   readonly headersOnly?: boolean;
 }
 
+function mailAccountKey(row: MailDraftRow) {
+  const account =
+    row.connectorId ?? `sender:${row.senderAddress.toLowerCase()}`;
+  return `${row.provider}:${row.boundConnectorSlug}:${account}`;
+}
+
 const accessForRead$ = command(
   async (
     { get, set },
@@ -2374,10 +2410,7 @@ const accessForRead$ = command(
     signal: AbortSignal,
   ) => {
     const { catalogs, accounts } = get(mailReadAccess$);
-    const key =
-      row.connectorSlug +
-      ":" +
-      (row.connectorId ?? row.senderAddress.toLowerCase());
+    const key = mailAccountKey(row);
     const cached = accounts.get(key);
     if (cached) {
       return await cached;
@@ -2785,26 +2818,23 @@ export const linkMailDraft$ = command(
     }
     const connection = selection.connection;
     const providerName = MAIL_PROVIDER_CONFIG[provider].name;
-    const [existingRow] = await set(writeDb$)
-      .select({ id: mailDrafts.id, chatThreadId: mailDrafts.chatThreadId })
-      .from(mailDrafts)
-      .where(
-        and(
-          eq(mailDrafts.connectorId, connection.connectorId),
-          provider === "gmail"
-            ? eq(mailDrafts.gmailDraftId, draftId)
-            : eq(mailDrafts.outlookMessageId, draftId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (existingRow?.chatThreadId) {
-      return existingRow.chatThreadId === args.threadId
-        ? linkResult(existingRow.id)
-        : {
-            kind: "conflict",
-            message: `This ${providerName} draft is already linked to another chat`,
-          };
+    const target: MailLinkTarget = {
+      threadId: args.threadId,
+      provider,
+      connection,
+      boundConnectorSlug:
+        connection.connectorSlug === "google-gmail-mcp" ||
+        (connection.connectorSlug === "gmail" && args.connectionId)
+          ? connection.connectorSlug
+          : null,
+    };
+    const existing = await set(
+      existingMailLink$,
+      { ...target, draftId },
+      signal,
+    );
+    if (existing) {
+      return existing;
     }
     const access = await set(
       resolveMailAccessToken$,
@@ -2868,23 +2898,7 @@ export const linkMailDraft$ = command(
         message: "Only an Outlook draft can be linked",
       };
     }
-    const persisted = await set(persistLinkedDraft$, {
-      mail,
-      provider,
-      connection,
-      threadId: args.threadId,
-    });
-    signal.throwIfAborted();
-    if (
-      persisted.kind === "existing" &&
-      persisted.chatThreadId !== args.threadId
-    ) {
-      return {
-        kind: "conflict",
-        message: `This ${providerName} draft is already linked to another chat`,
-      };
-    }
-    return linkResult(persisted.mailDraftId);
+    return await set(persistLinkedDraft$, { ...target, mail }, signal);
   },
 );
 
@@ -3271,7 +3285,7 @@ export const sendMailDraft$ = command(
       return outlookResult;
     }
     if (
-      row.connectorSlug === "google-gmail-mcp" ||
+      row.boundConnectorSlug === "google-gmail-mcp" ||
       (await set(gmailReviewPolicy$, args, signal)).reviewed
     ) {
       return {
@@ -3769,7 +3783,7 @@ export const sendMailDrafts$ = command(
         resultsById.set(id, outlookItem);
         continue;
       }
-      if (policy.reviewed || row.connectorSlug === "google-gmail-mcp") {
+      if (policy.reviewed || row.boundConnectorSlug === "google-gmail-mcp") {
         resultsById.set(id, {
           mailDraftId: id,
           outcome: "not_started",
@@ -4487,10 +4501,7 @@ const checkMailDraftBounces$ = command(
       );
     }
 
-    // An email without a linked connector resolves its account by sender.
-    const account =
-      row.connectorId ?? `sender:${row.senderAddress.toLowerCase()}`;
-    const cacheKey = `${item.orgId}:${item.userId}:${row.connectorSlug}:${account}`;
+    const cacheKey = `${item.orgId}:${item.userId}:${mailAccountKey(row)}`;
     const access = await set(
       cachedMailAccess$,
       {

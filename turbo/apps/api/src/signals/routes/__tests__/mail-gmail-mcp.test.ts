@@ -386,6 +386,66 @@ test("does not substitute legacy credentials after the Gmail MCP grant for the s
   expect(calls).toHaveLength(1);
 });
 
+test.each(["new link", "relink"])(
+  "keeps an explicit legacy Gmail %s off a replacement principal at the same address",
+  async (mode) => {
+    const actor = bdd.user();
+    await connectors.updateFeatureSwitches(actor, {
+      _gmailMcpConnector: true,
+      _googleOAuthRemediation: true,
+    });
+    const legacy = await connectGmail(actor);
+    const { id: threadId } = await chats.createThread(actor, { model: null });
+    const calls = mockGmailMcp();
+    const original =
+      mode === "relink" ? await linked(actor, threadId, draftId) : null;
+    await connectGmail(actor, { connectorSlug: target.connectorSlug });
+    const { mailDraftId } = (
+      await accept(
+        mail.linkDraft({
+          headers: as(actor),
+          body: {
+            threadId,
+            provider: "gmail",
+            draftId,
+            connectionId: legacy.connectionId,
+          },
+        }),
+        [200],
+      )
+    ).body;
+    if (original) {
+      expect(mailDraftId).toBe(original.mailDraftId);
+    }
+    await accept(
+      accounts.delete({
+        headers: as(actor),
+        params: { connectionId: legacy.connectionId },
+        body: { target: { kind: "builtin", connectorSlug: "gmail" } },
+      }),
+      [200],
+    );
+    const replacement = await connectGmail(actor, {
+      subject: "replacement-" + actor.userId,
+    });
+    mockGmail(replacement.token, { [draftId]: gmailJson(draftId) });
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      status: "draft",
+      accessStatus: "reconnect",
+      detailAvailable: false,
+    });
+    await accept(
+      mail.sendReviewedDraft({
+        headers: as(actor),
+        params: { mailDraftId },
+        body: { messageId },
+      }),
+      [409],
+    );
+    expect(calls).toHaveLength(1);
+  },
+);
+
 test("keeps the legacy flow when remediation is off without sending a previously linked MCP draft through it", async () => {
   const { actor, threadId, mcp, linkFrom } = await mcpMember();
   const calls = mockGmailMcp();

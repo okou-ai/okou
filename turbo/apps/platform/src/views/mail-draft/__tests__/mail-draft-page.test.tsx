@@ -381,7 +381,8 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
     },
   );
   await openDraftPage();
-  click(await findEnabledButton("Reconnect Gmail"));
+  const reconnect = await findEnabledButton("Reconnect Gmail");
+  click(reconnect);
   await waitFor(() => {
     expect(popup.location.href).toBe(destination);
   });
