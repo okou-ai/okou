@@ -1917,7 +1917,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "shell-quote",
- "struson",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -1966,11 +1965,15 @@ dependencies = [
  "hmac",
  "libc",
  "nix",
+ "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
+ "struson",
  "tempfile",
  "uuid",
+ "zstd",
 ]
 
 [[package]]
@@ -4706,6 +4709,8 @@ dependencies = [
  "reqwest",
  "runner-host",
  "runner-types",
+ "rusqlite",
+ "rustix",
  "rustls",
  "sandbox",
  "sandbox-mock",
