@@ -1800,7 +1800,9 @@ function PlanSelectionStep({
               catalog={catalog}
               enterpriseLayout={enterpriseVisible}
               hasDivider={index > 0}
-              primary={highlightTeam ? plan.tier === "team" : plan.tier === "pro"}
+              primary={
+                highlightTeam ? plan.tier === "team" : plan.tier === "pro"
+              }
               entryPoint={entryPoint}
               plan={plan}
               onAction={() => {
