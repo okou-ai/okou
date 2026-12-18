@@ -136,12 +136,13 @@ impl Publication {
         mut stream: S,
         policy: SessionPolicy,
         draining: bool,
+        now: impl FnOnce() -> u64,
     ) -> io::Result<()>
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
-        if let Err(err) = policy.authorize_stream(&open.target, draining, now_unix()) {
+        if let Err(err) = policy.authorize_stream(&open.target, draining, now()) {
             return reject(&mut stream, err.code, &err.message).await;
         }
         if open.target == "svc:agent"
@@ -646,7 +647,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .compat();
-            let serve = publication.serve(stream, policy, draining);
+            let serve = publication.serve(stream, policy, draining, now_unix);
             tokio::pin!(serve);
             let res = loop {
                 tokio::select! {

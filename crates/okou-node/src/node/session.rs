@@ -24,7 +24,6 @@ use crate::node::iroh::stream::IrohBiStream;
 use crate::node::policy::{self, AuthorizedTarget, RevocationEvent, SessionPolicy};
 use crate::node::registry::Target;
 use crate::node::services;
-use crate::node::ticket::now_unix;
 
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_STREAMS: usize = 128;
@@ -468,7 +467,13 @@ async fn serve_session(
                     },
                     Some(stream) = incoming.recv() => {
                         if let LinkKind::Sandbox(publication) = policy.link() {
-                            tasks.spawn(publication.clone().serve(stream, policy.clone(), draining));
+                            let ctx_stream = ctx.clone();
+                            tasks.spawn(publication.clone().serve(
+                                stream,
+                                policy.clone(),
+                                draining,
+                                move || ctx_stream.now_unix(),
+                            ));
                             continue;
                         }
                         tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
@@ -550,7 +555,7 @@ async fn serve_stream(
         reject(&mut stream, "policy_denied", "Invalid service operation").await;
         return Ok(());
     };
-    let target = match policy.authorize_stream(&destination, draining, now_unix()) {
+    let target = match policy.authorize_stream(&destination, draining, ctx.now_unix()) {
         Ok(AuthorizedTarget::Device(target)) => target,
         Ok(AuthorizedTarget::Sandbox(_)) => {
             reject(&mut stream, "refused", "Unknown target").await;
@@ -605,7 +610,7 @@ async fn serve_stream(
             let remaining = Duration::from_secs(if shared {
                 900
             } else {
-                claims.exp.saturating_sub(now_unix())
+                claims.exp.saturating_sub(ctx.now_unix())
             });
             let _ = timeout(remaining, async {
                 if scope == super::ticket::SCOPE_SCREEN

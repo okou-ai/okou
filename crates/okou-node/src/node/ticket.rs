@@ -351,13 +351,22 @@ impl TicketKeys {
     }
 
     pub async fn verify(&self, ticket: &str, node_id: &str) -> Result<TicketClaims, TicketError> {
+        self.verify_with_clock(ticket, node_id, now_unix).await
+    }
+
+    pub(crate) async fn verify_with_clock(
+        &self,
+        ticket: &str,
+        node_id: &str,
+        now: impl FnOnce() -> u64,
+    ) -> Result<TicketClaims, TicketError> {
         let (header, _) = decode_unverified(ticket)?;
         let known = self.state.lock().await.keys.contains_key(&header.kid);
         if !known {
             self.refresh(&header.kid).await;
         }
         let state = self.state.lock().await;
-        verify_with_keys(&state.keys, ticket, node_id, now_unix())
+        verify_with_keys(&state.keys, ticket, node_id, now())
     }
 
     async fn refresh(&self, kid: &str) {
