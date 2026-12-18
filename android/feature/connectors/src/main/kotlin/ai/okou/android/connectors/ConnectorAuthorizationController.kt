@@ -25,7 +25,7 @@ import okhttp3.HttpUrl
 private class ReceiptAccountReadSuperseded : CancellationException()
 
 internal fun interface ConnectorDirectoryRefresher {
-    fun refresh(browse: Boolean = true)
+    fun refresh(browse: Boolean)
 }
 
 internal class ConnectorAuthorizationController(
@@ -101,7 +101,7 @@ internal class ConnectorAuthorizationController(
             if (!authorized()) return@runAction
             complete(target, result)
             if (isOpen() && isForeground()) {
-                refreshDirectory.refresh()
+                refreshDirectory.refresh(browse = true)
                 refreshDetail()
             }
         }
@@ -409,7 +409,7 @@ internal class ConnectorAuthorizationController(
         publishAccounts(target.slug, accounts)
         complete(ConnectorAccountTarget(target.slug, receipt), ConnectorResult.Authorized)
         if (isOpen()) {
-            refreshDirectory.refresh()
+            refreshDirectory.refresh(browse = true)
             refreshDetail()
         }
     }
@@ -549,7 +549,7 @@ internal class ConnectorAuthorizationController(
                     }
                 }
                 if (refreshOnFailure && isOpen() && isForeground()) {
-                    refreshDirectory.refresh()
+                    refreshDirectory.refresh(browse = true)
                     refreshDetail()
                 }
             } finally {
