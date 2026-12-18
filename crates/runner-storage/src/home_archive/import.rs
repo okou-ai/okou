@@ -1618,6 +1618,8 @@ fn chown_dir_recursive(
     Ok(())
 }
 
+const MAX_MKFS_STDERR_BYTES: u64 = 16 * 1024;
+
 fn run_mkfs_ext4(
     staged_root: &Path,
     ext_opts: &str,
@@ -1632,21 +1634,33 @@ fn run_mkfs_ext4(
         .arg(ext_opts)
         .arg(tmp_image)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| HomeArchiveError::FormatTool(format!("spawn mkfs.ext4: {error}")))?;
+
+    // Drain stderr concurrently so verbose mkfs.ext4 diagnostics (>64 KiB pipe buffer)
+    // can never deadlock the child before try_wait() observes process exit.
+    let stderr_reader = child.stderr.take().map(|mut err_pipe| {
+        std::thread::spawn(move || {
+            let mut captured = Vec::new();
+            let _ = (&mut err_pipe)
+                .take(MAX_MKFS_STDERR_BYTES)
+                .read_to_end(&mut captured);
+            let _ = io::copy(&mut err_pipe, &mut io::sink());
+            String::from_utf8_lossy(&captured).into_owned()
+        })
+    });
 
     let deadline = Instant::now() + MKFS_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
+                let stderr = stderr_reader
+                    .and_then(|handle| handle.join().ok())
+                    .unwrap_or_default();
                 if status.success() {
                     return Ok(());
-                }
-                let mut stderr = String::new();
-                if let Some(mut err_pipe) = child.stderr.take() {
-                    let _ = err_pipe.read_to_string(&mut stderr);
                 }
                 return Err(HomeArchiveError::FormatTool(format!(
                     "mkfs.ext4 exited with {status}: {}",
@@ -1657,6 +1671,9 @@ fn run_mkfs_ext4(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if let Some(handle) = stderr_reader {
+                        let _ = handle.join();
+                    }
                     return Err(HomeArchiveError::FormatTool(format!(
                         "mkfs.ext4 timed out after {}s",
                         MKFS_TIMEOUT.as_secs()
@@ -1667,6 +1684,9 @@ fn run_mkfs_ext4(
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                if let Some(handle) = stderr_reader {
+                    let _ = handle.join();
+                }
                 return Err(HomeArchiveError::FormatTool(format!(
                     "wait for mkfs.ext4: {error}"
                 )));
