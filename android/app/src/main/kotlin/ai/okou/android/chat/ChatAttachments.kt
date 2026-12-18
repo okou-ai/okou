@@ -135,7 +135,6 @@ private val SupplementalMimeExtensions =
         "image/svg+xml" to "svg",
         "image/webp" to "webp",
         "image/x-adobe-dng" to "dng",
-        "video/mp2t" to "m2ts",
         "video/ogg" to "ogv",
         "video/x-flv" to "flv",
         "video/x-matroska" to "mkv",
@@ -180,8 +179,13 @@ internal fun mimeTypeFromFilename(filename: String?): String? {
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).toSpecificMimeType()
 }
 
+private fun isMpegTransportStreamMime(mimeType: String?): Boolean =
+    mimeType.equals("video/mp2t", ignoreCase = true) ||
+        mimeType.equals("video/mp2ts", ignoreCase = true)
+
 internal fun extensionForMimeType(mimeType: String): String? {
     val specific = mimeType.toSpecificMimeType() ?: return null
+    if (isMpegTransportStreamMime(specific)) return "m2ts"
     return MimeTypeMap.getSingleton()
         .getExtensionFromMimeType(specific)
         ?.lowercase(Locale.US)
@@ -211,6 +215,12 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         if (currentExt == derivedExt) return base
         val currentMime = mimeTypeFromFilename(base)
         if (currentMime.equals(resolvedMime, ignoreCase = true)) return base
+        if (
+            isMpegTransportStreamMime(resolvedMime) &&
+                (currentExt == "ts" || isMpegTransportStreamMime(currentMime))
+        ) {
+            return base
+        }
         if (
             resolvedMime.equals("text/plain", ignoreCase = true) &&
                 currentExt.length <= 8 &&

@@ -266,8 +266,10 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
         assertEquals("live.heics", normalizeAttachmentFilename("live", "image/heic-sequence"))
         assertEquals("stream.flv", normalizeAttachmentFilename("stream", "video/x-flv"))
-        val mpegTsName = normalizeAttachmentFilename("capture", "video/mp2t")
-        assertTrue(mpegTsName == "capture.m2ts" || mpegTsName == "capture.ts")
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2t"))
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2ts"))
+        assertEquals("clip.m2ts", normalizeAttachmentFilename("clip.m2ts", "video/mp2ts"))
+        assertEquals("clip.mts", normalizeAttachmentFilename("clip.mts", "video/mp2ts"))
         assertEquals("voice.opus", normalizeAttachmentFilename("voice", "audio/opus"))
     }
 
