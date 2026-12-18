@@ -375,10 +375,11 @@ On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
 Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
-A main merge group with an independent team approval on the current PR tip
-can use the [optional simulator runner](../ops/ios-simulator-runner/README.md)
-for App tests only. Busy, offline or unknown status keeps the job on GitHub
-at dispatch. Queue admission alone does not count as a review.
+A single-PR main merge group can use the
+[optional simulator runner](../ops/ios-simulator-runner/README.md) for App
+tests when the PR author and queue actor are listed team members. No approving
+review is required. Forks, open change requests and busy, offline or unknown
+runner states keep the job on GitHub at dispatch.
 Main pushes consume verified archive evidence without repeating native jobs.
 The workflow owns the pinned toolchain and simulator configuration.
 Device archive builds, the optional archive proof, and TestFlight signing/export

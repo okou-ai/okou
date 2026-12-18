@@ -46,6 +46,7 @@ class SelectionTests(unittest.TestCase):
             "GITHUB_REF": REF,
             "GITHUB_RUN_ID": "75",
             "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_ACTOR_ID": "25",
             "GITHUB_EVENT_PATH": str(self.event_file),
             "GITHUB_OUTPUT": str(self.output),
             "GH_TOKEN": "read-ci",
@@ -68,11 +69,6 @@ class SelectionTests(unittest.TestCase):
             "changed_files": 1,
             "base": {"ref": "main", "repo": {"full_name": REPO}},
             "head": {"repo": {"full_name": REPO}, "sha": TIP},
-        }
-        self.approval = {
-            "user": {"login": "reviewer", "id": 25, "type": "User"},
-            "commit_id": TIP,
-            "state": "APPROVED",
         }
         self.item = {
             "filename": "ios/App.swift",
@@ -97,16 +93,12 @@ class SelectionTests(unittest.TestCase):
         }
         self.data = {
             "pulls/33": self.pr,
-            REVIEWS: [self.approval],
+            REVIEWS: [],
             FILES: [self.item.copy()],
             CONFIG: {"sha": WORKFLOW},
             "collaborators/author/permission": {
                 "permission": "write",
                 "user": {"id": 24},
-            },
-            "collaborators/reviewer/permission": {
-                "permission": "admin",
-                "user": {"id": 25},
             },
             f"commits/{HEAD}?per_page=100": self.commit,
             RUNS: {"total_count": 1, "workflow_runs": [{"id": 75}]},
@@ -165,7 +157,7 @@ class SelectionTests(unittest.TestCase):
             self.assertNotIn("read-ci", logs.getvalue())
         return self.output.read_text()
 
-    def test_clean_idle_first_attempt_and_local_guard(self):
+    def test_team_pr_without_reviews_uses_an_idle_mini(self):
         self.assertEqual(self.evaluate(), "mini=true\n")
         self.assertEqual(self.requests[-1], INVENTORY)
         self.assertEqual(self.evaluate(guard=True), "")
@@ -176,43 +168,61 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.evaluate(guard=True, **kwargs)
 
-    def test_independent_team_review_of_current_head_is_required(self):
+    def test_only_open_team_prs_triggered_by_team_members_qualify(self):
         for obj, change in [
             (self.pr, {"state": "closed"}),
             (self.pr, {"draft": True}),
-            (self.data, {REVIEWS: []}),
-            (self.data, {REVIEWS: [self.approval] * 100}),
+            (self.env, {"GITHUB_ACTOR_ID": "77"}),
+            (self.env, {"GITHUB_ACTOR_ID": ""}),
             (self.pr["user"], {"id": 77}),
             (self.pr["user"], {"type": "Bot"}),
-            (self.approval, {"user": self.pr["user"]}),
-            (self.approval["user"], {"id": 77}),
-            (self.approval["user"], {"type": "Bot"}),
-            (self.approval, {"state": "COMMENTED"}),
-            (self.approval, {"state": "PENDING"}),
-            (self.approval, {"state": "DISMISSED"}),
-            (self.approval, {"state": "UNKNOWN"}),
-            (self.approval, {"commit_id": BASE}),
         ]:
             with self.subTest(change=change), patch.dict(obj, change):
                 self.assert_hosted_and_guard_rejected()
-
-    def test_latest_effective_review_and_outstanding_change_requests(self):
-        for state in ("CHANGES_REQUESTED", "DISMISSED"):
-            self.data[REVIEWS] = [self.approval, dict(self.approval, state=state)]
-            with self.subTest(state=state):
-                self.assert_hosted_and_guard_rejected()
-        blocker = {"user": {"id": 94}, "state": "CHANGES_REQUESTED"}
-        self.data[REVIEWS] = [blocker, self.approval]
+        del self.env["GITHUB_ACTOR_ID"]
         self.assert_hosted_and_guard_rejected()
-        self.data[REVIEWS] = [
-            dict(self.approval, state="CHANGES_REQUESTED"),
-            self.approval,
-            {"state": "COMMENTED"},
-        ]
+
+    def test_author_can_trigger_their_own_queue_run(self):
+        self.env["GITHUB_ACTOR_ID"] = str(self.pr["user"]["id"])
         self.assertEqual(self.evaluate(), "mini=true\n")
         self.assertEqual(self.evaluate(guard=True), "")
 
-    def test_review_does_not_authorize_a_different_tree_or_workflow(self):
+    def test_a_writer_outside_the_team_cannot_use_the_mini(self):
+        self.pr["user"]["id"] = 77
+        self.data["collaborators/author/permission"]["user"]["id"] = 77
+        self.data[REVIEWS] = [{"user": {"id": 25}, "state": "APPROVED"}]
+        self.assert_hosted_and_guard_rejected()
+
+    def test_latest_effective_review_and_outstanding_change_requests(self):
+        request = {"user": {"id": 94}, "state": "CHANGES_REQUESTED"}
+        comment = {"state": "COMMENTED"}
+        for reviews in (
+            [request],
+            [request, comment],
+            [request, {"user": {"id": 25}, "state": "APPROVED"}],
+            [dict(request, state="APPROVED"), request],
+            [{"state": "UNKNOWN"}],
+            [comment] * 100,
+        ):
+            with (
+                self.subTest(reviews=reviews),
+                patch.dict(self.data, {REVIEWS: reviews}),
+            ):
+                self.assert_hosted_and_guard_rejected()
+        for reviews in (
+            [comment],
+            [{"state": "PENDING"}],
+            [request, dict(request, state="DISMISSED")],
+            [request, dict(request, state="APPROVED"), comment],
+        ):
+            with (
+                self.subTest(reviews=reviews),
+                patch.dict(self.data, {REVIEWS: reviews}),
+            ):
+                self.assertEqual(self.evaluate(), "mini=true\n")
+                self.assertEqual(self.evaluate(guard=True), "")
+
+    def test_changed_tree_tip_or_workflow_is_ineligible(self):
         for obj, change in [
             (self.pr, {"changed_files": 2}),
             (self.data, {FILES: []}),
@@ -227,9 +237,10 @@ class SelectionTests(unittest.TestCase):
         self.assert_hosted_and_guard_rejected(updated_pr=new_pr)
 
     def test_local_policy_files_cannot_be_overridden_by_job_environment(self):
-        self.team.write_text("24")
-        with self.assertRaises(SystemExit):
-            self.evaluate(guard=True)
+        for allowed in ("24", "25"):
+            self.team.write_text(allowed)
+            with self.assertRaises(SystemExit):
+                self.evaluate(guard=True)
         self.team.write_text("24 25")
         self.pin.write_text(BASE)
         with self.assertRaises(SystemExit):
@@ -345,16 +356,14 @@ class SelectionTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.evaluate(guard=True)
 
-    def test_hosted_selector_requires_current_write_access_for_both_users(self):
-        for login in ("reviewer", "author"):
-            for changes in [{"permission": "read"}, {"user": {"id": 99}}]:
-                key = f"collaborators/{login}/permission"
-                with (
-                    self.subTest(login=login, changes=changes),
-                    patch.dict(self.data[key], changes),
-                ):
-                    self.assertEqual(self.evaluate(), "mini=false\n")
-                    self.assertNotIn(INVENTORY, self.requests)
+    def test_hosted_selector_requires_current_write_access_for_the_author(self):
+        for changes in [{"permission": "read"}, {"user": {"id": 99}}]:
+            with (
+                self.subTest(changes=changes),
+                patch.dict(self.data["collaborators/author/permission"], changes),
+            ):
+                self.assertEqual(self.evaluate(), "mini=false\n")
+                self.assertNotIn(INVENTORY, self.requests)
 
 
 class HookTests(unittest.TestCase):

@@ -82,9 +82,9 @@ def team_member(user, team, token):
     )
 
 
-def reviewed(pr, team, token):
-    """An independent team member approved the current tip and no blocking review remains."""
-    reviews = github(f"pulls/{pr['number']}/reviews?per_page=100", token)
+def no_blocking_reviews(number, token):
+    """Unreviewed PRs qualify. Keep an outstanding request for changes hosted."""
+    reviews = github(f"pulls/{number}/reviews?per_page=100", token)
     if not isinstance(reviews, list) or len(reviews) >= 100:
         return False
     latest = {}
@@ -93,16 +93,8 @@ def reviewed(pr, team, token):
             continue
         if review["state"] not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             return False
-        latest[review["user"]["id"]] = review
-    if any(r["state"] == "CHANGES_REQUESTED" for r in latest.values()):
-        return False
-    return any(
-        r["state"] == "APPROVED"
-        and r["commit_id"] == pr["head"]["sha"]
-        and r["user"]["id"] != pr["user"]["id"]
-        and team_member(r["user"], team, token)
-        for r in latest.values()
-    )
+        latest[review["user"]["id"]] = review["state"]
+    return "CHANGES_REQUESTED" not in latest.values()
 
 
 def file_identity(files):
@@ -123,7 +115,9 @@ def eligible(event, token):
     else:
         team = os.environ["IOS_SIMULATOR_TEAM_IDS"].split()
         pin = os.environ["IOS_SIMULATOR_WORKFLOW_BLOB"]
-    if not team or not re.fullmatch(SHA, pin):
+    # An outside collaborator may have write access to a same-repository branch.
+    # GitHub supplies the actor ID independently of the candidate checkout.
+    if os.environ.get("GITHUB_ACTOR_ID") not in team or not re.fullmatch(SHA, pin):
         return False
     group = event["merge_group"]
     pr = github(f"pulls/{number}", token)
@@ -136,7 +130,7 @@ def eligible(event, token):
         and pr["head"]["repo"]["full_name"] == REPO
         and re.fullmatch(SHA, pr["head"]["sha"])
         and team_member(pr["user"], team, token)
-        and reviewed(pr, team, token)
+        and no_blocking_reviews(number, token)
     ):
         return False
     commit = github(f"commits/{group['head_sha']}?per_page=100", token)
@@ -158,7 +152,7 @@ def eligible(event, token):
         )
     ):
         return False
-    # Bind the reviewed tip to the exact files that will run on the Mac.
+    # Bind the current PR tip to the exact files that will run on the Mac.
     files = github(f"pulls/{number}/files?per_page=100", token)
     if file_identity(files) != file_identity(commit["files"]):
         return False

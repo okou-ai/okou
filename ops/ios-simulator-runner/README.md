@@ -1,4 +1,4 @@
-# Reviewed iOS simulator jobs on sea-mini-1
+# Team iOS simulator jobs on sea-mini-1
 
 [iOS CI](../../.github/workflows/ios.yml) defaults to GitHub's `xcode-27`.
 The optional path reuses the existing Apple silicon registration
@@ -16,22 +16,25 @@ unrelated sessions off the machine. Review
 before activation. The labels alone do not enforce access control.
 
 1. A hosted Linux job checks out only the selector from the merge group's
-   base. It requires a first-attempt single-PR squash on main, an open
-   same-repository PR from a listed team member, and an independent team
-   member's GitHub approval on its current head. Both users must have write
-   or admin access. A comment, a superseded review, or admission to the
-   merge queue alone cannot satisfy the check.
+   base. It requires a first-attempt single-PR squash on main and an open,
+   non-draft PR from a branch in this repository. Both the PR author and
+   the GitHub Actions actor must be on the team list. The author must have
+   current write or admin access and can queue their own PR. No approving
+   review is required. An outstanding request for changes keeps the job
+   hosted. GitHub's separate rules for running workflows from forks still
+   apply. Repository write access alone cannot opt a contributor into the Mac.
 2. The selector verifies the parent, changed file identities, PR tip and
-   reviewed workflow blob. Stacks, 100 or more changed files or reviews,
+   pinned workflow blob. Stacks, 100 or more changed files or reviews,
    changes to workflows, CI scripts, the Xcode project or this directory,
    and uncertain API results stay hosted. Release resolution stays hosted.
 3. The selector yields to older pending dispatches and checks the runner
    inventory last. It requires one matching label on the expected online,
    idle Mac. A busy or offline Mac sends the job to GitHub at dispatch.
 4. Before checkout, the installed hook checks the repository, runner,
-   event, job and workflow identity. It independently checks the review,
-   team snapshot, files and workflow pin via public GitHub reads. It fails
-   closed on lookup errors, including public API rate limits. The Mac never
+   event, job and workflow identity. It checks the actor and author against
+   the local team list and verifies change requests, files and the workflow
+   pin via public GitHub reads. It fails closed on lookup errors, including
+   public API rate limits. The Mac never
    receives the runner inventory secret. Its Actions token has read access
    to contents and Actions for checkout and verified artifact transfer.
 5. Only `build-test-mini` may use this host. The hosted package job builds
@@ -49,11 +52,13 @@ in a private directory, separate from the configured job-start hook.
 | --- | --- |
 | `job-started.sh` | [Bash hook](job-started.sh), executable |
 | `select-simulator-runner.py` | [Queue policy](../../ios/scripts/select-simulator-runner.py) |
-| `member-ids` | Space-separated numeric GitHub IDs of approved team members |
+| `member-ids` | Space-separated numeric GitHub IDs of trusted organization members |
 | `workflow-blob` | Output of `git hash-object .github/workflows/ios.yml` |
 
 Verify the file digests after transfer. Keep the membership snapshot outside
-the repository. Review it after membership changes. The Mac needs its existing
+the repository and update both copies after membership changes. Repository
+writers can include outside collaborators. The author and actor checks
+cannot attest to every push to a shared branch. The Mac needs its existing
 GUI LaunchAgent, Python 3.12 and zstd under `~/.local/opt/okou-ios-ci/bin`,
 Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.0. After reboot the account
 must sign in before the LaunchAgent and simulator can be used.
