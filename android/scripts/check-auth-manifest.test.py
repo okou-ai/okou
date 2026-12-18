@@ -25,6 +25,34 @@ def fixture(package):
     route = ET.SubElement(launcher, "intent-filter")
     ET.SubElement(route, "action", {A + "name": "android.intent.action.MAIN"})
     ET.SubElement(route, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    ET.SubElement(launcher, "meta-data", {
+        A + "name": "android.app.shortcuts",
+        A + "resource": "@xml/shortcuts",
+    })
+    for tile_name in [policy["QS_NEW_CHAT_TILE"], policy["QS_VOICE_TILE"]]:
+        tile = ET.SubElement(app, "service", {
+            A + "name": tile_name,
+            A + "exported": "true",
+            A + "permission": "android.permission.BIND_QUICK_SETTINGS_TILE",
+        })
+        tile_filter = ET.SubElement(tile, "intent-filter")
+        ET.SubElement(tile_filter, "action", {A + "name": "android.service.quicksettings.action.QS_TILE"})
+    for widget_name, widget_xml in policy["WIDGET_PROVIDERS"].items():
+        widget = ET.SubElement(app, "receiver", {
+            A + "name": widget_name,
+            A + "exported": "true",
+        })
+        widget_filter = ET.SubElement(widget, "intent-filter")
+        ET.SubElement(widget_filter, "action", {A + "name": "android.appwidget.action.APPWIDGET_UPDATE"})
+        ET.SubElement(widget, "meta-data", {
+            A + "name": "android.appwidget.provider",
+            A + "resource": widget_xml,
+        })
+    ET.SubElement(app, "service", {
+        A + "name": policy["WIDGET_REMOTE_VIEWS_SERVICE"],
+        A + "exported": "false",
+        A + "permission": "android.permission.BIND_REMOTEVIEWS",
+    })
     share = ET.SubElement(app, "activity", {A + "name": policy["SHARE"], A + "exported": "true"})
     for action in ["SEND", "SEND_MULTIPLE"]:
         route = ET.SubElement(share, "intent-filter")
@@ -101,7 +129,9 @@ class AuthenticationManifestTest(unittest.TestCase):
             sso_activity.find(".//data").set(A + field, value)
             mutations.append(changed)
         changed = copy.deepcopy(base)
-        changed.find("application/receiver").attrib.pop(A + "permission")
+        for receiver in changed.findall("application/receiver"):
+            if receiver.get(A + "name") == policy["PROFILE"]:
+                receiver.attrib.pop(A + "permission")
         mutations.append(changed)
         changed = copy.deepcopy(base)
         changed.find("application").set(A + "allowBackup", "true")
@@ -140,6 +170,56 @@ class AuthenticationManifestTest(unittest.TestCase):
         app_node = changed.find("application")
         for service in list(app_node.findall("service")):
             if service.get(A + "name") == policy["FCM_SERVICE"]:
+                app_node.remove(service)
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        launcher_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == "ai.okou.android.MainActivity")
+        launcher_activity.find("meta-data").set(A + "resource", "@xml/other_shortcuts")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        launcher_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == "ai.okou.android.MainActivity")
+        launcher_activity.remove(launcher_activity.find("meta-data"))
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for service in changed.findall("application/service"):
+            if service.get(A + "name") == policy["QS_NEW_CHAT_TILE"]:
+                service.attrib.pop(A + "permission")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for service in changed.findall("application/service"):
+            if service.get(A + "name") == policy["QS_VOICE_TILE"]:
+                service.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        app_node = changed.find("application")
+        for service in list(app_node.findall("service")):
+            if service.get(A + "name") == policy["QS_VOICE_TILE"]:
+                app_node.remove(service)
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for receiver in changed.findall("application/receiver"):
+            if receiver.get(A + "name") == policy["WIDGET_QUICK_CAPTURE"]:
+                receiver.find("meta-data").set(A + "resource", "@xml/other_widget")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for receiver in changed.findall("application/receiver"):
+            if receiver.get(A + "name") == policy["WIDGET_STATUS_CHATS"]:
+                receiver.find("intent-filter/action").set(A + "name", "android.intent.action.VIEW")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for service in changed.findall("application/service"):
+            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
+                service.set(A + "exported", "true")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for service in changed.findall("application/service"):
+            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
+                service.attrib.pop(A + "permission")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        app_node = changed.find("application")
+        for service in list(app_node.findall("service")):
+            if service.get(A + "name") == policy["WIDGET_REMOTE_VIEWS_SERVICE"]:
                 app_node.remove(service)
         mutations.append(changed)
         for changed in mutations:

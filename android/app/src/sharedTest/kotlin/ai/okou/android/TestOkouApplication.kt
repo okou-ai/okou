@@ -31,6 +31,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -43,6 +44,8 @@ import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
 import ai.okou.android.updates.UpdateStore
+import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.widget.WidgetSnapshotStore
 import ai.okou.android.workflows.WorkflowService
 import androidx.media3.common.Player
 import coil3.SingletonImageLoader
@@ -117,6 +120,10 @@ open class TestOkouApplication : OkouApplication() {
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
         notificationTaps.clear()
+        appEntries.clear()
+        dynamicShortcutsOverride = null
+        widgetSnapshotStoreOverride = null
+        widgetSnapshotPublisherOverride = null
         pushRegistrarOverride = null
         notificationReconcilerOverride = null
         testPushScope?.cancel()
@@ -155,6 +162,18 @@ open class TestOkouApplication : OkouApplication() {
     var pushRegistrarOverride: AndroidPushRegistrar? = null
     override val pushRegistrar: AndroidPushRegistrar
         get() = pushRegistrarOverride ?: super.pushRegistrar
+
+    var dynamicShortcutsOverride: OkouDynamicShortcutPublisher? = null
+    override val dynamicShortcuts: OkouDynamicShortcutPublisher
+        get() = dynamicShortcutsOverride ?: super.dynamicShortcuts
+
+    var widgetSnapshotStoreOverride: WidgetSnapshotStore? = null
+    override val widgetSnapshotStore: WidgetSnapshotStore
+        get() = widgetSnapshotStoreOverride ?: super.widgetSnapshotStore
+
+    var widgetSnapshotPublisherOverride: StatusChatsWidgetPublisher? = null
+    override val widgetSnapshotPublisher: StatusChatsWidgetPublisher
+        get() = widgetSnapshotPublisherOverride ?: super.widgetSnapshotPublisher
 
     var notificationReconcilerOverride: AndroidNotificationReconciler? = null
     override val notificationReconciler: AndroidNotificationReconciler

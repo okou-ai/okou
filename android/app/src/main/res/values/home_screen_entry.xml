@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">New chat</string>
+    <string name="shortcut_new_chat_long">Start a new chat</string>
+    <string name="shortcut_voice_short">Voice input</string>
+    <string name="shortcut_voice_long">Start voice input</string>
+    <string name="shortcut_camera_short">Take photo</string>
+    <string name="shortcut_camera_long">Take a photo for Okou</string>
+    <string name="shortcut_disabled_message">This shortcut is unavailable</string>
+    <string name="qs_tile_new_chat_label">Okou Chat</string>
+    <string name="qs_tile_new_chat_subtitle">New chat</string>
+    <string name="qs_tile_voice_label">Okou Voice</string>
+    <string name="qs_tile_voice_subtitle">Voice input</string>
+    <string name="widget_quick_capture_label">Quick capture</string>
+    <string name="widget_quick_capture_description">Start a new chat, record voice, take a photo, or search from your home or lock screen.</string>
+    <string name="widget_status_chats_label">Status and chats</string>
+    <string name="widget_status_chats_description">See unread results, running chats, and jump back into recent conversations.</string>
+    <string name="widget_prompt_placeholder">What can I help with?</string>
+    <string name="widget_action_voice">Voice</string>
+    <string name="widget_action_camera">Camera</string>
+    <string name="widget_action_photos">Photos</string>
+    <string name="widget_action_files">Files</string>
+    <string name="widget_action_search">Search</string>
+    <string name="widget_nothing_running">Nothing running</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d unread</item>
+        <item quantity="other">%d unread</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d working</item>
+        <item quantity="other">%d working</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">Updated %1$s</string>
+    <string name="widget_empty_chats">Start a chat to see updates here</string>
+    <string name="widget_signed_out_title">Sign in to Okou</string>
+    <string name="widget_signed_out_subtitle">Your chats will show up here</string>
+    <string name="widget_open_okou">Open Okou</string>
+    <string name="widget_status_unread_row">Unread</string>
+    <string name="widget_status_working_row">Working</string>
+</resources>

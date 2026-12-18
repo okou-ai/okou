@@ -1344,6 +1344,15 @@ private fun WorkspaceConversationBottomBar(
                     },
                     editorKey = Unit,
                     hostDraftPreviewInRoute = true,
+                    pendingEntry =
+                        frame.pendingComposerEntry.takeIf {
+                            currentMain && pageDraft != null && pageDraft.projectId == null
+                        },
+                    onPendingEntryHandled = { id ->
+                        if (state.pendingComposerEntry?.id == id) {
+                            state.pendingComposerEntry = null
+                        }
+                    },
                 )
             }
         }

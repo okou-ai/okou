@@ -25,6 +25,10 @@ import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.connectors.ConnectorVisibilityLifecycle
+import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.PendingComposerEntry
+import ai.okou.android.entry.WorkspaceAppEntry
+import ai.okou.android.entry.toComposerEntryKind
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SearchRoute
@@ -468,6 +472,7 @@ internal fun WorkspaceNavigationEffects(
     incomingShare: IncomingShare?,
     consumeIncomingShare: (String) -> IncomingShare?,
     pendingNotification: WorkspaceNotificationTap?,
+    pendingAppEntry: WorkspaceAppEntry? = null,
 ) {
     val models = state.models
     val chrome = state.chrome
@@ -682,6 +687,106 @@ internal fun WorkspaceNavigationEffects(
                     ListNavigationError(false, FeedbackReceipt(message)),
                 )
             }
+        }
+    }
+    LaunchedEffect(
+        target,
+        settings,
+        hub.searchActive,
+        hub.showingDirectWorkflow,
+        state.showingDirectConnector,
+    ) {
+        if (
+            target !is WorkspaceTarget.NewChat ||
+                settings != null ||
+                hub.searchActive ||
+                hub.showingDirectWorkflow ||
+                state.showingDirectConnector
+        ) {
+            state.pendingComposerEntry = null
+        }
+    }
+    val pendingOpenChat = pendingAppEntry?.takeIf { it.request.action is AppEntryAction.OpenChat }
+    val pendingQuickEntry = pendingAppEntry?.takeIf {
+        it.request.action !is AppEntryAction.OpenChat
+    }
+    val quickEntryReady =
+        when (pendingQuickEntry?.request?.action) {
+            AppEntryAction.Search -> chats != null
+            AppEntryAction.NewChat -> chats != null && composer != null
+            null -> false
+            else -> state.workspaceReady && composer != null
+        }
+    LaunchedEffect(pendingOpenChat?.request?.id, chats) {
+        val entry = pendingOpenChat ?: return@LaunchedEffect
+        val action = entry.request.action as? AppEntryAction.OpenChat ?: return@LaunchedEffect
+        val activeChats = chats ?: return@LaunchedEffect
+        actions.dismissOverlaysForDeepLink()
+        val origin = currentNotificationRouteOrigin()
+        val resolved = coroutineScope {
+            val watchNavigation = launch {
+                snapshotFlow { currentNotificationRouteOrigin() }.first { it != origin }
+                entry.cancel()
+            }
+            try {
+                activeChats.resolveThread(action.threadId)
+            } finally {
+                watchNavigation.cancel()
+            }
+        }
+        if (currentNotificationRouteOrigin() != origin) {
+            entry.cancel()
+            return@LaunchedEffect
+        }
+        if (entry.consume() == null) return@LaunchedEffect
+        state.deepLinkEpoch++
+        platform.dismissHostOverlays()
+        when (resolved) {
+            is ThreadResolution.Found -> {
+                actions.openChat(resolved.chat, refreshIfSame = true)
+            }
+            ThreadResolution.Missing,
+            ThreadResolution.ReadFailed -> {
+                state.navigation = state.navigation.copy(target = WorkspaceTarget.List)
+                val message =
+                    if (resolved == ThreadResolution.Missing) platform.strings.missingChat
+                    else platform.strings.historyFailed
+                chrome.listNavigationErrors.add(
+                    ListNavigationError(false, FeedbackReceipt(message)),
+                )
+            }
+        }
+    }
+    LaunchedEffect(pendingQuickEntry?.request?.id, quickEntryReady, composer, chats) {
+        val entry = pendingQuickEntry ?: return@LaunchedEffect
+        if (!quickEntryReady) return@LaunchedEffect
+        when (entry.request.action) {
+            AppEntryAction.Search -> {
+                if (chats == null) return@LaunchedEffect
+                if (entry.consume() == null) return@LaunchedEffect
+                actions.dismissOverlaysForDeepLink()
+                actions.openSearch()
+            }
+            AppEntryAction.NewChat,
+            AppEntryAction.VoiceInput,
+            AppEntryAction.TakePhoto,
+            AppEntryAction.PickPhotos,
+            AppEntryAction.PickFiles -> {
+                val activeComposer = composer ?: return@LaunchedEffect
+                activeComposer.uiState.first { it.journal != null }
+                val consumed = entry.consume() ?: return@LaunchedEffect
+                platform.cancelNotificationRouting()
+                actions.dismissOverlaysForDeepLink()
+                activeComposer.beginNew(null)
+                chrome.conversations.open(ComposerTarget().key)
+                state.navigation = state.navigation.copy(target = WorkspaceTarget.NewChat(null))
+                state.pendingComposerEntry =
+                    PendingComposerEntry(
+                        id = consumed.id,
+                        kind = checkNotNull(consumed.action.toComposerEntryKind()),
+                    )
+            }
+            is AppEntryAction.OpenChat -> Unit
         }
     }
     LaunchedEffect(

@@ -126,8 +126,15 @@ class TestPushHostApplication : Application(), PushMessagingHost {
     override val pushRegistrar: AndroidPushRegistrar
         get() = pushRegistrarOverride ?: defaultRegistrar
 
+    var onRunNotificationHook: suspend (AndroidPushPayload) -> Unit = {}
+
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+        onRunNotificationHook(payload)
+    }
+
     override fun onTerminate() {
         pushRegistrarOverride = null
+        onRunNotificationHook = {}
         scope.cancel()
         super.onTerminate()
     }

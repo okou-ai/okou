@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ Material 3 Dynamic Color (Light). -->
+    <color name="okou_widget_surface_container">@android:color/system_neutral1_50</color>
+    <color name="okou_widget_surface_container_low">@android:color/system_neutral1_10</color>
+    <color name="okou_widget_surface_container_highest">@android:color/system_neutral1_200</color>
+    <color name="okou_widget_on_surface">@android:color/system_neutral1_900</color>
+    <color name="okou_widget_on_surface_variant">@android:color/system_neutral2_700</color>
+    <color name="okou_widget_outline_variant">@android:color/system_neutral2_200</color>
+    <color name="okou_widget_primary">@android:color/system_accent1_600</color>
+    <color name="okou_widget_primary_container">@android:color/system_accent1_100</color>
+    <color name="okou_widget_on_primary_container">@android:color/system_accent1_900</color>
+    <color name="okou_widget_secondary_container">@android:color/system_accent2_100</color>
+    <color name="okou_widget_on_secondary_container">@android:color/system_accent2_900</color>
+</resources>
