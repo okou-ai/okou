@@ -67,9 +67,11 @@ async function fetchUpstream(
   url: string,
   cacheTtlSeconds: number,
 ): Promise<Response | null> {
+  // Cloudflare Workers (workerd) rejects redirect: "error" with TypeError;
+  // use "manual" so 3xx responses are not followed and fail the status === 200 guard.
   const init: RequestInit = {
     method: "GET",
-    redirect: "error",
+    redirect: "manual",
     headers: {
       "User-Agent": "okou-node-install",
     },
