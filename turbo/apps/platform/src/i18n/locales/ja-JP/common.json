@@ -3246,6 +3246,7 @@
         "headerTemplateHint": "({{placeholder}} を含める必要があります)",
         "httpBasicAuthentication": "HTTP基本認証",
         "httpType": "HTTP API",
+        "invalidPrefix": "各行に有効な HTTPS URL を入力してください（例：https://api.example.com/）",
         "keepClientSecret": "保存された値を保持するには、クライアント シークレットを空白のままにしておきます。",
         "keepClientSecretPlaceholder": "最新の状態を保つには空白のままにしてください",
         "mcpEndpoint": "MCP エンドポイント",

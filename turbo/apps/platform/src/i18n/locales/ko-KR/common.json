@@ -3246,6 +3246,7 @@
         "headerTemplateHint": "(반드시 {{placeholder}} 포함)",
         "httpBasicAuthentication": "HTTP 기본 인증",
         "httpType": "HTTP API",
+        "invalidPrefix": "각 줄에 올바른 HTTPS URL을 하나씩 입력하세요. 예: https://api.example.com/",
         "keepClientSecret": "클라이언트 비밀 키를 유지하려면 빈 칸으로 두세요.",
         "keepClientSecretPlaceholder": "유지하려면 빈 칸으로 두기",
         "mcpEndpoint": "MCP 엔드포인트",

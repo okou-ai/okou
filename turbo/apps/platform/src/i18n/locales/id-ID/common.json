@@ -3246,6 +3246,7 @@
         "headerTemplateHint": "(harus berisi {{placeholder}})",
         "httpBasicAuthentication": "Autentikasi HTTP Basic",
         "httpType": "API HTTP",
+        "invalidPrefix": "Masukkan satu URL HTTPS yang valid per baris, misalnya https://api.example.com/",
         "keepClientSecret": "Biarkan rahasia klien kosong untuk mempertahankan nilai yang tersimpan.",
         "keepClientSecretPlaceholder": "Kosongkan untuk mempertahankan yang sekarang",
         "mcpEndpoint": "Endpoint MCP",

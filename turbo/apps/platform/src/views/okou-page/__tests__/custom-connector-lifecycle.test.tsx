@@ -22,6 +22,50 @@ const context = testContext();
 
 const path = "/connectors?scope=custom";
 
+test("custom-connector-create-lifecycle-003 shows an invalid prefix inline and retries with the same draft", async () => {
+  let entries: ReturnType<typeof customConnector>[] = [];
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: entries });
+  });
+  context.mocks.api(customConnectorsContract.create, ({ body, respond }) => {
+    if (
+      body.kind !== "mcp" &&
+      body.prefixTemplates.includes("api.example.com")
+    ) {
+      return respond(400, {
+        error: {
+          code: "BAD_REQUEST",
+          message:
+            "Invalid prefix URL: api.example.com: URL must include a scheme",
+        },
+      });
+    }
+    const item = customConnector({ displayName: body.displayName });
+    entries = [item];
+    return respond(201, item);
+  });
+  await setupPage({ context, path });
+  click(await findFastControl("button", "New custom connector"));
+  const form = await screen.findByRole("dialog");
+  const name = within(form).getByPlaceholderText("Acme API");
+  const prefix = within(form).getByPlaceholderText("https://api.acme.com/v1/");
+  await fill(name, "Draft API");
+  await fill(prefix, "api.example.com");
+  await chooseConnectorAuthentication(form, "API authentication");
+  click(await findFastControl("button", "Create", form));
+  await expect(within(form).findByRole("alert")).resolves.toHaveTextContent(
+    "Enter a valid HTTPS URL",
+  );
+  expect(prefix).toHaveAccessibleDescription(/Enter a valid HTTPS URL/);
+  expect(prefix).toHaveValue("api.example.com");
+  expect(name).toHaveValue("Draft API");
+  await fill(prefix, "https://api.example.com/");
+  expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  click(await findFastControl("button", "Create", form));
+  await screen.findByText("Draft API");
+  expect(form).not.toBeInTheDocument();
+});
+
 test("custom-connector-create-lifecycle-001 a late create result updates the directory while preserving the new form", async () => {
   let entries: ReturnType<typeof customConnector>[] = [];
   const release = context.mocks.deferred<void>();
@@ -75,6 +119,41 @@ test("custom-connector-create-lifecycle-001 a late create result updates the dir
   expect(next).toBeInTheDocument();
   expect(field).toHaveValue("Second API draft");
   expect(search).toHaveValue("first");
+});
+
+test("custom-connector-edit-lifecycle-004 keeps invalid edits in the current dialog only", async () => {
+  mockCustomConnectorStory(context, [{ connector: customConnector() }]);
+  context.mocks.api(customConnectorByIdContract.update, ({ respond }) => {
+    return respond(400, {
+      error: {
+        code: "BAD_REQUEST",
+        message:
+          "Invalid prefix URL: api.example.com: URL must include a scheme",
+      },
+    });
+  });
+  await setupPage({ context, path });
+  await screen.findByText("Acme Search");
+  click(await findFastControl("button", "More options"));
+  click(await screen.findByText("Edit", { selector: '[role="menuitem"]' }));
+  const editor = await screen.findByRole("dialog");
+  const prefix = within(editor).getByPlaceholderText(
+    "https://api.acme.com/v1/",
+  );
+  await fill(prefix, "api.example.com");
+  click(await findFastControl("button", "Save", editor));
+  await expect(within(editor).findByRole("alert")).resolves.toHaveTextContent(
+    "Enter a valid HTTPS URL",
+  );
+  expect(prefix).toHaveValue("api.example.com");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    return expect(editor).not.toBeInTheDocument();
+  });
+  click(await findFastControl("button", "New custom connector"));
+  expect(
+    within(await screen.findByRole("dialog")).queryByRole("alert"),
+  ).not.toBeInTheDocument();
 });
 
 test("custom-connector-edit-lifecycle-002 a late edit result updates the directory while preserving the new form", async () => {

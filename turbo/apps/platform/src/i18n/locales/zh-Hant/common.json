@@ -3246,6 +3246,7 @@
         "headerTemplateHint": "（必須包含{{placeholder}}）",
         "httpBasicAuthentication": "HTTP Basic 認證",
         "httpType": "HTTP API",
+        "invalidPrefix": "每行請輸入一個有效的 HTTPS 網址，例如 https://api.example.com/",
         "keepClientSecret": "客戶端金鑰留空即保留已儲存的值。",
         "keepClientSecretPlaceholder": "留空則保持當前值",
         "mcpEndpoint": "MCP 端點",
