@@ -47,6 +47,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
   vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
   const snapshots = new EventEmitter();
   const saved = once(snapshots, "saved");
+  let writes = 0;
   const connectionId = randomUUID();
   const nodeId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
@@ -54,6 +55,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
     http.put(
       "https://api.okou.ai/api/node-tunnel/sandbox/activity",
       async ({ request }) => {
+        writes++;
         const snapshot = runActivitySchema.parse(await request.json());
         if (snapshot.panel.connections.includes(connectionId))
           snapshots.emit("saved", snapshot);
@@ -136,21 +138,20 @@ it("replays a visited computer and live connectors without a task summary", asyn
     openCliTunnel({ connectionId, services: ["tcp"] }),
   ]);
   tunnel.close("completed before opening the panel");
-  expect((await saved)[0]).toStrictEqual({
-    panel: {
-      tasks: [],
-      connectors: ["axiom", "clerk"],
-      connections: [connectionId],
-    },
-  });
-  for (let i = 0; i < 2; i++) {
-    const viewer = guest.connect("T");
-    const frame = await viewer.next();
-    expect(frame.panel).toStrictEqual({
-      tasks: [],
-      connectors: ["axiom", "clerk"],
-      connections: [connectionId],
-    });
-    viewer.socket.destroy();
-  }
+  expect(writes).toBe(0);
+  const panel = {
+    tasks: [],
+    connectors: ["axiom", "clerk"],
+    connections: [connectionId],
+  };
+  const viewer = guest.connect("T");
+  expect((await viewer.next()).panel).toStrictEqual(panel);
+  const closed = once(viewer.socket, "close");
+  viewer.socket.end();
+  await closed;
+  const next = guest.connect("T");
+  expect((await next.next()).panel).toStrictEqual(panel);
+  expect((await saved)[0]).toStrictEqual({ panel });
+  expect(writes).toBe(1);
+  next.socket.destroy();
 });

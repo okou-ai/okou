@@ -1,4 +1,5 @@
 import { publishSandbox } from "../sandbox-node";
+import { EventEmitter, once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -634,13 +635,86 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
   }
 });
 
+it("only saves the latest native plan when the activity panel subscribes or reconnects", async () => {
+  const node = await agentContextFixture();
+  vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+  vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+  const input = new PassThrough();
+  const lifetime = new AbortController();
+  const context = acpContextService(
+    input,
+    () => {
+      lifetime.abort();
+    },
+    lifetime.signal,
+  );
+  const saves = new EventEmitter();
+  const requests: unknown[] = [];
+  const url = "https://api.okou.ai/api/node-tunnel/sandbox/activity";
+  fixture.use(
+    http.post(url, () => {
+      requests.push("refresh");
+      return HttpResponse.json({ current: null });
+    }),
+    http.put(url, async ({ request }) => {
+      requests.push(await request.json());
+      saves.emit("saved");
+      return HttpResponse.json({ saved: true });
+    }),
+  );
+  const publishing = publishSandbox(
+    { ports: [], context, log: console.error, ready: () => {} },
+    lifetime.signal,
+  );
+  try {
+    await node.register();
+    const popover = node.connect("S");
+    const update = (step: string) => {
+      const plan = {
+        steps: [{ step, status: "inProgress" }],
+        truncated: false,
+      };
+      input.write(JSON.stringify({ plan }) + "\n");
+      return plan;
+    };
+    const first = update("Inspect");
+    expect((await popover.next()).plan).toEqual(first);
+    expect(requests).toEqual([]);
+    const saved = once(saves, "saved");
+    const viewer = node.connect("T");
+    await saved;
+    expect(requests).toMatchObject([{ plan: first }]);
+    const inBetween = update("Review");
+    expect((await popover.next()).plan).toEqual(inBetween);
+    expect(requests).toHaveLength(1);
+    const closed = once(viewer.socket, "close");
+    viewer.socket.end();
+    await closed;
+
+    update("Patch");
+    const last = update("Verify");
+    expect((await popover.next()).plan).toEqual(last);
+    expect(requests).toHaveLength(1);
+    const resumed = once(saves, "saved");
+    const next = node.connect("T");
+    await resumed;
+    expect(requests).toMatchObject([{ plan: first }, { plan: last }]);
+    next.socket.destroy();
+  } finally {
+    lifetime.abort();
+    await publishing;
+  }
+});
+
 it(
   "shares one lazy five-second activity feed and replays the last panel to a new viewer",
   { timeout: 12000 },
   async () => {
     const node = await agentContextFixture();
     vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
     const requests: unknown[] = [];
+    const writes: unknown[] = [];
     const panel = {
       tasks: [{ id: "collect", label: "Collect data", status: "inProgress" }],
       connectors: [],
@@ -653,6 +727,13 @@ it(
       panel,
     };
     fixture.use(
+      http.put(
+        "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+        async ({ request }) => {
+          writes.push(await request.json());
+          return HttpResponse.json({ saved: true });
+        },
+      ),
       http.post(
         "https://api.okou.ai/api/node-tunnel/sandbox/activity",
         async ({ request }) => {
@@ -704,6 +785,7 @@ it(
         { nativePlan: false },
         { nativePlan: false, previous: current },
       ]);
+      expect(writes).toStrictEqual([{ panel }]);
       second.socket.destroy();
     } finally {
       lifetime.abort();

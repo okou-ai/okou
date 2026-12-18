@@ -161,13 +161,12 @@ export async function saveSandboxActivity(
 
 export async function refreshSandboxActivity(
   previous: ActivityCursor | undefined,
-  nativePlan: boolean,
   signal: AbortSignal,
 ) {
   const client = await getNodeTunnelClient();
   signal.throwIfAborted();
   const result = await client.sandboxActivity({
-    body: { previous, nativePlan },
+    body: { previous, nativePlan: false },
     fetchOptions: { signal },
   });
   if (result.status === 200) {

@@ -13,7 +13,6 @@ type Viewer = (panel: ActivityCursor["panel"]) => void;
 export function createActivityPublisher(
   runId: string,
   source: ContextSource | undefined,
-  lifetime: AbortSignal,
 ) {
   let cursor: ActivityCursor | undefined;
   const viewers = new Set<Viewer>();
@@ -23,46 +22,14 @@ export function createActivityPublisher(
     connectors: [],
     connections: [],
   };
-  // Serialize changed snapshots and coalesce updates during a write. A slow
-  // response must never overwrite more recent progress in the active row.
-  let saving = false;
-  let dirty = false;
-  let last = "";
-  function checkpoint() {
-    if (lifetime.aborted) return;
-    if (saving) {
-      dirty = true;
-      return;
-    }
-    const body = { ...source?.progress(), panel: { ...panel } };
-    const key = JSON.stringify(body);
-    if (key === last) return;
-    last = key;
-    saving = true;
-    void saveSandboxActivity(
-      body,
-      AbortSignal.any([lifetime, AbortSignal.timeout(3000)]),
-    )
-      .catch(() => {
-        if (!lifetime.aborted) console.error("Could not save run activity");
-      })
-      .finally(() => {
-        saving = false;
-        if (dirty) {
-          dirty = false;
-          checkpoint();
-        }
-      });
-  }
-  const onProgress =
-    process.env.OKOU_RUN_ACTIVITY === "1" ? checkpoint : undefined;
+  let last = JSON.stringify({ panel });
   function publish() {
-    onProgress?.();
     for (const viewer of viewers) viewer(panel);
   }
   async function observe(connectors: string[]) {
-    if (!viewers.size && !onProgress) return;
+    if (!viewers.size) return;
     const connections = await readComputers(runId);
+    if (!viewers.size) return;
     const size = panel.connectors.length + panel.connections.length;
     panel.connectors = [...new Set([...panel.connectors, ...connectors])].slice(
       0,
@@ -73,6 +40,46 @@ export function createActivityPublisher(
     ].slice(0, 16);
     if (size !== panel.connectors.length + panel.connections.length) publish();
   }
+  // Only a subscribed poll may persist activity. Progress events and resource
+  // discovery can arrive much faster than the panel refreshes.
+  async function poll(signal: AbortSignal) {
+    // A native plan needs neither a Runner read nor inference. Sample again
+    // after a slow refresh, since a native plan can arrive in the meantime.
+    const current = source?.progress()?.plan?.steps.length
+      ? null
+      : await refreshSandboxActivity(
+          cursor,
+          AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+        );
+    if (signal.aborted) return;
+    const progress = source?.progress();
+    if (progress?.plan?.steps.length) {
+      if (cursor) {
+        cursor = undefined;
+        panel.tasks = [];
+        publish();
+      }
+    } else {
+      if (current) {
+        cursor = current;
+        panel.tasks = current.panel.tasks;
+      }
+      if (cursor) publish();
+    }
+    if (process.env.OKOU_RUN_ACTIVITY !== "1") return;
+    const body = {
+      panel: { ...panel },
+      plan: progress?.plan?.steps.length ? progress.plan : undefined,
+      subagents: progress?.subagents.length ? progress.subagents : undefined,
+    };
+    const key = JSON.stringify(body);
+    if (key === last) return;
+    last = key;
+    await saveSandboxActivity(
+      body,
+      AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+    );
+  }
   function start() {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -80,19 +87,7 @@ export function createActivityPublisher(
     function tick() {
       if (pending || signal.aborted) return;
       pending = true;
-      void refreshSandboxActivity(
-        cursor,
-        Boolean(source?.progress()?.plan?.steps.length),
-        AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-      )
-        .then((current) => {
-          if (signal.aborted) return;
-          if (current) {
-            cursor = current;
-            panel.tasks = current.panel.tasks;
-          }
-          if (cursor) publish();
-        })
+      void poll(signal)
         .catch(() => {
           // Failure of the optional summary must not close live diagnostics.
           if (!signal.aborted) console.error("Sandbox activity unavailable");
@@ -126,5 +121,5 @@ export function createActivityPublisher(
       viewer(panel);
     stop ??= start();
   }
-  return { subscribe, observe, onProgress };
+  return { subscribe, observe };
 }

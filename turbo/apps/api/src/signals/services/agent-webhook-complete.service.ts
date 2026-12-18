@@ -379,8 +379,7 @@ function provisionalActivity(
     !commit.transitioned ||
     commit.run.orgId !== auth.orgId ||
     commit.run.chatThreadId !== auth.threadId ||
-    prior?.runId !== auth.runId ||
-    prior.plan?.steps.length
+    prior?.runId !== auth.runId
   ) {
     return;
   }

@@ -180,7 +180,7 @@ describe("thread activity summary", () => {
     { id: "check", label: "Verify the launch", status: "completed" },
   ];
 
-  async function finishActivityRun(provisional = false) {
+  async function finishActivityRun(provisional?: "native" | "tasks") {
     const run = await startTrackedRun();
     await updateFeatureSwitchesForUser(
       context,
@@ -194,8 +194,18 @@ describe("thread activity summary", () => {
             authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
           },
           body: {
+            plan:
+              provisional === "native"
+                ? {
+                    steps: [{ step: "Verify release", status: "inProgress" }],
+                    truncated: false,
+                  }
+                : undefined,
             panel: {
-              tasks: [{ id: "check", label: "Checking", status: "inProgress" }],
+              tasks:
+                provisional === "tasks"
+                  ? [{ id: "check", label: "Checking", status: "inProgress" }]
+                  : [],
               connectors: ["github"],
               connections: [],
             },
@@ -271,7 +281,7 @@ describe("thread activity summary", () => {
   });
 
   it("discards provisional activity on model failure without retrying or changing run identity", async () => {
-    const run = await finishActivityRun(true);
+    const run = await finishActivityRun("tasks");
     expect(run.provisionalActivity?.panel.tasks[0]?.status).toBe("inProgress");
     await expect(run.read()).resolves.toMatchObject({
       runId: run.runId,
@@ -293,8 +303,9 @@ describe("thread activity summary", () => {
     });
   });
 
-  it("restores resources with the final tasks only after successful inference", async () => {
-    const run = await finishActivityRun(true);
+  it("replaces a disconnected viewer's stale native plan with final tasks and preserves resources", async () => {
+    const run = await finishActivityRun("native");
+    await expect(run.read()).resolves.toMatchObject({ activity: null });
     server.use(
       http.post(OPENROUTER_URL, () => {
         return openRouterTextResponse(JSON.stringify({ tasks: finalTasks }));
@@ -302,8 +313,8 @@ describe("thread activity summary", () => {
     );
     await run.submit();
     await flushWaitUntilForTest();
-    await expect(run.read()).resolves.toMatchObject({
-      activity: { panel: { tasks: finalTasks, connectors: ["github"] } },
+    expect((await run.read())?.activity).toStrictEqual({
+      panel: { tasks: finalTasks, connectors: ["github"], connections: [] },
     });
   });
 
@@ -387,26 +398,9 @@ describe("thread activity summary", () => {
           "Release unavailable",
         );
       } else {
-        await webhooks.requestAgentComplete(
-          {
-            runId: run.runId,
-            exitCode: 0,
-            completion: {},
-            finalActivityFollows: true,
-          },
-          run.sandboxHeaders,
-          [200],
-        );
+        await fixture.completeChatRunOk(run.runId, run.sandboxHeaders);
       }
       run.markSettled();
-      await flushWaitUntilForTest();
-      await accept(
-        terminal.finalActivity({
-          headers: run.sandboxHeaders,
-          body: { runId: run.runId, entries },
-        }),
-        [204],
-      );
       await flushWaitUntilForTest();
       await expect(read(run.actor)).resolves.toMatchObject({
         runId: run.runId,

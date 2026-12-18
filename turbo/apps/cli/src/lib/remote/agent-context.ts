@@ -25,7 +25,6 @@ export interface ContextSource {
   start(
     signal: AbortSignal,
     observe?: (connectors: string[]) => Promise<void>,
-    onProgress?: () => void,
   ): void;
   stream(
     signal: AbortSignal,
@@ -263,13 +262,12 @@ function publisher(
         if (!viewers) liveRates = undefined;
       }
     },
-    start(signal, observe, onProgress) {
+    start(signal, observe) {
       if (typeof progressSource === "function") {
         void progressSource(signal, (value) => {
           try {
             progress = liveProgressSchema.parse(value);
             observedAt = performance.now();
-            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -283,7 +281,6 @@ function publisher(
           try {
             progress = liveProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
-            onProgress?.();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
             progress = undefined;
@@ -299,7 +296,7 @@ function publisher(
         let sent = "";
         while (!signal.aborted) {
           const key = context ? JSON.stringify(context) : "";
-          const live = viewers > 0 || !!onProgress;
+          const live = viewers > 0;
           if (key !== sent || live) {
             const result = await invokeRunnerRpc(
               "run.diagnostics",

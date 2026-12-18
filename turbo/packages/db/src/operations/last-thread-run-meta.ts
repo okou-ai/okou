@@ -17,11 +17,10 @@ export function upsertLastThreadRunMetaSql(args: {
   readonly completedAt: Date;
   readonly finalActivityFollows?: boolean;
 }): SQL {
-  // A lost fire-and-forget request must not leave provisional tasks on a
-  // finished chat. Native plans already have an authoritative snapshot.
+  // Even a native plan can be stale after the last viewer disconnects.
+  // Leave activity empty if the final submission never arrives.
   const activity = args.finalActivityFollows
-    ? sql`CASE WHEN ${activeAgentRuns.activity} #> '{plan,steps,0}' IS NOT NULL
-        THEN ${activeAgentRuns.activity} END`
+    ? sql`NULL`
     : activeAgentRuns.activity;
   const completedAtParam = sql.param(
     args.completedAt,
