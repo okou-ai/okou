@@ -344,7 +344,10 @@ function createMcpFetch(
   return async (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set(CONNECTOR_INTENT_HEADER, connectorId);
-    if (confirmationId && headers.get("Mcp-Method") === "tools/call") {
+    const hasOneTimeConfirmation = Boolean(
+      confirmationId && headers.get("Mcp-Method") === "tools/call",
+    );
+    if (hasOneTimeConfirmation && confirmationId) {
       headers.set("X-Okou-Mcp-Confirmation", confirmationId);
     }
     const buildRequest = () => {
@@ -360,6 +363,7 @@ function createMcpFetch(
     if (
       response.status === 401 &&
       !signal.aborted &&
+      !hasOneTimeConfirmation &&
       isReplayableRequestBody(init?.body)
     ) {
       cancelResponse(response, new Error("Retrying MCP request after 401"));
