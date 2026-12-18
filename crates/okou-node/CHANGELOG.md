@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.2](https://github.com/okou-ai/okou/compare/okou-node-v1.31.1...okou-node-v1.31.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **remote-desktop:** show live iroh rtt and relay details for tunnel v3 ([#57590](https://github.com/okou-ai/okou/issues/57590)) ([5687e6e](https://github.com/okou-ai/okou/commit/5687e6e09aee691a59209c6d8702a5403a5d5ac4))
+
 ## [1.31.1](https://github.com/okou-ai/okou/compare/okou-node-v1.31.0...okou-node-v1.31.1) (2026-12-18)
 
 

@@ -14,6 +14,37 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1326.0](https://github.com/okou-ai/okou/compare/app-v0.1325.0...app-v0.1326.0) (2026-12-18)
+
+
+### Features
+
+* **app:** add social image templates and a size picker to the composer ([#57567](https://github.com/okou-ai/okou/issues/57567)) ([192f9cf](https://github.com/okou-ai/okou/commit/192f9cf5da19bc845cdec6f18805a24ec3abde5a))
+* **chat:** retain the latest run activity per thread ([#57577](https://github.com/okou-ai/okou/issues/57577)) ([35745e9](https://github.com/okou-ai/okou/commit/35745e976b6170cf4837aabd0cccff9f22392109))
+
+
+### Bug Fixes
+
+* **remote-desktop:** show live iroh rtt and relay details for tunnel v3 ([#57590](https://github.com/okou-ai/okou/issues/57590)) ([5687e6e](https://github.com/okou-ai/okou/commit/5687e6e09aee691a59209c6d8702a5403a5d5ac4))
+
+
+### Refactoring
+
+* **app:** own elicitation choices and advancement in commands ([#57599](https://github.com/okou-ai/okou/issues/57599)) ([cfad9b5](https://github.com/okou-ai/okou/commit/cfad9b570eb436c898601773ba2a588d6703a7e9))
+* **app:** own public oauth client invariants in the form command ([#57602](https://github.com/okou-ai/okou/issues/57602)) ([8294988](https://github.com/okou-ai/okou/commit/8294988912a6ecc9019ec7bf89f6364d9e804563))
+* **app:** own template selection and draft saving in commands ([#57607](https://github.com/okou-ai/okou/issues/57607)) ([663e363](https://github.com/okou-ai/okou/commit/663e3633c8f460bdb1dafcb92a3cf481b44dd1ac))
+* **app:** own workflow private confirmation in one command ([#57606](https://github.com/okou-ai/okou/issues/57606)) ([e3e549d](https://github.com/okou-ai/okou/commit/e3e549da40aa1682801406429f7ef0dd659ee420))
+* retire computer access limit and remote computer update feature switches ([#57579](https://github.com/okou-ai/okou/issues/57579)) ([35443ed](https://github.com/okou-ai/okou/commit/35443edb4a1b57e874ba653f22c1962652939646))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.72.0
+    * @okouai/core bumped to 8.998.0
+    * @okouai/ui bumped to 1.32.11
+
 ## [0.1325.0](https://github.com/okou-ai/okou/compare/app-v0.1324.0...app-v0.1325.0) (2026-12-18)
 
 
