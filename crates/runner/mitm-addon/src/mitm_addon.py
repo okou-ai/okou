@@ -598,7 +598,7 @@ def _connector_auth_destination_is_current(
     # Public request.host selects normal acquisition and its TLS hostname.
     # This is credential preparation, not replacement-socket admission/replay.
     _select_authorized_https_request_host(flow, host=authority.host)
-    if not direct_binding_matches:
+    if not direct_binding_matches or upstream_admission.server_was_attempted(flow.server_conn):
         upstream_admission.forget_server_binding(flow.server_conn)
     return True
 

@@ -1,17 +1,22 @@
 """Connector admission request hook integration tests."""
 
+import asyncio
 import ipaddress
 import json
 from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 from mitmproxy import connection
 
+import auth
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import platform_api
 import upstream_destination_binding
 from body_limits import STREAM_BUFFER_LIMIT
+from tests.firewall_auth_helpers import firewall_auth_response
+from tests.firewall_helpers import cancel_pending_task
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.request_handler_helpers import (
     _single_firewall_sandbox,
@@ -1188,4 +1193,71 @@ async def test_platform_mcp_connector_auth_on_disconnected_server_selects_reques
     assert flow.request.headers["x-vercel-protection-bypass"] == "preview-secret"
     assert flow.request.headers["Authorization"] == "Bearer mcp-token"
     assert dead_server.address == ("104.21.16.1", 443)
+    assert upstream_destination_binding.binding_snapshot_for_tests() == {}
+
+
+@pytest.mark.parametrize(
+    "disconnected_state",
+    [
+        pytest.param(connection.ConnectionState.CLOSED, id="closed"),
+        pytest.param(connection.ConnectionState.CAN_WRITE, id="half-closed"),
+    ],
+)
+async def test_connector_auth_revalidation_forgets_binding_on_pending_hostname_disconnect(
+    tmp_path,
+    real_flow,
+    mitm_ctx,
+    headers,
+    monkeypatch,
+    disconnected_state: connection.ConnectionState,
+):
+    reg_path = _write_github_firewall_registry(tmp_path)
+    flow = real_flow(
+        with_response=False,
+        client_ip="10.200.0.5",
+        host="api.github.com",
+        sni="api.github.com",
+        method="POST",
+        path="/repos/okou-ai/okou",
+        request_body=b"body",
+        request_headers=headers(
+            ("Host", "API.GITHUB.COM.:443"),
+            ("Content-Length", "4"),
+        ),
+    )
+    mark_connected_tls_upstream(
+        flow,
+        sni="api.github.com",
+        server_address=("api.github.com", 443),
+        peername=("104.18.32.47", 443),
+    )
+    auth_entered = asyncio.Event()
+    release_auth = asyncio.Event()
+
+    async def resolve_auth(*_args, **_kwargs):
+        auth_entered.set()
+        await release_auth.wait()
+        return firewall_auth_response(headers={"Authorization": "Bearer resolved"})
+
+    auth_fetch = AsyncMock(side_effect=resolve_auth)
+    monkeypatch.setattr(auth, "get_firewall_headers", auth_fetch)
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        task = asyncio.create_task(mitm_addon.request(flow))
+        try:
+            await asyncio.wait_for(auth_entered.wait(), timeout=1)
+            assert flow.server_conn.id in upstream_destination_binding.binding_snapshot_for_tests()
+            flow.server_conn.state = disconnected_state
+            flow.server_conn.timestamp_end = 2.0
+            release_auth.set()
+            await task
+        finally:
+            release_auth.set()
+            await cancel_pending_task(task)
+
+    auth_fetch.assert_awaited_once()
+    assert flow.response is None
+    assert flow.request.host == "api.github.com"
+    assert flow.request.headers["Host"] == "API.GITHUB.COM.:443"
+    assert flow.request.headers["Authorization"] == "Bearer resolved"
     assert upstream_destination_binding.binding_snapshot_for_tests() == {}
