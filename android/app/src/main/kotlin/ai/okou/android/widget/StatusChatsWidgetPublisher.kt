@@ -42,22 +42,23 @@ internal fun projectStatusChatsWidgetSnapshot(
     untitledLabel: () -> String,
     nowMillis: Long,
 ): StatusChatsWidgetSnapshot {
-    val rows = projection.chats.take(MAX_WIDGET_CHATS).map { entry ->
-        val trimmedTitle = entry.thread.title?.trim()?.takeIf { it.isNotEmpty() }
-        WidgetChatRow(
-            threadId = entry.thread.id,
-            title = trimmedTitle ?: untitledLabel(),
-            state =
-                when (entry.state) {
-                    PriorityChatState.Unread -> WidgetChatState.Unread
-                    PriorityChatState.Working -> WidgetChatState.Working
-                    PriorityChatState.Idle -> WidgetChatState.Idle
-                },
-            hasDraft = entry.thread.id in draftThreadIds,
-            sortAtMillis = entry.sortAtMillis ?: 0L,
-            untitled = trimmedTitle == null,
-        )
-    }
+    val rows =
+        projection.chats.take(MAX_WIDGET_CHATS).map { entry ->
+            val trimmedTitle = entry.thread.title?.trim()?.takeIf { it.isNotEmpty() }
+            WidgetChatRow(
+                threadId = entry.thread.id,
+                title = trimmedTitle ?: untitledLabel(),
+                state =
+                    when (entry.state) {
+                        PriorityChatState.Unread -> WidgetChatState.Unread
+                        PriorityChatState.Working -> WidgetChatState.Working
+                        PriorityChatState.Idle -> WidgetChatState.Idle
+                    },
+                hasDraft = entry.thread.id in draftThreadIds,
+                sortAtMillis = entry.sortAtMillis ?: 0L,
+                untitled = trimmedTitle == null,
+            )
+        }
     return StatusChatsWidgetSnapshot(
         userId = identity.userId,
         workspaceId = identity.workspaceId,

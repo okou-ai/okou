@@ -86,6 +86,7 @@ open class OkouApplication :
     }
     internal val homeScreenScope: CoroutineScope
         get() = applicationScope
+
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
     // The first image transfer clears working files left by a previous process.
     private val imageReadDirectory by lazy {

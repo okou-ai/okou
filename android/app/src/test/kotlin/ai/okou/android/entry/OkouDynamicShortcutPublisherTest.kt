@@ -349,7 +349,7 @@ class OkouDynamicShortcutPublisherTest {
                 )
 
             try {
-                val publishJob = launch { publisher.publish(identity, confirmed) }
+                val publishJob = launch(Dispatchers.IO) { publisher.publish(identity, confirmed) }
                 assertTrue(publishEntered.await(5, TimeUnit.SECONDS))
 
                 val clearJob = launch(start = CoroutineStart.UNDISPATCHED) { publisher.clear() }

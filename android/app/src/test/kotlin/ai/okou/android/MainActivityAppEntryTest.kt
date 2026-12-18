@@ -44,6 +44,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -561,15 +562,23 @@ class MainActivityAppEntryTest {
                         listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
                     ),
             )
-        withMainController { _, _ ->
-            waitUntilIdle { store.setCount == 1 && widgetStore.writeCount == 1 }
+        withMainController { activity, _ ->
+            waitUntilIdle {
+                store.setCount == 1 &&
+                    widgetStore.writeCount == 1 &&
+                    widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_A)
+            }
+            val composer = requireNotNull(sessionModel(activity).uiState.value.ready).composer
+            val inputMatcher = hasTestTag("message_input") and isEnabled()
+            fun draftText(key: String) = composer.uiState.value.journal?.drafts?.get(key)?.text
 
             compose.onNodeWithText("New chat").performClick()
-            waitForNode(hasTestTag("message_input"))
-            compose.onNodeWithTag("message_input").performTextInput("Hello")
-            compose.onNodeWithTag("message_input").performTextInput(" ")
-            compose.onNodeWithTag("message_input").performTextInput("world")
+            waitForNode(inputMatcher)
+            compose.onNode(inputMatcher).performClick().performTextInput("Hello")
+            compose.onNode(inputMatcher).performTextInput(" ")
+            compose.onNode(inputMatcher).performTextInput("world")
             waitForText("Hello world")
+            waitUntilIdle { draftText("new:") == "Hello world" }
             assertEquals(1, store.setCount)
             assertEquals(1, widgetStore.writeCount)
 
@@ -577,22 +586,23 @@ class MainActivityAppEntryTest {
             waitForText("Thread A")
             compose.onNodeWithText("Thread A").performClick()
             waitForText("Answer A", substring = true)
-            waitForNode(hasTestTag("message_input"))
+            waitForNode(inputMatcher)
             val setsBeforeDraft = store.setCount
             val writesBeforeDraft = widgetStore.writeCount
 
             // First character flips hasDraft false -> true (widget updates once, shortcuts skip).
-            compose.onNodeWithTag("message_input").performTextInput("Draft")
-            waitUntilIdle {
-                widgetStore.writeCount == writesBeforeDraft + 1 &&
-                    widgetStore.latest?.chats?.firstOrNull()?.hasDraft == true
-            }
+            compose.onNode(inputMatcher).performClick().performTextInput("Draft")
+            waitForText("Draft")
+            waitUntilIdle { draftText("thread:$THREAD_A") == "Draft" }
+            waitUntilIdle { widgetStore.latest?.chats?.firstOrNull()?.hasDraft == true }
+            assertEquals(writesBeforeDraft + 1, widgetStore.writeCount)
             assertEquals(setsBeforeDraft, store.setCount)
 
             // Additional keystrokes inside the same thread trigger zero shortcut or widget writes.
-            compose.onNodeWithTag("message_input").performTextInput(" one")
-            compose.onNodeWithTag("message_input").performTextInput(" two")
+            compose.onNode(inputMatcher).performTextInput(" one")
+            compose.onNode(inputMatcher).performTextInput(" two")
             waitForText("Draft one two")
+            waitUntilIdle { draftText("thread:$THREAD_A") == "Draft one two" }
             assertEquals(setsBeforeDraft, store.setCount)
             assertEquals(writesBeforeDraft + 1, widgetStore.writeCount)
         }
@@ -802,12 +812,12 @@ class MainActivityAppEntryTest {
                     .performSemanticsAction(SemanticsActions.OnLongClick)
                 waitForText("Rename chat")
                 compose.onNodeWithText("Rename chat").performClick()
-                waitForText("Rename")
+                waitForText("Save")
                 assertNotNull(sessionModel(activity).uiState.value.ready?.namePresentation?.editor)
 
                 allowResolveFinish.complete(Unit)
                 waitForText("Answer B", substring = true)
-                compose.onNodeWithText("Rename").assertDoesNotExist()
+                compose.onNodeWithText("Save").assertDoesNotExist()
                 assertNull(sessionModel(activity).uiState.value.ready?.namePresentation?.editor)
                 assertNull(app.appEntries.pending.value)
             }

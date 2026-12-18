@@ -1,6 +1,7 @@
 package ai.okou.android.entry
 
 import ai.okou.android.R
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.auth.WorkspaceIdentity
@@ -101,7 +102,7 @@ internal fun projectPriorityChats(
             val sortAtMillis =
                 try {
                     parseApiTimestampMillis(thread.sortAt)
-                } catch (_: IllegalArgumentException) {
+                } catch (_: ApiFailure.IncompatibleResponse) {
                     null
                 }
             eligible.add(PriorityChat(thread = thread, state = state, sortAtMillis = sortAtMillis))
@@ -130,14 +131,15 @@ internal fun projectPriorityChats(
             else -> recent.add(entry)
         }
     }
-    val selected = buildList(limit) {
-        for (bucket in listOf(unread, working, pinned, recent)) {
-            for (entry in bucket) {
-                if (size >= limit) return@buildList
-                add(entry)
+    val selected =
+        buildList(limit) {
+            for (bucket in listOf(unread, working, pinned, recent)) {
+                for (entry in bucket) {
+                    if (size >= limit) return@buildList
+                    add(entry)
+                }
             }
         }
-    }
     return PriorityChatProjection(
         unreadCount = unreadCount,
         workingCount = workingCount,
@@ -190,15 +192,17 @@ class OkouDynamicShortcutPublisher(
         projection: PriorityChatProjection,
     ) {
         withContext(ioDispatcher) {
-            val entries = projection.chats.take(MAX_DYNAMIC_SHORTCUTS).map { entry ->
-                DynamicChatShortcut(
-                    userId = identity.userId,
-                    workspaceId = identity.workspaceId,
-                    threadId = entry.thread.id,
-                    title =
-                        entry.thread.title?.trim()?.takeIf { it.isNotEmpty() } ?: untitledLabel(),
-                )
-            }
+            val entries =
+                projection.chats.take(MAX_DYNAMIC_SHORTCUTS).map { entry ->
+                    DynamicChatShortcut(
+                        userId = identity.userId,
+                        workspaceId = identity.workspaceId,
+                        threadId = entry.thread.id,
+                        title =
+                            entry.thread.title?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: untitledLabel(),
+                    )
+                }
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 if (lastPublished == entries) return@withLock
