@@ -67,7 +67,10 @@ describe("Android generated consumption CLI", () => {
   it("rejects route drift even when the path already belongs to another method", async () => {
     const apiPath = `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`;
     const source = renderKotlinProductionFiles().get(apiPath)!;
-    await put(apiPath, source.replace('@GET("/api/org")', '@DELETE("/api/org")'));
+    await put(
+      apiPath,
+      source.replace('@GET("/api/org")', '@DELETE("/api/org")'),
+    );
     expect(await lint()).toBe(1);
   });
 

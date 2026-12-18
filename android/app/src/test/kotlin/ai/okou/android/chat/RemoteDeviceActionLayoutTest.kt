@@ -813,15 +813,13 @@ class RemoteDeviceActionLayoutTest {
         resourcePolicy: RemoteDeviceResourcePolicy? = null,
         unifiedAccess: Boolean? = null,
     ) =
-        RemoteDeviceDirectorySnapshotEntry(
-            deviceId,
-            name,
-            accessAllowed,
-            null,
-            emptyList(),
+        RemoteDeviceDirectoryEntry(
+            id = deviceId,
+            displayName = name,
+            accessAllowed = accessAllowed,
+            unifiedAccess = unifiedAccess,
             services = services,
             resourcePolicy = resourcePolicy,
-            unifiedAccess = unifiedAccess,
         )
 
     private fun serviceItem(

@@ -216,7 +216,14 @@ function collectRouteImports(
   queries: readonly QueryBinding[],
   helpers: readonly string[],
 ): string {
-  const imports = new Set(["retrofit2.Response"]);
+  const imports = new Set<string>();
+  if (
+    routes.some(({ response }) => {
+      return response !== "ResponseBody";
+    })
+  ) {
+    imports.add("retrofit2.Response");
+  }
   if (
     routes.some(({ authenticated }) => {
       return authenticated !== false;
@@ -409,7 +416,9 @@ function resolveBindingDomain(
 ): KotlinApiDomain {
   const resolved = domain ?? "core";
   if (!validDomains.has(resolved)) {
-    throw new Error(`${bindingName}: unsupported Kotlin API domain ${resolved}`);
+    throw new Error(
+      `${bindingName}: unsupported Kotlin API domain ${resolved}`,
+    );
   }
   return resolved;
 }
@@ -442,6 +451,16 @@ export function renderKotlinDomainFiles(
     }
     typeNames.add(binding.name);
     const domain = resolveBindingDomain(binding.domain, binding.name);
+    if (
+      domain === "common" &&
+      (binding.reusableInput ||
+        binding.reusableOutput ||
+        binding.representation === "raw-object")
+    ) {
+      throw new Error(
+        `${binding.name}: common domain bindings cannot use reusable or raw-object modifiers`,
+      );
+    }
     typesByDomain.get(domain)!.push(binding);
   }
   for (const binding of routes) {

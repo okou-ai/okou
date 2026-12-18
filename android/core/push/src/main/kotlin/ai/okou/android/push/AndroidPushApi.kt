@@ -80,40 +80,63 @@ private class PushTargetSession(val userId: String, val sessionId: String) :
 class CanonicalAndroidPushService(
     private val apiOrigin: String,
     private val authentication: Authentication,
-    appVersion: String,
+    private val appVersion: String,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
     private val allowLoopbackCleartext: Boolean = false,
 ) : AndroidPushService {
-    private val transportLazy = lazy {
-        ApiTransport(
-            origin = apiOrigin.toHttpUrl(),
-            tokens =
-                object : WorkspaceTokenProvider {
-                    private val renewal = Mutex()
+    private val lock = Any()
+    private var closed = false
+    private var transport: ApiTransport? = null
+    private var service: PushApi? = null
 
-                    override suspend fun token(): String? {
-                        val target = currentCoroutineContext()[PushTargetSession] ?: return null
-                        return authentication.sessionToken(target.userId, target.sessionId)
-                    }
+    private fun requireClient(): Pair<ApiTransport, PushApi> =
+        synchronized(lock) {
+            check(!closed) { "API owner has closed" }
+            val activeTransport =
+                transport
+                    ?: ApiTransport(
+                            origin = apiOrigin.toHttpUrl(),
+                            tokens =
+                                object : WorkspaceTokenProvider {
+                                    private val renewal = Mutex()
 
-                    override suspend fun renew(rejectedToken: String): String? = renewal.withLock {
-                        token()?.takeIf { it != rejectedToken }
-                            ?: currentCoroutineContext()[PushTargetSession]?.let { target ->
-                                authentication.renewSessionToken(target.userId, target.sessionId)
-                            }
-                    }
-                },
-            version = appVersion,
-            onUpdateRequired = onUpdateRequired,
-            allowLoopbackCleartext = allowLoopbackCleartext,
-        )
-    }
-    private val serviceLazy = lazy { transportLazy.value.createService<PushApi>() }
+                                    override suspend fun token(): String? {
+                                        val target =
+                                            currentCoroutineContext()[PushTargetSession]
+                                                ?: return null
+                                        return authentication.sessionToken(
+                                            target.userId,
+                                            target.sessionId,
+                                        )
+                                    }
+
+                                    override suspend fun renew(rejectedToken: String): String? =
+                                        renewal.withLock {
+                                            token()?.takeIf { it != rejectedToken }
+                                                ?: currentCoroutineContext()[PushTargetSession]
+                                                    ?.let { target ->
+                                                        authentication.renewSessionToken(
+                                                            target.userId,
+                                                            target.sessionId,
+                                                        )
+                                                    }
+                                        }
+                                },
+                            version = appVersion,
+                            onUpdateRequired = onUpdateRequired,
+                            allowLoopbackCleartext = allowLoopbackCleartext,
+                        )
+                        .also { transport = it }
+            val activeService =
+                service ?: activeTransport.createService<PushApi>().also { service = it }
+            activeTransport to activeService
+        }
 
     override suspend fun register(session: NativeSession, request: PushRegistrationRequest) {
         withTargetSession(session) {
-            transportLazy.value.sendWrite(
-                serviceLazy.value,
+            val (activeTransport, activeService) = requireClient()
+            activeTransport.sendWrite(
+                activeService,
                 success = 204,
                 renewOnUnauthorized = true,
             ) {
@@ -124,8 +147,9 @@ class CanonicalAndroidPushService(
 
     override suspend fun unregister(session: NativeSession, request: PushUnregistrationRequest) {
         withTargetSession(session) {
-            transportLazy.value.sendWrite(
-                serviceLazy.value,
+            val (activeTransport, activeService) = requireClient()
+            activeTransport.sendWrite(
+                activeService,
                 success = 204,
                 renewOnUnauthorized = true,
             ) {
@@ -139,10 +163,11 @@ class CanonicalAndroidPushService(
         request: PushNotificationReconcileRequest,
     ): PushNotificationReconcileResponse =
         withTargetSession(session) {
+            val (activeTransport, activeService) = requireClient()
             val response =
-                transportLazy.value
+                activeTransport
                     .sendWrite(
-                        serviceLazy.value,
+                        activeService,
                         success = 200,
                         renewOnUnauthorized = true,
                     ) {
@@ -156,7 +181,16 @@ class CanonicalAndroidPushService(
         withContext(PushTargetSession(session.userId, session.sessionId)) { block() }
 
     override fun close() {
-        if (transportLazy.isInitialized()) transportLazy.value.close()
+        val activeTransport =
+            synchronized(lock) {
+                if (closed) return
+                closed = true
+                transport.also {
+                    transport = null
+                    service = null
+                }
+            }
+        activeTransport?.close()
     }
 }
 

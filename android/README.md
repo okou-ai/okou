@@ -1372,7 +1372,8 @@ evidence is separate from actual provider delivery.
 Selected TypeScript/Zod contracts in
 `turbo/packages/api-contracts/src/kotlin-bindings/bindings.ts` generate the
 Kotlin serialization models, Retrofit suspend declarations and client constants
-in `core/api/src/main/kotlin/ai/okou/android/api/generated`. The same route references
+across `core/api-common`, `core/api-push`, `core/api-remote-devices`, and
+`core/api` (`src/main/kotlin/ai/okou/android/api/generated/...`). The same route references
 register Android's installed-reader inventory, including error responses.
 Add only contracts a native consumer actually needs. Unsupported schema shapes
 fail generation; do not replace them with untyped JSON or parallel handwritten DTOs.

@@ -514,7 +514,7 @@ private data class PolicyStatus(val allowed: Boolean, val expiresAt: Instant?) {
 }
 
 private fun RemoteDeviceDirectoryEntry.isUnifiedAccess(): Boolean =
-    services?.isNotEmpty() == true && unifiedAccess == true
+    services?.isNotEmpty() == true && unifiedAccess == true && batchAccess != true
 
 private fun RemoteDeviceDirectoryEntry.policyStatus(service: RemoteDeviceService?): PolicyStatus? {
     val list =
@@ -595,7 +595,7 @@ private fun RemoteDeviceDirectoryEntry.approvalTarget(
         service == RemoteDeviceService.NETWORK -> RemoteDeviceAccessTarget.FORWARD
         service == RemoteDeviceService.CONTROL || (service == null && batchAccess == true) ->
             RemoteDeviceAccessTarget.CONTROL
-        isUnifiedAccess() && batchAccess != true -> RemoteDeviceAccessTarget.MAC
+        isUnifiedAccess() -> RemoteDeviceAccessTarget.MAC
         else -> service?.toAccessTarget()
     }
 

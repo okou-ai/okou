@@ -255,9 +255,9 @@ describe("selected Kotlin wire generation", () => {
 
     expect(commonHeaders).toContain("package ai.okou.android.api.generated");
     expect(commonHeaders).toContain('CLIENT_TYPE = "Android"');
-    expect(
-      files.has(`${generatedKotlinRelativeDirectory}/ApiHeaders.kt`),
-    ).toBe(false);
+    expect(files.has(`${generatedKotlinRelativeDirectory}/ApiHeaders.kt`)).toBe(
+      false,
+    );
 
     expect(commonModels).toContain("data class ApiError(");
     expect(commonModels).toContain("data class AndroidUpgradeRequired(");
@@ -346,5 +346,22 @@ describe("selected Kotlin wire generation", () => {
         ],
       });
     }).toThrow(/DTO binding does not match/u);
+  });
+
+  it("rejects reusable or raw-object modifiers in the common domain", () => {
+    expect(() => {
+      return renderKotlinDomainFiles({
+        types: [
+          {
+            name: "SharedPayload",
+            domain: "common",
+            schema: remoteDevicesContract.list.responses[200],
+            direction: "output",
+            reusableOutput: true,
+          },
+        ],
+        routes: [],
+      });
+    }).toThrow(/common domain bindings cannot use reusable or raw-object/u);
   });
 });
