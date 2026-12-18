@@ -155,9 +155,11 @@ class CheckModuleLayersTest(unittest.TestCase):
             (":core:api-common", ":core:network", ":core:api-common must not declare project dependencies"),
             (":core:api-common", ":core:api", ":core:api-common must not declare project dependencies"),
             (":core:api-common", ":core:api-artifacts", ":core:api-common must not declare project dependencies"),
+            (":core:api-common", ":feature:artifacts", ":core:api-common must not declare project dependencies"),
             (":core:api-artifacts", ":core:network", ":core:api-<domain> modules may depend only on :core:api-common"),
             (":core:api-artifacts", ":core:api", ":core:api-<domain> modules may depend only on :core:api-common"),
             (":core:api-artifacts", ":core:api-connectors", ":core:api-<domain> modules may depend only on :core:api-common"),
+            (":core:api-artifacts", ":feature:artifacts", ":core:api-<domain> modules may depend only on :core:api-common"),
             (":core:api", ":core:api-artifacts", ":core:api must not depend on :core:api-<domain> modules"),
             (":core:api", ":core:api-connectors", ":core:api must not depend on :core:api-<domain> modules"),
         ]
@@ -171,6 +173,7 @@ class CheckModuleLayersTest(unittest.TestCase):
                         ":core:api-connectors": "",
                         ":core:network": "",
                         ":core:api": "",
+                        ":feature:artifacts": "",
                     }
                     modules[source] = f'dependencies {{\n    implementation(project("{target}"))\n}}\n'
                     self.write_project(root, modules)

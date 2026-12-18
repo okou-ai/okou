@@ -757,6 +757,10 @@ def audit(root: Path) -> tuple[list[str], int, int]:
         dst_layer = module_layers.get(edge.target)
         if src_layer is None or dst_layer is None:
             continue
+        sublayer_error = core_api_sublayer_violation(edge)
+        if sublayer_error is not None:
+            errors.append(sublayer_error)
+            continue
         allowed = ALLOWED_TARGET_LAYERS[src_layer]
         if dst_layer not in allowed:
             if not allowed:
@@ -768,10 +772,6 @@ def audit(root: Path) -> tuple[list[str], int, int]:
                 f"{edge.relative_path}:{edge.line}: {edge.source} ({src_layer}) must not "
                 f"depend on {edge.target} ({dst_layer}); {detail}"
             )
-            continue
-        sublayer_error = core_api_sublayer_violation(edge)
-        if sublayer_error is not None:
-            errors.append(sublayer_error)
 
     errors.extend(find_cycles(known_modules, all_edges))
     return errors, len(modules), len(all_edges)

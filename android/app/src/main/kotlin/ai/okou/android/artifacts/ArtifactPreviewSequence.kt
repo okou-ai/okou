@@ -617,7 +617,9 @@ private fun ArtifactPreviewSequenceContent(
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = finishSourceReturn,
                                 onSource = {
-                                    if (index == pager.settledPage) source?.let(openSource)
+                                    if (index == pager.settledPage && source != null) {
+                                        openSource(source)
+                                    }
                                 },
                                 chrome = pageChrome,
                                 onBrowserLaunchFailure =

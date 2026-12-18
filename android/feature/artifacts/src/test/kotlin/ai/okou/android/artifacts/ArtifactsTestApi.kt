@@ -143,9 +143,13 @@ internal class ArtifactsTestApi : Closeable {
         artifacts.pdfs.close()
         artifacts.zips.close()
         try {
-            transport.close()
+            transfers.close()
         } finally {
-            https.close()
+            try {
+                transport.close()
+            } finally {
+                https.close()
+            }
         }
     }
 }
