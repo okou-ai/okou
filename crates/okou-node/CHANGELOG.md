@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.1](https://github.com/okou-ai/okou/compare/okou-node-v1.31.0...okou-node-v1.31.1) (2026-12-18)
+
+
+### Refactoring
+
+* remove abandoned pi delegation feature switch and control stream ([#57576](https://github.com/okou-ai/okou/issues/57576)) ([2613fc1](https://github.com/okou-ai/okou/commit/2613fc1275a5ade276bcc127565ae8a96e801589))
+
 ## [1.31.0](https://github.com/okou-ai/okou/compare/okou-node-v1.30.0...okou-node-v1.31.0) (2026-12-18)
 
 
