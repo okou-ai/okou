@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.61...guest-control-client-v0.25.0) (2026-12-18)
+
+
+### Features
+
+* **runner:** log bounded oom domain summary in exec operation terminal result ([#57480](https://github.com/okou-ai/okou/issues/57480)) ([a959595](https://github.com/okou-ai/okou/commit/a9595956d12b4964c05b0a794aa65a7581970ef3))
+
 ## [0.24.61](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.60...guest-control-client-v0.24.61) (2026-12-17)
 
 ## [0.24.60](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.59...guest-control-client-v0.24.60) (2026-12-17)

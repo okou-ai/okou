@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1322.1](https://github.com/okou-ai/okou/compare/app-v0.1322.0...app-v0.1322.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **app:** render chat markdown image and video previews as blocks ([#57502](https://github.com/okou-ai/okou/issues/57502)) ([f1580a3](https://github.com/okou-ai/okou/commit/f1580a3be872e30948478725f4dab19c42602d47))
+* show invalid custom connector prefixes inline ([#57496](https://github.com/okou-ai/okou/issues/57496)) ([2e1e691](https://github.com/okou-ai/okou/commit/2e1e6915f4de669fb1f7f525e1135a624c1609c5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.68.0
+    * @okouai/connectors bumped to 3.34.0
+    * @okouai/core bumped to 8.994.0
+    * @okouai/ui bumped to 1.32.6
+
 ## [0.1322.0](https://github.com/okou-ai/okou/compare/app-v0.1321.0...app-v0.1322.0) (2026-12-18)
 
 

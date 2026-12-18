@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.137.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.0...guest-agent-v0.137.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **pi:** classify openrouter safety policy stream refusals ([#57478](https://github.com/okou-ai/okou/issues/57478)) ([36a088a](https://github.com/okou-ai/okou/commit/36a088a24d85397743aa2bd9007ecf36ca7cb1f5))
+
 ## [0.137.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.136.0...guest-agent-v0.137.0) (2026-12-18)
 
 
