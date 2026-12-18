@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.109.1](https://github.com/okou-ai/okou/compare/ios-v0.109.0...ios-v0.109.1) (2026-12-18)
+
+
+### CI
+
+* **ios:** route eligible queue simulator tests to sea-mini-1 with hosted fallback ([#57586](https://github.com/okou-ai/okou/issues/57586)) ([db0f865](https://github.com/okou-ai/okou/commit/db0f865cf2d4e35016358f73f51ce63313568aeb))
+
 ## [0.109.0](https://github.com/okou-ai/okou/compare/ios-v0.108.1...ios-v0.109.0) (2026-12-18)
 
 

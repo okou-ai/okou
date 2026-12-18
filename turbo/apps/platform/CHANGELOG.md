@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1326.1](https://github.com/okou-ai/okou/compare/app-v0.1326.0...app-v0.1326.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **app:** match cmd+shift+o to the okou rail ([#57618](https://github.com/okou-ai/okou/issues/57618)) ([b03c876](https://github.com/okou-ai/okou/commit/b03c87695c218e0ead89a229f080c50d65bc08af))
+* **mail:** bind gmail mcp draft reviews to the original connection ([#57583](https://github.com/okou-ai/okou/issues/57583)) ([5fd885b](https://github.com/okou-ai/okou/commit/5fd885bda1f5554063280aff45c7421d90503a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.72.1
+    * @okouai/core bumped to 8.998.1
+    * @okouai/ui bumped to 1.32.12
+
 ## [0.1326.0](https://github.com/okou-ai/okou/compare/app-v0.1325.0...app-v0.1326.0) (2026-12-18)
 
 

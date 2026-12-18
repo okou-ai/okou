@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.78.1](https://github.com/okou-ai/okou/compare/api-v3.78.0...api-v3.78.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mail:** bind gmail mcp draft reviews to the original connection ([#57583](https://github.com/okou-ai/okou/issues/57583)) ([5fd885b](https://github.com/okou-ai/okou/commit/5fd885bda1f5554063280aff45c7421d90503a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.72.1
+    * @okouai/core bumped to 8.998.1
+    * @okouai/db bumped to 3.39.1
+    * @okouai/pi-agent-runtime bumped to 1.58.12
+
 ## [3.78.0](https://github.com/okou-ai/okou/compare/api-v3.77.0...api-v3.78.0) (2026-12-18)
 
 
