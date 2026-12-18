@@ -1150,7 +1150,7 @@ const commitHostedContentEdit$ = command(
       db
         .update(artifacts)
         .set({
-          sourceUrl: deployment.url,
+          sourceUrl: deployment.artifactUrl ?? deployment.url,
           thumbnail: args.previewUrl ? { url: args.previewUrl } : null,
           updatedAt: args.readyAt,
         })
