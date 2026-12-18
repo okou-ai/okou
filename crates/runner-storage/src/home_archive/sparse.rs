@@ -318,3 +318,46 @@ pub(crate) fn detect_file_sparse_segments(
     }
     Ok(Some(segments))
 }
+
+/// Compute the canonical sparse SHA-256 digest and stored byte count for `file` over `segments`.
+pub(crate) fn compute_sparse_file_digest(
+    file: &File,
+    real_size: u64,
+    segments: &[SparseSegment],
+) -> Result<(u64, [u8; 32]), HomeArchiveError> {
+    use std::os::unix::fs::FileExt;
+    let mut hasher = begin_sparse_content_hasher(real_size, segments);
+    let mut buf = vec![0u8; COPY_BUF_BYTES];
+    let mut total_bytes = 0u64;
+
+    for seg in segments {
+        let mut within = 0u64;
+        while within < seg.len {
+            let remaining = seg.len - within;
+            let to_read = usize::try_from(remaining)
+                .unwrap_or(buf.len())
+                .min(buf.len());
+            let slice = buf
+                .get_mut(..to_read)
+                .ok_or_else(|| HomeArchiveError::Internal("sparse digest slice".into()))?;
+            let read = file
+                .read_at(slice, seg.offset + within)
+                .map_err(|error| HomeArchiveError::Io(format!("read sparse extent: {error}")))?;
+            if read == 0 {
+                return Err(HomeArchiveError::Io(
+                    "unexpected EOF hashing sparse ext4 image".into(),
+                ));
+            }
+            let chunk = slice
+                .get(..read)
+                .ok_or_else(|| HomeArchiveError::Internal("sparse digest read slice".into()))?;
+            hasher.update(chunk);
+            within += read as u64;
+            total_bytes = total_bytes.checked_add(read as u64).ok_or_else(|| {
+                HomeArchiveError::LimitExceeded("sparse image stored bytes overflow".into())
+            })?;
+        }
+    }
+
+    Ok((total_bytes, hasher.finalize().into()))
+}

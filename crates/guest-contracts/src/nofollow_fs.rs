@@ -188,18 +188,6 @@ impl Dir {
         }
     }
 
-    /// Create a direct child symlink exclusively relative to this pinned directory.
-    pub fn create_child_symlink(&self, name: &OsStr, target: &OsStr) -> io::Result<()> {
-        let name = child_name_c_string(name)?;
-        let target = CString::new(target.as_bytes()).map_err(|error| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("symlink target contains NUL byte: {error}"),
-            )
-        })?;
-        rustix::fs::symlinkat(target.as_c_str(), &self.0, name.as_c_str()).map_err(Into::into)
-    }
-
     /// Borrow the underlying directory file descriptor.
     #[must_use]
     pub fn as_file(&self) -> &File {

@@ -36,29 +36,6 @@ pub struct SessionCopy {
     pub sha256: [u8; 32],
 }
 
-/// One canonical Session discovered inside a Home root across any supported CLI.
-#[derive(Clone, Eq, PartialEq)]
-pub struct DiscoveredSession {
-    /// Home-relative path to the main Session file.
-    pub relative_path: PathBuf,
-    /// Native source identity suitable for [`SessionSource::copy_to`].
-    pub source: SessionSource,
-}
-
-/// Discover all canonical Session files present in `home` across Claude Code, Codex, Pi,
-/// and Antigravity without following symlinks or crossing mount boundaries.
-pub fn discover_session_sources(home: &Path) -> io::Result<Vec<DiscoveredSession>> {
-    let root = Dir::open_absolute(home)?;
-    let discovered = select::discover(&root)?;
-    Ok(discovered
-        .into_iter()
-        .map(|(relative_path, source)| DiscoveredSession {
-            relative_path,
-            source,
-        })
-        .collect())
-}
-
 /// Parse a Codex rollout filename and return its canonical thread UUID if it matches.
 #[must_use]
 pub fn codex_rollout_thread_id(file_name: &str) -> Option<String> {

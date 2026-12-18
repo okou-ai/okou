@@ -190,9 +190,9 @@ owning surface.
 - [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md):
   change classification, on-demand in-Guest `formatVersion` upgrade contract,
   security invariants, and two-release retirement gates.
-- [Offline sanitized Home archive format](runner/home-archive-format.md):
-  versioned `.tar.zst` archive contract, snapshot isolation, sanitization,
-  offline Session proofs, and failure outcomes.
+- [Offline compact ext4 Home archive format](runner/home-archive-format.md):
+  unified sparse-ext4 `.tar.zst` archive contract, snapshot isolation, `e2image`
+  compaction, `session`-only export, and failure outcomes.
 - [Guest memory policy](runner/runner-memory-policy.md): workload sharing and
   reclaim protection.
 - [Runner architectures](runner/runner-multi-architecture.md): artifact pairing,

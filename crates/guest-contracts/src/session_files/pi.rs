@@ -2,7 +2,6 @@
 
 use super::invalid;
 use super::jsonl::{Field, read_record};
-use crate::cli_agent_session_id::is_valid_cli_agent_session_id;
 use rusqlite::{Connection, OpenFlags, Statement};
 use std::io::{self, BufRead};
 use std::path::Path;
@@ -40,22 +39,6 @@ fn has_record(input: &mut impl BufRead) -> io::Result<bool> {
         input.consume(1);
     }
     Ok(false)
-}
-
-pub(super) fn read_session_id(mut input: impl BufRead) -> io::Result<String> {
-    if !has_record(&mut input)? {
-        return Err(invalid());
-    }
-    let header = read_record(&mut input, &["type", "id"])?;
-    if header.get("type").and_then(Field::text) != Some("session") {
-        return Err(invalid());
-    }
-    let id = header
-        .get("id")
-        .and_then(Field::text)
-        .filter(|value| is_valid_cli_agent_session_id(value))
-        .ok_or_else(invalid)?;
-    Ok(id.to_owned())
 }
 
 pub(super) fn validate(mut input: impl BufRead, id: &str, staged: &Path) -> io::Result<()> {
