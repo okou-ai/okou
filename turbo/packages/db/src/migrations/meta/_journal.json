@@ -4992,6 +4992,13 @@
       "when": 1797552202756,
       "tag": "1791_add_chat_thread_session_hashes",
       "breakpoints": true
+    },
+    {
+      "idx": 1792,
+      "version": "7",
+      "when": 1797563336970,
+      "tag": "1792_openai_image_response_updated_index",
+      "breakpoints": true
     }
   ]
 }
