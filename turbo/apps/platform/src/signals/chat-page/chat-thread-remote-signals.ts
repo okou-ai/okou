@@ -18,9 +18,19 @@ import {
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import type { ChatThreadDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import type {
+  ChatThreadDraft,
+  ChatThreadDraftRequest,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
-import { debounceCommand, resetSignal, throttleCommand } from "../utils.ts";
+import { waitForThreadCreation$ } from "./chat-thread-creation.ts";
+import {
+  createDeferredPromise,
+  debounceCommand,
+  resetSignal,
+  throttleCommand,
+  waitForToken,
+} from "../utils.ts";
 import { collectSuccessfulAttachmentInfos } from "./resolve-draft-attachments.ts";
 import type { ModelSettingsPatch } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { accept } from "../../lib/accept.ts";
@@ -259,12 +269,22 @@ export function createRemoteChatThreadDraft(threadId: string) {
   });
 }
 
+// A receipt may refer to the editing branch. Its canonical Ably snapshot
+// can have the same revision but include another device's edits.
+function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
+  return (
+    previous &&
+    (previous.revision > next.revision ||
+      (previous.revision === next.revision && previous.ydoc === next.ydoc))
+  );
+}
+
 function createDraftReader(draft: DraftSignals, threadId: string | null) {
   const subscription$ = resetSignal();
   const snapshot$ = state<DraftSnapshot | null>(null);
   const dirty$ = state(false);
   const changes$ = state(0);
-  const queuedRemote$ = state(false);
+  const queuedRemote$ = state<ChatThreadDraft | null>(null);
   const creating$ =
     threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
   const read$ = command(async ({ get }, signal: AbortSignal) => {
@@ -298,24 +318,20 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
         return false;
       }
       const previous = get(snapshot$);
-      if (
-        previous &&
-        previous.revision >= remote.sync.revision &&
-        !get(queuedRemote$)
-      ) {
+      if (alreadyApplied(previous, remote.sync)) {
         return false;
       }
       if (get(dirty$) || get(draft.composerDraftHandoff$)) {
-        set(queuedRemote$, true);
+        const queued = get(queuedRemote$)?.sync;
+        if (!queued || queued.revision < remote.sync.revision) {
+          set(queuedRemote$, remote);
+        }
         if (!previous) {
           set(snapshot$, remote.sync);
         }
         return false;
       }
-      if (previous && previous.revision > remote.sync.revision) {
-        return false;
-      }
-      set(queuedRemote$, false);
+      set(queuedRemote$, null);
       set(snapshot$, remote.sync);
       if (
         previous?.epoch === remote.sync.epoch &&
@@ -358,6 +374,43 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
     creating$,
   };
 }
+
+function createDraftOpen(
+  threadId: string | null,
+  { read$, receive$ }: ReturnType<typeof createDraftReader>,
+) {
+  return command(async ({ set }, signal: AbortSignal) => {
+    if (threadId) {
+      await set(waitForThreadCreation$, threadId, signal);
+      signal.throwIfAborted();
+    }
+    const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "credential",
+        topic: "draftChanged:" + (threadId ?? "new"),
+        loopCommand$: receive$,
+        options: {
+          onSubscribed: () => {
+            ready.resolve();
+          },
+          onError: (error: unknown) => {
+            if (ready.settled()) {
+              throw error;
+            }
+            ready.reject(error);
+          },
+        },
+      },
+      signal,
+    );
+    await ready.promise;
+    signal.throwIfAborted();
+    return set(read$, signal);
+  });
+}
+
 function createLiveDraft(draft: DraftSignals, threadId: string | null) {
   const reader = createDraftReader(draft, threadId);
   const {
@@ -370,32 +423,42 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
     subscription$,
     creating$,
   } = reader;
-  function withRealtime(load$: Command<Promise<void>, [AbortSignal]>) {
+  const opening$ = state<{
+    parent: AbortSignal;
+    signal: AbortSignal;
+    promise: Promise<ChatThreadDraft>;
+  } | null>(null);
+  const open$ = createDraftOpen(threadId, reader);
+  function withRealtime(
+    load$: Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]>,
+  ) {
     return command(async ({ get, set }, signal: AbortSignal) => {
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
       if (!features[FeatureSwitchKey.RealtimeDrafts]) {
         set(snapshot$, null);
-        return set(load$, signal);
+        return set(load$, undefined, signal);
       }
-      if (creating$ && get(creating$)) {
+      const active = get(opening$);
+      if (
+        active?.parent === signal &&
+        !active.signal.aborted &&
+        !get(draft.composerDraftHandoff$)
+      ) {
+        await waitForToken(active.promise, signal);
         return;
       }
-      set(
-        setAblyPayloadLoop$,
-        {
-          scope: "credential",
-          topic: "draftChanged:" + (threadId ?? "new"),
-          loopCommand$: receive$,
-        },
-        set(subscription$, signal),
-      );
+      const owner = set(subscription$, signal);
+      const promise = set(open$, owner);
+      set(opening$, { parent: signal, signal: owner, promise });
+      const current = await promise;
+      signal.throwIfAborted();
+      owner.throwIfAborted();
       if (get(draft.composerDraftHandoff$)) {
-        const current = await set(read$, signal);
         set(snapshot$, current.sync ?? null);
-        return set(load$, signal);
+        return set(load$, current, owner);
       }
-      await set(receive$, null, signal);
+      await set(receive$, current, owner);
     });
   }
 
@@ -407,7 +470,18 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       changes: number,
       signal: AbortSignal,
     ) => {
-      const sync = get(snapshot$) ?? (await set(read$, signal)).sync;
+      const opening = get(opening$);
+      if (!opening && threadId) {
+        await set(waitForThreadCreation$, threadId, signal);
+        signal.throwIfAborted();
+      }
+      const sync =
+        get(snapshot$) ??
+        (opening && !opening.signal.aborted
+          ? await waitForToken(opening.promise, signal)
+          : await set(read$, signal)
+        ).sync;
+      signal.throwIfAborted();
       if (!sync) {
         throw new Error("Realtime draft unavailable");
       }
@@ -446,12 +520,14 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       // Force a fresh projection even if the receipt carries the latest bytes.
       const stale = action === "save" && sync.epoch !== result.body.sync.epoch;
       set(snapshot$, stale ? null : result.body.sync);
-      if (result.body.refresh) {
-        set(queuedRemote$, true);
-      }
       if (changes === get(changes$)) {
         set(dirty$, false);
-        if (get(queuedRemote$)) {
+        const queued = get(queuedRemote$);
+        set(queuedRemote$, null);
+        if (queued?.sync && queued.sync.revision >= result.body.sync.revision) {
+          await set(receive$, queued, signal);
+        } else if (stale) {
+          // The old epoch was rejected and there may be no matching live push.
           await set(receive$, null, signal);
         }
       }
@@ -469,10 +545,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
     createLiveDraft(draft, threadId);
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
-      if (
-        (creating$ && get(creating$)) ||
-        (action === "save" && get(sending$))
-      ) {
+      if (action === "save" && get(sending$)) {
         return;
       }
 
@@ -527,6 +600,9 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
           return;
         }
         await set(publish$, body, action, changes, signal);
+        return;
+      }
+      if (creating$ && get(creating$)) {
         return;
       }
       if (threadId === null) {

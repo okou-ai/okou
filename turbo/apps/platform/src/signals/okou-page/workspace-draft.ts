@@ -1,3 +1,4 @@
+import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import { composerDraftSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { command, computed, state, type Command } from "ccstate";
 import { currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
@@ -100,7 +101,7 @@ function createWorkspaceDraftHandoffSync(
 function createWorkspaceDraftLoad(
   draft: DraftSignals,
   queueDraftSync$: WorkspaceDraftEntry["queueDraftSync$"],
-): WorkspaceDraftEntry["load$"] {
+) {
   const finishHandoff$ = createWorkspaceDraftHandoffSync(
     draft,
     queueDraftSync$,
@@ -114,78 +115,88 @@ function createWorkspaceDraftLoad(
     );
     return userMessageDraftState(composerDraftSchema.parse(result.body));
   });
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const hasLocalDraft = (): boolean => {
-      return (
-        get(draft.hasLocalInput$) ||
-        get(draft.attachments$).length > 0 ||
-        get(draft.voiceClipIds$).length > 0
-      );
-    };
-    const handoff = get(draft.composerDraftHandoff$);
-    if (hasLocalDraft() && !handoff) {
-      return;
-    }
-    if (handoff && !handoff.needsRemoteMerge) {
-      await set(finishHandoff$, null, signal);
-      return;
-    }
+  const load$ = command(
+    async (
+      { get, set },
+      initial: ChatThreadDraft | undefined,
+      signal: AbortSignal,
+    ) => {
+      const hasLocalDraft = (): boolean => {
+        return (
+          get(draft.hasLocalInput$) ||
+          get(draft.attachments$).length > 0 ||
+          get(draft.voiceClipIds$).length > 0
+        );
+      };
+      const handoff = get(draft.composerDraftHandoff$);
+      if (hasLocalDraft() && !handoff) {
+        return;
+      }
+      if (handoff && !handoff.needsRemoteMerge) {
+        await set(finishHandoff$, null, signal);
+        return;
+      }
 
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(revision$, (revision) => {
-          return revision + 1;
-        });
-      },
-      { once: true },
-    );
-    const restoredDraft = await get(serverDraft$);
-    signal.throwIfAborted();
-
-    if (get(draft.composerDraftHandoff$)) {
-      await set(finishHandoff$, restoredDraft, signal);
-      return;
-    }
-
-    // The composer is interactive while the remote draft loads. Preserve any
-    // input the user added after the request started instead of replacing it
-    // with the older server snapshot.
-    if (hasLocalDraft()) {
-      return;
-    }
-
-    if (!restoredDraft) {
-      return;
-    }
-
-    const attachments = restoredDraft.attachments.map(createRestoredAttachment);
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    await withCleanup(
-      set(
-        draft.seed$,
-        {
-          content: restoredDraft.content,
-          userMessage: restoredDraft.userMessage,
-          attachments,
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(revision$, (revision) => {
+            return revision + 1;
+          });
         },
-        signal,
-      ),
-      () => {
-        // Save only actual removals, including a user removal during rebuild.
-        // A sibling rebuild failure must not strand a confirmed 404 in storage.
-        if (
-          !signal.aborted &&
-          attachments.some((attachment) => {
-            return !get(draft.attachments$).includes(attachment);
-          })
-        ) {
-          return set(queueDraftSync$, signal);
-        }
-        return undefined;
-      },
-    );
-  });
+        { once: true },
+      );
+      const restoredDraft = initial
+        ? userMessageDraftState(initial)
+        : await get(serverDraft$);
+      signal.throwIfAborted();
+
+      if (get(draft.composerDraftHandoff$)) {
+        await set(finishHandoff$, restoredDraft, signal);
+        return;
+      }
+
+      // The composer is interactive while the remote draft loads. Preserve any
+      // input the user added after the request started instead of replacing it
+      // with the older server snapshot.
+      if (hasLocalDraft()) {
+        return;
+      }
+
+      if (!restoredDraft) {
+        return;
+      }
+
+      const attachments = restoredDraft.attachments.map(
+        createRestoredAttachment,
+      );
+      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
+      await withCleanup(
+        set(
+          draft.seed$,
+          {
+            content: restoredDraft.content,
+            userMessage: restoredDraft.userMessage,
+            attachments,
+          },
+          signal,
+        ),
+        () => {
+          // Save only actual removals, including a user removal during rebuild.
+          // A sibling rebuild failure must not strand a confirmed 404 in storage.
+          if (
+            !signal.aborted &&
+            attachments.some((attachment) => {
+              return !get(draft.attachments$).includes(attachment);
+            })
+          ) {
+            return set(queueDraftSync$, signal);
+          }
+          return undefined;
+        },
+      );
+    },
+  );
   return load$;
 }
 
