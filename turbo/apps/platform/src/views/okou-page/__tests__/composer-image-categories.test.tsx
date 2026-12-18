@@ -114,6 +114,7 @@ test("Image filters the posters and sends the selected style with the original b
     "Dark Gothic",
     "Kinetic Type",
     "Cyanotype",
+    "Screen Print",
   ]);
   const bauhaus = posters.getByLabelText("Use template Bauhaus");
   expect(bauhaus.querySelector("img")?.src).toContain(
@@ -139,6 +140,7 @@ test.each([
   { category: "Poster", title: "Dark Gothic", slug: "dark-gothic-poster" },
   { category: "Poster", title: "Kinetic Type", slug: "kinetic-type-poster" },
   { category: "Poster", title: "Cyanotype", slug: "cyanotype-poster" },
+  { category: "Poster", title: "Screen Print", slug: "screen-print" },
   { category: "3D & Technical", title: "Exploded View", slug: "exploded-view" },
   {
     category: "3D & Technical",
@@ -174,8 +176,43 @@ test.each([
   },
   {
     category: "Product & Material",
-    title: "Screen Print",
-    slug: "screen-print",
+    title: "Liquid Metal",
+    slug: "liquid-metal",
+  },
+  {
+    category: "Product & Material",
+    title: "Anodized Aluminium",
+    slug: "anodized-aluminium",
+  },
+  {
+    category: "Product & Material",
+    title: "Brushed Metal",
+    slug: "brushed-metal",
+  },
+  {
+    category: "Product & Material",
+    title: "Glazed Ceramic",
+    slug: "glazed-ceramic",
+  },
+  {
+    category: "Product & Material",
+    title: "Translucent Resin",
+    slug: "translucent-resin",
+  },
+  {
+    category: "Product & Material",
+    title: "Fluted Glass",
+    slug: "fluted-glass",
+  },
+  {
+    category: "Product & Material",
+    title: "Soft Textile",
+    slug: "soft-textile",
+  },
+  {
+    category: "Product & Material",
+    title: "Carbon Fiber",
+    slug: "carbon-fiber",
   },
 ])(
   "$category sends $title with the original brief",
@@ -210,10 +247,42 @@ test.each([
   },
 );
 
-test("Product & Material shows the five styles in order", async () => {
+test("Product & Material shows the twelve styles in order", async () => {
   await setupImagePage();
   const panel = await openCreateTab("Image");
   const picker = within(panel);
+  const allTitles = picker.getAllByLabelText(/^Use template /u).map((card) => {
+    return card.textContent;
+  });
+  const expectedBatchTitles = [
+    "Screen Print",
+    "Precision Minimalism",
+    "Functional Design",
+    "Glassmorphism",
+    "Cyber Minimalism",
+    "Liquid Metal",
+    "Anodized Aluminium",
+    "Brushed Metal",
+    "Glazed Ceramic",
+    "Translucent Resin",
+    "Fluted Glass",
+    "Soft Textile",
+    "Carbon Fiber",
+  ];
+  expect(
+    expectedBatchTitles.map((title) => {
+      return [
+        title,
+        allTitles.filter((candidate) => {
+          return candidate === title;
+        }).length,
+      ];
+    }),
+  ).toStrictEqual(
+    expectedBatchTitles.map((title) => {
+      return [title, 1];
+    }),
+  );
   const tabs = await picker.findByRole("tablist", {
     name: "Filter by category",
   });
@@ -230,8 +299,18 @@ test("Product & Material shows the five styles in order", async () => {
     "Functional Design",
     "Glassmorphism",
     "Cyber Minimalism",
-    "Screen Print",
+    "Liquid Metal",
+    "Anodized Aluminium",
+    "Brushed Metal",
+    "Glazed Ceramic",
+    "Translucent Resin",
+    "Fluted Glass",
+    "Soft Textile",
+    "Carbon Fiber",
   ]);
+  expect(
+    productMaterial.queryByLabelText("Use template Screen Print"),
+  ).not.toBeInTheDocument();
   expect(
     productMaterial.queryByLabelText("Use template Bauhaus"),
   ).not.toBeInTheDocument();

@@ -777,6 +777,14 @@ describe("okou generate image command", () => {
     "glassmorphism",
     "cyber-minimalism",
     "screen-print",
+    "liquid-metal",
+    "anodized-aluminium",
+    "brushed-metal",
+    "glazed-ceramic",
+    "translucent-resin",
+    "fluted-glass",
+    "soft-textile",
+    "carbon-fiber",
   ])("prints an R2-backed style packet for %s", async (slug) => {
     await generateCommand.parseAsync([
       "node",
