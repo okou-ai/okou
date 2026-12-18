@@ -1168,10 +1168,7 @@ function TemplatePreviewPage({
   const slideDocuments = useLoadable(
     signals.template.openedTemplateSlideDocuments$,
   );
-  const setThemedFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
-  const setStageFrameRef = useSet(
-    signals.template.setOpenedTemplateStageFrameRef$,
-  );
+  const setFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
   const activeSlideHasBeats = useGet(
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
@@ -1279,7 +1276,7 @@ function TemplatePreviewPage({
             title={item.title}
             singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setStageFrameRef}
+            frameRef={setFrameRef}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
@@ -1316,7 +1313,7 @@ function TemplatePreviewPage({
                   />
                   <PresentationTemplateHtmlFrame
                     html={documents?.[slideIndex]?.html ?? null}
-                    frameRef={setThemedFrameRef}
+                    frameRef={setFrameRef}
                     loading="lazy"
                     title={t(
                       ($) => {
