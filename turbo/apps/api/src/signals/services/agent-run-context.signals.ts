@@ -520,7 +520,7 @@ function requestPreview(
   if (!inputs) {
     return previous?.instantPreview;
   }
-  return inputs.instantPreview
+  return inputs.instantPreview !== undefined
     ? { inputId: inputs.inputId, text: inputs.instantPreview }
     : undefined;
 }

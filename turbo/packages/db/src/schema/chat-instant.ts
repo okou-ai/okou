@@ -1,7 +1,7 @@
 import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 // Short-lived handoff between the streaming request and a separate Run.
-// Both IDs are minted by the API. Never store the unsent user text here.
+// The API owns the assistant event ID. Never store the unsent user text here.
 export const chatInstant = pgTable(
   "chat_instant",
   {

@@ -2754,7 +2754,7 @@ function createThreadSubmitMessageSignal({
       }
       const suggestionDirection = get(draft.suggestionDirection$);
       const preview = instant
-        ? set(instant.submit$, action === "send" ? userMessage : null)
+        ? set(instant.submit$, action === "send" ? userMessage : null, signal)
         : undefined;
       set(cancelDraftSync$);
       set(draft.clear$);
@@ -2788,6 +2788,9 @@ function createThreadSubmitMessageSignal({
           },
           signal,
         ),
+        // sendEvent$ synchronously appends the optimistic user event before
+        // this command can publish the first assistant fragment.
+        instant && preview && set(instant.sent$, preview.clientEventId, signal),
       ]);
       signal.throwIfAborted();
       if (action === "send") {

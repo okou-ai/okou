@@ -1668,7 +1668,7 @@ export function createChatFilesBddApi(context: TestContext) {
                 ...(body.chatThreadSortEventId === undefined
                   ? {}
                   : { chatThreadSortEventId: body.chatThreadSortEventId }),
-                ...(body.instantPreview
+                ...(body.instantPreview !== undefined
                   ? { instantPreview: body.instantPreview }
                   : {}),
                 ...(body.realAgentInPreview === undefined

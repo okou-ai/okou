@@ -290,6 +290,7 @@ export const chatThreadInstantContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      409: true,
       429: true,
       503: true,
     },

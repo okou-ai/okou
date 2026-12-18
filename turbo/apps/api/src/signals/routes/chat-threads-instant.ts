@@ -131,6 +131,41 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!(await set(reservePreview$))) {
     return httpError(429, "RATE_LIMITED", "Daily preview limit reached");
   }
+  const { orgId, userId } = get(organizationAuthContext$);
+  const db = set(writeDb$);
+  const inputId = body.data.inputId ?? randomUUID();
+  const eventId = randomUUID();
+  if (body.data.streamEvents) {
+    const [inserted] = await db
+      .insert(chatInstant)
+      .values({
+        inputId,
+        eventId,
+        orgId,
+        userId,
+        threadId: get(params$).id,
+        promptHash: instantHash(body.data.text),
+        expiresAt: sql`now() + interval '15 minutes'`,
+      })
+      .onConflictDoNothing()
+      .returning({ inputId: chatInstant.inputId });
+    signal.throwIfAborted();
+    if (!inserted) {
+      return httpError(409, "CONFLICT", "Instant input already used");
+    }
+  }
+  const handoff = body.data.streamEvents
+    ? {
+        inputId,
+        eventId,
+        async settle(answer: string) {
+          await db
+            .update(chatInstant)
+            .set({ answer })
+            .where(eq(chatInstant.inputId, inputId));
+        },
+      }
+    : undefined;
   const owner = AbortSignal.any([
     signal,
     get(request$).raw.signal,
@@ -149,38 +184,13 @@ const preview$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (!result.ok || !result.value.ok || !result.value.body) {
+    await handoff?.settle("");
+    signal.throwIfAborted();
     if (result.ok) {
       await result.value.body?.cancel();
     }
     return providerUnavailable("Instant preview unavailable");
   }
-  const { orgId, userId } = get(organizationAuthContext$);
-  const db = set(writeDb$);
-  const inputId = randomUUID();
-  const eventId = randomUUID();
-  if (body.data.streamEvents) {
-    await db.insert(chatInstant).values({
-      inputId,
-      eventId,
-      orgId,
-      userId,
-      threadId: get(params$).id,
-      promptHash: instantHash(body.data.text),
-      expiresAt: sql`now() + interval '15 minutes'`,
-    });
-  }
-  const handoff = body.data.streamEvents
-    ? {
-        inputId,
-        eventId,
-        async settle(answer: string) {
-          await db
-            .update(chatInstant)
-            .set({ answer })
-            .where(eq(chatInstant.inputId, inputId));
-        },
-      }
-    : undefined;
   return new Response(previewTextStream(result.value.body, handoff), {
     headers: {
       "Content-Type": "application/x-ndjson",

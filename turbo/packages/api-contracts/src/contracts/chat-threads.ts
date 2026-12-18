@@ -658,6 +658,7 @@ export const chatThreadInstantContract = c.router({
     body: object({
       text: string().trim().min(1).max(4096),
       streamEvents: literal(true).optional(),
+      inputId: uuid().optional(),
     }).strict(),
     responses: {
       200: c.otherResponse({
@@ -668,6 +669,7 @@ export const chatThreadInstantContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      409: apiErrorSchema,
       429: apiErrorSchema,
       503: apiErrorSchema,
     },

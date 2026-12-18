@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chatThreadInstantContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { object, uuid } from "zod";
 import { http, HttpResponse } from "msw";
@@ -20,7 +21,7 @@ const client = setupAppWithRoutes({ context, routes: chatThreadInstantRoutes })(
   chatThreadInstantContract,
 );
 
-test.each(["complete", "truncated"] as const)(
+test.each(["complete", "truncated", "pending"] as const)(
   "only accepts an owned, complete Instant stream once (%s)",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async (mode) => {
@@ -100,11 +101,12 @@ test.each(["complete", "truncated"] as const)(
         JSON.stringify("🌿".repeat(300 - opening.length)) +
         "\n",
     );
+    const requestedId = randomUUID();
     const candidate = await accept(
       client.preview({
         headers: fixture.sessionHeaders(actor),
         params,
-        body: { text: prompt, streamEvents: true },
+        body: { text: prompt, streamEvents: true, inputId: requestedId },
       }),
       [200],
     );
@@ -117,14 +119,20 @@ test.each(["complete", "truncated"] as const)(
       inputId: uuid(),
       eventId: uuid(),
     }).parse(JSON.parse(frame ?? ""));
+    expect(inputId).toBe(requestedId);
     const next = await fixture.sendChatRun(actor, {
       clientEventId: inputId,
       threadId: first.threadId,
       prompt,
-      instantPreview: opening,
+      instantPreview: mode === "pending" ? "" : opening,
     });
     const run = await fixture.runExecution(next.runId);
-    expect(run.execution.prompt).toContain(opening);
+    if (mode === "pending") {
+      expect(run.execution.prompt).not.toContain("Unverified Instant opening");
+      expect(run.execution.appendSystemPrompt).toContain("No text was ready");
+    } else {
+      expect(run.execution.prompt).toContain(opening);
+    }
     expect(run.execution.prompt).toContain(prompt);
     expect(run.execution.appendSystemPrompt).toContain("okou wait");
     expect(run.execution.appendSystemPrompt).toContain("okou finish");

@@ -25,47 +25,158 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
-test("Instant mode only hands off the opening for the submitted text", async () => {
-  const thread = continuityThread(879, 1, "Geometry");
+test.each(["complete", "streaming"])(
+  "Instant mode only hands off the matching draft (%s)",
+  async (phase) => {
+    const thread = continuityThread(879, 1, "Geometry");
+    const workspace = installContinuityWorkspace(context, {
+      caseId: 879,
+      chatEventRows: [],
+      threads: [thread],
+    });
+    const release = context.mocks.deferred<void>();
+    let inputId = "";
+    const eventId = crypto.randomUUID();
+    const texts: string[] = [];
+    context.mocks.api(
+      chatThreadInstantContract.preview,
+      ({ body, respond }) => {
+        inputId = body.inputId!;
+        texts.push(body.text);
+        return respond(
+          200,
+          new ReadableStream<Uint8Array>({
+            async start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  JSON.stringify({
+                    inputId,
+                    eventId,
+                  }) + "\n",
+                ),
+              );
+              controller.enqueue(
+                new TextEncoder().encode(
+                  JSON.stringify("Preview of " + body.text) + "\n",
+                ),
+              );
+              if (phase === "streaming" && body.text === "Squares") {
+                await release.promise;
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    JSON.stringify(" after send") + "\n",
+                  ),
+                );
+              }
+              controller.close();
+            },
+          }),
+        );
+      },
+    );
+    const sends: unknown[] = [];
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      sends.push(body);
+      return respond(201, {
+        threadId: thread.id,
+        createdAt: "2026-12-18T00:00:00.000Z",
+      });
+    });
+    await setupPage({
+      context,
+      path: "/chats/" + thread.id,
+      ...workspace.pageOptions,
+      featureSwitches: { [FeatureSwitchKey.InstantMode]: true },
+    });
+    const editor = await findComposerEditor();
+    await fill(editor, "Triangles");
+    await waitFor(() => {
+      expect(texts).toStrictEqual(["Triangles"]);
+    });
+    expect(screen.queryByText("Preview of Triangles")).toBeNull();
+    await fill(editor, "Squares");
+    await waitFor(() => {
+      expect(texts).toStrictEqual(["Triangles", "Squares"]);
+    });
+    expect(screen.queryByText(/Preview of/)).toBeNull();
+    click(await findFastControl("button", "Send"));
+    await waitFor(() => {
+      expect(sends).toMatchObject([
+        {
+          prompt: "Squares",
+          instantPreview: "Preview of Squares",
+          clientEventId: inputId,
+        },
+      ]);
+    });
+    await screen.findByText("Preview of Squares");
+    release.resolve();
+    await screen.findByText(
+      phase === "streaming"
+        ? "Preview of Squares after send"
+        : "Preview of Squares",
+    );
+    expect(texts).toStrictEqual(["Triangles", "Squares"]);
+    const runId = crypto.randomUUID();
+    workspace.setChatEventRows(
+      mockChatEventRows(
+        normalizeMockChatEvents(
+          [
+            promptEvent({ id: inputId, runId, seqId: 1, text: "Squares" }),
+            assistantEvent({
+              id: crypto.randomUUID(),
+              runId,
+              seqId: 2,
+              text: "Four equal sides.",
+            }),
+          ],
+          thread.id,
+        ),
+      ),
+    );
+    publishRunUpdate(thread.id);
+    await screen.findByText("Four equal sides.");
+    expect(screen.queryByText(/Preview of Squares/)).toBeNull();
+  },
+);
+
+test("Sending an edit while its preview is pending never reveals the old answer", async () => {
+  const thread = continuityThread(881, 1, "Colors");
   const workspace = installContinuityWorkspace(context, {
-    caseId: 879,
+    caseId: 881,
     chatEventRows: [],
     threads: [thread],
   });
   const release = context.mocks.deferred<void>();
-  const inputId = crypto.randomUUID();
-  const eventId = crypto.randomUUID();
-  const texts: string[] = [];
-  context.mocks.api(chatThreadInstantContract.preview, ({ body, respond }) => {
-    texts.push(body.text);
-    return respond(
-      200,
-      new ReadableStream<Uint8Array>({
-        async start(controller) {
-          controller.enqueue(
-            new TextEncoder().encode(
-              JSON.stringify({
-                inputId,
-                eventId,
-              }) + "\n",
-            ),
-          );
-          controller.enqueue(
-            new TextEncoder().encode(
-              JSON.stringify("Preview of " + body.text) + "\n",
-            ),
-          );
-          if (body.text === "Squares") {
-            await release.promise;
+  const ids = new Map<string, string>();
+  context.mocks.api(
+    chatThreadInstantContract.preview,
+    async ({ body, respond }) => {
+      ids.set(body.text, body.inputId!);
+      if (body.text === "Green") {
+        await release.promise;
+      }
+      return respond(
+        200,
+        new ReadableStream<Uint8Array>({
+          start(controller) {
             controller.enqueue(
-              new TextEncoder().encode(JSON.stringify(" after send") + "\n"),
+              new TextEncoder().encode(
+                JSON.stringify({
+                  inputId: body.inputId,
+                  eventId: crypto.randomUUID(),
+                }) +
+                  "\n" +
+                  JSON.stringify("Preview of " + body.text) +
+                  "\n",
+              ),
             );
-          }
-          controller.close();
-        },
-      }),
-    );
-  });
+            controller.close();
+          },
+        }),
+      );
+    },
+  );
   const sends: unknown[] = [];
   context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
     sends.push(body);
@@ -81,50 +192,24 @@ test("Instant mode only hands off the opening for the submitted text", async () 
     featureSwitches: { [FeatureSwitchKey.InstantMode]: true },
   });
   const editor = await findComposerEditor();
-  await fill(editor, "Triangles");
-  await expect(
-    screen.findByText("Preview of Triangles"),
-  ).resolves.toBeInTheDocument();
-  await fill(editor, "Squares");
-  await expect(
-    screen.findByText("Preview of Squares"),
-  ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Preview of Triangles")).not.toBeInTheDocument();
-  expect(texts).toStrictEqual(["Triangles", "Squares"]);
+  await fill(editor, "Blue");
+  await waitFor(() => {
+    expect(ids.has("Blue")).toBeTruthy();
+  });
+  expect(screen.queryByText("Preview of Blue")).toBeNull();
+  await fill(editor, "Green");
   click(await findFastControl("button", "Send"));
   await waitFor(() => {
+    expect(ids.has("Green")).toBeTruthy();
     expect(sends).toMatchObject([
-      {
-        prompt: "Squares",
-        instantPreview: "Preview of Squares",
-        clientEventId: inputId,
-      },
+      { prompt: "Green", clientEventId: ids.get("Green"), instantPreview: "" },
     ]);
   });
+  expect(ids.get("Green")).not.toBe(ids.get("Blue"));
+  expect(screen.queryByText(/Preview of/)).toBeNull();
   release.resolve();
-  await expect(
-    screen.findByText("Preview of Squares after send"),
-  ).resolves.toBeInTheDocument();
-  const runId = crypto.randomUUID();
-  workspace.setChatEventRows(
-    mockChatEventRows(
-      normalizeMockChatEvents(
-        [
-          promptEvent({ id: inputId, runId, seqId: 1, text: "Squares" }),
-          assistantEvent({
-            id: crypto.randomUUID(),
-            runId,
-            seqId: 2,
-            text: "Four equal sides.",
-          }),
-        ],
-        thread.id,
-      ),
-    ),
-  );
-  publishRunUpdate(thread.id);
-  await screen.findByText("Four equal sides.");
-  expect(screen.queryByText("Preview of Squares after send")).toBeNull();
+  await screen.findByText("Preview of Green");
+  expect(screen.queryByText("Preview of Blue")).toBeNull();
 });
 
 test("Unsent text stays out of preview requests when Instant mode is disabled", async () => {

@@ -421,7 +421,7 @@
     {"items":215,"types":["array"]},
     {"additionalProperties":31,"properties":{"version":108,"parts":216},"required":["version","parts"],"types":["object"]},
     {"anyOf":[4,101]},
-    {"maxLength":600,"minLength":1,"types":["string"]},
+    {"maxLength":600,"types":["string"]},
     {"not":129},
     {"additionalProperties":31,"properties":{"prompt":22,"threadId":1,"clientThreadId":4,"chatThreadEventId":4,"chatThreadSortEventId":4,"sourceRunId":4,"sourceEventId":4,"model":102,"runOptions":107,"userMessage":217,"computerUseHostId":218,"cloudBrowserEnabled":46,"hasTextContent":46,"realAgentInPreview":46,"captureNetworkBodies":46,"instantPreview":219,"clientEventId":4,"revokesEventId":22,"interruptsRunId":220},"required":["prompt","userMessage","hasTextContent"],"types":["object"]},
     {"additionalProperties":31,"properties":{"threadId":22,"revokesEventId":22,"clientEventId":4,"prompt":220,"clientThreadId":220,"chatThreadEventId":220,"chatThreadSortEventId":220,"sourceRunId":220,"model":220,"runOptions":220,"userMessage":220,"computerUseHostId":220,"hasTextContent":220,"realAgentInPreview":220,"captureNetworkBodies":220,"interruptsRunId":220},"required":["threadId","revokesEventId"],"types":["object"]},
