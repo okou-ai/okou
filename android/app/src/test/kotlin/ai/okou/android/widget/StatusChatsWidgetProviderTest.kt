@@ -203,8 +203,7 @@ class StatusChatsWidgetProviderTest {
         assertTrue(listView.dividerHeight > 0)
         assertFalse(listView.clipToPadding)
         assertTrue(listView.paddingBottom > 0)
-        assertTrue(listView.isVerticalFadingEdgeEnabled)
-        assertTrue(listView.verticalFadingEdgeLength > 0)
+        assertFalse(listView.isVerticalFadingEdgeEnabled)
         assertEquals(View.GONE, busyView.findViewById<View>(R.id.widget_sc_empty).visibility)
 
         shadowOf(app).clearNextStartedActivities()

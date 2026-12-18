@@ -109,8 +109,7 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
     dividers (no outer header/footer dividers), `12dp` bottom `ListView`
     padding with `clipToPadding="false"` (so scrolling rows use the full height
     to the rounded card outline while the last row clears the bottom corner
-    radius cleanly), a `16dp` vertical fading edge when overflowing, and no
-    decorative scroll or item-limit footer copy.
+    radius cleanly), and no decorative scroll or item-limit footer copy.
 - **Named M3 touch-target exception (`status-chats-widget-compact-row`):** In
   the unified `4×2` / `4×3+` Status and Chats widget only, full-width
   scrollable chat rows (~`310dp` wide on standard phones) use `36dp`
