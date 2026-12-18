@@ -1062,7 +1062,6 @@ internal fun rememberWorkspaceBackNavigation(
     val resourcesId = state.resourcesId
     val findVisit = state.findVisit
     val target = state.target
-    val activeChatId = state.activeChatId
     val linkedFrom = state.linkedFrom
     val connectorPermissionsOpen = state.connectorPermissionsOpen
 
