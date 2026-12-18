@@ -1040,44 +1040,95 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
+const PRO_CONNECTED_COMPUTER_LIMIT = 5;
+const TEAM_CONNECTED_COMPUTER_LIMIT = 100;
+
 function PlanHighlights({
   plan,
-  security,
+  entryPoint,
 }: {
   readonly plan: UsagePackPlan;
-  readonly security: boolean;
+  readonly entryPoint: string | undefined;
 }) {
   const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
-  const highlights = [
-    ...planHighlights(computers, plan, numberFormat),
-    ...(tier === "team"
-      ? [
-          teamVoiceDetails(numberFormat),
-          i18n.t(($) => {
-            return $.billing.plans.highlights.teamCompliance;
-          }),
-        ]
-      : []),
-  ];
-  if (security && tier === "team") {
-    if (
-      switches.state === "hasData" &&
-      switches.data[FeatureSwitchKey.ComputerAccessLimit]
-    ) {
-      highlights.unshift(
-        i18n.t(($) => {
-          return $.settings.workspace.security.computerLimit;
-        }),
-      );
-    }
-    highlights.unshift(
+  const baseHighlights = planHighlights(computers, plan, numberFormat);
+  const connectedComputers = i18n.t(
+    ($) => {
+      return $.billing.plans.highlights.connectedComputers;
+    },
+    {
+      count: numberFormat.format(
+        tier === "team"
+          ? TEAM_CONNECTED_COMPUTER_LIMIT
+          : PRO_CONNECTED_COMPUTER_LIMIT,
+      ),
+    },
+  );
+  let highlights: readonly string[];
+  if (tier === "team") {
+    const fullAuditLogs = i18n.t(($) => {
+      return $.billing.plans.highlights.fullAuditLogs;
+    });
+    const securityControls = [
       i18n.t(($) => {
         return $.settings.workspace.security.title;
       }),
-    );
+      ...(switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.ComputerAccessLimit]
+        ? [
+            i18n.t(($) => {
+              return $.settings.workspace.security.computerLimit;
+            }),
+          ]
+        : []),
+    ];
+    const teamTail = [
+      teamVoiceDetails(numberFormat),
+      i18n.t(($) => {
+        return $.billing.plans.highlights.teamCompliance;
+      }),
+    ];
+    if (entryPoint === "workspace_security") {
+      highlights = [
+        ...securityControls,
+        ...baseHighlights,
+        fullAuditLogs,
+        connectedComputers,
+        ...teamTail,
+      ];
+    } else if (entryPoint === "audit_upgrade") {
+      highlights = [
+        fullAuditLogs,
+        ...baseHighlights,
+        connectedComputers,
+        ...securityControls,
+        ...teamTail,
+      ];
+    } else if (entryPoint === "computer_limit") {
+      highlights = [
+        connectedComputers,
+        ...baseHighlights,
+        fullAuditLogs,
+        ...securityControls,
+        ...teamTail,
+      ];
+    } else {
+      highlights = [
+        ...baseHighlights,
+        fullAuditLogs,
+        connectedComputers,
+        ...securityControls,
+        ...teamTail,
+      ];
+    }
+  } else {
+    highlights =
+      entryPoint === "computer_limit"
+        ? [connectedComputers, ...baseHighlights]
+        : [...baseHighlights, connectedComputers];
   }
   return (
     <div className="mt-5">
@@ -1110,7 +1161,7 @@ function PlanSelectionCard({
   catalog,
   enterpriseLayout = false,
   primary,
-  security,
+  entryPoint,
   onAction,
   plan,
 }: {
@@ -1118,7 +1169,7 @@ function PlanSelectionCard({
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly enterpriseLayout?: boolean;
   readonly primary: boolean;
-  readonly security: boolean;
+  readonly entryPoint: string | undefined;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1198,7 +1249,7 @@ function PlanSelectionCard({
         </div>
       )}
 
-      <PlanHighlights plan={plan} security={security} />
+      <PlanHighlights plan={plan} entryPoint={entryPoint} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
@@ -1664,12 +1715,14 @@ function EnterprisePlanCard() {
 
 function PlanSelectionStep({
   catalog,
+  currentTier,
   onAction,
   resolveAction,
   showEnterprise = false,
 }: {
   readonly showEnterprise?: boolean;
   readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly currentTier?: BillingTier;
   readonly onAction?: (
     plan: UsagePackPlanTier,
     action: PlanSelectionAction,
@@ -1678,10 +1731,13 @@ function PlanSelectionStep({
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
-  const security =
-    useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
+  const entryPoint = useGet(billingEntryAttribution$)?.entry_point;
+  const teamFirst =
+    entryPoint === "workspace_security" ||
+    entryPoint === "audit_upgrade" ||
+    (entryPoint === "computer_limit" && currentTier === "pro");
   const [pro, team] = useUsagePackPlans();
-  const plans = security ? [team, pro] : [pro, team];
+  const plans = teamFirst ? [team, pro] : [pro, team];
   const features = useLastResolved(featureSwitches$);
   const enterpriseVisible =
     showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
@@ -1709,7 +1765,7 @@ function PlanSelectionStep({
               catalog={catalog}
               enterpriseLayout={enterpriseVisible}
               primary={index === 0}
-              security={security}
+              entryPoint={entryPoint}
               plan={plan}
               onAction={() => {
                 if (action !== "loading") {
@@ -3444,6 +3500,7 @@ export function UsagePackPricingContent({
         <PlanSelectionStep
           showEnterprise
           catalog={catalog}
+          currentTier={currentTier}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {
               return;
