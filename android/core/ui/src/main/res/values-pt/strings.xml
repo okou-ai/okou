@@ -43,4 +43,16 @@
     <string name="conversation_table_copy_failed">Não foi possível copiar a tabela</string>
     <string name="history_missing">Esta conversa foi excluída ou está indisponível.</string>
     <string name="mail_app_unavailable">Não foi possível abrir um aplicativo de e-mail</string>
+    <string name="conversation_action_followup_sent">Mensagem de acompanhamento enviada</string>
+    <string name="chat_followup_rejected">Mensagem de acompanhamento rejeitada</string>
+    <string name="chat_followup_revoked">Mensagem de acompanhamento retirada</string>
+    <string name="conversation_action_unavailable_title">Ação indisponível</string>
+    <string name="conversation_action_unavailable_description">Esta ação não pertence a este chat ou não é mais válida.</string>
+    <string name="chat_remote_authorization_unavailable">Este link de acesso remoto não é mais válido. Peça ao Okou para solicitar acesso ao dispositivo remoto.</string>
+    <string name="conversation_action_checking">Verificando a solicitação…</string>
+    <string name="conversation_action_access_followup_failed">Acesso permitido. Não foi possível enviar a mensagem de acompanhamento.</string>
+    <string name="conversation_action_cancelled">Solicitação cancelada</string>
+    <string name="conversation_action_check_failed">Não foi possível verificar esta solicitação.</string>
+    <string name="conversation_action_continue">Continuar</string>
+    <string name="composer_sending">Enviando…</string>
 </resources>

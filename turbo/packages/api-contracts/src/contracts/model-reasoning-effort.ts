@@ -34,6 +34,23 @@ export const reasoningEffortSchema = union([
 
 export type ReasoningEffort = zInfer<typeof reasoningEffortSchema>;
 
+const REASONING_EFFORT_LABELS: Readonly<Record<ReasoningEffort, string>> =
+  Object.freeze({
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "xHigh",
+    extra: "Extra",
+    max: "Max",
+    ultra: "Ultra",
+    ultracode: "Ultracode",
+  });
+
+/** Format a wire reasoning effort value using its product display label. */
+export function formatReasoningEffort(effort: ReasoningEffort): string {
+  return REASONING_EFFORT_LABELS[effort];
+}
+
 const modelSettingSchema = object({
   effort: reasoningEffortSchema.optional(),
 }).strict();

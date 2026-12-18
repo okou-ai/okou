@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">새 대화</string>
+    <string name="shortcut_new_chat_long">새 대화 시작</string>
+    <string name="shortcut_voice_short">음성 입력</string>
+    <string name="shortcut_voice_long">음성 입력 시작</string>
+    <string name="shortcut_camera_short">사진 촬영</string>
+    <string name="shortcut_camera_long">Okou에 보낼 사진 촬영</string>
+    <string name="shortcut_disabled_message">이 바로가기를 사용할 수 없습니다</string>
+    <string name="qs_tile_new_chat_label">Okou 대화</string>
+    <string name="qs_tile_new_chat_subtitle">새 대화</string>
+    <string name="qs_tile_voice_label">Okou 음성</string>
+    <string name="qs_tile_voice_subtitle">음성 입력</string>
+    <string name="widget_quick_capture_label">빠른 입력</string>
+    <string name="widget_quick_capture_description">홈 화면이나 잠금 화면에서 새 채팅, 음성 입력, 사진 촬영 또는 검색을 바로 시작하세요.</string>
+    <string name="widget_status_chats_label">상태 및 채팅</string>
+    <string name="widget_status_chats_description">읽지 않은 결과와 진행 중인 채팅을 확인하고 최근 대화로 빠르게 돌아가세요.</string>
+    <string name="widget_prompt_placeholder">무엇을 도와드릴까요?</string>
+    <string name="widget_action_voice">음성</string>
+    <string name="widget_action_camera">카메라</string>
+    <string name="widget_action_photos">사진</string>
+    <string name="widget_action_files">파일</string>
+    <string name="widget_action_search">검색</string>
+    <string name="widget_nothing_running">진행 중인 작업 없음</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">읽지 않음 %d</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">진행 중 %d</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">%1$s 업데이트됨</string>
+    <string name="widget_empty_chats">새 채팅을 시작하면 업데이트가 여기에 표시됩니다</string>
+    <string name="widget_signed_out_title">Okou에 로그인</string>
+    <string name="widget_signed_out_subtitle">채팅이 여기에 표시됩니다</string>
+    <string name="widget_open_okou">Okou 열기</string>
+    <string name="widget_status_unread_row">읽지 않음</string>
+    <string name="widget_status_working_row">진행 중</string>
+</resources>

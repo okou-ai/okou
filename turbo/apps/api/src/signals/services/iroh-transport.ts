@@ -1,3 +1,5 @@
+import { command } from "ccstate";
+import { eq } from "drizzle-orm";
 import {
   createPrivateKey,
   createPublicKey,
@@ -17,10 +19,13 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { env, envSingleton } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
+import { db$ } from "../external/db";
 import { safeSync, settle } from "../utils";
+import { runtimeStatusForEntitlement } from "./org-plan-entitlement-read.service";
 
 const L = logger("IrohTransport");
 
@@ -53,16 +58,31 @@ const RAW_ED25519_BASE64URL_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 
 export type OkouRelayEnv = "preview" | "staging" | "production";
 
+export type IrohRelayScope = "standard" | "cn2-us" | "cn2-ap";
+
 export interface IrohRelayTokenClaims {
   readonly env: OkouRelayEnv;
   readonly userId: string;
   readonly orgId: string;
   readonly exp: number;
+  readonly scopes?: readonly IrohRelayScope[];
 }
 
 export interface IrohRelaySession {
   readonly relayUrls: readonly string[];
   readonly relayToken: string;
+}
+
+export interface ResolveIrohRelaySessionParams {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly callerCountry?: string | null;
+  readonly targetRelayUrls?: readonly string[];
+}
+
+interface ConfiguredCn2Relays {
+  readonly usUrl: string | null;
+  readonly apUrl: string | null;
 }
 
 interface CachedRelayList {
@@ -127,9 +147,8 @@ export function normalizeAllowedIrohRelayUrl(raw: string): string | null {
 }
 
 /**
- * Evaluates the explicit Tunnel v3 capability switch (default OFF).
- * Enabled only when `OKOU_TUNNEL_V3_ENABLED=true` or the user/org has
- * `FeatureSwitchKey.NodeTunnelV3` enabled.
+ * An explicit deployment-wide opt-in takes precedence over the user's
+ * Tunnel v3 rollout default and Lab override.
  */
 export function isTunnelV3Enabled(flags?: FeatureSwitchContext): boolean {
   if (env("OKOU_TUNNEL_V3_ENABLED") === "true") {
@@ -167,6 +186,72 @@ const getRelayTokenSigningKey = envSingleton(
   },
 );
 
+function normalizeConfiguredCn2RelayUrl(
+  raw: string | undefined,
+  envName: "OKOU_RELAY_CN2_US_URL" | "OKOU_RELAY_CN2_AP_URL",
+): string | null {
+  if (!raw) {
+    return null;
+  }
+  const normalized = normalizeAllowedIrohRelayUrl(raw);
+  if (!normalized) {
+    L.warn("Ignoring disallowed CN2 relay URL configuration", { envName });
+    return null;
+  }
+  return normalized;
+}
+
+const getConfiguredCn2Relays = envSingleton((): ConfiguredCn2Relays => {
+  return {
+    usUrl: normalizeConfiguredCn2RelayUrl(
+      env("OKOU_RELAY_CN2_US_URL"),
+      "OKOU_RELAY_CN2_US_URL",
+    ),
+    apUrl: normalizeConfiguredCn2RelayUrl(
+      env("OKOU_RELAY_CN2_AP_URL"),
+      "OKOU_RELAY_CN2_AP_URL",
+    ),
+  };
+});
+
+function isCn2RelayHostname(hostname: string): boolean {
+  const firstLabel = hostname.split(".")[0] ?? "";
+  return firstLabel === "cn2" || firstLabel.endsWith("-cn2");
+}
+
+function isCn2RelayUrl(url: string, config: ConfiguredCn2Relays): boolean {
+  if (url === config.usUrl || url === config.apUrl) {
+    return true;
+  }
+  const parsed = parseHttpsOrigin(url);
+  return parsed !== null && isCn2RelayHostname(parsed.hostname);
+}
+
+function normalizeCountryCode(
+  country: string | null | undefined,
+): string | null {
+  return country?.trim().toUpperCase() || null;
+}
+
+function scopesForCn2Relays(
+  relayUrls: readonly string[],
+  config: ConfiguredCn2Relays,
+): readonly IrohRelayScope[] | undefined {
+  const hasUs = config.usUrl !== null && relayUrls.includes(config.usUrl);
+  const hasAp = config.apUrl !== null && relayUrls.includes(config.apUrl);
+  if (!hasUs && !hasAp) {
+    return undefined;
+  }
+  const scopes: IrohRelayScope[] = ["standard"];
+  if (hasUs) {
+    scopes.push("cn2-us");
+  }
+  if (hasAp) {
+    scopes.push("cn2-ap");
+  }
+  return scopes;
+}
+
 /**
  * Signs a 24-hour Ed25519 relay token for `okou-relay`:
  * `okr1.<base64url(payload)>.<base64url(Ed25519 sig over "okr1." + base64url(payload))>`.
@@ -174,7 +259,11 @@ const getRelayTokenSigningKey = envSingleton(
  * is missing or invalid, or if `userId`/`orgId` is empty.
  */
 export function signIrohRelayToken(
-  params: { readonly userId: string; readonly orgId: string },
+  params: {
+    readonly userId: string;
+    readonly orgId: string;
+    readonly scopes?: readonly IrohRelayScope[];
+  },
   issuedAtSec = Math.floor(now() / 1000),
 ): string | null {
   const userId = params.userId.trim();
@@ -186,11 +275,16 @@ export function signIrohRelayToken(
   if (!signingKey) {
     return null;
   }
+  const scopes =
+    params.scopes && params.scopes.length > 0
+      ? [...new Set(params.scopes)]
+      : undefined;
   const payload: IrohRelayTokenClaims = {
     env: signingKey.env,
     userId,
     orgId,
     exp: issuedAtSec + IROH_RELAY_TOKEN_TTL_SECONDS,
+    ...(scopes ? { scopes } : {}),
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url",
@@ -294,26 +388,196 @@ export async function fetchOkouRelayUrls(
   return urls;
 }
 
-/**
- * Resolves the active `relay.okou.site` node list and mints a fresh 24-hour
- * Ed25519 relay token for `{ userId, orgId }`. Returns `null` when either the
- * signing key is unavailable or the relay directory cannot be read (and no
- * cached list exists).
- */
-export async function resolveIrohRelaySession(
-  params: { readonly userId: string; readonly orgId: string },
-  signal?: AbortSignal,
-): Promise<IrohRelaySession | null> {
-  const relayToken = signIrohRelayToken(params);
-  if (!relayToken) {
-    return null;
+function dedupeAllowedRelayUrls(urls: readonly (string | null)[]): string[] {
+  const allowed: string[] = [];
+  for (const raw of urls) {
+    if (!raw) {
+      continue;
+    }
+    const normalized = normalizeAllowedIrohRelayUrl(raw);
+    if (normalized) {
+      allowed.push(normalized);
+    }
   }
-  const relayUrls = await fetchOkouRelayUrls(signal);
-  if (!relayUrls || relayUrls.length === 0) {
-    return null;
-  }
-  return { relayUrls, relayToken };
+  return [...new Set(allowed)];
 }
+
+async function selectDialerRelayUrls(
+  params: {
+    readonly normalizedTargetRelays: readonly string[];
+    readonly targetHomeRelay: string | null;
+    readonly targetHomeUsesConfiguredCn2: boolean;
+    readonly cn2Allowed: boolean;
+    readonly isChinaCaller: boolean;
+    readonly config: ConfiguredCn2Relays;
+  },
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const {
+    normalizedTargetRelays,
+    targetHomeRelay,
+    targetHomeUsesConfiguredCn2,
+    cn2Allowed,
+    isChinaCaller,
+    config,
+  } = params;
+  if (cn2Allowed && targetHomeUsesConfiguredCn2 && targetHomeRelay !== null) {
+    if (!isChinaCaller && config.usUrl !== null) {
+      return dedupeAllowedRelayUrls([config.usUrl, targetHomeRelay]);
+    }
+    const cfRelays = await fetchOkouRelayUrls(signal);
+    if (!cfRelays || cfRelays.length === 0) {
+      return null;
+    }
+    const nonCn2TargetRelays = normalizedTargetRelays.filter((url) => {
+      return !isCn2RelayUrl(url, config);
+    });
+    return isChinaCaller
+      ? dedupeAllowedRelayUrls([
+          targetHomeRelay,
+          config.apUrl,
+          config.usUrl,
+          ...nonCn2TargetRelays,
+          ...cfRelays,
+        ])
+      : dedupeAllowedRelayUrls([
+          targetHomeRelay,
+          ...nonCn2TargetRelays,
+          ...cfRelays,
+        ]);
+  }
+  const cfRelays = await fetchOkouRelayUrls(signal);
+  if (!cfRelays || cfRelays.length === 0) {
+    return null;
+  }
+  const safeTargetRelays = normalizedTargetRelays.filter((url) => {
+    return !isCn2RelayUrl(url, config);
+  });
+  return dedupeAllowedRelayUrls([...safeTargetRelays, ...cfRelays]);
+}
+
+async function selectHostRelayUrls(
+  cn2Allowed: boolean,
+  isChinaCaller: boolean,
+  config: ConfiguredCn2Relays,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const cfRelays = await fetchOkouRelayUrls(signal);
+  if (!cfRelays || cfRelays.length === 0) {
+    return null;
+  }
+  return cn2Allowed && isChinaCaller
+    ? dedupeAllowedRelayUrls([config.apUrl, config.usUrl, ...cfRelays])
+    : [...cfRelays];
+}
+
+function analyzeRelayRoutingContext(
+  params: ResolveIrohRelaySessionParams,
+  config: ConfiguredCn2Relays,
+) {
+  const hasConfiguredCn2 = config.usUrl !== null || config.apUrl !== null;
+  const isChinaCaller = normalizeCountryCode(params.callerCountry) === "CN";
+  const normalizedTargetRelays = params.targetRelayUrls
+    ? dedupeAllowedRelayUrls(params.targetRelayUrls)
+    : undefined;
+  const targetHomeRelay = normalizedTargetRelays?.[0] ?? null;
+  const targetHomeUsesConfiguredCn2 =
+    targetHomeRelay !== null &&
+    (targetHomeRelay === config.usUrl || targetHomeRelay === config.apUrl);
+  const needsEntitlementCheck =
+    hasConfiguredCn2 &&
+    (normalizedTargetRelays === undefined
+      ? isChinaCaller
+      : targetHomeUsesConfiguredCn2);
+  return {
+    isChinaCaller,
+    normalizedTargetRelays,
+    targetHomeRelay,
+    targetHomeUsesConfiguredCn2,
+    needsEntitlementCheck,
+  };
+}
+
+/**
+ * Resolves the active relay list and mints a fresh 24-hour Ed25519 relay token
+ * for `{ userId, orgId }`, applying organization CN2 entitlement and regional /
+ * target-home routing:
+ * - Standard or overseas hosts receive only the Cloudflare relay fleet and a
+ *   standard token (no CN2 scopes).
+ * - Entitled mainland China hosts (`cf-ipcountry: CN`) receive `[ap-cn2, us-cn2, ...CF]`
+ *   with matching `scopes` so `ap-cn2` wins as home relay while preserving CF fallback.
+ * - Entitled non-CN dialers (e.g. US Sandboxes) dialing a host whose home relay is
+ *   on CN2 are pinned to `[us-cn2, targetHomeRelay]` (omitting CF) when `us-cn2` is
+ *   configured so bulk return traffic stays on US CN2 GIA-E rather than CF or AP.
+ * - Entitled CN dialers dialing a CN2 host receive `[targetHomeRelay, ap-cn2, us-cn2, ...CF]`.
+ * - Non-entitled callers or callers dialing non-CN2 hosts have any CN2 URLs stripped
+ *   and receive only standard Cloudflare relays and a standard token.
+ */
+export const resolveIrohRelaySession$ = command(
+  async (
+    { get },
+    params: ResolveIrohRelaySessionParams,
+    signal?: AbortSignal,
+  ): Promise<IrohRelaySession | null> => {
+    if (
+      !params.userId.trim() ||
+      !params.orgId.trim() ||
+      !getRelayTokenSigningKey()
+    ) {
+      return null;
+    }
+    const config = getConfiguredCn2Relays();
+    const ctx = analyzeRelayRoutingContext(params, config);
+
+    let cn2Allowed = false;
+    if (ctx.needsEntitlementCheck) {
+      const [row] = await get(db$)
+        .select({
+          cn2RelayAllowed: orgPlanEntitlements.cn2RelayAllowed,
+          status: orgPlanEntitlements.status,
+        })
+        .from(orgPlanEntitlements)
+        .where(eq(orgPlanEntitlements.orgId, params.orgId))
+        .limit(1);
+      signal?.throwIfAborted();
+      cn2Allowed =
+        row?.cn2RelayAllowed === true &&
+        runtimeStatusForEntitlement(row.status) === "active";
+    }
+
+    const relayUrls =
+      ctx.normalizedTargetRelays === undefined
+        ? await selectHostRelayUrls(
+            cn2Allowed,
+            ctx.isChinaCaller,
+            config,
+            signal,
+          )
+        : await selectDialerRelayUrls(
+            {
+              normalizedTargetRelays: ctx.normalizedTargetRelays,
+              targetHomeRelay: ctx.targetHomeRelay,
+              targetHomeUsesConfiguredCn2: ctx.targetHomeUsesConfiguredCn2,
+              cn2Allowed,
+              isChinaCaller: ctx.isChinaCaller,
+              config,
+            },
+            signal,
+          );
+    if (!relayUrls || relayUrls.length === 0) {
+      return null;
+    }
+    const scopes = cn2Allowed
+      ? scopesForCn2Relays(relayUrls, config)
+      : undefined;
+    const relayToken = signIrohRelayToken({
+      userId: params.userId,
+      orgId: params.orgId,
+      scopes,
+    });
+    return relayToken ? { relayUrls, relayToken } : null;
+  },
+);
 
 function verifyEd25519Hex(
   endpointIdHex: string,
@@ -415,24 +679,4 @@ export function verifySandboxIrohTransport(
     relayUrls,
     directAddrs: [...new Set(transport.directAddrs)],
   };
-}
-
-/**
- * Merges host-advertised home relay hints with the active `relay.okou.site`
- * relay list, filtering every URL through the strict Okou HTTPS allowlist.
- * Host-reported home relays come first so dialers learn the target's home relay
- * while keeping the entire active fleet in their `RelayMap`.
- */
-export function resolveTargetRelayUrls(
-  hostRelayUrls: readonly string[],
-  directoryRelayUrls: readonly string[],
-): string[] {
-  const allowed: string[] = [];
-  for (const raw of [...hostRelayUrls, ...directoryRelayUrls]) {
-    const normalized = normalizeAllowedIrohRelayUrl(raw);
-    if (normalized) {
-      allowed.push(normalized);
-    }
-  }
-  return [...new Set(allowed)];
 }

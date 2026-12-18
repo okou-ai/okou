@@ -1,8 +1,5 @@
 import { visibleWorkflowCondition } from "./workflow-visibility";
-import {
-  publishChatThreadMessageCreated$,
-  projectCommittedChatThreadSearch$,
-} from "./chat-event-publication.service";
+import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   threadModelReplacementWritePlan,
@@ -657,13 +654,6 @@ export const runWorkflowAutomationNow$ = command(
     signal.throwIfAborted();
 
     if (enqueued) {
-      const searchScope = {
-        orgId: automation.orgId,
-        userId: automation.ownerUserId,
-        threadId: chatThreadId,
-      };
-      waitUntil(set(projectCommittedChatThreadSearch$, searchScope, signal));
-
       if (enqueueCommit?.getStartedTaskEventId) {
         waitUntil(
           set(

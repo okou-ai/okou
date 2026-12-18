@@ -9,6 +9,7 @@ import {
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -425,18 +426,18 @@ test("inline questions advance on pointer choices, retain corrections and send o
   click(await findEnabledButton("Previous question", card));
   await fill(view.getByLabelText("Optional note"), "Looks good");
   click(await findEnabledButton("Previous question", card));
-  expect(view.getByRole("radio", { name: "Phone" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  const desktop = view.getByText("Desktop");
-  fireEvent.keyDown(desktop, { key: "ArrowRight" });
-  fireEvent.click(desktop);
+  const [phone, desktop] = queryAllByRoleFast("radio", card);
+  expect(phone).toHaveAccessibleName("Phone");
+  expect(phone).toHaveAttribute("aria-checked", "true");
+  phone!.focus();
+  await userEvent.keyboard("{ArrowDown}");
+  expect(desktop).toHaveAccessibleName("Desktop");
+  expect(desktop).toHaveAttribute("aria-checked", "true");
   expect(view.getByText("1 / 3")).toBeInTheDocument();
   click(await findEnabledButton("Next question", card));
   expect(view.getByLabelText("Optional note")).toHaveValue("Looks good");
   click(await findEnabledButton("Next question", card));
-  expect(view.getByRole("radio", { name: "Compact" })).toHaveAttribute(
+  expect(queryAllByRoleFast("radio", card)[0]).toHaveAttribute(
     "aria-checked",
     "true",
   );
@@ -1333,8 +1334,11 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.prompt).toContain('"mode":"canary"');
   await expectSubmitted(within(cards[0]!));
   await expectSubmitted(secondView);
-  expect(secondView.getByLabelText("Region")).toHaveTextContent(
-    "Select an option",
+  expect(secondView.getByText("2 / 2")).toBeInTheDocument();
+  expect(secondView.queryByLabelText("Region")).toBeNull();
+  expect(queryAllByRoleFast("radio", secondCard)[0]).toHaveAttribute(
+    "aria-disabled",
+    "true",
   );
 });
 
@@ -1500,10 +1504,8 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(secondView.getByLabelText("Region")).toBeDisabled();
   expect(secondView.queryByRole("alert")).toBeNull();
-  expect(secondView.getByLabelText("Project")).not.toHaveAttribute(
-    "aria-invalid",
-    "true",
-  );
+  expect(secondView.getByText("1 / 2")).toBeInTheDocument();
+  expect(secondView.queryByLabelText("Project")).toBeNull();
   expect(queryButton("Submit", secondCard)).toBeNull();
 });
 

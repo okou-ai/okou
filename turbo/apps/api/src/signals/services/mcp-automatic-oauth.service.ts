@@ -10,7 +10,6 @@ import {
   exchangeAuthorization,
   extractWWWAuthenticateParams,
   refreshAuthorization,
-  registerClient,
   resourceUrlFromServerUrl,
   selectClientAuthMethod,
   startAuthorization,
@@ -34,7 +33,7 @@ import {
 } from "zod";
 
 import { nowDate } from "../../lib/time";
-import { settle } from "../utils";
+import { safeSync, settle } from "../utils";
 import {
   McpOAuthUnsafeUrlError,
   McpOAuthUnattributedResponseError,
@@ -191,6 +190,35 @@ function externalErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const TEMPORARY_UPSTREAM_ERROR_CODES: readonly string[] = Object.freeze([
+  "server_error",
+  "temporarily_unavailable",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EFORMERR",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "ENOTIMP",
+  "EREFUSED",
+  "ESERVFAIL",
+  "ETIMEDOUT",
+  "ETIMEOUT",
+]);
+
+function isTemporaryUpstreamError(error: unknown): boolean {
+  const code = externalErrorCode(error);
+  if (code !== null && TEMPORARY_UPSTREAM_ERROR_CODES.includes(code)) {
+    return true;
+  }
+  const message = externalErrorMessage(error);
+  return (
+    /HTTP (?:408|429|5\d\d)/u.test(message) ||
+    /timed? ?out|aborted|socket|network/iu.test(message)
+  );
+}
+
 function temporaryUpstreamStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
@@ -264,20 +292,7 @@ function automaticOAuthRemoteFailure(
       error,
     );
   }
-  const message = externalErrorMessage(error);
-  const code = externalErrorCode(error);
-  if (
-    code === "server_error" ||
-    code === "temporarily_unavailable" ||
-    code === "ECONNREFUSED" ||
-    code === "ECONNRESET" ||
-    code === "EHOSTUNREACH" ||
-    code === "ENETUNREACH" ||
-    code === "ENOTFOUND" ||
-    code === "ETIMEDOUT" ||
-    /HTTP (?:408|429|5\d\d)/u.test(message) ||
-    /timed? ?out|aborted|socket|network/iu.test(message)
-  ) {
+  if (isTemporaryUpstreamError(error)) {
     return new McpAutomaticOAuthError(
       { kind: "temporary", reason: "temporary-upstream" },
       `MCP OAuth ${operation} is temporarily unavailable`,
@@ -435,13 +450,23 @@ function withOfflineAccessScope(
   return [...new Set([...scopeTokens(scope), "offline_access"])].join(" ");
 }
 
+function normalizeIssuerTrailingSlash(issuer: string): string {
+  return issuer.endsWith("/") ? issuer.slice(0, -1) : issuer;
+}
+
+function issuersEquivalent(left: string, right: string): boolean {
+  return (
+    normalizeIssuerTrailingSlash(left) === normalizeIssuerTrailingSlash(right)
+  );
+}
+
 function selectedScope(
   challengeScope: string | undefined,
-  metadata: OAuthProtectedResourceMetadata,
+  metadata: OAuthProtectedResourceMetadata | undefined,
   additionalScopes: readonly string[] = [],
 ): string | undefined {
   const discoveredScope =
-    challengeScope || metadata.scopes_supported?.join(" ");
+    challengeScope || metadata?.scopes_supported?.join(" ");
   const scopes = scopeTokens([discoveredScope, ...additionalScopes].join(" "));
   return scopes.length > 0 ? scopes.join(" ") : undefined;
 }
@@ -455,7 +480,6 @@ interface DiscoveredAutomaticOAuthAuthority {
   readonly tokenEndpoint: string;
   readonly authorizationResponseIssParameterSupported: boolean;
   readonly scope: string | undefined;
-  readonly protectedResourceMetadata: OAuthProtectedResourceMetadata;
   readonly authorizationServerMetadata: AuthorizationServerMetadata;
 }
 
@@ -538,45 +562,29 @@ async function discoverAutomaticOAuthResourceMetadata(
   throw error;
 }
 
-async function discoverAutomaticOAuthAuthority(
+async function validateDiscoveredAuthorizationServer(
   args: {
-    readonly fetchFn?: FetchLike;
-    readonly endpoint: string;
+    readonly fetchFn: FetchLike;
+    readonly advertisedIssuer: string;
+    readonly resource: string;
     readonly resourceMetadataUrl: URL | null;
-    readonly protectedResourceMetadata: OAuthProtectedResourceMetadata;
+    readonly protectedResourceMetadata?: OAuthProtectedResourceMetadata;
     readonly challengeScope?: string;
     readonly additionalScopes?: readonly string[];
     readonly challengeUnattributed: boolean;
   },
   signal: AbortSignal,
 ): Promise<DiscoveredAutomaticOAuthAuthority> {
-  const fetchFn = fetchWithSignal(signal, args.fetchFn);
-  const { protectedResourceMetadata } = args;
-  const resource = requiredHttpsUrl(
-    protectedResourceMetadata.resource,
-    "protected resource",
-  );
-  if (!mcpAutomaticOAuthResourceMatchesEndpoint(resource, args.endpoint)) {
-    throw new McpAutomaticOAuthError(
-      { kind: "incompatible", reason: "invalid-discovery-metadata" },
-      "MCP OAuth protected resource metadata does not match the connector endpoint",
-    );
-  }
-  const advertisedIssuers = protectedResourceMetadata.authorization_servers;
-  const advertisedIssuer = advertisedIssuers?.[0];
-  if (!advertisedIssuer) {
-    throw new McpAutomaticOAuthError(
-      { kind: "incompatible", reason: "invalid-discovery-metadata" },
-      "MCP OAuth protected resource metadata does not advertise an authorization server",
-    );
-  }
-  const issuer = requiredHttpsUrl(advertisedIssuer, "issuer");
+  const advertisedIssuer = requiredHttpsUrl(args.advertisedIssuer, "issuer");
   const authorizationServerMetadata = await automaticOAuthRemote(
     "authorization server discovery",
     signal,
     async () => {
-      return await discoverAuthorizationServerMetadata(issuer, {
-        fetchFn,
+      // Disable the SDK's asymmetric trailing-slash check and enforce our own
+      // symmetric single-trailing-slash `issuersEquivalent` validation below.
+      return await discoverAuthorizationServerMetadata(advertisedIssuer, {
+        fetchFn: args.fetchFn,
+        skipIssuerValidation: true,
       });
     },
   );
@@ -586,10 +594,11 @@ async function discoverAutomaticOAuthAuthority(
       "MCP OAuth authorization server metadata was not found",
     );
   }
-  if (
-    requiredHttpsUrl(authorizationServerMetadata.issuer, "metadata issuer") !==
-    issuer
-  ) {
+  const canonicalIssuer = requiredHttpsUrl(
+    authorizationServerMetadata.issuer,
+    "metadata issuer",
+  );
+  if (!issuersEquivalent(canonicalIssuer, advertisedIssuer)) {
     throw new McpAutomaticOAuthError(
       { kind: "incompatible", reason: "invalid-discovery-metadata" },
       "MCP OAuth authorization server metadata issuer does not match",
@@ -630,25 +639,124 @@ async function discoverAutomaticOAuthAuthority(
   }
   return {
     challengeUnattributed: args.challengeUnattributed,
-    issuer,
-    resource,
+    issuer: canonicalIssuer,
+    resource: args.resource,
     resourceMetadataUrl: args.resourceMetadataUrl?.toString() ?? null,
     authorizationEndpoint,
     tokenEndpoint,
     authorizationResponseIssParameterSupported:
       authorizationServerMetadata.authorization_response_iss_parameter_supported ===
       true,
-    scope: withOfflineAccessScope(
-      selectedScope(
-        args.challengeScope,
-        protectedResourceMetadata,
-        args.additionalScopes,
-      ),
-      authorizationServerMetadata,
+    scope: selectedScope(
+      args.challengeScope,
+      args.protectedResourceMetadata,
+      args.additionalScopes,
     ),
-    protectedResourceMetadata,
     authorizationServerMetadata,
   };
+}
+
+function selectAdvertisedIssuer(
+  advertisedIssuers: readonly string[] | undefined,
+  preferredIssuer?: string,
+): string | undefined {
+  if (!advertisedIssuers?.length) {
+    return undefined;
+  }
+  if (preferredIssuer) {
+    const matching = advertisedIssuers.find((candidate) => {
+      const parsed = safeSync(() => {
+        return requiredHttpsUrl(candidate, "issuer");
+      });
+      return "ok" in parsed && issuersEquivalent(parsed.ok, preferredIssuer);
+    });
+    if (matching) {
+      return matching;
+    }
+  }
+  return advertisedIssuers[0];
+}
+
+async function discoverAutomaticOAuthAuthority(
+  args: {
+    readonly fetchFn?: FetchLike;
+    readonly endpoint: string;
+    readonly resourceMetadataUrl: URL | null;
+    readonly protectedResourceMetadata: OAuthProtectedResourceMetadata;
+    readonly preferredIssuer?: string;
+    readonly challengeScope?: string;
+    readonly additionalScopes?: readonly string[];
+    readonly challengeUnattributed: boolean;
+  },
+  signal: AbortSignal,
+): Promise<DiscoveredAutomaticOAuthAuthority> {
+  const fetchFn = fetchWithSignal(signal, args.fetchFn);
+  const { protectedResourceMetadata } = args;
+  const resource = requiredHttpsUrl(
+    protectedResourceMetadata.resource,
+    "protected resource",
+  );
+  if (!mcpAutomaticOAuthResourceMatchesEndpoint(resource, args.endpoint)) {
+    throw new McpAutomaticOAuthError(
+      { kind: "incompatible", reason: "invalid-discovery-metadata" },
+      "MCP OAuth protected resource metadata does not match the connector endpoint",
+    );
+  }
+  const advertisedIssuer = selectAdvertisedIssuer(
+    protectedResourceMetadata.authorization_servers,
+    args.preferredIssuer,
+  );
+  if (!advertisedIssuer) {
+    throw new McpAutomaticOAuthError(
+      { kind: "incompatible", reason: "invalid-discovery-metadata" },
+      "MCP OAuth protected resource metadata does not advertise an authorization server",
+    );
+  }
+  return await validateDiscoveredAuthorizationServer(
+    {
+      fetchFn,
+      advertisedIssuer,
+      resource,
+      resourceMetadataUrl: args.resourceMetadataUrl,
+      protectedResourceMetadata,
+      challengeScope: args.challengeScope,
+      additionalScopes: args.additionalScopes,
+      challengeUnattributed: args.challengeUnattributed,
+    },
+    signal,
+  );
+}
+
+/**
+ * External MCP 2025-03-26 compatibility: when a 401-challenged server omits
+ * RFC 9728 `resource_metadata` and returns 404 for well-known PRM paths, fall
+ * back to RFC 8414 discovery on the MCP endpoint's own origin (fail-closed if
+ * the discovered issuer does not match that origin).
+ */
+async function discoverOriginFallbackAutomaticOAuthAuthority(
+  args: {
+    readonly fetchFn?: FetchLike;
+    readonly endpoint: string;
+    readonly challengeScope?: string;
+    readonly additionalScopes?: readonly string[];
+    readonly challengeUnattributed: boolean;
+  },
+  signal: AbortSignal,
+): Promise<DiscoveredAutomaticOAuthAuthority> {
+  const fetchFn = fetchWithSignal(signal, args.fetchFn);
+  const origin = new URL("/", args.endpoint).origin;
+  return await validateDiscoveredAuthorizationServer(
+    {
+      fetchFn,
+      advertisedIssuer: origin,
+      resource: resourceUrlFromServerUrl(args.endpoint).href,
+      resourceMetadataUrl: null,
+      challengeScope: args.challengeScope,
+      additionalScopes: args.additionalScopes,
+      challengeUnattributed: args.challengeUnattributed,
+    },
+    signal,
+  );
 }
 
 export function mcpAutomaticOAuthResourceMatchesEndpoint(
@@ -709,10 +817,28 @@ function registrationCoversScope(
   registration: McpAutomaticOAuthDcrRegistration,
   scope: string | undefined,
 ): boolean {
+  // Per RFC 7591 §2, an omitted scope leaves scope selection to the AS.
+  if (registration.registeredScopes.length === 0) {
+    return true;
+  }
   const registered = new Set(registration.registeredScopes);
   return scopeTokens(scope).every((item) => {
     return registered.has(item);
   });
+}
+
+function authorizationScopeForDcrRegistration(args: {
+  readonly baseScope: string | undefined;
+  readonly metadata: AuthorizationServerMetadata;
+  readonly registration: McpAutomaticOAuthDcrRegistration | null;
+}): string | undefined {
+  if (
+    args.registration !== null &&
+    !registrationCoversScope(args.registration, "offline_access")
+  ) {
+    return args.baseScope;
+  }
+  return withOfflineAccessScope(args.baseScope, args.metadata);
 }
 
 function reusableDcrRegistration(args: {
@@ -761,11 +887,44 @@ function dcrSelection(
 
 const dcrClientInformationSchema = object({
   client_id: string().min(1),
-  client_secret: string().min(1).optional(),
-  client_id_issued_at: number().finite().nonnegative().optional(),
-  client_secret_expires_at: number().finite().nonnegative().optional(),
-  token_endpoint_auth_method: tokenEndpointAuthMethodSchema.optional(),
-  scope: string().optional(),
+  client_secret: string()
+    .nullable()
+    .optional()
+    .transform((value) => {
+      return value === undefined || value === null || value === ""
+        ? undefined
+        : value;
+    }),
+  client_id_issued_at: number()
+    .finite()
+    .nonnegative()
+    .nullable()
+    .optional()
+    .transform((value) => {
+      return value ?? undefined;
+    }),
+  client_secret_expires_at: number()
+    .finite()
+    .nonnegative()
+    .nullable()
+    .optional()
+    .transform((value) => {
+      return value ?? undefined;
+    }),
+  token_endpoint_auth_method: tokenEndpointAuthMethodSchema
+    .nullable()
+    .optional()
+    .transform((value) => {
+      return value ?? undefined;
+    }),
+  scope: string()
+    .nullable()
+    .optional()
+    .transform((value) => {
+      return value === undefined || value === null || value.trim().length === 0
+        ? undefined
+        : value;
+    }),
 });
 
 const DCR_ISSUE_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -856,7 +1015,7 @@ function dcrTokenAuthMethod(args: {
     (registeredMethod === undefined &&
       supportedMethods.length > 0 &&
       !supportedMethods.includes(selected)) ||
-    (selected === "none") !== (args.client.client_secret === undefined)
+    (selected !== "none" && args.client.client_secret === undefined)
   ) {
     throw new McpAutomaticOAuthError(
       { kind: "incompatible", reason: "invalid-registration" },
@@ -883,23 +1042,49 @@ async function registerDcrClient(
   ).find((method) => {
     return supportedMethods.includes(method);
   });
+  const registrationEndpoint = args.metadata.registration_endpoint;
+  if (!registrationEndpoint) {
+    throw new McpAutomaticOAuthError(
+      { kind: "incompatible", reason: "registration-unavailable" },
+      "MCP OAuth server requires a Custom OAuth app",
+    );
+  }
+  const registrationUrl = requiredHttpsUrl(
+    registrationEndpoint,
+    "registration endpoint",
+  );
+  const submittedMetadata: OAuthClientMetadata = {
+    ...(requestedTokenAuthMethod === undefined
+      ? args.clientMetadata
+      : {
+          ...args.clientMetadata,
+          token_endpoint_auth_method: requestedTokenAuthMethod,
+        }),
+    ...(args.scope === undefined ? {} : { scope: args.scope }),
+  };
   const client = await automaticOAuthRemote(
     "dynamic client registration",
     signal,
     async () => {
-      const registered = await registerClient(args.issuer, {
-        metadata: args.metadata,
-        clientMetadata:
-          requestedTokenAuthMethod === undefined
-            ? args.clientMetadata
-            : {
-                ...args.clientMetadata,
-                token_endpoint_auth_method: requestedTokenAuthMethod,
-              },
-        scope: args.scope,
-        fetchFn: fetchWithSignal(signal, args.fetchFn),
-      });
-      return dcrClientInformationSchema.parse(registered);
+      // Perform RFC 7591 registration directly so `dcrClientInformationSchema`
+      // can normalize provider-emitted `null`/empty optional fields before
+      // validation instead of letting the SDK's stricter schema reject them.
+      const response = await fetchWithSignal(signal, args.fetchFn)(
+        registrationUrl,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(submittedMetadata),
+        },
+      );
+      if (!response.ok) {
+        throw new RegistrationRejectedError({
+          status: response.status,
+          body: await response.text(),
+          submittedMetadata,
+        });
+      }
+      return dcrClientInformationSchema.parse(await response.json());
     },
   );
   const tokenEndpointAuthMethod = dcrTokenAuthMethod({
@@ -907,11 +1092,21 @@ async function registerDcrClient(
     metadata: args.metadata,
   });
   signal.throwIfAborted();
-  const times = dcrRegistrationTimes(client);
+  // Public (`none`) clients never send a client secret; discard any echoed
+  // secret and its expiry so persisted rows satisfy token-auth invariants.
+  const clientSecret =
+    tokenEndpointAuthMethod === "none" ? undefined : client.client_secret;
+  const times = dcrRegistrationTimes({
+    client_id_issued_at: client.client_id_issued_at,
+    client_secret_expires_at:
+      tokenEndpointAuthMethod === "none"
+        ? undefined
+        : client.client_secret_expires_at,
+  });
   return {
     issuer: args.issuer,
     clientId: client.client_id,
-    clientSecret: client.client_secret,
+    clientSecret,
     tokenEndpointAuthMethod,
     registeredScopes: [...scopeTokens(client.scope ?? args.scope)],
     redirectUri: args.redirectUri,
@@ -932,23 +1127,38 @@ async function resolveAutomaticOAuthClient(
     readonly dcrClientMetadata: OAuthClientMetadata;
   },
   signal: AbortSignal,
-): Promise<AutomaticOAuthClientSelection> {
+): Promise<{
+  readonly client: AutomaticOAuthClientSelection;
+  readonly requestedScope: string | undefined;
+}> {
   const existing = await args.dcrStore.readByIssuer(args.issuer);
+  const existingScope = authorizationScopeForDcrRegistration({
+    baseScope: args.scope,
+    metadata: args.metadata,
+    registration: existing,
+  });
   if (
     existing &&
     reusableDcrRegistration({
       registration: existing,
       redirectUri: args.redirectUri,
-      scope: args.scope,
+      scope: existingScope,
     })
   ) {
-    return dcrSelection(existing);
+    return {
+      client: dcrSelection(existing),
+      requestedScope: existingScope,
+    };
   }
+  const preferredScope = withOfflineAccessScope(args.scope, args.metadata);
   if (args.metadata.client_id_metadata_document_supported === true) {
     return {
-      clientId: requiredHttpsUrl(args.cimdClientId, "Okou client ID"),
-      tokenEndpointAuthMethod: "none",
-      registrationMethod: "cimd",
+      client: {
+        clientId: requiredHttpsUrl(args.cimdClientId, "Okou client ID"),
+        tokenEndpointAuthMethod: "none",
+        registrationMethod: "cimd",
+      },
+      requestedScope: preferredScope,
     };
   }
   if (!args.metadata.registration_endpoint) {
@@ -973,13 +1183,21 @@ async function resolveAutomaticOAuthClient(
   // Remote registration runs outside any DB transaction. A concurrent
   // duplicate fails on the issuer unique constraint; a retry reuses it.
   const client = await registerDcrClient(
-    { ...args, clientMetadata: args.dcrClientMetadata },
+    { ...args, scope: preferredScope, clientMetadata: args.dcrClientMetadata },
     signal,
   );
   if (existing) {
     await args.dcrStore.retire(existing.id);
   }
-  return dcrSelection(await args.dcrStore.create(client, signal));
+  const created = await args.dcrStore.create(client, signal);
+  return {
+    client: dcrSelection(created),
+    requestedScope: authorizationScopeForDcrRegistration({
+      baseScope: args.scope,
+      metadata: args.metadata,
+      registration: created,
+    }),
+  };
 }
 
 export type McpAutomaticOAuthContext = {
@@ -1012,15 +1230,81 @@ export interface McpAutomaticOAuthAuthorization {
 }
 
 async function discoverCurrentAutomaticOAuthAuthority(
-  endpoint: string,
+  args: {
+    readonly endpoint: string;
+    readonly binding: Pick<
+      McpAutomaticOAuthBinding,
+      "issuer" | "resourceMetadataUrl"
+    >;
+    readonly fetchFn?: FetchLike;
+  },
   signal: AbortSignal,
-  fetchFn?: FetchLike,
 ): Promise<DiscoveredAutomaticOAuthAuthority> {
+  const storedResourceMetadataUrl = args.binding.resourceMetadataUrl
+    ? new URL(args.binding.resourceMetadataUrl)
+    : null;
+  const directDiscovered = await discoverAutomaticOAuthResourceMetadata(
+    {
+      endpoint: args.endpoint,
+      resourceMetadataUrl: storedResourceMetadataUrl,
+      optional: false,
+      fetchFn: args.fetchFn,
+    },
+    signal,
+  );
+  if (directDiscovered.kind === "found") {
+    return await discoverAutomaticOAuthAuthority(
+      {
+        endpoint: args.endpoint,
+        fetchFn: args.fetchFn,
+        resourceMetadataUrl: storedResourceMetadataUrl,
+        protectedResourceMetadata: directDiscovered.metadata,
+        preferredIssuer: args.binding.issuer,
+        challengeUnattributed: false,
+      },
+      signal,
+    );
+  }
+  if (directDiscovered.kind !== "missing") {
+    throw directDiscovered.error;
+  }
+  const endpointOrigin = new URL("/", args.endpoint).origin;
+  if (
+    storedResourceMetadataUrl === null &&
+    issuersEquivalent(args.binding.issuer, endpointOrigin)
+  ) {
+    const originFallback = await settle(
+      discoverOriginFallbackAutomaticOAuthAuthority(
+        {
+          endpoint: args.endpoint,
+          fetchFn: args.fetchFn,
+          challengeUnattributed: false,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (originFallback.ok) {
+      return originFallback.value;
+    }
+    if (
+      !(originFallback.error instanceof McpAutomaticOAuthError) ||
+      originFallback.error.reason !== "invalid-discovery-metadata"
+    ) {
+      throw originFallback.error;
+    }
+  }
+  // Fall back to probing the MCP challenge only if the previously known PRM
+  // URL returned 404 (for example, the server relocated its resource_metadata URL).
   const probe = await automaticOAuthRemote(
     "MCP authorization challenge",
     signal,
     async () => {
-      return await probeAutomaticOAuthChallenge(endpoint, signal, fetchFn);
+      return await probeAutomaticOAuthChallenge(
+        args.endpoint,
+        signal,
+        args.fetchFn,
+      );
     },
   );
   const parameters =
@@ -1029,22 +1313,42 @@ async function discoverCurrentAutomaticOAuthAuthority(
       : extractWWWAuthenticateParams(probe.context.response);
   const resourceMetadataUrl = parameters?.resourceMetadataUrl ?? null;
   const discovered = await discoverAutomaticOAuthResourceMetadata(
-    { endpoint, resourceMetadataUrl, optional: false, fetchFn },
-    signal,
-  );
-  if (discovered.kind !== "found") {
-    throw discovered.error;
-  }
-  return await discoverAutomaticOAuthAuthority(
     {
-      endpoint,
-      fetchFn,
+      endpoint: args.endpoint,
       resourceMetadataUrl,
-      protectedResourceMetadata: discovered.metadata,
-      challengeUnattributed: probe.unattributed,
+      optional: false,
+      fetchFn: args.fetchFn,
     },
     signal,
   );
+  if (discovered.kind === "found") {
+    return await discoverAutomaticOAuthAuthority(
+      {
+        endpoint: args.endpoint,
+        fetchFn: args.fetchFn,
+        resourceMetadataUrl,
+        protectedResourceMetadata: discovered.metadata,
+        preferredIssuer: args.binding.issuer,
+        challengeUnattributed: probe.unattributed,
+      },
+      signal,
+    );
+  }
+  if (
+    probe.kind === "oauth" &&
+    resourceMetadataUrl === null &&
+    discovered.kind === "missing"
+  ) {
+    return await discoverOriginFallbackAutomaticOAuthAuthority(
+      {
+        endpoint: args.endpoint,
+        fetchFn: args.fetchFn,
+        challengeUnattributed: probe.unattributed,
+      },
+      signal,
+    );
+  }
+  throw discovered.error;
 }
 
 export async function prepareMcpAutomaticOAuthReauthorization(
@@ -1061,9 +1365,12 @@ export async function prepareMcpAutomaticOAuthReauthorization(
   signal: AbortSignal,
 ): Promise<McpAutomaticOAuthAuthorization> {
   const authority = await discoverCurrentAutomaticOAuthAuthority(
-    args.endpoint,
+    {
+      endpoint: args.endpoint,
+      binding: args.binding,
+      fetchFn: args.fetchFn,
+    },
     signal,
-    args.fetchFn,
   );
   // Fresh consent cannot transfer a DCR client's credentials to another issuer.
   if (
@@ -1080,21 +1387,14 @@ export async function prepareMcpAutomaticOAuthReauthorization(
     context: boundClientContext(args.binding),
   });
   signal.throwIfAborted();
-  const requestedScope = withOfflineAccessScope(
-    args.requestedScope,
-    authority.authorizationServerMetadata,
-  );
-  if (
-    args.binding.registrationMethod === "dcr" &&
-    !scopeTokens(args.requestedScope).includes("offline_access") &&
-    scopeTokens(requestedScope).includes("offline_access") &&
-    !registrationCoversScope(args.binding.dcrRegistration, "offline_access")
-  ) {
-    throw new McpAutomaticOAuthError(
-      { kind: "incompatible", reason: "registration-conflict" },
-      "Existing MCP OAuth registration is not compatible with the requested scopes",
-    );
-  }
+  const requestedScope = authorizationScopeForDcrRegistration({
+    baseScope: args.requestedScope,
+    metadata: authority.authorizationServerMetadata,
+    registration:
+      args.binding.registrationMethod === "dcr"
+        ? args.binding.dcrRegistration
+        : null,
+  });
   const authorization = await automaticOAuthRemote(
     "authorization request",
     signal,
@@ -1173,6 +1473,54 @@ function automaticOAuthContext(
   };
 }
 
+async function resolveAuthorityAfterResourceDiscovery(
+  args: {
+    readonly endpoint: string;
+    readonly fetchFn?: FetchLike;
+    readonly resourceMetadataUrl: URL | null;
+    readonly discovered: Awaited<
+      ReturnType<typeof discoverAutomaticOAuthResourceMetadata>
+    >;
+    readonly probeKind: "none" | "oauth";
+    readonly challengeScope?: string;
+    readonly challengeUnattributed: boolean;
+    readonly additionalScopes?: readonly string[];
+  },
+  signal: AbortSignal,
+): Promise<DiscoveredAutomaticOAuthAuthority> {
+  if (args.discovered.kind === "found") {
+    return await discoverAutomaticOAuthAuthority(
+      {
+        endpoint: args.endpoint,
+        fetchFn: args.fetchFn,
+        resourceMetadataUrl: args.resourceMetadataUrl,
+        protectedResourceMetadata: args.discovered.metadata,
+        challengeScope: args.challengeScope,
+        challengeUnattributed: args.challengeUnattributed,
+        additionalScopes: args.additionalScopes,
+      },
+      signal,
+    );
+  }
+  if (
+    args.probeKind === "oauth" &&
+    args.resourceMetadataUrl === null &&
+    args.discovered.kind === "missing"
+  ) {
+    return await discoverOriginFallbackAutomaticOAuthAuthority(
+      {
+        endpoint: args.endpoint,
+        fetchFn: args.fetchFn,
+        challengeScope: args.challengeScope,
+        challengeUnattributed: args.challengeUnattributed,
+        additionalScopes: args.additionalScopes,
+      },
+      signal,
+    );
+  }
+  throw args.discovered.error;
+}
+
 export async function prepareMcpAutomaticOAuthAuthorization(
   args: {
     readonly fetchFn?: FetchLike;
@@ -1228,22 +1576,20 @@ export async function prepareMcpAutomaticOAuthAuthorization(
       };
     }
   }
-  if (discovered.kind !== "found") {
-    throw discovered.error;
-  }
-  const authority = await discoverAutomaticOAuthAuthority(
+  const authority = await resolveAuthorityAfterResourceDiscovery(
     {
       endpoint: args.endpoint,
       fetchFn: args.fetchFn,
       resourceMetadataUrl,
-      protectedResourceMetadata: discovered.metadata,
+      discovered,
+      probeKind: probe.kind,
       challengeScope: challengeParameters?.scope,
       challengeUnattributed: probe.unattributed,
       additionalScopes: args.additionalScopes,
     },
     signal,
   );
-  const client = await resolveAutomaticOAuthClient(
+  const { client, requestedScope } = await resolveAutomaticOAuthClient(
     {
       ...args,
       issuer: authority.issuer,
@@ -1263,7 +1609,7 @@ export async function prepareMcpAutomaticOAuthAuthorization(
         metadata: authority.authorizationServerMetadata,
         clientInformation,
         redirectUrl: args.redirectUri,
-        scope: authority.scope,
+        scope: requestedScope,
         state: args.state,
         resource: authority.resource,
       });
@@ -1281,7 +1627,7 @@ export async function prepareMcpAutomaticOAuthAuthorization(
     kind: "oauth",
     authorizationUrl: authorization.authorizationUrl.toString(),
     codeVerifier: authorization.codeVerifier,
-    requestedScope: authority.scope ?? null,
+    requestedScope: requestedScope ?? null,
     context: automaticOAuthContext(authority, client),
   };
 }
@@ -1465,9 +1811,12 @@ export async function refreshMcpAutomaticOAuthToken(
   signal: AbortSignal,
 ): Promise<McpAutomaticOAuthTokenResult> {
   const authority = await discoverCurrentAutomaticOAuthAuthority(
-    args.endpoint,
+    {
+      endpoint: args.endpoint,
+      binding: args.binding,
+      fetchFn: args.fetchFn,
+    },
     signal,
-    args.fetchFn,
   );
   assertAutomaticOAuthAuthorityMatchesBinding(authority, args.binding);
   const clientInformation = await boundClientInformation({

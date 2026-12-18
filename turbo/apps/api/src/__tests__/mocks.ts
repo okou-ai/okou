@@ -18,7 +18,6 @@ import type {
   ClientOptions,
 } from "ably";
 import { ws } from "msw";
-import { Buffer } from "node:buffer";
 import type StripeSDK from "stripe";
 import { vi, type Mock } from "vitest";
 import {
@@ -31,6 +30,7 @@ import {
 } from "zod";
 
 import { mockStripeClient } from "../signals/external/stripe-client";
+import { settleIncludingAbort } from "../signals/utils";
 import { apiTestStripeProduct } from "../test-fixtures/reward-catalog";
 import {
   TEST_EXTENSION_TARGETS,
@@ -102,8 +102,8 @@ type BrowserUseCdpCommandMock = Mock<
   (command: BrowserUseCdpCommand) => unknown
 >;
 interface RequestOptionsLike {
+  readonly agent?: boolean;
   readonly headers?: RequestInit["headers"];
-  readonly maxHeaderSize?: number;
   readonly method?: string;
   readonly signal?: AbortSignal;
 }
@@ -831,6 +831,19 @@ export function browserUseCdpHandler(
 }
 
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
+  type ActualS3Module = typeof import("@aws-sdk/client-s3");
+  let actualS3Promise: Promise<ActualS3Module> | undefined;
+  async function loadActualS3(): Promise<ActualS3Module> {
+    const pending = (actualS3Promise ??= importOriginal<ActualS3Module>());
+    const settled = await settleIncludingAbort(pending);
+    if (!settled.ok) {
+      if (actualS3Promise === pending) {
+        actualS3Promise = undefined;
+      }
+      throw settled.error;
+    }
+    return settled.value;
+  }
   type RequestOptions = { readonly abortSignal?: AbortSignal };
   class AbortMultipartUploadCommand {
     readonly input: unknown;
@@ -989,8 +1002,7 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         | CompleteMultipartUploadCommand,
       options?: RequestOptions,
     ) {
-      const actual =
-        await importOriginal<typeof import("@aws-sdk/client-s3")>();
+      const actual = await loadActualS3();
       this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
       if (command instanceof GetObjectCommand) {
         return await this.#httpClient.send(
@@ -1082,7 +1094,7 @@ function isBoundedRequest(
     url instanceof URL &&
     typeof options === "object" &&
     options !== null &&
-    typeof (options as RequestOptionsLike).maxHeaderSize === "number" &&
+    (options as RequestOptionsLike).agent === false &&
     typeof callback === "function"
   );
 }
@@ -1095,6 +1107,8 @@ async function mockBoundedRequestModule<TModule extends object>(
     .request;
   const { EventEmitter } = await import("node:events");
   const { Readable } = await import("node:stream");
+  const { createBrotliCompress, createDeflate, createGzip } =
+    await import("node:zlib");
   const request = (...args: unknown[]) => {
     if (!isBoundedRequest(args)) {
       return actualRequest(...args);
@@ -1120,21 +1134,38 @@ async function mockBoundedRequestModule<TModule extends object>(
           for (const [key, value] of fetched.headers) {
             headers[key] = value;
           }
-          const responseHeaderBytes = Object.entries(headers).reduce(
-            (bytes, [name, value]) => {
-              return bytes + Buffer.byteLength(`${name}: ${value}\r\n`);
-            },
-            2,
-          );
-          if (
-            options.maxHeaderSize !== undefined &&
-            responseHeaderBytes > options.maxHeaderSize
-          ) {
-            throw new Error("Parse Error: Header overflow");
-          }
-          const body = fetched.body
-            ? Readable.from([new Uint8Array(await fetched.arrayBuffer())])
+          const rawBody = fetched.body
+            ? Readable.from(fetched.body, { objectMode: false })
             : Readable.from([]);
+          // MSW's FetchInterceptor transparently decompresses responses while
+          // keeping Content-Encoding, whereas real node:https yields wire bytes.
+          const contentEncoding = (headers["content-encoding"] ?? "")
+            .trim()
+            .toLowerCase();
+          const encoder = !fetched.body
+            ? null
+            : contentEncoding === "gzip" || contentEncoding === "x-gzip"
+              ? createGzip()
+              : contentEncoding === "deflate"
+                ? createDeflate()
+                : contentEncoding === "br"
+                  ? createBrotliCompress()
+                  : null;
+          let body: NodeJS.ReadableStream = rawBody;
+          if (encoder) {
+            rawBody.on("error", (error) => {
+              if (!encoder.destroyed) {
+                encoder.destroy(error);
+              }
+            });
+            encoder.on("close", () => {
+              if (!rawBody.destroyed) {
+                rawBody.destroy();
+              }
+            });
+            rawBody.pipe(encoder);
+            body = encoder;
+          }
           callback(
             Object.assign(body, {
               headers,

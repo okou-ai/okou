@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new_chat"
+        android:shortcutShortLabel="@string/shortcut_new_chat_short"
+        android:shortcutLongLabel="@string/shortcut_new_chat_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        <intent
+            android:action="ai.okou.android.action.ENTRY_NEW_CHAT"
+            android:targetPackage="ai.okou.android.debug"
+            android:targetClass="ai.okou.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice_input"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_voice"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        <intent
+            android:action="ai.okou.android.action.ENTRY_VOICE_INPUT"
+            android:targetPackage="ai.okou.android.debug"
+            android:targetClass="ai.okou.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="take_photo"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_camera"
+        android:shortcutShortLabel="@string/shortcut_camera_short"
+        android:shortcutLongLabel="@string/shortcut_camera_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message">
+        <intent
+            android:action="ai.okou.android.action.ENTRY_TAKE_PHOTO"
+            android:targetPackage="ai.okou.android.debug"
+            android:targetClass="ai.okou.android.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -877,6 +877,7 @@ private fun HistoryMarkdownContent(
                         is ConversationActionBlock.RemoteDevice ->
                             RemoteDeviceApprovalCard(
                                 insert.block.request,
+                                LocalConversationActionCards.current?.remoteDeviceActions,
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.Connector ->

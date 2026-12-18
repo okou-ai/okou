@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.R
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
@@ -12,6 +11,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.CustomConnectorAuthorizationHost
 import ai.okou.android.connectors.CustomConnectorMark
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -147,7 +147,7 @@ internal fun ConnectorAuthorizationCard(
         }
         val button =
             if (reuseAccount)
-                R.string.conversation_action_continue.takeIf { request.prompt != null }
+                UiR.string.conversation_action_continue.takeIf { request.prompt != null }
             else title
         ConnectorCardFooter(
             id,

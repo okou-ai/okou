@@ -12,6 +12,7 @@ java {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    api(project(":core:api-common"))
     api(project(":core:network"))
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.junit)

@@ -14,6 +14,7 @@ import {
   appendOptimisticChatEvent$,
   createOptimisticChatEventEntry,
   createOptimisticChatEventsForThread,
+  createSessionOutputPreviewForThread,
   reconcileOptimisticChatEvents$,
   type OptimisticChatEventInput,
 } from "./optimistic-chat-events.ts";
@@ -37,6 +38,14 @@ function storedChatEvent(row: ChatEventRow): PersistedChatEvent {
   };
 }
 
+function clearsSessionOutputPreview(event: PersistedChatEvent): boolean {
+  return (
+    event.eventType === "output.message" ||
+    event.eventType === "output.error" ||
+    isChatRunTerminalEventType(event.eventType)
+  );
+}
+
 function mergeEvents(
   previous: readonly PersistedChatEvent[],
   incoming: readonly PersistedChatEvent[],
@@ -44,20 +53,25 @@ function mergeEvents(
   const byId = new Map<string, PersistedChatEvent>();
   const serverIds = new Set<string>();
   const completedRunIds = new Set<string>();
+  let clearSessionOutputPreview = false;
   for (const event of previous) {
     byId.set(event.id, event);
   }
   for (const event of incoming) {
+    const isNew = !byId.has(event.id);
     byId.set(event.id, event);
     serverIds.add(event.id);
     if (event.eventType === "run.completed") {
       completedRunIds.add(event.runId);
     }
+    if (isNew && clearsSessionOutputPreview(event)) {
+      clearSessionOutputPreview = true;
+    }
   }
   const merged = Array.from(byId.values()).sort((left, right) => {
     return left.seqId - right.seqId;
   });
-  return { merged, serverIds, completedRunIds };
+  return { merged, serverIds, completedRunIds, clearSessionOutputPreview };
 }
 
 function reportNewCompletedRuns(
@@ -207,6 +221,7 @@ function createChatEventBuffers(threadId: string) {
     return terminated;
   });
   const optimisticEvents$ = createOptimisticChatEventsForThread(threadId);
+  const sessionOutputPreview$ = createSessionOutputPreviewForThread(threadId);
   const localInputIds$ = computed((get) => {
     return get(optimisticEvents$).flatMap((entry) => {
       return entry.optimisticUserMessageAssociation === undefined
@@ -231,8 +246,9 @@ function createChatEventBuffers(threadId: string) {
   });
   const chatEvents$ = computed((get): ChatEvent[] => {
     const persisted = get(persistentChatEvents$);
-    const previews = get(optimisticEvents$);
-    if (previews.length === 0) {
+    const localEvents = get(optimisticEvents$);
+    const preview = get(sessionOutputPreview$);
+    if (localEvents.length === 0 && preview === undefined) {
       return persisted;
     }
     const ids = get(persistedIds$);
@@ -241,7 +257,7 @@ function createChatEventBuffers(threadId: string) {
       event,
       optimisticUserMessageAssociation,
       failedRequest,
-    } of previews) {
+    } of localEvents) {
       if (!ids.has(event.id)) {
         events.push(
           failedRequest || optimisticUserMessageAssociation === undefined
@@ -249,6 +265,9 @@ function createChatEventBuffers(threadId: string) {
             : { ...event, optimisticUserMessageAssociation },
         );
       }
+    }
+    if (preview !== undefined && !ids.has(preview.id)) {
+      events.push(preview);
     }
     return events;
   });
@@ -325,10 +344,8 @@ export function createChatEventStorageSignals({
       }
 
       const events = rows.map(storedChatEvent);
-      const { merged, serverIds, completedRunIds } = mergeEvents(
-        persistentEvents,
-        events,
-      );
+      const { merged, serverIds, completedRunIds, clearSessionOutputPreview } =
+        mergeEvents(persistentEvents, events);
       if (!cache) {
         set(feedbackHistory.captureInitialHistory$, merged);
         reportNewCompletedRuns(persistentEvents, completedRunIds);
@@ -346,7 +363,7 @@ export function createChatEventStorageSignals({
       set(reconcileOptimisticChatEvents$, {
         threadId,
         serverIds,
-        completedRunIds,
+        clearSessionOutputPreview,
       });
       await set(notifyChatEventsChanged$, chatEvents$, signal);
       if (!cache) {

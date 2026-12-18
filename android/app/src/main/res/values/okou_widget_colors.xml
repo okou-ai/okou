@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Okou Default Light Material 3 roles (aligned with PaletteColorSchemes.kt). -->
+    <color name="okou_widget_surface_container">#F9ECE0</color>
+    <color name="okou_widget_surface_container_low">#FFF1E5</color>
+    <color name="okou_widget_surface_container_highest">#EEE0D4</color>
+    <color name="okou_widget_on_surface">#211A13</color>
+    <color name="okou_widget_on_surface_variant">#504539</color>
+    <color name="okou_widget_outline_variant">#D4C4B5</color>
+    <color name="okou_widget_primary">#815512</color>
+    <color name="okou_widget_primary_container">#FFDDB7</color>
+    <color name="okou_widget_on_primary_container">#653E00</color>
+    <color name="okou_widget_secondary_container">#FCDEBC</color>
+    <color name="okou_widget_on_secondary_container">#57432B</color>
+</resources>

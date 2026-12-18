@@ -289,15 +289,10 @@ function customConnectorStoredAuthMethodIsCompatibleSql(args: {
 }
 
 export function customConnectorAccountStorageIsCompatible(args: {
-  readonly authMethod: string;
-  readonly mcpTransport: CustomConnectorMcpTransport | null;
   readonly storageVersion: number;
   readonly definitionStorageVersion: number;
 }): boolean {
-  return (
-    (args.authMethod === "none" && args.mcpTransport !== null) ||
-    args.storageVersion === args.definitionStorageVersion
-  );
+  return args.storageVersion === args.definitionStorageVersion;
 }
 
 function customConnectorStoredConnectionIsCurrent(
@@ -309,8 +304,6 @@ function customConnectorStoredConnectionIsCurrent(
       connection.storedAuthMethod,
     ) !== null &&
     customConnectorAccountStorageIsCompatible({
-      authMethod: connection.storedAuthMethod,
-      mcpTransport: connection.definitionMcpTransport,
       storageVersion: connection.storedStorageVersion,
       definitionStorageVersion: connection.definitionStorageVersion,
     })

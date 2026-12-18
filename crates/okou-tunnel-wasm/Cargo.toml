@@ -18,7 +18,7 @@ url = { workspace = true, features = ["std"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
 iroh = { workspace = true, features = ["tls-ring"] }
 js-sys = { workspace = true }
-wasm-bindgen = { workspace = true }
+wasm-bindgen = { workspace = true, features = ["std"] }
 wasm-bindgen-futures = { workspace = true }
 
 [lints]

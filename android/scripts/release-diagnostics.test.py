@@ -71,6 +71,69 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No CanonicalApi methods"):
             check("", names)
 
+    def test_retrofit_verifies_every_generated_domain_service_interface(self):
+        module = runpy.run_path(str(SCRIPTS / "check-release-api.py"))
+        main = module["main"]
+        services = module["SERVICES"]
+        self.assertEqual(
+            services,
+            (
+                "ai.okou.android.api.generated.CanonicalApi",
+                "ai.okou.android.api.generated.push.PushApi",
+                "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
+            ),
+        )
+        suspend = """
+.method public abstract a(Lc;)Ljava/lang/Object;
+    .annotation system Ldalvik/annotation/Signature;
+        value = { "(Lc<", "-", "Lr<", "Litem;", ">;>;)", "Ljava/lang/Object;" }
+    .end annotation
+    .annotation runtime Lx;
+        value = "/api/items"
+    .end annotation
+.end method
+"""
+        mapping_lines = [
+            "ai.okou.android.api.generated.CanonicalApi -> a.a:",
+            "ai.okou.android.api.generated.push.PushApi -> a.b:",
+            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.c:",
+            "retrofit2.Response -> r:",
+            "retrofit2.Call -> call:",
+            "retrofit2.http.GET -> x:",
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mapping = root / "mapping.txt"
+            mapping.write_text("\n".join(mapping_lines) + "\n", encoding="utf-8")
+            inspected = []
+
+            def fake_analyzer(argv, text):
+                self.assertTrue(text)
+                inspected.append(argv[4])
+                return suspend
+
+            with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
+                 mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
+                main(str(root / "app.apk"), str(mapping))
+            self.assertEqual(inspected, ["a.a", "a.b", "a.c"])
+
+            # Fail closed when a generated service has an erased response type.
+            def erased_remote(argv, text):
+                if argv[4] == "a.c":
+                    return suspend.replace("Litem;", "Ljava/lang/Object;")
+                return suspend
+
+            with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
+                 mock.patch.object(subprocess, "check_output", side_effect=erased_remote), \
+                 self.assertRaisesRegex(ValueError, "RemoteDevicesApi: GET /api/items"):
+                main(str(root / "app.apk"), str(mapping))
+
+            # Fail closed when R8 removes a generated service from mapping.txt.
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[3:]) + "\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
+                 self.assertRaisesRegex(ValueError, "PushApi.*RemoteDevicesApi"):
+                main(str(root / "app.apk"), str(mapping))
+
     def test_release_smoke_requires_app_owned_auth_surface(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
 

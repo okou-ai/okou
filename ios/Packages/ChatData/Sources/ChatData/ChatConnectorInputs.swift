@@ -48,10 +48,7 @@ extension ChatCustomConnector {
   func submittedValues(_ values: [String: String]) -> [Value] {
     fields.compactMap { field in
       guard let input = values[field.key] else { return nil }
-      let value =
-        field.kind == "variable"
-        ? input.trimmingCharacters(in: .ecmaScriptWhitespace)
-        : input.components(separatedBy: .ecmaScriptWhitespace).joined()
+      let value = input.trimmingCharacters(in: .ecmaScriptWhitespace)
       guard !value.isEmpty else { return nil }
       return Value(key: field.key, kind: field.kind, value: value)
     }

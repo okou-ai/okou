@@ -278,7 +278,7 @@ private fun OutgoingMessageBubble(
         val status =
             when {
                 message.rejected -> stringResource(R.string.history_rejected)
-                entry.preview?.sending == true -> stringResource(R.string.composer_sending)
+                entry.preview?.sending == true -> stringResource(UiR.string.composer_sending)
                 else -> null
             }
         val returnKey = artifactActions?.restoreKey
@@ -901,10 +901,7 @@ internal fun UserMessageBlocks(
                 )
                 index += 1
             }
-            block.kind == HistoryBlockKind.Error -> {
-                Text(block.text, style = style, color = foreground)
-                index += 1
-            }
+            block.kind == HistoryBlockKind.Error -> index += 1
         }
     }
 }

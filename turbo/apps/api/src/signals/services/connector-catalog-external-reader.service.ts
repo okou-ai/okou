@@ -337,6 +337,37 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
   },
 );
 
+export const loadConnectorCatalogSnapshotByHash$ = command(
+  async (
+    { get },
+    args: { readonly schemaVersion: number; readonly hash: string },
+  ): Promise<ConnectorCatalogView> => {
+    const capability = connectorCatalogExecutableCapabilityState();
+    const identity = catalogIdentityFromCapture(args, capability.digest);
+    const { catalog: cached } = readCachedConnectorCatalogSnapshot({
+      cache: preparedCatalogCache(),
+      identity,
+    });
+    if (cached) {
+      return cached;
+    }
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.runtimeColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    return materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows,
+    });
+  },
+);
+
 export const loadAcceptedConnectorCatalogSnapshot$ = command(
   async ({ get }): Promise<ConnectorCatalogView> => {
     const { identity, capability } = await get(

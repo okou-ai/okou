@@ -177,7 +177,10 @@ the initiating page and explain the result.
 
 Before granting access or connecting an account, ask the API whether the current
 session needs verification. Only Team workspaces with the policy enabled require
-a challenge after ten minutes. Use a native code dialog for
-Clerk session verification. Identify the code source, offer Cancel and Continue,
-and keep the code in memory only. Cancelling, changing workspace or a failed
-challenge must leave the requested access unchanged. Revocation remains available.
+a challenge after ten minutes. Use Clerk's prebuilt native reverification screen
+so users can verify with passkeys, biometrics, or any other Clerk-configured
+factor instead of a custom code dialog. Share one active challenge across
+concurrent requests in the same workspace, and refresh the session credential on
+completion. Cancelling, backgrounding, changing workspace, or a failed challenge
+must leave the requested access unchanged and return initiating controls to
+their idle state without stalling. Revocation remains available.

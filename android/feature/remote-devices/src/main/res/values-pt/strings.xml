@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_action_allow_hour">Permitir por 1 hora</string>
+    <string name="chat_remote_access">Acesso a dispositivo remoto</string>
+    <string name="chat_remote_approval_failed">Não foi possível permitir o acesso.</string>
+    <string name="chat_remote_allowed">Acesso permitido</string>
+    <string name="chat_remote_mac_access_scope">Em todas as suas conversas, o agente pode executar comandos, acessar arquivos e a rede, controlar este Mac e consultar o uso de recursos.</string>
+    <string name="chat_remote_approving">Concedendo acesso…</string>
+    <string name="chat_remote_service_control">Controlar este computador</string>
+    <string name="chat_remote_service_exec">Executar comandos</string>
+    <string name="chat_remote_service_fs">Acessar arquivos</string>
+    <string name="chat_remote_service_forward">Encaminhar qualquer porta TCP acessível</string>
+    <string name="chat_remote_service_desktop">Área de trabalho remota</string>
+    <string name="chat_remote_service_resources">Recursos</string>
+</resources>

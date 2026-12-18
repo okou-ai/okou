@@ -43,7 +43,6 @@
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
-    <string name="composer_sending">भेजा जा रहा है…</string>
     <string name="composer_retry">यही संदेश फिर भेजें</string>
     <string name="updates_title">ऐप अपडेट</string>
     <string name="updates_installed">मौजूदा वर्शन: %1$s</string>
@@ -96,28 +95,6 @@
         <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
-    <string name="conversation_action_unavailable_title">कार्रवाई उपलब्ध नहीं है</string>
-    <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
-    <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
-    <string name="chat_remote_service_control">इस कंप्यूटर को नियंत्रित करें</string>
-    <string name="chat_remote_service_exec">कमांड चलाएँ</string>
-    <string name="chat_remote_service_fs">फ़ाइलें ऐक्सेस करें</string>
-    <string name="chat_remote_service_forward">किसी भी उपलब्ध TCP पोर्ट को फ़ॉरवर्ड करें</string>
-    <string name="chat_remote_service_desktop">रिमोट डेस्कटॉप</string>
-    <string name="chat_remote_service_resources">संसाधन</string>
-    <string name="chat_remote_mac_access_scope">आपकी सभी चैट में एजेंट कमांड चला सकता है, फ़ाइलों और नेटवर्क को ऐक्सेस कर सकता है, इस Mac को नियंत्रित कर सकता है और संसाधनों का उपयोग देख सकता है।</string>
-    <string name="chat_remote_authorization_unavailable">यह रिमोट ऐक्सेस लिंक अब मान्य नहीं है। Okou से रिमोट डिवाइस का ऐक्सेस माँगने के लिए कहें।</string>
-    <string name="conversation_action_allow_hour">1 घंटे के लिए अनुमति दें</string>
-    <string name="conversation_action_checking">अनुरोध की जाँच हो रही है…</string>
-    <string name="conversation_action_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>
-    <string name="chat_remote_approving">ऐक्सेस की अनुमति दी जा रही है…</string>
-    <string name="chat_remote_approval_failed">ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
-    <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
-    <string name="conversation_action_access_followup_failed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश नहीं भेजा जा सका।</string>
-    <string name="conversation_action_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
-    <string name="chat_followup_rejected">फ़ॉलो-अप संदेश अस्वीकार कर दिया गया</string>
-    <string name="chat_followup_revoked">फ़ॉलो-अप संदेश वापस ले लिया गया</string>
-    <string name="conversation_action_cancelled">अनुरोध रद्द किया गया</string>
     <string name="conversation_browser_session_title">क्लाउड ब्राउज़र</string>
     <string name="conversation_browser_session_live">लाइव</string>
     <string name="conversation_browser_session_stopped">बंद</string>
@@ -127,7 +104,6 @@
     <string name="banking_title">व्यक्तिगत बैंकिंग ऐक्सेस</string>
     <string name="banking_scope">केवल पढ़ने का ऐक्सेस · ऑटोमेशन बंद</string>
     <string name="conversation_action_check_status">स्थिति जाँचें</string>
-    <string name="conversation_action_continue">जारी रखें</string>
     <string name="banking_connect">बैंक कनेक्ट करें</string>
     <string name="banking_review">खाते चुनें</string>
     <string name="banking_manage">प्रबंधित करें</string>
@@ -215,7 +191,4 @@
     <string name="elicitation_min_length">कम से कम %1$s वर्ण होने चाहिए।</string>
     <string name="elicitation_min_number">कम से कम %1$s होना चाहिए।</string>
     <string name="elicitation_select_at_least_one">कम से कम एक विकल्प चुनें।</string>
-    <string name="verification_email">ईमेल सत्यापन कोड</string>
-    <string name="verification_sms">SMS सत्यापन कोड</string>
-    <string name="verification_authenticator">ऑथेंटिकेटर ऐप कोड</string>
 </resources>

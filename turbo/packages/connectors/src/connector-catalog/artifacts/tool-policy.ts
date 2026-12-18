@@ -52,7 +52,15 @@ export interface ToolPolicy {
 // Do not let an unclassified Gmail mutation bypass draft review by asking
 // for a tool grant. Existing trusted mail flows have their own authorization.
 export function productAllowsTool(slug: string, name: string) {
-  if (slug !== "gmail" || name === "get_send_as" || name === "list_send_as") {
+  // Standalone MCP accounts have no trusted attachment-preserving edit flow.
+  if (slug === "google-gmail-mcp" && name === "update_draft") {
+    return false;
+  }
+  if (
+    (slug !== "gmail" && slug !== "google-gmail-mcp") ||
+    name === "get_send_as" ||
+    name === "list_send_as"
+  ) {
     return true;
   }
   return (

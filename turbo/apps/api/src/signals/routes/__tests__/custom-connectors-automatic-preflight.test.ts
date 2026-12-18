@@ -492,4 +492,61 @@ describe("Automatic custom connector preflight", () => {
       ]);
     },
   );
+
+  it("requires reconnecting a stored none account when an automatic MCP endpoint changes to OAuth", async () => {
+    const admin = bdd.user();
+    const publicProvider = installProvider("none");
+    const connector = await createAutomaticConnector(
+      admin,
+      publicProvider.endpoint,
+    );
+    const connectionId = await connectAccount(
+      publicProvider,
+      admin,
+      connector.id,
+      { intent: "add" },
+      "none",
+    );
+
+    const oauthProvider = installProvider("cimd");
+    await connectors.updateCustomConnector(admin, connector.id, {
+      kind: "mcp",
+      displayName: connector.displayName,
+      endpoint: oauthProvider.endpoint,
+      transport: "streamable-http",
+      authMode: "automatic",
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+    });
+
+    await expect(
+      connectors.listCustomConnectorAccounts(admin, connector.id),
+    ).resolves.toMatchObject([
+      {
+        id: connectionId,
+        connectionStatus: "reconnect-required",
+        reconnectReason: "configuration_invalid",
+      },
+    ]);
+
+    const reconnectedId = await connectAccount(
+      oauthProvider,
+      admin,
+      connector.id,
+      { intent: "reconnect", connectionId },
+      "cimd",
+    );
+    expect(reconnectedId).toBe(connectionId);
+    await expect(
+      connectors.listCustomConnectorAccounts(admin, connector.id),
+    ).resolves.toMatchObject([
+      {
+        id: connectionId,
+        authMethod: "oauth",
+        connectionStatus: "connected",
+        reconnectReason: null,
+      },
+    ]);
+  });
 });

@@ -1627,6 +1627,10 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
         val result = project(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
+        assertEquals(
+            listOf(HistoryBlock(HistoryBlockKind.Text, "rejected content")),
+            result.messages.first().blocks,
+        )
         assertEquals(HistoryExecution.Cancelled, result.execution)
         assertEquals("run.cancelled", result.messages.last().status)
         val raw = project(input)

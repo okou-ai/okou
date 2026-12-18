@@ -324,7 +324,6 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                             )
                     if (row.runId != null && row.type != "input.rejected")
                         trigger = historyTrigger(parts, workflow, automation, blocks)
-                    row.inputError?.let { blocks.add(HistoryBlock(HistoryBlockKind.Error, it)) }
                     HistoryRole.User
                 }
                 "output.message" -> {

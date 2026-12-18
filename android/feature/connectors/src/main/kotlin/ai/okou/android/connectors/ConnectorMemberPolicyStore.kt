@@ -174,7 +174,10 @@ class ConnectorMemberPolicyStore(
                     try {
                         runPolicyWrites(key, confirmedPolicy)
                     } finally {
-                        if (policyJobs[key] === coroutineContext[Job]) policyJobs.remove(key)
+                        if (policyJobs[key] === coroutineContext[Job]) {
+                            policyJobs.remove(key)
+                            clearPendingPolicy(key)
+                        }
                     }
                 }
             policyJobs[key] = job

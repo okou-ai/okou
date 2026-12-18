@@ -24,6 +24,7 @@ export enum FeatureSwitchKey {
   Banking = "banking",
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
+  GmailMcpConnector = "_gmailMcpConnector",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
@@ -50,5 +51,5 @@ export enum FeatureSwitchKey {
   ChatForms = "chatForms",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
-  NodeTunnelV3 = "_nodeTunnelV3",
+  NodeTunnelV3 = "nodeTunnelV3",
 }

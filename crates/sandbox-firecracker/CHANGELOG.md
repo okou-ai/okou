@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.57.2](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.1...sandbox-firecracker-v0.57.2) (2026-12-18)
+
 ## [0.57.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.0...sandbox-firecracker-v0.57.1) (2026-12-17)
 
 ## [0.57.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.56.27...sandbox-firecracker-v0.57.0) (2026-12-17)

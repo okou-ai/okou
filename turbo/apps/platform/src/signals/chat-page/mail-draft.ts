@@ -9,6 +9,7 @@ import type {
   SendMailDraftBatchItem,
 } from "@okouai/api-contracts/contracts/mail";
 import {
+  GMAIL_DRAFT_READ_TIMEOUT_CODE,
   MAIL_RATE_LIMITED_CODE,
   type MailReviewDraft,
 } from "@okouai/api-contracts/validators/mail";
@@ -109,6 +110,14 @@ export interface MailDraftMutationResult {
     | "unknown"
     | "skipped";
   readonly error?: unknown;
+}
+
+export function isGmailDraftTimeout(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === GMAIL_DRAFT_READ_TIMEOUT_CODE
+  );
 }
 
 function isMailRateLimitedError(error: unknown): boolean {
@@ -627,6 +636,11 @@ export function createMailDraftSignals(
           params: { mailDraftId: descriptor.mailDraftId },
         }),
         [200, 404],
+        undefined,
+        {
+          expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
+          showExpectedErrorToast: false,
+        },
       );
       return response.status === 200 ? response.body.mailDraft : null;
     });

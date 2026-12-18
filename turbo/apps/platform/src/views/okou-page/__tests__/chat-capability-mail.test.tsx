@@ -772,3 +772,34 @@ test("the Gmail panel preserves the draft on denial and only sends after a fresh
   await within(panel).findByText("Sent");
   expect(calls).toHaveLength(3);
 });
+
+test("A Gmail connection timeout lets the user retry the read in place", async () => {
+  const id = "a0000000-0000-4000-a000-000000000720";
+  let reads = 0;
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    reads++;
+    if (reads < 3) {
+      return respond(409, {
+        error: {
+          code: "GMAIL_DRAFT_READ_TIMEOUT",
+          message: "Gmail took too long to respond.",
+        },
+      });
+    }
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: gmailDraft({ subject: "Recovered draft" }),
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  for (const expected of [1, 2]) {
+    await screen.findByText("Gmail took too long to respond.");
+    expect(reads).toBe(expected);
+    click(await findButton("Try again"));
+  }
+  await screen.findByText("Recovered draft");
+  expect(reads).toBe(3);
+});

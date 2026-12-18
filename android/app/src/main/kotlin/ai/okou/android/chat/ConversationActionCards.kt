@@ -366,7 +366,9 @@ private constructor(
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
-        remoteDeviceActions?.onChatChanges(changes)
+        if (changes.resync || changes.remoteDevices) {
+            remoteDeviceActions?.onDirectoryInvalidated()
+        }
         connectors?.authorization?.onChatChanges(changes)
         connectors?.policy?.onChatChanges(changes)
         browserAuthorizations?.onChatChanges(changes)
@@ -516,12 +518,11 @@ private constructor(
                         owner.remoteDevices?.let { service ->
                             RemoteDeviceActionModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 scope,
                                 onContinuationAccepted = chats::refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
                                 clock = clock,
-                                history = history,
                             )
                         },
                     connectors =

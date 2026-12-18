@@ -43,4 +43,16 @@
     <string name="conversation_table_copy_failed">表をコピーできませんでした</string>
     <string name="history_missing">この会話は削除されたか、利用できません。</string>
     <string name="mail_app_unavailable">メールアプリを開けませんでした</string>
+    <string name="conversation_action_followup_sent">フォローアップを送信しました</string>
+    <string name="chat_followup_rejected">フォローアップが拒否されました</string>
+    <string name="chat_followup_revoked">フォローアップが取り消されました</string>
+    <string name="conversation_action_unavailable_title">アクションを利用できません</string>
+    <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
+    <string name="chat_remote_authorization_unavailable">このリモートアクセスリンクは無効になりました。リモートデバイスへのアクセスを申請するよう Okou に依頼してください。</string>
+    <string name="conversation_action_checking">リクエストを確認中…</string>
+    <string name="conversation_action_access_followup_failed">アクセスを許可しました。フォローアップを送信できませんでした。</string>
+    <string name="conversation_action_cancelled">リクエストをキャンセルしました</string>
+    <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>
+    <string name="conversation_action_continue">続行</string>
+    <string name="composer_sending">送信中…</string>
 </resources>

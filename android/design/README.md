@@ -63,6 +63,7 @@ development and implementation conventions.
 | [Connectors](features/connectors.md)                       | Discovery, accounts, authorization, and member access policies           |
 | [Artifacts and sharing](features/artifacts-and-sharing.md) | Artifacts, original images, previews, saving, sharing, and access        |
 | [Settings](features/settings.md)                           | Appearance, language, preferences, models, credits, and email            |
+| [Home screen](features/home-screen.md)                     | App Shortcuts, Quick Settings Tiles, widgets, and quick-entry routing    |
 | [App updates](features/app-updates.md)                     | Checking, downloading, installing, and required updates                  |
 
 ## Maintaining the specification

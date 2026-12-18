@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,7 @@ class ConnectorCardFooterTest {
                         followup = followup,
                         hasDetails = true,
                         applied = R.string.chat_connector_saved,
-                        button = R.string.conversation_action_continue,
+                        button = UiR.string.conversation_action_continue,
                         onClick = {},
                     )
                 }

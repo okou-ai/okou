@@ -1,6 +1,16 @@
 import { Buffer } from "node:buffer";
 import { resolve4, resolve6 } from "node:dns/promises";
+import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import type { Readable } from "node:stream";
+import {
+  brotliDecompress,
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  gunzip,
+  inflate,
+} from "node:zlib";
 
 import type { FetchLike } from "@modelcontextprotocol/client";
 import { validateBaseUrlHostPolicy } from "@okouai/connectors/firewall-types";
@@ -10,6 +20,21 @@ import { createDeferredPromise, settle } from "../utils";
 const MCP_OAUTH_MAX_HEADER_BYTES = 16 * 1024;
 const MCP_OAUTH_MAX_RESPONSE_BYTES = 64 * 1024;
 const MCP_OAUTH_MAX_REDIRECTS = 3;
+
+const MISSING_DNS_RECORD_CODES: readonly string[] = Object.freeze([
+  "ENODATA",
+  "ENOTFOUND",
+]);
+const TRANSIENT_DNS_ERROR_CODES: readonly string[] = Object.freeze([
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "EFORMERR",
+  "ENOTIMP",
+  "EREFUSED",
+  "ESERVFAIL",
+  "ETIMEDOUT",
+  "ETIMEOUT",
+]);
 
 const ALLOWED_METHODS = Object.freeze(["GET", "HEAD", "POST"]);
 const REDIRECT_STATUSES = Object.freeze([301, 302, 303, 307, 308]);
@@ -131,6 +156,9 @@ function serializedRequest(init: RequestInit | undefined): SerializedRequest {
   const method = requestMethod(init?.method);
   const headers = new Headers(init?.headers);
   validateRequestHeaders(headers);
+  if (!headers.has("accept-encoding")) {
+    headers.set("accept-encoding", "identity");
+  }
   const body = serializeRequestBody(init?.body, headers);
   if ((method === "GET" || method === "HEAD") && body) {
     throw new Error(`MCP OAuth ${method} requests cannot have a body`);
@@ -164,10 +192,42 @@ function outgoingRequestHeaders(headers: Headers): Record<string, string> {
   return Object.fromEntries(headers);
 }
 
+function dnsErrorCode(reason: unknown): string | null {
+  if (
+    !(reason instanceof Error) ||
+    !("code" in reason) ||
+    typeof reason.code !== "string"
+  ) {
+    return null;
+  }
+  return reason.code;
+}
+
+interface DnsFamilyLookup {
+  readonly addresses: readonly string[];
+  readonly transientError: unknown;
+}
+
+function classifyDnsFamilyLookup(
+  answer: PromiseSettledResult<string[]>,
+): DnsFamilyLookup {
+  if (answer.status === "fulfilled") {
+    return { addresses: answer.value, transientError: null };
+  }
+  const code = dnsErrorCode(answer.reason);
+  if (code !== null && TRANSIENT_DNS_ERROR_CODES.includes(code)) {
+    return { addresses: [], transientError: answer.reason };
+  }
+  if (code === null || !MISSING_DNS_RECORD_CODES.includes(code)) {
+    throw new McpOAuthUnsafeUrlError();
+  }
+  return { addresses: [], transientError: null };
+}
+
 async function validateObservedPublicDestination(
   url: URL,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<4 | 6 | undefined> {
   signal.throwIfAborted();
   const validate = (base: string) => {
     return validateBaseUrlHostPolicy({
@@ -181,7 +241,7 @@ async function validateObservedPublicDestination(
     url.hostname.startsWith("[") ||
     /^\d+\.\d+\.\d+\.\d+$/u.test(url.hostname)
   ) {
-    return;
+    return undefined;
   }
   const lookup = await settle(
     Promise.allSettled([resolve4(url.hostname), resolve6(url.hostname)]),
@@ -190,33 +250,338 @@ async function validateObservedPublicDestination(
   if (!lookup.ok) {
     throw lookup.error;
   }
-  const addresses: string[] = [];
-  for (const answer of lookup.value) {
-    if (answer.status === "fulfilled") {
-      addresses.push(...answer.value);
-    } else if (
-      !(answer.reason instanceof Error) ||
-      !("code" in answer.reason) ||
-      (answer.reason.code !== "ENODATA" && answer.reason.code !== "ENOTFOUND")
-    ) {
-      throw new McpOAuthUnsafeUrlError();
-    }
-  }
+  const ipv4 = classifyDnsFamilyLookup(lookup.value[0]);
+  const ipv6 = classifyDnsFamilyLookup(lookup.value[1]);
+  const addresses = [...ipv4.addresses, ...ipv6.addresses];
   if (addresses.length === 0) {
+    const transientError = ipv4.transientError ?? ipv6.transientError;
+    if (transientError !== null) {
+      throw transientError;
+    }
     throw new McpOAuthUnsafeUrlError();
   }
   for (const address of addresses) {
     validate(`https://${address.includes(":") ? `[${address}]` : address}`);
   }
   signal.throwIfAborted();
-  // Workers performs its own DNS resolution for HTTPS. This validates observed
-  // answers; it does not pin the eventual connection to one of those answers.
+  // When one address family failed with a transient DNS error (e.g. AAAA SERVFAIL
+  // on an IPv4-only host), pin the outbound request to the verified family so the
+  // transport cannot dial an unvalidated address family.
+  if (ipv4.addresses.length > 0 && ipv6.transientError !== null) {
+    return 4;
+  }
+  if (ipv6.addresses.length > 0 && ipv4.transientError !== null) {
+    return 6;
+  }
+  return undefined;
+}
+
+type CompressedContentEncoding = "gzip" | "deflate" | "br";
+type SupportedContentEncoding =
+  CompressedContentEncoding | "identity" | "unsupported";
+
+function responseContentEncoding(
+  raw: string | string[] | undefined,
+): SupportedContentEncoding {
+  const normalized = (Array.isArray(raw) ? raw.join(",") : (raw ?? ""))
+    .trim()
+    .toLowerCase();
+  if (normalized === "" || normalized === "identity") {
+    return "identity";
+  }
+  if (normalized === "gzip" || normalized === "x-gzip") {
+    return "gzip";
+  }
+  if (normalized === "deflate") {
+    return "deflate";
+  }
+  if (normalized === "br") {
+    return "br";
+  }
+  return "unsupported";
+}
+
+function isCompressedEncoding(
+  encoding: SupportedContentEncoding,
+): encoding is CompressedContentEncoding {
+  return encoding === "gzip" || encoding === "deflate" || encoding === "br";
+}
+
+function isEventStreamResponse(status: number, headers: Headers): boolean {
+  if (status !== 200) {
+    return false;
+  }
+  const contentType = headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase();
+  return mediaType === "text/event-stream";
+}
+
+function decodeBufferedBody(
+  wireBody: Buffer,
+  encoding: CompressedContentEncoding,
+  onDone: (error: Error | null, decoded?: Buffer) => void,
+): void {
+  const options = { maxOutputLength: MCP_OAUTH_MAX_RESPONSE_BYTES };
+  if (encoding === "gzip") {
+    gunzip(wireBody, options, onDone);
+  } else if (encoding === "deflate") {
+    inflate(wireBody, options, onDone);
+  } else {
+    brotliDecompress(wireBody, options, onDone);
+  }
+}
+
+function createDecodedResponseStream(
+  response: IncomingMessage,
+  encoding: SupportedContentEncoding,
+): Readable {
+  if (!isCompressedEncoding(encoding)) {
+    return response;
+  }
+  const decoder =
+    encoding === "gzip"
+      ? createGunzip()
+      : encoding === "deflate"
+        ? createInflate()
+        : createBrotliDecompress();
+  let compressedBytes = 0;
+  response.on("data", (chunk: Buffer) => {
+    compressedBytes += chunk.byteLength;
+    if (compressedBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+      const error = new Error("MCP OAuth response is too large");
+      response.destroy();
+      decoder.destroy(error);
+    }
+  });
+  response.on("error", (error) => {
+    if (!decoder.destroyed) {
+      decoder.destroy(error);
+    }
+  });
+  response.on("aborted", () => {
+    if (!decoder.destroyed) {
+      decoder.destroy(new Error("MCP OAuth response was aborted"));
+    }
+  });
+  response.pipe(decoder);
+  return decoder;
+}
+
+function createBoundedEventStream(
+  response: IncomingMessage,
+  decodedStream: Readable,
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> {
+  let responseBytes = 0;
+  let closed = false;
+  let cleanupAbort = () => {};
+
+  const destroyStreams = (error?: Error) => {
+    cleanupAbort();
+    if (!decodedStream.destroyed) {
+      decodedStream.destroy(error);
+    }
+    if (!response.destroyed) {
+      response.destroy(error);
+    }
+  };
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const fail = (error: unknown) => {
+        if (closed) {
+          return;
+        }
+        closed = true;
+        cleanupAbort();
+        controller.error(error);
+        destroyStreams();
+      };
+      const onAbort = () => {
+        fail(signal.reason);
+      };
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+      cleanupAbort = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
+
+      decodedStream.on("data", (chunk: Buffer) => {
+        if (closed) {
+          return;
+        }
+        responseBytes += chunk.byteLength;
+        if (responseBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+          fail(new Error("MCP OAuth response is too large"));
+          return;
+        }
+        controller.enqueue(new Uint8Array(Buffer.from(chunk)));
+      });
+      decodedStream.on("end", () => {
+        if (closed) {
+          return;
+        }
+        closed = true;
+        cleanupAbort();
+        controller.close();
+      });
+      decodedStream.on("error", (error) => {
+        fail(error);
+      });
+      if (decodedStream === response) {
+        response.on("aborted", () => {
+          fail(new Error("MCP OAuth response was aborted"));
+        });
+      }
+    },
+    cancel() {
+      closed = true;
+      destroyStreams();
+    },
+  });
+}
+
+function responseHeaderByteLength(
+  rawHeaders: IncomingMessage["headers"],
+): number {
+  return Object.entries(rawHeaders).reduce((total, [name, value]) => {
+    return (
+      total +
+      Buffer.byteLength(name) +
+      Buffer.byteLength(
+        Array.isArray(value) ? value.join(", ") : (value ?? ""),
+      ) +
+      4
+    );
+  }, 0);
+}
+
+function collectBoundedResponse(
+  args: {
+    readonly response: IncomingMessage;
+    readonly method: SerializedRequest["method"];
+    readonly settleOutcome: (outcome: RequestOutcome) => void;
+    readonly isSettled: () => boolean;
+  },
+  signal: AbortSignal,
+): void {
+  const { response, method, settleOutcome, isSettled } = args;
+  if (responseHeaderByteLength(response.headers) > MCP_OAUTH_MAX_HEADER_BYTES) {
+    const error = new Error("MCP OAuth response headers are too large");
+    settleOutcome({ ok: false, error });
+    response.destroy();
+    return;
+  }
+  const status = response.statusCode ?? 502;
+  if (status < 200 || status > 599) {
+    const error = new Error("MCP OAuth response status is invalid");
+    settleOutcome({ ok: false, error });
+    response.destroy();
+    return;
+  }
+  const headers = responseHeaders(response.headers);
+  if (!responseCanHaveBody(method, status)) {
+    response.resume();
+    settleOutcome({
+      ok: true,
+      response: new Response(null, {
+        status,
+        statusText: response.statusMessage,
+        headers,
+      }),
+    });
+    return;
+  }
+  const encoding = responseContentEncoding(
+    response.headers["content-encoding"],
+  );
+  const compressed = isCompressedEncoding(encoding);
+  if (compressed) {
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+  }
+  if (isEventStreamResponse(status, headers)) {
+    const decodedStream = createDecodedResponseStream(response, encoding);
+    settleOutcome({
+      ok: true,
+      response: new Response(
+        createBoundedEventStream(response, decodedStream, signal),
+        { status, statusText: response.statusMessage, headers },
+      ),
+    });
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let wireBytes = 0;
+  response.on("data", (chunk: Buffer) => {
+    if (isSettled()) {
+      return;
+    }
+    wireBytes += chunk.byteLength;
+    if (wireBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+      const error = new Error("MCP OAuth response is too large");
+      settleOutcome({ ok: false, error });
+      response.destroy();
+      return;
+    }
+    chunks.push(Buffer.from(chunk));
+  });
+  response.on("error", (error) => {
+    settleOutcome({ ok: false, error });
+  });
+  response.on("aborted", () => {
+    settleOutcome({
+      ok: false,
+      error: new Error("MCP OAuth response was aborted"),
+    });
+  });
+  response.on("end", () => {
+    if (isSettled()) {
+      return;
+    }
+    const wireBody = Buffer.concat(chunks);
+    if (!compressed || wireBody.byteLength === 0) {
+      settleOutcome({
+        ok: true,
+        response: new Response(wireBody, {
+          status,
+          statusText: response.statusMessage,
+          headers,
+        }),
+      });
+      return;
+    }
+    decodeBufferedBody(wireBody, encoding, (error, decodedBody) => {
+      if (isSettled() || signal.aborted) {
+        return;
+      }
+      if (error || decodedBody === undefined) {
+        settleOutcome({
+          ok: false,
+          error: error ?? new Error("MCP OAuth response decompression failed"),
+        });
+        return;
+      }
+      settleOutcome({
+        ok: true,
+        response: new Response(decodedBody, {
+          status,
+          statusText: response.statusMessage,
+          headers,
+        }),
+      });
+    });
+  });
 }
 
 async function boundedRequest(
   url: URL,
   requestData: SerializedRequest,
   signal: AbortSignal,
+  family?: 4 | 6,
 ): Promise<Response> {
   signal.throwIfAborted();
   // The caller owns the original abort reason (including TimeoutError).
@@ -225,10 +590,13 @@ async function boundedRequest(
   // failure, while upstream classification still receives the original error.
   const deferredOwner = new AbortController();
   const deferred = createDeferredPromise<RequestOutcome>(deferredOwner.signal);
-  const settleDeferredFromAbort = () => {
+  const settleOutcome = (outcome: RequestOutcome) => {
     if (!deferred.settled()) {
-      deferred.resolve({ ok: false, error: signal.reason });
+      deferred.resolve(outcome);
     }
+  };
+  const settleDeferredFromAbort = () => {
+    settleOutcome({ ok: false, error: signal.reason });
   };
   if (signal.aborted) {
     settleDeferredFromAbort();
@@ -236,94 +604,33 @@ async function boundedRequest(
     signal.addEventListener("abort", settleDeferredFromAbort, { once: true });
   }
   return await (async () => {
+    // Cloudflare Workers' nodejs_compat node:https throws ERR_OPTION_NOT_IMPLEMENTED
+    // on `maxHeaderSize`; collectBoundedResponse enforces the 16 KiB header cap.
     const request = httpsRequest(
       url,
       {
         agent: false,
         method: requestData.method,
         headers: outgoingRequestHeaders(requestData.headers),
-        maxHeaderSize: MCP_OAUTH_MAX_HEADER_BYTES,
         signal,
+        ...(family ? { family } : {}),
       },
       (response) => {
-        const headerBytes = Object.entries(response.headers).reduce(
-          (total, [name, value]) => {
-            return (
-              total +
-              Buffer.byteLength(name) +
-              Buffer.byteLength(
-                Array.isArray(value) ? value.join(", ") : (value ?? ""),
-              ) +
-              4
-            );
+        collectBoundedResponse(
+          {
+            response,
+            method: requestData.method,
+            settleOutcome,
+            isSettled: () => {
+              return deferred.settled();
+            },
           },
-          0,
+          signal,
         );
-        if (headerBytes > MCP_OAUTH_MAX_HEADER_BYTES) {
-          const error = new Error("MCP OAuth response headers are too large");
-          deferred.resolve({ ok: false, error });
-          response.destroy(error);
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let responseBytes = 0;
-        response.on("data", (chunk: Buffer) => {
-          if (deferred.settled()) {
-            return;
-          }
-          responseBytes += chunk.byteLength;
-          if (responseBytes > MCP_OAUTH_MAX_RESPONSE_BYTES) {
-            const error = new Error("MCP OAuth response is too large");
-            deferred.resolve({ ok: false, error });
-            response.destroy(error);
-            return;
-          }
-          chunks.push(Buffer.from(chunk));
-        });
-        response.on("error", (error) => {
-          if (!deferred.settled()) {
-            deferred.resolve({ ok: false, error });
-          }
-        });
-        response.on("aborted", () => {
-          if (!deferred.settled()) {
-            deferred.resolve({
-              ok: false,
-              error: new Error("MCP OAuth response was aborted"),
-            });
-          }
-        });
-        response.on("end", () => {
-          if (deferred.settled()) {
-            return;
-          }
-          const status = response.statusCode ?? 502;
-          if (status < 200 || status > 599) {
-            deferred.resolve({
-              ok: false,
-              error: new Error("MCP OAuth response status is invalid"),
-            });
-            return;
-          }
-          const body = Buffer.concat(chunks);
-          deferred.resolve({
-            ok: true,
-            response: new Response(
-              responseCanHaveBody(requestData.method, status) ? body : null,
-              {
-                status,
-                statusText: response.statusMessage,
-                headers: responseHeaders(response.headers),
-              },
-            ),
-          });
-        });
       },
     );
     request.on("error", (error) => {
-      if (!deferred.settled()) {
-        deferred.resolve({ ok: false, error });
-      }
+      settleOutcome({ ok: false, error });
     });
     request.end(requestData.body);
     const outcome = await deferred.promise;
@@ -364,10 +671,11 @@ export function createMcpOAuthSafeFetch(
     let redirectCount = 0;
 
     while (true) {
+      let pinnedFamily: 4 | 6 | undefined;
       if (admitNetwork) {
         requestData.headers.delete("CF-Access-Client-Id");
         requestData.headers.delete("CF-Access-Client-Secret");
-        await validateObservedPublicDestination(url, signal);
+        pinnedFamily = await validateObservedPublicDestination(url, signal);
         const headers = await admitNetwork(
           { url, method: requestData.method },
           signal,
@@ -377,7 +685,12 @@ export function createMcpOAuthSafeFetch(
           requestData.headers.set(name, value);
         }
       }
-      const response = await boundedRequest(url, requestData, signal);
+      const response = await boundedRequest(
+        url,
+        requestData,
+        signal,
+        pinnedFamily,
+      );
       // Read-only metadata lookup may legitimately try another well-known URL
       // after 404. This response never reaches a token-error parser; token and
       // registration POST failures remain guarded regardless of status/body.

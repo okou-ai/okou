@@ -62,6 +62,16 @@ suspend fun shareArtifactOriginal(
         model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
     }
 
+suspend fun openArtifactOriginal(
+    context: Context,
+    model: ArtifactCatalogModel,
+    id: String,
+    original: ArtifactSave,
+): ArtifactOpenResult =
+    openOriginalFile(context, original.filename, original.contentType) { copy ->
+        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
+    }
+
 @Composable
 fun rememberRetainedPreviewReadStart(
     preview: ArtifactPreviewState?,

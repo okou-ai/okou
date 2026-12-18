@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.74.0](https://github.com/okou-ai/okou/compare/api-v3.73.0...api-v3.74.0) (2026-12-18)
+
+
+### Features
+
+* **connectors:** gate managed gmail mcp oauth for staff ([#57500](https://github.com/okou-ai/okou/issues/57500)) ([18883cf](https://github.com/okou-ai/okou/commit/18883cfec48b61630955344b74873ff7eee90823))
+* **ios:** align bulk email sending and batch review with web ([#57451](https://github.com/okou-ai/okou/issues/57451)) ([e544504](https://github.com/okou-ai/okou/commit/e54450449bd654773c766bd84e24c714bf30284d))
+
+
+### Bug Fixes
+
+* **api:** link to the Okou task when Telegram rejects a completed reply ([#57501](https://github.com/okou-ai/okou/issues/57501)) ([0b3ab8a](https://github.com/okou-ai/okou/commit/0b3ab8ac6471011ebabcd5b21382ae0926b3a134))
+
+
+### Performance Improvements
+
+* **api:** project chat event search solely via the scheduled cron ([#57494](https://github.com/okou-ai/okou/issues/57494)) ([dec9ba5](https://github.com/okou-ai/okou/commit/dec9ba5a9c8a784f9a4bd0bb4bfc01f6ca94b1c5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.68.0
+    * @okouai/connectors bumped to 3.34.0
+    * @okouai/core bumped to 8.994.0
+    * @okouai/db bumped to 3.37.2
+    * @okouai/pi-agent-runtime bumped to 1.58.6
+
 ## [3.73.0](https://github.com/okou-ai/okou/compare/api-v3.72.0...api-v3.73.0) (2026-12-18)
 
 

@@ -1,3 +1,4 @@
 <resources>
     <color name="okou_launcher_background">#FAF5F3</color>
+    <color name="okou_shortcut_background">#FFDDB7</color>
 </resources>

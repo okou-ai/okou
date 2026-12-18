@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">新對話</string>
+    <string name="shortcut_new_chat_long">開始新對話</string>
+    <string name="shortcut_voice_short">語音輸入</string>
+    <string name="shortcut_voice_long">開始語音輸入</string>
+    <string name="shortcut_camera_short">拍照</string>
+    <string name="shortcut_camera_long">拍照傳送給 Okou</string>
+    <string name="shortcut_disabled_message">此捷徑目前無法使用</string>
+    <string name="qs_tile_new_chat_label">Okou 對話</string>
+    <string name="qs_tile_new_chat_subtitle">新對話</string>
+    <string name="qs_tile_voice_label">Okou 語音</string>
+    <string name="qs_tile_voice_subtitle">語音輸入</string>
+    <string name="widget_quick_capture_label">快速記錄</string>
+    <string name="widget_quick_capture_description">在主畫面或鎖定畫面一鍵發起新對話、語音輸入、拍照或搜尋。</string>
+    <string name="widget_status_chats_label">狀態與對話</string>
+    <string name="widget_status_chats_description">檢視未讀結果、進行中的工作，並快速回到最近對話。</string>
+    <string name="widget_prompt_placeholder">有什麼我可以幫你的？</string>
+    <string name="widget_action_voice">語音</string>
+    <string name="widget_action_camera">拍照</string>
+    <string name="widget_action_photos">相片</string>
+    <string name="widget_action_files">檔案</string>
+    <string name="widget_action_search">搜尋</string>
+    <string name="widget_nothing_running">沒有進行中的工作</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">%d 則未讀</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">%d 項進行中</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
+    <string name="widget_updated_at">更新於 %1$s</string>
+    <string name="widget_empty_chats">開始對話即可在此檢視更新</string>
+    <string name="widget_signed_out_title">登入 Okou</string>
+    <string name="widget_signed_out_subtitle">你的對話會顯示在這裡</string>
+    <string name="widget_open_okou">開啟 Okou</string>
+    <string name="widget_status_unread_row">未讀</string>
+    <string name="widget_status_working_row">進行中</string>
+</resources>

@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 proc-macro2 = { workspace = true, features = ["proc-macro", "span-locations"] }
+toml_edit = { workspace = true, features = ["parse"] }
 
 [dev-dependencies]
 tempfile = { workspace = true, features = ["getrandom"] }

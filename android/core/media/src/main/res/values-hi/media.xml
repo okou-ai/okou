@@ -19,7 +19,12 @@
     <string name="artifact_image_zoom_in">ज़ूम इन करें</string>
     <string name="artifact_image_zoom_out">ज़ूम आउट करें</string>
     <string name="artifact_next_item">अगला आइटम</string>
+    <string name="artifact_open_denied">यह फ़ाइल नहीं खुल सकी।</string>
+    <string name="artifact_open_failed">खोलने के लिए यह फ़ाइल तैयार नहीं हो सकी।</string>
+    <string name="artifact_open_no_app">इस फ़ाइल को खोलने के लिए कोई ऐप उपलब्ध नहीं है।</string>
+    <string name="artifact_open_preparing">खोलने की तैयारी हो रही है…</string>
     <string name="artifact_open_website">ब्राउज़र में खोलें</string>
+    <string name="artifact_open_with">इसमें खोलें</string>
     <string name="artifact_pause">रोकें</string>
     <string name="artifact_pdf_loading">PDF लोड हो रहा है…</string>
     <string name="artifact_play">चलाएँ</string>

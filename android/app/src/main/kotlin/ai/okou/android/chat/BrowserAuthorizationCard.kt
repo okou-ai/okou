@@ -56,12 +56,12 @@ internal fun BrowserAuthorizationCard(
             ApprovalState.Authorized ->
                 followupStatusCopy(
                     entry.followup,
-                    failedRes = R.string.conversation_action_access_followup_failed,
+                    failedRes = UiR.string.conversation_action_access_followup_failed,
                 ) ?: ActionStatusNote(R.string.conversation_browser_allowed)
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
             ApprovalState.ApplyFailed ->
                 ActionStatusNote(R.string.conversation_browser_allow_failed, error = true)
-            ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
+            ApprovalState.Canceled -> ActionStatusNote(UiR.string.conversation_action_cancelled)
             else -> null
         }
     ConversationActionCard(
@@ -77,8 +77,8 @@ internal fun BrowserAuthorizationCard(
         if (showAllowActions || showContinueAction) {
             val allowLabel = stringResource(R.string.conversation_browser_allow)
             val approvingLabel = stringResource(R.string.conversation_browser_approving)
-            val continueLabel = stringResource(R.string.conversation_action_continue)
-            val sendingLabel = stringResource(R.string.composer_sending)
+            val continueLabel = stringResource(UiR.string.conversation_action_continue)
+            val sendingLabel = stringResource(UiR.string.composer_sending)
             val applying = entry.approval == ApprovalState.Applying
             val sending = entry.followup == FollowupState.Sending
             val primaryLabel =

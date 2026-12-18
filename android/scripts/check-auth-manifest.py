@@ -13,6 +13,16 @@ REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
 UPDATES = "androidx.core.content.FileProvider"
 FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
 FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
+QS_NEW_CHAT_TILE = "ai.okou.android.entry.OkouNewChatTileService"
+QS_VOICE_TILE = "ai.okou.android.entry.OkouVoiceTileService"
+QS_TILE_SERVICES = {QS_NEW_CHAT_TILE, QS_VOICE_TILE}
+WIDGET_QUICK_CAPTURE = "ai.okou.android.widget.QuickCaptureWidgetProvider"
+WIDGET_STATUS_CHATS = "ai.okou.android.widget.StatusChatsWidgetProvider"
+WIDGET_PROVIDERS = {
+    WIDGET_QUICK_CAPTURE: "@xml/widget_quick_capture_info",
+    WIDGET_STATUS_CHATS: "@xml/widget_status_chats_info",
+}
+WIDGET_REMOTE_VIEWS_SERVICE = "ai.okou.android.widget.StatusChatsWidgetRemoteViewsService"
 SDK_INIT_PROVIDERS = {
     "com.google.firebase.provider.FirebaseInitProvider",
     "io.sentry.android.core.SentryInitProvider",
@@ -42,6 +52,10 @@ def audit(path, package):
         ("receiver", PROFILE),
         ("receiver", FCM_RECEIVER),
         ("service", REVOCATION),
+        ("service", QS_NEW_CHAT_TILE),
+        ("service", QS_VOICE_TILE),
+        ("receiver", WIDGET_QUICK_CAPTURE),
+        ("receiver", WIDGET_STATUS_CHATS),
     }
     if package.endswith(".debug"):
         # Compose's debug-only test manifest; never accepted in the release APK.
@@ -50,6 +64,7 @@ def audit(path, package):
     shared_found = False
     updates_found = False
     fcm_service_found = False
+    widget_remote_service_found = False
     for component in app:
         if component.tag not in {"activity", "activity-alias", "provider", "service", "receiver"}:
             continue
@@ -68,6 +83,16 @@ def audit(path, package):
                 and [e.attrib for e in filters[0].findall("action")]
                 == [{A + "name": "com.google.firebase.MESSAGING_EVENT"}],
                 "FCM messaging service must remain private with only MESSAGING_EVENT",
+            )
+        if name == WIDGET_REMOTE_VIEWS_SERVICE:
+            require(not widget_remote_service_found, "Duplicate widget RemoteViewsService")
+            widget_remote_service_found = True
+            require(
+                component.tag == "service"
+                and component.get(A + "exported") == "false"
+                and component.get(A + "permission") == "android.permission.BIND_REMOTEVIEWS"
+                and len(component) == 0,
+                "Widget RemoteViewsService must remain private with BIND_REMOTEVIEWS and no filters",
             )
         if name == UPDATES:
             require(not updates_found, "Duplicate update file provider")
@@ -143,17 +168,72 @@ def audit(path, package):
                 require([e.attrib for e in intent.findall("data")] == [{A + "mimeType": "*/*"}], "Unexpected share data filter")
                 actions.add(intent_actions[0][A + "name"])
             require(actions == {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}, "Share entry must declare SEND and SEND_MULTIPLE")
+        elif name in QS_TILE_SERVICES:
+            require(
+                component.get(A + "permission") == "android.permission.BIND_QUICK_SETTINGS_TILE",
+                "Quick Settings tile permission changed",
+            )
+            filters = component.findall("intent-filter")
+            require(
+                len(component) == 1 and len(filters) == 1 and not filters[0].attrib and len(filters[0]) == 1,
+                "Unexpected Quick Settings tile filter shape",
+            )
+            require(
+                not any(len(child) for child in filters[0]),
+                "Unexpected nested Quick Settings tile filter elements",
+            )
+            require(
+                [e.attrib for e in filters[0].findall("action")]
+                == [{A + "name": "android.service.quicksettings.action.QS_TILE"}],
+                "Unexpected Quick Settings tile action",
+            )
+        elif name in WIDGET_PROVIDERS:
+            filters = component.findall("intent-filter")
+            metadata = component.findall("meta-data")
+            require(
+                len(component) == 2
+                and len(filters) == 1
+                and not filters[0].attrib
+                and len(filters[0]) == 1
+                and not any(len(child) for child in filters[0]),
+                "Unexpected widget provider filter shape",
+            )
+            require(
+                [e.attrib for e in filters[0].findall("action")]
+                == [{A + "name": "android.appwidget.action.APPWIDGET_UPDATE"}],
+                "Unexpected widget provider action",
+            )
+            require(
+                len(metadata) == 1
+                and not len(metadata[0])
+                and metadata[0].attrib == {
+                    A + "name": "android.appwidget.provider",
+                    A + "resource": WIDGET_PROVIDERS[name],
+                },
+                "Unexpected widget provider metadata",
+            )
         elif name == "androidx.activity.ComponentActivity":
             require(not component.findall("intent-filter"), "Unexpected debug activity intent filters")
         else:
             filters = component.findall("intent-filter")
-            require(len(filters) == 1 and len(filters[0]) == 2, "Unexpected launcher filter shape")
+            metadata = component.findall("meta-data")
+            require(len(component) == 2 and len(filters) == 1 and len(filters[0]) == 2, "Unexpected launcher filter shape")
             require([e.attrib for e in filters[0].findall("action")] == [{A + "name": "android.intent.action.MAIN"}], "Unexpected launcher action")
             require([e.attrib for e in filters[0].findall("category")] == [{A + "name": "android.intent.category.LAUNCHER"}], "Unexpected launcher category")
+            require(
+                len(metadata) == 1
+                and not len(metadata[0])
+                and metadata[0].attrib == {
+                    A + "name": "android.app.shortcuts",
+                    A + "resource": "@xml/shortcuts",
+                },
+                "Unexpected launcher shortcuts metadata",
+            )
     require(found == expected, f"Merged public entries changed: {found ^ expected}")
     require(shared_found, "Clerk initialization requires its disabled provider to be registered")
     require(updates_found, "Missing private update file provider")
     require(fcm_service_found, "Missing private FCM messaging service")
+    require(widget_remote_service_found, "Missing private widget RemoteViewsService")
 
 
 if __name__ == "__main__":

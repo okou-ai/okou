@@ -1591,19 +1591,11 @@ fn target_addressed(method: &str) -> bool {
 }
 
 fn invalid_params() -> ProtocolError {
-    ProtocolError {
-        code: -32602,
-        message: "Invalid parameters".into(),
-        data: None,
-    }
+    ProtocolError::synthetic(-32602, "Invalid parameters")
 }
 
 fn invalid_nested() -> ProtocolError {
-    ProtocolError {
-        code: -32602,
-        message: "Invalid nested protocol command".into(),
-        data: None,
-    }
+    ProtocolError::synthetic(-32602, "Invalid nested protocol command")
 }
 
 fn byte_permit(allowance: &Arc<Semaphore>, bytes: usize) -> Option<OwnedSemaphorePermit> {

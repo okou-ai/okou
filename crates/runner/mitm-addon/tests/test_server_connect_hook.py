@@ -49,11 +49,13 @@ class _Server:
         peername: tuple[str, int] | None = None,
         connected: bool = False,
         server_id: str | None = None,
+        sni: str | None = None,
     ) -> None:
         self.id = server_id or str(uuid.uuid4())
         self.address = address
         self.peername = peername
         self.connected = connected
+        self.sni = sni
         self.error: str | None = None
 
 
@@ -583,3 +585,142 @@ def test_client_disconnect_preserves_binding_reassociated_by_server_connect(
     mitm_addon.client_disconnected(second_client)
 
     assert not upstream_destination_binding.has_server_binding(server)
+
+
+@pytest.mark.parametrize(
+    ("sni", "expected_kind"),
+    [
+        pytest.param("api.okou.ai", "api_allow", id="api-allow"),
+        pytest.param("api.github.com", "connector_auth", id="connector-auth"),
+    ],
+)
+def test_server_connect_syncs_stale_ip_sni_when_retargeting(
+    tmp_path,
+    mitm_ctx,
+    sni: str,
+    expected_kind: str,
+):
+    reg_path = _write_github_firewall_registry(tmp_path)
+    server = connection.Server(address=("104.21.16.1", 443), tls=True, sni="104.21.16.1")
+    data = _ServerConnectData(
+        client=_Client(client_ip="10.200.0.5", sni=sni),
+        server=server,
+    )
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        mitm_addon.server_connect(data)
+
+    assert server.address == (sni, 443)
+    assert server.sni == sni
+    binding = upstream_destination_binding.binding_snapshot_for_tests()[server.id]
+    assert binding.host == sni
+    assert binding.kinds == frozenset((expected_kind,))
+    assert binding.original_address == ("104.21.16.1", 443)
+
+
+def test_server_connect_syncs_stale_ip_sni_when_reusing_unconnected_binding(
+    tmp_path,
+    mitm_ctx,
+):
+    reg_path = _write_github_firewall_registry(tmp_path)
+    server = connection.Server(address=("api.okou.ai", 443), tls=True, sni="104.21.16.1")
+    client = _Client(client_ip="10.200.0.5", sni="api.okou.ai")
+    upstream_destination_binding.record_normalized_server_binding(
+        server,
+        client=client,
+        destination=upstream_destination_binding.normalize_upstream_destination(
+            host="api.okou.ai",
+            port=443,
+        ),
+        kinds=frozenset(("api_allow",)),
+        original_address=("104.21.16.1", 443),
+    )
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        mitm_addon.server_connect(_ServerConnectData(client=client, server=server))
+
+    assert server.address == ("api.okou.ai", 443)
+    assert server.sni == "api.okou.ai"
+
+
+@pytest.mark.parametrize(
+    "attempted_state",
+    ["timestamp-start", "half-closed", "errored"],
+)
+def test_server_connect_does_not_retarget_previously_attempted_server(
+    tmp_path,
+    mitm_ctx,
+    attempted_state: str,
+):
+    reg_path = _write_github_firewall_registry(tmp_path)
+    server = connection.Server(address=("104.21.16.1", 443), tls=True, sni="104.21.16.1")
+    if attempted_state == "timestamp-start":
+        server.timestamp_start = 1.0
+    elif attempted_state == "half-closed":
+        server.state = connection.ConnectionState.CAN_WRITE
+    else:
+        server.error = "synthetic prior connect failure"
+    data = _ServerConnectData(
+        client=_Client(client_ip="10.200.0.5", sni="api.okou.ai"),
+        server=server,
+    )
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        mitm_addon.server_connect(data)
+
+    assert server.address == ("104.21.16.1", 443)
+    assert server.sni == "104.21.16.1"
+    assert upstream_destination_binding.binding_snapshot_for_tests() == {}
+
+
+@pytest.mark.parametrize("attempted_state", ["half-closed", "disconnected"])
+@pytest.mark.parametrize(
+    ("existing_kind", "expected_kinds"),
+    [
+        pytest.param("api_allow", frozenset(("api_allow",)), id="reuse-same-kind"),
+        pytest.param("connector_auth", frozenset(("connector_auth",)), id="extend-new-kind"),
+    ],
+)
+def test_server_connect_does_not_reuse_or_extend_stale_binding_on_attempted_server(
+    tmp_path,
+    mitm_ctx,
+    attempted_state: str,
+    existing_kind: upstream_destination_binding.BindingKind,
+    expected_kinds: frozenset[upstream_destination_binding.BindingKind],
+):
+    reg_path = _write_github_firewall_registry(tmp_path)
+    original_client = connection.Client(
+        peername=("10.200.0.5", 12345),
+        sockname=("127.0.0.1", 8080),
+        sni="api.okou.ai",
+    )
+    second_client = connection.Client(
+        peername=("10.200.0.5", 12346),
+        sockname=("127.0.0.1", 8080),
+        sni="api.okou.ai",
+    )
+    server = connection.Server(address=("api.okou.ai", 443), tls=True, sni="104.21.16.1")
+    upstream_destination_binding.record_normalized_server_binding(
+        server,
+        client=original_client,
+        destination=upstream_destination_binding.normalize_upstream_destination(
+            host="api.okou.ai",
+            port=443,
+        ),
+        kinds=frozenset((existing_kind,)),
+        original_address=("104.21.16.1", 443),
+    )
+    server.timestamp_start = 1.0
+    if attempted_state == "half-closed":
+        server.state = connection.ConnectionState.CAN_WRITE
+    else:
+        server.timestamp_end = 2.0
+
+    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
+        mitm_addon.server_connect(_ServerConnectData(client=second_client, server=server))
+
+    assert server.sni == "104.21.16.1"
+    binding = upstream_destination_binding.binding_snapshot_for_tests()[server.id]
+    assert binding.kinds == expected_kinds
+    mitm_addon.client_disconnected(second_client)
+    assert upstream_destination_binding.has_server_binding(server)

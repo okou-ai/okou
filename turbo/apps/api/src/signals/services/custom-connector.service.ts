@@ -1123,6 +1123,48 @@ function hasRawWhitespaceOrControlCharacter(value: string): boolean {
   return false;
 }
 
+function hasForbiddenControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const codeUnit = value.charCodeAt(index);
+    if ((codeUnit <= 0x1f && codeUnit !== 0x09) || codeUnit === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasNonLatin1Character(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0xff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasInvalidHttpHeaderValueCharacter(value: string): boolean {
+  return hasForbiddenControlCharacter(value) || hasNonLatin1Character(value);
+}
+
+function customConnectorHeaderInjectionFieldMarkers(
+  headerInjections: readonly CustomConnectorHeaderInjection[],
+): ReadonlySet<string> {
+  const markers = new Set<string>();
+  for (const injection of headerInjections) {
+    for (const ref of extractTemplateReferences(injection.valueTemplate)) {
+      if (ref.namespace === "secrets" || ref.namespace === "variables") {
+        markers.add(
+          customConnectorValueMarkerKey({
+            kind: ref.namespace === "secrets" ? "secret" : "variable",
+            key: ref.key,
+          }),
+        );
+      }
+    }
+  }
+  return markers;
+}
+
 function validateTemplateReferences(args: {
   readonly template: string;
   readonly fields: readonly CustomConnectorField[];
@@ -1328,6 +1370,14 @@ function validateTemplateInjections<
       );
     }
     seen.add(normalised.dedupeKey);
+    if (
+      args.label === "Header" &&
+      hasInvalidHttpHeaderValueCharacter(injection.valueTemplate)
+    ) {
+      return badRequestMessage(
+        `Header ${normalised.name} template contains characters that are not allowed in HTTP headers`,
+      );
+    }
     const templateError = validateTemplateReferences({
       template: injection.valueTemplate,
       fields: args.fields,
@@ -3201,6 +3251,7 @@ export function getCustomConnectorPermissionBundle(args: {
 function validateValueInputsForDefinition(args: {
   readonly fields: readonly CustomConnectorField[];
   readonly prefixTemplates: readonly string[];
+  readonly headerInjections: readonly CustomConnectorHeaderInjection[];
   readonly values: readonly CustomConnectorValueInput[];
 }): readonly CustomConnectorValueInput[] | BadRequestResponse {
   const allowed = new Set(
@@ -3210,6 +3261,9 @@ function validateValueInputsForDefinition(args: {
   );
   const prefixVariables = customConnectorPrefixTemplateVariableKeys(
     args.prefixTemplates,
+  );
+  const headerFieldMarkers = customConnectorHeaderInjectionFieldMarkers(
+    args.headerInjections,
   );
   const seen = new Set<string>();
   const values: CustomConnectorValueInput[] = [];
@@ -3223,6 +3277,19 @@ function validateValueInputsForDefinition(args: {
     }
     if (seen.has(marker)) {
       return badRequestMessage(`Duplicate value for field: ${marker}`);
+    }
+    if (
+      headerFieldMarkers.has(marker) &&
+      hasInvalidHttpHeaderValueCharacter(value.value)
+    ) {
+      return badRequestMessage(
+        `Value for ${value.kind} ${key} contains characters that are not allowed in HTTP headers`,
+      );
+    }
+    if (value.kind === "secret" && hasForbiddenControlCharacter(value.value)) {
+      return badRequestMessage(
+        `Value for secret ${key} contains control characters that are not allowed`,
+      );
     }
     if (
       value.kind === "variable" &&
@@ -3278,6 +3345,7 @@ function validateValueInputs(args: {
     fields: args.connector.fields,
     prefixTemplates:
       args.connector.kind === "http" ? args.connector.prefixTemplates : [],
+    headerInjections: args.connector.headerInjections,
     values: args.values,
   });
 }
@@ -4097,6 +4165,7 @@ export const saveCustomConnectorProposal$ = command(
     const proposalValues = validateValueInputsForDefinition({
       fields: proposalDefinition.fields,
       prefixTemplates: proposalDefinition.prefixTemplates,
+      headerInjections: proposalDefinition.headerInjections,
       values: args.values,
     });
     if (isBadRequest(proposalValues)) {

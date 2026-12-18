@@ -291,8 +291,9 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("\uFFFC", substring = true).assertDoesNotExist()
             compose.onNodeWithText("diagram.png", substring = true).assertExists()
 
-            // Overflow exposes Save file and Share file.
+            // Overflow exposes Open with, Save file, and Share file.
             compose.onNodeWithContentDescription(str(UiR.string.chat_more_actions)).performClick()
+            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertIsDisplayed()
             compose.onNodeWithText(str(MediaR.string.artifact_save)).assertIsDisplayed()
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             compose.runOnIdle { model.showDraftPreview(null) }
@@ -415,6 +416,7 @@ internal class LocalFileViewerTest {
                 .performScrollToNode(hasContentDescription("binary.xml"))
             compose.onNodeWithContentDescription("binary.xml").performClick()
             waitText(str(MediaR.string.artifact_preview_unsupported))
+            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed()
         }
     }
 

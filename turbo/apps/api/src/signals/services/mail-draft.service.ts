@@ -265,7 +265,10 @@ export interface MailDraftRateLimitedResult {
 
 export type MailDraftMutationResult = MailDraftResult | MailDraftErrorResult;
 
-type MailDraftReadResult = MailDraftMutationResult | MailDraftRateLimitedResult;
+type MailDraftReadResult =
+  | MailDraftMutationResult
+  | MailDraftRateLimitedResult
+  | { readonly kind: "gmail_read_timeout" };
 
 interface MailDraftSendTemporarilyRejectedResult {
   readonly kind: "temporarily_rejected";
@@ -1926,7 +1929,7 @@ const loadOutlookDraftDetails$ = command(
       readonly headersOnly?: boolean;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftReadResult> => {
+  ): Promise<MailDraftMutationResult | MailDraftRateLimitedResult> => {
     const settled = await settle(
       outlookGetMessage(
         {
@@ -2246,6 +2249,21 @@ const loadGmailDraftDetails$ = command(
     );
     signal.throwIfAborted();
     if (!settled.ok) {
+      // fetch wraps Undici connection errors in a TypeError. HTTP rejections
+      // still go through the provider's authorization and rate-limit handling.
+      const cause =
+        settled.error instanceof TypeError
+          ? settled.error.cause
+          : settled.error;
+      if (
+        !args.headersOnly &&
+        typeof cause === "object" &&
+        cause !== null &&
+        "code" in cause &&
+        cause.code === "UND_ERR_CONNECT_TIMEOUT"
+      ) {
+        return { kind: "gmail_read_timeout" };
+      }
       const failure = await set(
         handleMailProviderFailure$,
         {

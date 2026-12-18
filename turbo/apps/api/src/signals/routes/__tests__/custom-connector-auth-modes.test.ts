@@ -705,6 +705,114 @@ describe("Custom connector authentication modes", () => {
       [],
     );
   });
+
+  it("custom-connector-auth-modes-033 accepts space-bearing manual secrets and rejects header-breaking controls without blocking UTF-8 query values", async () => {
+    const admin = bdd.user();
+    const headerConnector = await createMcp(admin, {
+      ...mcpBody({
+        endpoint: `https://${uniqueHost("mcp")}/mcp`,
+        mode: "manual",
+      }),
+      fields: [
+        { key: "secret", label: "Secret", kind: "secret", required: true },
+        { key: "tenant", label: "Tenant", kind: "variable", required: false },
+      ],
+      headerInjections: [
+        { name: "Authorization", valueTemplate: "{{secrets.secret}}" },
+        { name: "X-Tenant", valueTemplate: "{{variables.tenant}}" },
+      ],
+      queryInjections: [],
+    });
+
+    const accepted = await connectors.requestSetCustomConnectorValues(
+      admin,
+      headerConnector.id,
+      [
+        { key: "secret", kind: "secret", value: "Bearer tok-with-space 123" },
+        { key: "tenant", kind: "variable", value: "team\talpha" },
+      ],
+      [200],
+    );
+    expect(accepted.status).toBe(200);
+
+    for (const invalidHeaderValue of [
+      {
+        key: "secret",
+        kind: "secret" as const,
+        value: "Bearer tok\r\nX-Evil: 1",
+      },
+      { key: "secret", kind: "secret" as const, value: "Bearer tok—unicode" },
+      { key: "tenant", kind: "variable" as const, value: "team\nnewline" },
+    ]) {
+      const rejected = await connectors.requestSetCustomConnectorValues(
+        admin,
+        headerConnector.id,
+        [invalidHeaderValue],
+        [400],
+      );
+      expect(errorOf(rejected.body)).toMatchObject({
+        code: "BAD_REQUEST",
+        message: expect.stringContaining("not allowed in HTTP headers"),
+      });
+    }
+
+    const badTemplate = await connectors.requestCreateCustomConnector(
+      admin,
+      {
+        ...mcpBody({
+          endpoint: `https://${uniqueHost("mcp")}/mcp`,
+          mode: "manual",
+        }),
+        headerInjections: [
+          {
+            name: "Authorization",
+            valueTemplate: "Bearer {{secrets.token}}\r\nX-Evil: 1",
+          },
+        ],
+      },
+      [400],
+    );
+    expect(errorOf(badTemplate.body)).toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("not allowed in HTTP headers"),
+    });
+
+    const queryConnector = await createMcp(admin, {
+      ...mcpBody({
+        endpoint: `https://${uniqueHost("mcp")}/mcp`,
+        mode: "manual",
+      }),
+      fields: [
+        { key: "secret", label: "Secret", kind: "secret", required: true },
+      ],
+      headerInjections: [],
+      queryInjections: [
+        { name: "api_key", valueTemplate: "{{secrets.secret}}" },
+      ],
+    });
+
+    const utf8QueryAccepted = await connectors.requestSetCustomConnectorValues(
+      admin,
+      queryConnector.id,
+      [{ key: "secret", kind: "secret", value: "tok—query 123" }],
+      [200],
+    );
+    expect(utf8QueryAccepted.status).toBe(200);
+
+    const controlQueryRejected =
+      await connectors.requestSetCustomConnectorValues(
+        admin,
+        queryConnector.id,
+        [{ key: "secret", kind: "secret", value: "key\nnewline" }],
+        [400],
+      );
+    expect(errorOf(controlQueryRejected.body)).toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining(
+        "control characters that are not allowed",
+      ),
+    });
+  });
 });
 
 function httpOAuthBodyFor(prefixTemplates: string[]): HttpCreateBody {

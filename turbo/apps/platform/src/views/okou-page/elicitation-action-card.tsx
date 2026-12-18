@@ -422,7 +422,8 @@ function ElicitationFormFooter({
         <div
           className={cn(
             "grid min-w-0 items-center",
-            (buttonProps.google || buttonProps.paged) && "w-full",
+            buttonProps.google && "w-full",
+            buttonProps.paged && "order-last ml-auto",
           )}
         >
           <div
@@ -452,9 +453,7 @@ function ElicitationFormFooter({
             })}
           </div>
         </div>
-        {(!buttonProps.paged || alertKind) && (
-          <ElicitationFormAlert kind={answered ? null : alertKind} />
-        )}
+        <ElicitationFormAlert kind={answered ? null : alertKind} />
       </div>
       {variant === "standalone" && (
         <Link
@@ -813,7 +812,6 @@ function QuestionHeader({
 function useQuestionPage(
   signals: ElicitationFormSignals,
   variant: ElicitationActionCardVariant,
-  isAnswered: boolean,
 ) {
   const { payload } = signals;
   const validation = useGet(signals.validation$);
@@ -821,11 +819,11 @@ function useQuestionPage(
   const step = useGet(signals.currentStep$);
   const setPointerInput = useSet(signals.setPointerInput$);
 
+  // A receipt can arrive from another tab. Lock the current page in place.
   const paged =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatForms] === true &&
     variant === "inline" &&
     propertyEntries.length > 0 &&
-    !isAnswered &&
     !signals.isToolConfirmation &&
     !(
       payload.source &&
@@ -883,7 +881,7 @@ function ElicitationCardContent({
   const savedDecision = busy && inFlightAction !== "notify" ? null : decision;
   const isAnswered = answeredInTranscript || receiptState === "submitted";
   const { entries, total, paged, hasNext, needsChoice, inputHandlers } =
-    useQuestionPage(signals, variant, isAnswered);
+    useQuestionPage(signals, variant);
   const spacing = paged ? "space-y-2" : "space-y-4";
   const unavailable = receiptState === "unavailable";
   const controlsDisabled =

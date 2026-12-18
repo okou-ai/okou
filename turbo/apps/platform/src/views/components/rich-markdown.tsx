@@ -136,7 +136,7 @@ interface MediaImageProps {
   resolutionFailed?: boolean;
 }
 
-// 2x Retina target for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
+// 2x Retina target for the w-[200px] aspect-[10/9] Markdown thumbnail.
 const MARKDOWN_IMAGE_THUMBNAIL_SIZE = { width: 400, height: 360 } as const;
 // 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] video poster.
 const MARKDOWN_VIDEO_POSTER_SIZE = { width: 800, height: 500 } as const;
@@ -166,7 +166,7 @@ function MediaImage({
   const showPlaceholder = imageStatus !== "loaded";
 
   const className =
-    "my-1 inline-grid aspect-[10/9] w-[200px] max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] align-top overflow-hidden rounded-lg border border-foreground/10 bg-muted/30";
+    "my-1 grid aspect-[10/9] w-[200px] max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-foreground/10 bg-muted/30";
   const preview = (
     <>
       {showPlaceholder && (
@@ -535,7 +535,7 @@ function MediaVideoRenderer({ poster, ...props }: MarkdownVideoProps) {
   return (
     <span
       data-markdown-ui
-      className="relative my-1 inline-block aspect-[16/10] w-[min(100%,400px)] max-w-full overflow-hidden rounded-lg align-top"
+      className="relative my-1 block aspect-[16/10] w-[min(100%,400px)] max-w-full overflow-hidden rounded-lg"
     >
       {preview ? (
         <ResolvedMediaVideo {...videoProps} preview={preview} />
