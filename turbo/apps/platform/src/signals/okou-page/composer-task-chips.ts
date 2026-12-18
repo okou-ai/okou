@@ -1,6 +1,6 @@
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
   ComposerTemplateAttachment,
@@ -24,6 +24,44 @@ function isComposerGeneralTask(
   task: ComposerTask | null,
 ): task is "workflow" | "website" | "visualization" {
   return task === "workflow" || task === "website" || task === "visualization";
+}
+
+interface ComposerTemplateChoice {
+  readonly template: GenerationTemplateRequest;
+  readonly attachment: ComposerTemplateAttachment;
+  readonly type?: GenerationTemplateRequest["type"];
+}
+
+function createTemplatePersistenceCommands(
+  actions: WorkflowRecommendationActions,
+  selectTemplate$: Command<
+    void,
+    [
+      GenerationTemplateRequest,
+      ComposerTemplateAttachment,
+      GenerationTemplateRequest["type"]?,
+    ]
+  >,
+) {
+  const insertTemplateAndSave$ = command(
+    async (
+      { set },
+      choice: Omit<ComposerTemplateChoice, "type">,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      set(actions.insertTemplate$, choice.template, choice.attachment);
+      await set(actions.saveDraft$, signal);
+    },
+  );
+  const selectTemplateAndSave$ = command(
+    async ({ set }, choice: ComposerTemplateChoice, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(selectTemplate$, choice.template, choice.attachment, choice.type);
+      await set(actions.saveDraft$, signal);
+    },
+  );
+  return { insertTemplateAndSave$, selectTemplateAndSave$ };
 }
 
 export function createComposerTaskChipsSignals(
@@ -141,6 +179,7 @@ export function createComposerTaskChipsSignals(
     customTemplates$,
     selectTask$,
     selectTemplate$,
+    ...createTemplatePersistenceCommands(workflowActions, selectTemplate$),
     visualization,
     websiteExamples: createWebsiteExampleSignals(
       editor,
