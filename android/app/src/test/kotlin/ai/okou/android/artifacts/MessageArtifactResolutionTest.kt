@@ -421,12 +421,12 @@ class MessageArtifactResolutionTest {
                 listOf(
                     "${fileApi}file-1&filename=demo.mp4",
                     "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.mp4",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/clip.avi",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/stream.flv",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/mobile.3g2",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/movie.mpeg",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/clip.ogv",
-                    "$ExternalImagePreviewPrefixhttps://cdn.example.org/capture.m2ts",
+                    externalMediaPreviewId("https://cdn.example.org/clip.avi"),
+                    externalMediaPreviewId("https://cdn.example.org/stream.flv"),
+                    externalMediaPreviewId("https://cdn.example.org/mobile.3g2"),
+                    externalMediaPreviewId("https://cdn.example.org/movie.mpeg"),
+                    externalMediaPreviewId("https://cdn.example.org/clip.ogv"),
+                    externalMediaPreviewId("https://cdn.example.org/capture.m2ts"),
                 )) {
                 assertTrue(vid, model.inlineImages.isKnownVideo(CHAT_PERSONAL, vid))
             }
