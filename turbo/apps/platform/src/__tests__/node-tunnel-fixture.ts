@@ -46,6 +46,7 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly diagnostics?: LiveRunDiagnostics;
+  readonly hasAgent?: (runId: string) => boolean;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
@@ -130,20 +131,28 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
     return respond(200, grant());
   });
   if (options.diagnostics) {
-    context.mocks.api(nodeTunnelContract.openAgentContext, ({ respond }) => {
-      const pipe = grant();
-      const ticket = "agent-" + pipe.pipeId;
-      tickets.set(ticket, pipe.exp);
-      return respond(200, {
-        authorization: {
-          ticket,
-          ticketExp: pipe.exp,
-          nodeId: options.nodeId,
-          localPort: null,
-        },
-        grant: pipe,
-      });
-    });
+    context.mocks.api(
+      nodeTunnelContract.openAgentContext,
+      ({ body, respond }) => {
+        if (options.hasAgent && !options.hasAgent(body.runId)) {
+          return respond(404, {
+            error: { code: "NOT_FOUND", message: "No published service" },
+          });
+        }
+        const pipe = grant();
+        const ticket = "agent-" + pipe.pipeId;
+        tickets.set(ticket, pipe.exp);
+        return respond(200, {
+          authorization: {
+            ticket,
+            ticketExp: pipe.exp,
+            nodeId: options.nodeId,
+            localPort: null,
+          },
+          grant: pipe,
+        });
+      },
+    );
   }
 
   function createNode(peer: BrowserWebSocketPeer) {
@@ -351,6 +360,7 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
   );
 
   return {
+    activeConnections: sockets.activeConnections,
     /** Closes every open session without a close handshake, as a crashed node does. */
     crash(): void {
       for (const url of urls) {

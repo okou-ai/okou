@@ -3700,7 +3700,7 @@ function InlineThinkingRow({
   return isQueued ? (
     <div className={className}>{content}</div>
   ) : (
-    <ThinkingUsageRow className={className} diagnostics={thread.diagnostics}>
+    <ThinkingUsageRow className={className} activity={thread.agentActivity}>
       {content}
     </ThinkingUsageRow>
   );
@@ -3727,7 +3727,8 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
   // Before the first result, or when the summary request fails, show the
   // default thinking label.
   const indicators =
-    useLastResolved(thread.thinkingIndicators$) ?? DEFAULT_THINKING_INDICATORS;
+    useLastResolved(thread.agentActivity.summary$) ??
+    DEFAULT_THINKING_INDICATORS;
   const isQueued = indicators.kind === "queued";
   const serverThinkingLabel =
     indicators.kind === "thinking" && indicators.messages.length > 0

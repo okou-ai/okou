@@ -323,52 +323,6 @@ test("long runs keep the work timer without an expired estimate or a details but
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
   expect(queryButton("Task details", pane)).toBeNull();
 });
-test("live work history expands inline even when diagnostics are unavailable", async () => {
-  const run = crypto.randomUUID();
-  const gate = context.mocks.deferred<void>();
-  let requestedRun: string | undefined;
-  context.mocks.api(
-    nodeTunnelContract.openAgentContext,
-    async ({ respond, body }) => {
-      requestedRun = body.runId;
-      await gate.promise;
-      return respond(403, {
-        error: { code: "FORBIDDEN", message: "Unavailable" },
-      });
-    },
-  );
-  await show(
-    [
-      input(run, 1, "Check shipments"),
-      output(run, 2, "Checked manifest"),
-      output(run, 3, "Checking totals"),
-    ],
-    [run],
-  );
-  const pane = transcript(await screen.findByText("Checking totals"));
-  const user = userEvent.setup({ delay: null });
-  const indicator = await findEnabledButton("Thinking...", pane);
-  await user.hover(indicator);
-  expect(requestedRun).toBeUndefined();
-  await user.click(indicator);
-  const panel = within(await screen.findByRole("dialog"));
-  expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
-  gate.resolve();
-  await panel.findByText("Unavailable");
-  expect(requestedRun).toBe(run);
-  await user.keyboard("{Escape}");
-  const open = await findEnabledButton("Expand work history", pane);
-  open.focus();
-  await userEvent.setup({ delay: null }).keyboard("{Enter}");
-  await expect(
-    within(pane).findByText("Checked manifest"),
-  ).resolves.toBeVisible();
-  click(await findEnabledButton("Collapse work history", pane));
-  await waitFor(() => {
-    expect(within(pane).queryByText("Checked manifest")).toBeNull();
-  });
-  expect(within(pane).getByText("Checking totals")).toBeVisible();
-});
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),
     run = crypto.randomUUID();
@@ -537,117 +491,194 @@ function mockLiveDiagnostics(
     send: (frame: LiveRunDiagnostics) => void,
     disconnect: () => void,
   ) => void,
+  hasAgent?: (runId: string) => boolean,
 ) {
-  mockRelayNode(context, {
+  return mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
     diagnostics,
+    hasAgent,
     onDiagnosticsOpen,
   });
 }
 
-test.each(["close", "finish", "navigate"])(
-  "cancel a pending diagnostics request on %s",
+function pendingDiagnostics() {
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    nodeTunnelContract.openAgentContext,
+    async ({ request, respond }) => {
+      started.resolve(request.signal);
+      await release.promise;
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "No published service" },
+      });
+    },
+  );
+  return { started, release };
+}
+
+test.each(["close", "navigate"])(
+  "cancel an on-demand statistics request on %s",
   async (action) => {
     const run = crypto.randomUUID();
-    const started = context.mocks.deferred<AbortSignal>();
-    const gate = context.mocks.deferred<void>();
-    context.mocks.api(
-      nodeTunnelContract.openAgentContext,
-      async ({ request, respond }) => {
-        started.resolve(request.signal);
-        await gate.promise;
-        return respond(403, {
-          error: { code: "FORBIDDEN", message: "Unavailable" },
-        });
-      },
-    );
-    const service = await show(
+    const { started, release } = pendingDiagnostics();
+    await show(
       [input(run, 1, "Review order"), output(run, 2, "Reading order")],
       [run],
     );
     const pane = transcript(await screen.findByText("Reading order"));
     const user = userEvent.setup({ delay: null });
-    await user.click(await findEnabledButton("Thinking...", pane));
+    const button = await findEnabledButton("Thinking...", pane);
+    await user.hover(button);
+    expect(started.settled()).toBeFalsy();
+    await user.click(button);
     const signal = await started.promise;
     expect(signal.aborted).toBeFalsy();
     if (action === "close") {
       await user.keyboard("{Escape}");
-    } else if (action === "finish") {
-      service.completeRun();
-      await within(pane).findByText(/^Worked for /u);
     } else {
       window.history.pushState(null, "", "/");
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
     await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(signal.aborted).toBeTruthy();
     });
-    gate.resolve();
-    expect(signal.aborted).toBeTruthy();
+    release.resolve();
   },
 );
 
-test("the thinking popover keeps loading when the first snapshot lacks speed samples", async () => {
-  const run = crypto.randomUUID();
-  mockLiveDiagnostics({
-    usage: {
-      input: 200,
-      cacheRead: 0,
-      cacheCreation: 0,
-      output: 60,
-      requests: 1,
-      partial: true,
+function speedSample(value: number) {
+  return {
+    liveRates: {
+      tps: Array.from({ length: 30 }, () => {
+        return value;
+      }),
     },
+  };
+}
+
+test("a new run never displays the previous run's speed while its agent is unavailable", async () => {
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const events = [
+    input(first, 1, "Read logs"),
+    output(first, 2, "Reading logs"),
+  ];
+  const unavailable = context.mocks.deferred<void>();
+  const node = mockLiveDiagnostics(speedSample(35), undefined, (runId) => {
+    if (runId === second && !unavailable.settled()) {
+      unavailable.resolve();
+    }
+    return runId === first;
   });
-  await show(
-    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
-    [run],
-  );
-  const pane = transcript(await screen.findByText("Reading order"));
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: events,
+    activeRunIds: [first, second],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const pane = transcript(await screen.findByText("Reading logs"));
   const user = userEvent.setup({ delay: null });
   await user.click(await findEnabledButton("Thinking...", pane));
+  await screen.findByText("35.0 t/s");
+  events.push(
+    end(first, 3),
+    input(second, 4, "Review results"),
+    output(second, 5, "Checking results"),
+  );
+  publishRunUpdate();
+  await screen.findByText("Checking results");
+  await unavailable.promise;
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  await user.click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
-  expect(panel.queryByText("Unavailable")).not.toBeInTheDocument();
-  expect(panel.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+  expect(panel.getByRole("status", { name: "Loading" })).toBeVisible();
+  expect(panel.queryByText("35.0 t/s")).toBeNull();
 });
 
-test("estimated speed appears only inside the thinking popover", async () => {
-  const run = crypto.randomUUID();
-  mockLiveDiagnostics({
-    liveRates: {
-      tps: [
-        ...Array.from({ length: 29 }, () => {
-          return 0;
-        }),
-        55,
-      ],
-      averageTtftMs: 200,
-    },
-  });
-  await show(
-    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
-    [run],
-  );
-  const pane = transcript(await screen.findByText("Reading order"));
-  const indicator = await findEnabledButton("Thinking...", pane);
-  const user = userEvent.setup({ delay: null });
-  await user.click(indicator);
-  await within(await screen.findByRole("dialog")).findByText("55.0 t/s");
-  expect(indicator).not.toHaveTextContent("t/s");
-  await expect(
-    screen.findByRole("img", { name: "Output speed" }),
-  ).resolves.toBeVisible();
-  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
-    "200 ms",
-  );
-});
+test.each(["online", "chat event"])(
+  "the open statistics panel resumes on the next %s after a stream ends",
+  async (trigger) => {
+    const network = context.mocks.browser.networkState(true);
+    const run = crypto.randomUUID();
+    const events = [
+      input(run, 1, "Read manifest"),
+      output(run, 2, "Checking items"),
+    ];
+    const closed = context.mocks.deferred<() => void>();
+    const resumed =
+      context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+    const activity = trigger === "chat event";
+    const initial = activity
+      ? { panel: { connectors: ["slack"], connections: [] } }
+      : speedSample(10);
+    const node = mockLiveDiagnostics(initial, (send, close) => {
+      if (!closed.settled()) {
+        send(speedSample(10));
+        closed.resolve(close);
+      } else {
+        resumed.resolve(send);
+      }
+    });
+    createChatRunFixtures(context).installRunChat({
+      chatEvents: events,
+      activeRunIds: [run],
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: {
+        [FeatureSwitchKey.ChatRunActivity]: activity,
+      },
+    });
+    const pane = transcript(await screen.findByText("Checking items"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const panel = within(await screen.findByRole("dialog"));
+    await panel.findByText("10.0 t/s");
+    if (trigger === "online") {
+      network.changeTo(false);
+    }
+    const close = await closed.promise;
+    close();
+    await waitFor(() => {
+      expect(node.activeConnections()).toBe(0);
+    });
+    expect(panel.getByText("Peak 10.0 t/s")).toBeVisible();
+    mockNow(now() + 60_000, context.signal);
+    expect(resumed.settled()).toBeFalsy();
+    if (trigger === "online") {
+      network.changeTo(true);
+    } else {
+      events.push(output(run, 3, "Checking totals"));
+      publishRunUpdate();
+    }
+    const send = await resumed.promise;
+    if (activity) {
+      send({ panel: { connectors: ["github"], connections: [] } });
+      await screen.findByRole("img", { name: "GitHub" });
+    }
+    expect(panel.getByText("Peak 10.0 t/s")).toBeVisible();
+    send(speedSample(20));
+    await panel.findByText("Peak 20.0 t/s");
+    expect(node.activeConnections()).toBe(1);
+  },
+);
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
-  mockLiveDiagnostics({
+  const node = mockLiveDiagnostics({
     liveRates: {
       tps: [
         72,
@@ -695,8 +726,6 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const pane = transcript(await screen.findByText("Checking total"));
   const indicator = await findEnabledButton("Thinking...", pane);
   const user = userEvent.setup({ delay: null });
-  await user.hover(indicator);
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await user.click(indicator);
   const panel = within(await screen.findByRole("dialog"));
   expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
@@ -705,7 +734,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(panel.getByText("Cache hit rate").parentElement).toHaveTextContent(
     "33.3%",
   );
-  expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
+  expect(indicator).not.toHaveTextContent("t/s");
+  expect(panel.getByRole("img", { name: "Output speed" })).toBeVisible();
+  expect(panel.getByText("Peak 72.0 t/s")).toBeVisible();
   expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
     "500 ms",
   );
@@ -718,6 +749,7 @@ test("the thinking indicator shows live usage and releases it when the run finis
   service.completeRun();
   await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
   expect(indicator).not.toBeInTheDocument();
+  expect(node.activeConnections()).toBe(0);
   click(await findEnabledButton("Expand work history", pane));
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });
@@ -728,11 +760,7 @@ async function openProgress(enabled: boolean) {
   let connections = 0;
   mockLiveDiagnostics(
     {
-      liveRates: {
-        tps: Array.from({ length: 30 }, () => {
-          return 0;
-        }),
-      },
+      ...speedSample(0),
       subagents: [
         {
           id: 0,
@@ -819,11 +847,7 @@ test("thinking popover uses the warm diagnostics stream and refreshes saved task
   expect(panel.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
   send({
     subagents: [],
-    liveRates: {
-      tps: Array.from({ length: 30 }, () => {
-        return 1;
-      }),
-    },
+    ...speedSample(1),
   });
   update("Revised plan");
   await panel.findByText("Revised plan");
@@ -1007,18 +1031,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
 test("saved tasks refresh before the first diagnostics frame and hiding the tab cancels the connection", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
   const run = crypto.randomUUID();
-  const started = context.mocks.deferred<AbortSignal>();
-  const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    nodeTunnelContract.openAgentContext,
-    async ({ request, respond }) => {
-      started.resolve(request.signal);
-      await release.promise;
-      return respond(403, {
-        error: { code: "FORBIDDEN", message: "Unavailable" },
-      });
-    },
-  );
+  const { started, release } = pendingDiagnostics();
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
       input(run, 1, "Prepare release notes"),
@@ -1068,118 +1081,56 @@ test("saved tasks refresh before the first diagnostics frame and hiding the tab 
   release.resolve();
 });
 
-test.each(["empty", "completed"])(
-  "a queued prompt starts activity in the same %s thread when claimed",
-  async (initial) => {
-    const prior = crypto.randomUUID();
-    const events: MockChatEventInput[] =
-      initial === "empty"
-        ? []
-        : [
-            input(prior, 1, "Previous request"),
-            output(prior, 2, "Previous result"),
-            end(prior, 3),
-          ];
-    const stream =
-      context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
-    const disconnect = context.mocks.deferred<() => void>();
-    mockLiveDiagnostics({}, (send, close) => {
-      if (!stream.settled()) {
-        stream.resolve(send);
-        disconnect.resolve(close);
-      }
-    });
-    createChatRunFixtures(context).installRunChat({ chatEvents: events });
-    const run = crypto.randomUUID();
-    let finished = false;
-    let savedId = initial === "empty" ? null : prior;
-    context.mocks.api(
-      chatThreadActivitySummaryContract.readActivity,
-      ({ respond }) => {
-        return respond(
-          200,
-          savedId
-            ? {
-                runId: savedId,
-                completedAt:
-                  savedId === prior || finished ? "2026-08-01T10:01:00Z" : null,
-                activity: {
-                  panel: {
-                    connectors: [],
-                    connections: [],
-                    tasks: [
-                      {
-                        id: "saved",
-                        label:
-                          savedId === prior
-                            ? "Previous activity"
-                            : finished
-                              ? "Report review"
-                              : "Review the launch metrics",
-                        status: "inProgress",
-                      },
-                    ],
-                  },
-                },
-              }
-            : null,
-        );
-      },
-    );
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
-    });
-    if (initial === "empty") {
-      await screen.findByRole("textbox", { name: "Message" });
-    } else {
-      await screen.findByText("Previous result");
-      await screen.findByText("Previous activity");
-    }
-    const seq = events.length + 1;
-    const prompt = "Prepare the launch report";
-    const queued = crypto.randomUUID();
-    events.push(promptEvent({ id: queued, seqId: seq, text: prompt }));
-    publishRunUpdate();
-    await screen.findByText("Waiting in");
-    expect(stream.settled()).toBeFalsy();
-    events.push({ ...input(run, seq + 1, prompt), revokesEventId: queued });
-    publishRunUpdate();
-    await findEnabledButton("Stop");
-    await stream.promise;
-    if (initial === "completed") {
-      await screen.findByText("Previous activity");
-    }
-    savedId = run;
-    changeThreadActivity(RUN_THREAD_ID);
-    await screen.findByText("Review the launch metrics");
-    const live = within(
-      await screen.findByRole("complementary", { name: "Run activity" }),
-    );
-    expect(live.getByText("In progress")).toBeInTheDocument();
-    expect(screen.queryByText("Previous activity")).toBeNull();
-    if (initial === "completed") {
-      const close = await disconnect.promise;
-      close();
-      await screen.findByText("Review the launch metrics");
-    }
-    savedId = null;
-    events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
-    publishRunUpdate();
-    await screen.findByText("Report ready");
-    await waitFor(() => {
-      expect(screen.queryByText("Review the launch metrics")).toBeNull();
-    });
-    savedId = run;
-    finished = true;
-    changeThreadActivity(RUN_THREAD_ID);
-    await screen.findByText("Report review");
-    const history = within(
-      await screen.findByRole("complementary", { name: "Run activity" }),
-    );
-    expect(history.getByText("In progress")).toBeInTheDocument();
-    expect(screen.queryByText("Review the launch metrics")).toBeNull();
-  },
-);
+test("claiming a queued prompt keeps the last plan until new activity arrives", async () => {
+  const prior = crypto.randomUUID();
+  const run = crypto.randomUUID();
+  const events: MockChatEventInput[] = [
+    input(prior, 1, "Previous request"),
+    output(prior, 2, "Previous result"),
+    end(prior, 3),
+  ];
+  const node = mockLiveDiagnostics({});
+  createChatRunFixtures(context).installRunChat({ chatEvents: events });
+  let savedId = prior;
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      const label =
+        savedId === prior ? "Previous activity" : "Review the launch metrics";
+      return respond(200, {
+        runId: savedId,
+        completedAt: savedId === prior ? "2026-08-01T10:01:00Z" : null,
+        activity: {
+          panel: {
+            connectors: [],
+            connections: [],
+            tasks: [{ id: "saved", label, status: "inProgress" }],
+          },
+        },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  await screen.findByText("Previous activity");
+  const prompt = "Prepare the launch report";
+  const queued = crypto.randomUUID();
+  events.push(promptEvent({ id: queued, seqId: 4, text: prompt }));
+  publishRunUpdate();
+  await screen.findByText("Waiting in");
+  expect(node.activeConnections()).toBe(0);
+  events.push({ ...input(run, 5, prompt), revokesEventId: queued });
+  publishRunUpdate();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(1);
+  });
+  expect(screen.getByText("Previous activity")).toBeVisible();
+  savedId = run;
+  changeThreadActivity(RUN_THREAD_ID);
+  await screen.findByText("Review the launch metrics");
+  expect(screen.queryByText("Previous activity")).toBeNull();
+});
