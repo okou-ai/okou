@@ -69,7 +69,7 @@ const projectsApi = app(projectsContract);
 const hostApi = app(computerUseSessionHostsContract);
 
 describe("local-folder projects, skills sync, and local connections", () => {
-  it("creates local-folder projects with uniqueness, syncs personal and project skills and preserves immutable bindings through replay", async () => {
+  it("keeps projects sharing a folder independent through Desktop skills sync and event replay", async () => {
     const owner = member();
     signIn(owner);
 
@@ -106,22 +106,21 @@ describe("local-folder projects, skills sync, and local connections", () => {
     expect(created.body.connectionId).toBe(registered.body.hostId);
     expect(created.body.path).toBe("/Users/ethan/dev/epoch-lab");
 
-    // Creating a second project for the same (connectionId, path) returns 409.
-    const duplicateId = operationId();
-    const duplicate = await accept(
+    const secondId = operationId();
+    const second = await accept(
       projectsApi.create({
         headers,
         body: {
-          id: duplicateId,
-          eventId: duplicateId,
-          name: "duplicate-epoch-lab",
+          id: secondId,
+          eventId: secondId,
+          name: "Epoch Lab Release",
           connectionId: registered.body.hostId,
           path: "/Users/ethan/dev/epoch-lab",
         },
       }),
-      [409],
+      [201],
     );
-    expect(duplicate.body.error.code).toBe("PROJECT_FOLDER_ALREADY_EXISTS");
+    expect(second.body.id).toBe(secondId);
 
     const hostTargets = await accept(
       hostApi.workspaces({
@@ -133,6 +132,11 @@ describe("local-folder projects, skills sync, and local connections", () => {
     expect(hostTargets.body.workspaces).toStrictEqual([
       {
         id: created.body.id,
+        path: "/Users/ethan/dev/epoch-lab",
+        skillsHash: null,
+      },
+      {
+        id: secondId,
         path: "/Users/ethan/dev/epoch-lab",
         skillsHash: null,
       },
@@ -214,6 +218,12 @@ describe("local-folder projects, skills sync, and local connections", () => {
     );
     expect(projectSync.body).toStrictEqual({ changed: true, revision: 1 });
 
+    const secondSkills = await accept(
+      projectsApi.skills({ headers, params: { id: secondId } }),
+      [200],
+    );
+    expect(secondSkills.body.revision).toBe("0:1");
+
     const mergedSkills = await accept(
       projectsApi.skills({
         headers,
@@ -263,7 +273,13 @@ describe("local-folder projects, skills sync, and local connections", () => {
       [200],
     );
     const replayed = replayProjectEvents([], events.body.events);
-    expect(replayed).toHaveLength(1);
+    expect(replayed).toHaveLength(2);
+    expect(replayed[1]).toMatchObject({
+      id: secondId,
+      name: "Epoch Lab Release",
+      connectionId: registered.body.hostId,
+      path: "/Users/ethan/dev/epoch-lab",
+    });
     expect(replayed[0]?.name).toBe("Epoch Lab Renamed");
     expect(replayed[0]?.connectionId).toBe(registered.body.hostId);
     expect(replayed[0]?.path).toBe("/Users/ethan/dev/epoch-lab");

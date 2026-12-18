@@ -32,9 +32,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Aktive Computer",
-      "connectors": "Verwendete Konnektoren",
-      "tasks": "Aufgaben",
+      "computers": "Gerät",
+      "connectors": "Konnektor",
+      "subagents": "Unteragent",
+      "tasks": "Aufgabe",
       "title": "Aktuelle Aktivität"
     },
     "averageRate": "Durchschnittliche Geschwindigkeit",
@@ -5109,7 +5110,6 @@
     "description": "Bündle zusammengehörige Chats.",
     "empty": "No chats here yet",
     "expand": "Ausklappen",
-    "folderAlreadyLinked": "Dieser Ordner ist bereits mit „{{name}}“ verknüpft.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Pfad ausblenden",
     "localFolder": "Lokaler Ordner (optional)",
@@ -5124,7 +5124,6 @@
     "new": "Neues Projekt",
     "noMatches": "Keine Projekte gefunden",
     "noProject": "Kein Projekt",
-    "openExistingProject": "Projekt öffnen",
     "openHome": "Neuer Chat in {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",

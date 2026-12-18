@@ -33,8 +33,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Computer attivi",
-      "connectors": "Connettori utilizzati",
+      "computers": "Dispositivo",
+      "connectors": "Connettore",
+      "subagents": "Sottoagente",
       "tasks": "Attività",
       "title": "Attività in corso"
     },
@@ -5165,7 +5166,6 @@
     "description": "Raggruppa le chat correlate.",
     "empty": "No chats here yet",
     "expand": "Espandi",
-    "folderAlreadyLinked": "Questa cartella è già collegata a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Nascondi percorso",
     "localFolder": "Cartella locale (facoltativa)",
@@ -5180,7 +5180,6 @@
     "new": "Nuovo progetto",
     "noMatches": "Nessun progetto trovato",
     "noProject": "Nessun progetto",
-    "openExistingProject": "Apri progetto",
     "openHome": "Nuova chat in {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",

@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "सक्रिय कंप्यूटर",
-      "connectors": "इस्तेमाल किए गए कनेक्टर",
+      "computers": "डिवाइस",
+      "connectors": "कनेक्टर",
+      "subagents": "उप-एजेंट",
       "tasks": "कार्य",
       "title": "मौजूदा गतिविधि"
     },
@@ -5109,7 +5110,6 @@
     "description": "संबंधित चैट को एक साथ रखें।",
     "empty": "No chats here yet",
     "expand": "विस्तृत करें",
-    "folderAlreadyLinked": "यह फ़ोल्डर पहले से \"{{name}}\" से जुड़ा है।",
     "fromChat": "Create a Project from this chat",
     "hidePath": "पाथ छिपाएँ",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
@@ -5124,7 +5124,6 @@
     "new": "नया प्रोजेक्ट",
     "noMatches": "कोई प्रोजेक्ट नहीं मिला",
     "noProject": "कोई प्रोजेक्ट नहीं",
-    "openExistingProject": "प्रोजेक्ट खोलें",
     "openHome": "{{name}} में नई चैट",
     "options": "Options for {{name}}",
     "project": "Project",

@@ -244,7 +244,9 @@ function Plan({ tasks }: { tasks: RunActivity["panel"]["tasks"] }) {
 
 export function Subagents({
   agents,
+  title,
 }: {
+  title: string;
   agents: NonNullable<LiveRunDiagnostics["subagents"]>;
 }) {
   const { t } = useTranslation();
@@ -252,11 +254,7 @@ export function Subagents({
   return (
     <section className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-medium">
-          {t(($) => {
-            return $.agentContext.subagents.title;
-          })}
-        </h3>
+        <h3 className="font-medium">{title}</h3>
         <span className="text-xs text-muted-foreground">
           {format.format(agents.length)}
         </span>
@@ -330,6 +328,7 @@ function LiveUsage({
 }: {
   activity: ChatPanelSignals["agentActivity"];
 }) {
+  const { t } = useTranslation();
   const tasks = useLastResolved(activity.plan$);
   const usage = useGet(activity.usage$);
   const subagents = useGet(activity.subagents$);
@@ -339,7 +338,14 @@ function LiveUsage({
   return (
     <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
       {tasks?.length ? <Plan tasks={tasks} /> : null}
-      {subagents?.length ? <Subagents agents={subagents} /> : null}
+      {subagents?.length ? (
+        <Subagents
+          agents={subagents}
+          title={t(($) => {
+            return $.agentContext.subagents.title;
+          })}
+        />
+      ) : null}
       {usage ? <UsageRows {...usage} /> : null}
     </div>
   );

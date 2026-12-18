@@ -32,9 +32,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Active computers",
-      "connectors": "Connectors used",
-      "tasks": "Tasks",
+      "computers": "Device",
+      "connectors": "Connector",
+      "subagents": "Subagent",
+      "tasks": "Task",
       "title": "Run activity"
     },
     "averageRate": "Average speed",
@@ -5107,7 +5108,6 @@
     "description": "Keep related chats together.",
     "empty": "No chats here yet",
     "expand": "Expand",
-    "folderAlreadyLinked": "This folder is already linked to \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",
     "localFolder": "Local folder (optional)",
@@ -5122,7 +5122,6 @@
     "new": "New Project",
     "noMatches": "No projects found",
     "noProject": "No project",
-    "openExistingProject": "Open project",
     "openHome": "New chat in {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",

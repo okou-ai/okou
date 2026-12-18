@@ -33,9 +33,10 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Ordinateurs actifs",
-      "connectors": "Connecteurs utilisés",
-      "tasks": "Tâches",
+      "computers": "Appareil",
+      "connectors": "Connecteur",
+      "subagents": "Sous-agent",
+      "tasks": "Tâche",
       "title": "Activité en cours"
     },
     "averageRate": "Vitesse moyenne",
@@ -5165,7 +5166,6 @@
     "description": "Regroupez les discussions liées.",
     "empty": "No chats here yet",
     "expand": "Déplier",
-    "folderAlreadyLinked": "Ce dossier est déjà associé à « {{name}} ».",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Masquer le chemin",
     "localFolder": "Dossier local (facultatif)",
@@ -5180,7 +5180,6 @@
     "new": "Nouveau projet",
     "noMatches": "Aucun projet trouvé",
     "noProject": "Aucun projet",
-    "openExistingProject": "Ouvrir le projet",
     "openHome": "Nouvelle discussion dans {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",

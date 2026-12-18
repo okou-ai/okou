@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Komputer aktif",
-      "connectors": "Konektor yang digunakan",
+      "computers": "Perangkat",
+      "connectors": "Konektor",
+      "subagents": "Subagen",
       "tasks": "Tugas",
       "title": "Aktivitas saat ini"
     },
@@ -5079,7 +5080,6 @@
     "description": "Kelompokkan percakapan yang berkaitan.",
     "empty": "No chats here yet",
     "expand": "Luaskan",
-    "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
     "localFolder": "Folder lokal (opsional)",
@@ -5094,7 +5094,6 @@
     "new": "Proyek baru",
     "noMatches": "Tidak ada proyek yang ditemukan",
     "noProject": "Tanpa proyek",
-    "openExistingProject": "Buka proyek",
     "openHome": "Chat baru di {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",
