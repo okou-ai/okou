@@ -349,6 +349,48 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
     .await
     .unwrap();
 
+    for (versions, expected) in [
+        ([2, 2], None),
+        ([2, 3], Some(3)),
+        ([3, 3], Some(3)),
+        ([4, 4], None),
+        ([3, 2], None),
+    ] {
+        use okou_node::node::frame::{read_json, write_json};
+        use okou_node::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+        let conn = client_ep
+            .connect(server_ep.addr(), TUNNEL_V3_ALPN)
+            .await
+            .unwrap();
+        let (send, recv) = conn.open_bi().await.unwrap();
+        let mut stream = IrohBiStream::new(send, recv);
+        let ticket = signer.sign_node_ticket(
+            "node-sec",
+            Some(&server_id.endpoint_id_hex()),
+            &[SCOPE_META],
+        );
+        write_json(
+            &mut stream,
+            &json!({
+                "type": "hello", "versions": versions, "ticket": ticket,
+                "client":{"kind":"cli","version":"test"}
+            }),
+        )
+        .await
+        .unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(5), read_json::<Value>(&mut stream))
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(version) = expected {
+            assert_eq!(reply["type"], "welcome");
+            assert_eq!(reply["version"], version);
+            assert_eq!(reply["endpointId"], server_id.endpoint_id_hex());
+        } else {
+            assert_eq!(reply["code"], "unsupported_version");
+        }
+    }
+
     // 1. Ticket missing `eid` claim must be rejected on LinkKind::Iroh.
     let no_eid_ticket = signer.sign_node_ticket("node-sec", None, &[SCOPE_META]);
     let addr = build_endpoint_addr(server_id.endpoint_id(), &[], &direct_addrs).unwrap();
