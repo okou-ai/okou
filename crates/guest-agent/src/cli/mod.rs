@@ -1069,8 +1069,7 @@ async fn execute_cli_inner(
                 "CLAUDE_CONFIG_DIR".to_string(),
                 runtime.claude_config_dir.to_string(),
             ));
-            // Print mode loads no todo tool. TodoWrite sends the whole list on
-            // every call, which the live plan replaces as a single snapshot.
+            // Print mode loads no todo tool by default.
             if runtime.claude_todo_list {
                 child_env_values.extend([
                     ("CLAUDE_CODE_ENABLE_TODO_TOOLS".to_string(), "1".to_string()),
@@ -1080,6 +1079,10 @@ async fn execute_cli_inner(
         }
         env::Framework::Pi => {
             child_env_values.extend(pi_child_env_values(runtime));
+            child_env_values.push((
+                "OKOU_ACTIVITY_SNAPSHOT".into(),
+                runtime.activity_snapshot_file.to_string(),
+            ));
         }
         env::Framework::Codex | env::Framework::Antigravity => {}
     }

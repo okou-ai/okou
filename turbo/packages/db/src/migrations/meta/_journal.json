@@ -5048,6 +5048,13 @@
       "when": 1797589299080,
       "tag": "1799_node_stream_pairing",
       "breakpoints": true
+    },
+    {
+      "idx": 1800,
+      "version": "7",
+      "when": 1797593907805,
+      "tag": "1800_live_thread_activity",
+      "breakpoints": true
     }
   ]
 }

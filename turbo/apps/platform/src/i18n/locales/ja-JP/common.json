@@ -44,7 +44,6 @@
     "peak": "最大 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "partial": "計画の一部を表示",
       "pending": "未着手",
       "title": "実行計画"
     },

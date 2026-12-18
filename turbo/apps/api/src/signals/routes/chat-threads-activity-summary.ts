@@ -1,6 +1,7 @@
+import { activeAgentRuns as run } from "@okouai/db/schema/active-agent-run";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { lastThreadRunMeta as meta } from "@okouai/db/schema/last-thread-run-meta";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -20,10 +21,21 @@ const readActivity$ = command(async ({ get, set }) => {
   const [row] = await get(db$)
     .select({
       runId: meta.lastRunId,
+      liveRunId: run.runId,
       activity: meta.activity,
       completedAt: meta.completedAt,
     })
     .from(meta)
+    .leftJoin(
+      run,
+      and(
+        eq(run.runId, sql`(${meta.activity}->>'runId')::uuid`),
+        eq(run.chatThreadId, meta.chatThreadId),
+        eq(run.orgId, meta.orgId),
+        eq(run.userId, meta.userId),
+        eq(run.status, "running"),
+      ),
+    )
     .where(
       and(
         eq(meta.chatThreadId, id),
@@ -31,24 +43,28 @@ const readActivity$ = command(async ({ get, set }) => {
         eq(meta.orgId, auth.orgId),
       ),
     );
+  // Routing metadata continues to identify the previous completed run while
+  // a new run is live. Never attach its completion time to a live snapshot.
+  const runId = row?.liveRunId ?? row?.runId;
   const activity = row?.activity;
   return {
     status: 200 as const,
-    body: row
-      ? {
-          runId: row.runId,
-          completedAt: row.completedAt.toISOString(),
-          // Only the payload belonging to this thread’s latest run is displayable.
-          activity:
-            activity?.runId === row.runId
-              ? {
-                  panel: activity.panel,
-                  plan: activity.plan,
-                  subagents: activity.subagents,
-                }
-              : null,
-        }
-      : null,
+    body:
+      row && runId
+        ? {
+            runId,
+            completedAt: row.liveRunId
+              ? null
+              : (row.completedAt?.toISOString() ?? null),
+            activity:
+              activity?.runId === runId
+                ? {
+                    panel: activity.panel,
+                    subagents: activity.subagents,
+                  }
+                : null,
+          }
+        : null,
   };
 });
 

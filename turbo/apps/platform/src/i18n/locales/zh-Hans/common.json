@@ -44,7 +44,6 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "partial": "仅显示部分计划",
       "pending": "待执行",
       "title": "执行计划"
     },

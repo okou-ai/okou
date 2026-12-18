@@ -1,3 +1,4 @@
+import { changeThreadActivity } from "../../../mocks/mock-helpers.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { customConnector } from "./connector-page-test-helpers.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -13,7 +14,10 @@ import {
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type {
+  LiveRunDiagnostics,
+  RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -38,6 +42,7 @@ import {
   usageEvent,
   creditUsage,
   RUN_PATH,
+  RUN_THREAD_ID,
   queryButton,
 } from "./chat-run-test-fixtures.ts";
 const context = testContext();
@@ -665,9 +670,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
       },
     },
     usage: {
-      input: 200,
+      input: 150,
       cacheRead: 100,
-      cacheCreation: 0,
+      cacheCreation: 50,
       output: 60,
       requests: 2,
       partial: true,
@@ -697,6 +702,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
   const total = await panel.findByText("Total tokens");
   expect(total.parentElement).toHaveTextContent("360");
+  expect(panel.getByText("Cache hit rate").parentElement).toHaveTextContent(
+    "33.3%",
+  );
   expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
   expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
     "500 ms",
@@ -717,20 +725,13 @@ test("the thinking indicator shows live usage and releases it when the run finis
 async function openProgress(enabled: boolean) {
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   const run = crypto.randomUUID();
+  let connections = 0;
   mockLiveDiagnostics(
     {
       liveRates: {
         tps: Array.from({ length: 30 }, () => {
           return 0;
         }),
-      },
-      plan: {
-        steps: [
-          { step: "Read source", status: "completed" },
-          { step: "Review changes", status: "inProgress" },
-          { step: "Verify", status: "pending" },
-        ],
-        truncated: false,
       },
       subagents: [
         {
@@ -752,6 +753,7 @@ async function openProgress(enabled: boolean) {
       ],
     },
     (send) => {
+      connections++;
       stream.resolve(send);
     },
   );
@@ -762,6 +764,25 @@ async function openProgress(enabled: boolean) {
     ],
     activeRunIds: [run],
   });
+  let tasks: RunActivity["panel"]["tasks"] = [
+    { id: "read", label: "Read source", status: "completed" },
+    { id: "review", label: "Review changes", status: "inProgress" },
+    { id: "verify", label: "Verify", status: "pending" },
+  ];
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, {
+        runId: run,
+        completedAt: null,
+        activity: { panel: { tasks, connectors: [], connections: [] } },
+      });
+    },
+  );
+  const update = (label: string) => {
+    tasks = label ? [{ id: "next", label, status: "pending" }] : [];
+    changeThreadActivity(RUN_THREAD_ID);
+  };
   await setupPage({
     context,
     path: RUN_PATH,
@@ -769,16 +790,21 @@ async function openProgress(enabled: boolean) {
     featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: enabled },
   });
   const pane = transcript(await screen.findByText("Reading code"));
+  if (enabled) {
+    await stream.promise;
+    await screen.findByText("Read source");
+  }
   await userEvent
     .setup({ delay: null })
     .click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByRole("img", { name: "Output speed" });
-  return { panel, send: await stream.promise };
+  expect(connections).toBe(1);
+  return { panel, send: await stream.promise, update };
 }
 
-test("thinking popover replaces Codex plan and subagent snapshots in place", async () => {
-  const { panel, send } = await openProgress(true);
+test("thinking popover uses the warm diagnostics stream and refreshes saved tasks over Ably", async () => {
+  const { panel, send, update } = await openProgress(true);
   expect(panel.getByText("1 / 3")).toBeVisible();
   expect(panel.getByText("Read source")).toBeVisible();
   expect(panel.getByText("Review changes").parentElement).toHaveTextContent(
@@ -792,19 +818,21 @@ test("thinking popover replaces Codex plan and subagent snapshots in place", asy
   expect(panel.getByText("Agent 2")).toBeVisible();
   expect(panel.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
   send({
-    plan: {
-      steps: [{ step: "Revised plan", status: "pending" }],
-      truncated: true,
-    },
     subagents: [],
+    liveRates: {
+      tps: Array.from({ length: 30 }, () => {
+        return 1;
+      }),
+    },
   });
+  update("Revised plan");
   await panel.findByText("Revised plan");
-  expect(panel.getByText("Partial plan")).toBeVisible();
+  expect(panel.getByText("0 / 1")).toBeVisible();
   expect(panel.queryByText("1 / 3")).toBeNull();
   expect(panel.queryByText("Verify")).toBeNull();
   expect(panel.queryByText("Subagents")).toBeNull();
+  update("");
   send({
-    plan: { steps: [], truncated: false },
     subagents: [
       {
         id: 0,
@@ -817,7 +845,9 @@ test("thinking popover replaces Codex plan and subagent snapshots in place", asy
     ],
   });
   await panel.findByText("Failed");
-  expect(panel.queryByText("Plan")).toBeNull();
+  await waitFor(() => {
+    expect(panel.queryByText("Plan")).toBeNull();
+  });
   expect(panel.getByText("1:22")).toBeVisible();
 });
 
@@ -830,19 +860,11 @@ test("the original usage panel ignores subagents when disabled", async () => {
 test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
   const run = crypto.randomUUID();
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
-  mockLiveDiagnostics(
-    {
-      plan: {
-        steps: [{ step: "Collect launch data", status: "inProgress" }],
-        truncated: false,
-      },
-    },
-    (send) => {
-      if (!stream.settled()) {
-        stream.resolve(send);
-      }
-    },
-  );
+  mockLiveDiagnostics({}, (send) => {
+    if (!stream.settled()) {
+      stream.resolve(send);
+    }
+  });
   const custom = customConnector();
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
@@ -904,6 +926,23 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           error: { code: "NOT_FOUND", message: "Computer-use host not found" },
         });
   });
+  let label = "Collect launch data";
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, {
+        runId: run,
+        completedAt: null,
+        activity: {
+          panel: {
+            tasks: [{ id: "research", label, status: "inProgress" }],
+            connectors: [],
+            connections: [],
+          },
+        },
+      });
+    },
+  );
   const summary = "Checking launch dates";
   context.mocks.api(
     chatThreadActivitySummaryContract.summarize,
@@ -929,9 +968,6 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   const send = await stream.promise;
   send({
     panel: {
-      tasks: [
-        { id: "research", label: "Review source data", status: "inProgress" },
-      ],
       connectors: [
         "retired-connector",
         "slack",
@@ -955,9 +991,11 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await rail.findByText("Shared");
   await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
-  expect(rail.queryByText("Review source data")).toBeNull();
-  send({ plan: { steps: [], truncated: false } });
+  expect(rail.getByText("Collect launch data")).toBeVisible();
+  label = "Review source data";
+  changeThreadActivity(RUN_THREAD_ID);
   await rail.findByText("Review source data");
+  expect(rail.queryByText("Collect launch data")).toBeNull();
   service.completeRun();
   await waitFor(() => {
     expect(
@@ -966,7 +1004,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   });
 });
 
-test("hiding the tab cancels an in-flight activity connection before a first frame", async () => {
+test("saved tasks refresh before the first diagnostics frame and hiding the tab cancels the connection", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
   const run = crypto.randomUUID();
   const started = context.mocks.deferred<AbortSignal>();
@@ -988,6 +1026,23 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
     ],
     activeRunIds: [run],
   });
+  let label = "Draft release notes";
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, {
+        runId: run,
+        completedAt: null,
+        activity: {
+          panel: {
+            tasks: [{ id: "notes", label, status: "inProgress" }],
+            connectors: [],
+            connections: [],
+          },
+        },
+      });
+    },
+  );
   await setupPage({
     context,
     path: RUN_PATH,
@@ -995,6 +1050,16 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
     featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
   });
   const pending = await started.promise;
+  await screen.findByText(label);
+  const pane = transcript(await screen.findByText("Collecting changes"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText(label);
+  label = "Check release notes";
+  changeThreadActivity(RUN_THREAD_ID);
+  await panel.findByText(label);
+  await user.keyboard("{Escape}");
   expect(pending.aborted).toBeFalsy();
   visibility.changeTo("hidden");
   await waitFor(() => {
@@ -1026,6 +1091,7 @@ test.each(["empty", "completed"])(
     });
     createChatRunFixtures(context).installRunChat({ chatEvents: events });
     const run = crypto.randomUUID();
+    let finished = false;
     let savedId = initial === "empty" ? null : prior;
     context.mocks.api(
       chatThreadActivitySummaryContract.readActivity,
@@ -1035,7 +1101,8 @@ test.each(["empty", "completed"])(
           savedId
             ? {
                 runId: savedId,
-                completedAt: "2026-08-01T10:01:00Z",
+                completedAt:
+                  savedId === prior || finished ? "2026-08-01T10:01:00Z" : null,
                 activity: {
                   panel: {
                     connectors: [],
@@ -1046,7 +1113,9 @@ test.each(["empty", "completed"])(
                         label:
                           savedId === prior
                             ? "Previous activity"
-                            : "Report review",
+                            : finished
+                              ? "Report review"
+                              : "Review the launch metrics",
                         status: "inProgress",
                       },
                     ],
@@ -1079,23 +1148,12 @@ test.each(["empty", "completed"])(
     events.push({ ...input(run, seq + 1, prompt), revokesEventId: queued });
     publishRunUpdate();
     await findEnabledButton("Stop");
-    const send = await stream.promise;
+    await stream.promise;
     if (initial === "completed") {
       await screen.findByText("Previous activity");
     }
-    send({
-      panel: {
-        tasks: [
-          {
-            id: "review",
-            label: "Review the launch metrics",
-            status: "inProgress",
-          },
-        ],
-        connectors: [],
-        connections: [],
-      },
-    });
+    savedId = run;
+    changeThreadActivity(RUN_THREAD_ID);
     await screen.findByText("Review the launch metrics");
     const live = within(
       await screen.findByRole("complementary", { name: "Run activity" }),
@@ -1106,12 +1164,18 @@ test.each(["empty", "completed"])(
     if (initial === "completed") {
       const close = await disconnect.promise;
       close();
-      await screen.findByText("Previous activity");
+      await screen.findByText("Review the launch metrics");
     }
-    savedId = run;
+    savedId = null;
     events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
     publishRunUpdate();
     await screen.findByText("Report ready");
+    await waitFor(() => {
+      expect(screen.queryByText("Review the launch metrics")).toBeNull();
+    });
+    savedId = run;
+    finished = true;
+    changeThreadActivity(RUN_THREAD_ID);
     await screen.findByText("Report review");
     const history = within(
       await screen.findByRole("complementary", { name: "Run activity" }),

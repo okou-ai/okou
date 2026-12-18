@@ -14,6 +14,10 @@ pub(crate) fn complete_url(base_url: &str) -> String {
     routes::webhooks::run::complete::COMPLETE.url(base_url)
 }
 
+pub(crate) fn activity_url(base_url: &str) -> String {
+    routes::webhooks::run::activity::SEND.url(base_url)
+}
+
 pub(crate) fn heartbeat_url(base_url: &str) -> String {
     routes::webhooks::run::heartbeat::SEND.url(base_url)
 }

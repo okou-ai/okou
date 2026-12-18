@@ -44,7 +44,6 @@
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "partial": "Rencana sebagian",
       "pending": "Menunggu",
       "title": "Rencana"
     },

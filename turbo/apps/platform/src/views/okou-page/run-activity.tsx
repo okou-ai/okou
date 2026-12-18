@@ -1,4 +1,4 @@
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { RunActivity as ActivityData } from "@okouai/api-contracts/validators/run-diagnostics";
 import { useLoadable, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -67,7 +67,7 @@ function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
 
 function ActivityPanel({ run }: { readonly run: Activity }) {
   const { t } = useTranslation();
-  const { tasks, agents, devices, connectors, truncated } = useActivity(run);
+  const { tasks, agents, devices, connectors } = useActivity(run);
   if (!(tasks.length || agents.length || devices.length || connectors.length)) {
     return null;
   }
@@ -89,11 +89,7 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
             </p>
           )}
           {tasks.length > 0 && (
-            <ActivityTasks
-              tasks={tasks}
-              truncated={truncated}
-              historical={run.historical}
-            />
+            <ActivityTasks tasks={tasks} historical={run.historical} />
           )}
           {agents.length > 0 && <Subagents agents={agents} />}
           {connectors.length > 0 && (
@@ -143,12 +139,10 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
 const heading = "mb-2 flex items-center gap-2 font-medium text-foreground";
 function ActivityTasks({
   tasks,
-  truncated,
   historical,
 }: {
   readonly historical: boolean;
-  readonly tasks: NonNullable<LiveRunDiagnostics["panel"]>["tasks"];
-  readonly truncated: boolean;
+  readonly tasks: ActivityData["panel"]["tasks"];
 }) {
   const { t } = useTranslation();
   const labels = {
@@ -208,13 +202,6 @@ function ActivityTasks({
           );
         })}
       </ol>
-      {truncated && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.agentContext.plan.partial;
-          })}
-        </p>
-      )}
     </section>
   );
 }
@@ -226,15 +213,7 @@ function useActivity(run: Activity) {
   const panel = summary.state === "hasData" ? summary.data : undefined;
   const directory = useLastLoadable(run.devices$);
   const devices = directory.state === "hasData" ? directory.data : [];
-  const tasks = snapshot?.plan?.steps.length
-    ? snapshot.plan.steps.map(({ step, status }, i) => {
-        return {
-          id: String(i),
-          label: step,
-          status,
-        };
-      })
-    : (panel?.tasks ?? []);
+  const tasks = panel?.tasks ?? [];
   const agents = snapshot?.subagents ?? [];
   const resources = useLastLoadable(run.connectors$);
   const connectors = resources.state === "hasData" ? resources.data : [];
@@ -243,6 +222,5 @@ function useActivity(run: Activity) {
     agents,
     devices,
     connectors,
-    truncated: snapshot?.plan?.truncated ?? false,
   };
 }

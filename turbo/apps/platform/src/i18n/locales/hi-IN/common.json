@@ -44,7 +44,6 @@
     "peak": "अधिकतम {{rate}}",
     "plan": {
       "inProgress": "जारी है",
-      "partial": "आंशिक योजना",
       "pending": "लंबित",
       "title": "योजना"
     },

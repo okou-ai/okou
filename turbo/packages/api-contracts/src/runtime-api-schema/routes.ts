@@ -88,6 +88,11 @@ const runtimeServiceRouteBindings = [
     route: runWebhookContract.complete,
   },
   {
+    id: "webhooks.run.activity",
+    owner: "guest-agent",
+    route: runWebhookContract.activity,
+  },
+  {
     id: "webhooks.run.heartbeat",
     owner: "guest-agent",
     route: runWebhookContract.heartbeat,

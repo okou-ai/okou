@@ -1286,13 +1286,10 @@ fn prepare_notification_ingest(
     {
         notification_state.image_upload = ImageUploadReminder::Pending;
     }
-    if let Some(live) = &mut notification_state.progress {
-        if notification.method == "turn/plan/updated" {
-            live.replace_plan(&event);
-        } else if event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
-        {
-            live.observe(&notification, expected_thread_id, expected_thread_id);
-        }
+    if let Some(live) = &mut notification_state.progress
+        && event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
+    {
+        live.observe(&notification, expected_thread_id, expected_thread_id);
     }
     if !active_turn_id.is_empty() && event_turn_id(&event).is_some() {
         notification_state.allow_historical_usage = false;

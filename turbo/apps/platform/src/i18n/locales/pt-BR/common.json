@@ -45,7 +45,6 @@
     "peak": "Pico {{rate}}",
     "plan": {
       "inProgress": "Em andamento",
-      "partial": "Plano parcial",
       "pending": "Pendente",
       "title": "Plano"
     },

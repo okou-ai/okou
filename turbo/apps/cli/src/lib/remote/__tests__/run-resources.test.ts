@@ -1,4 +1,4 @@
-import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { rm } from "node:fs/promises";
@@ -45,24 +45,25 @@ it("replays a visited computer and live connectors without a task summary", asyn
   const run = guest.env.OKOU_RUN_ID;
   vi.stubEnv("OKOU_TOKEN", guest.env.OKOU_TOKEN);
   vi.stubEnv("OKOU_RUN_ACTIVITY", "1");
+  vi.stubEnv("OKOU_ACTIVITY_SNAPSHOT", guest.activity);
   const snapshots = new EventEmitter();
   const saved = once(snapshots, "saved");
+  let writes = 0;
   const connectionId = randomUUID();
   const nodeId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
   fixture.use(
-    http.put(
-      "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+    http.post(
+      "https://api.okou.ai/api/webhooks/run/activity",
       async ({ request }) => {
-        const snapshot = runActivitySchema.parse(await request.json());
-        if (snapshot.panel.connections.includes(connectionId))
-          snapshots.emit("saved", snapshot);
-        return HttpResponse.json({ saved: true });
+        writes++;
+        const { provisionalActivity } = runWebhookContract.activity.body.parse(
+          await request.json(),
+        );
+        snapshots.emit("saved", provisionalActivity);
+        return HttpResponse.json({ activity: null });
       },
     ),
-    http.post("https://api.okou.ai/api/node-tunnel/sandbox/activity", () => {
-      return HttpResponse.json({ current: null });
-    }),
     http.post("https://api.okou.ai/api/node-tunnel/tickets", () => {
       return HttpResponse.json({
         ticket: "ticket",
@@ -136,21 +137,20 @@ it("replays a visited computer and live connectors without a task summary", asyn
     openCliTunnel({ connectionId, services: ["tcp"] }),
   ]);
   tunnel.close("completed before opening the panel");
-  expect((await saved)[0]).toStrictEqual({
-    panel: {
-      tasks: [],
-      connectors: ["axiom", "clerk"],
-      connections: [connectionId],
-    },
-  });
-  for (let i = 0; i < 2; i++) {
-    const viewer = guest.connect("T");
-    const frame = await viewer.next();
-    expect(frame.panel).toStrictEqual({
-      tasks: [],
-      connectors: ["axiom", "clerk"],
-      connections: [connectionId],
-    });
-    viewer.socket.destroy();
-  }
+  expect(writes).toBe(0);
+  const panel = {
+    connectors: ["axiom", "clerk"],
+    connections: [connectionId],
+  };
+  const viewer = guest.connect("T");
+  expect((await viewer.next()).panel).toStrictEqual(panel);
+  const closed = once(viewer.socket, "close");
+  viewer.socket.end();
+  await closed;
+  await guest.record("Visited computer");
+  const next = guest.connect("T");
+  expect((await next.next()).panel).toStrictEqual(panel);
+  expect((await saved)[0]).toStrictEqual({ panel: { ...panel, tasks: [] } });
+  expect(writes).toBe(1);
+  next.socket.destroy();
 });

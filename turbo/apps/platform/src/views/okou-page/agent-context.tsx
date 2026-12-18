@@ -5,7 +5,10 @@ import {
   CircleStop,
   CircleAlert,
 } from "lucide-react";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type {
+  LiveRunDiagnostics,
+  RunActivity,
+} from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   Button,
   cn,
@@ -50,9 +53,9 @@ function UsageRows({
 }) {
   const formatRate = useTokenRate();
   const percent = useGet(percentFormat$);
-  const total = usage
-    ? usage.input + usage.cacheRead + usage.cacheCreation + usage.output
-    : undefined;
+  const totalInput = usage
+    ? usage.input + usage.cacheRead + usage.cacheCreation
+    : 0;
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
   const ms = useGet(millisecondFormat$);
@@ -67,14 +70,24 @@ function UsageRows({
           formatRate={formatRate}
         />
       </div>
-      {total !== undefined ? (
+      {usage ? (
         <div className="flex justify-between gap-2">
           <span className="text-muted-foreground">
             {t(($) => {
               return $.agentContext.total;
             })}
           </span>
-          {format.format(total)}
+          {format.format(totalInput + usage.output)}
+        </div>
+      ) : null}
+      {usage && totalInput > 0 ? (
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t(($) => {
+              return $.usage.subscriptionTokens.cacheHitRateTitle;
+            })}
+          </span>
+          {percent.format(usage.cacheRead / totalInput)}
         </div>
       ) : null}
       {context && context.input !== null && context.window ? (
@@ -159,20 +172,22 @@ function UsageSkeleton() {
   );
 }
 
-function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
+function Plan({ tasks }: { tasks: RunActivity["panel"]["tasks"] }) {
   const { t } = useTranslation();
   const format = useGet(numberFormat$);
-  const completed = plan.steps.filter(({ status }) => {
+  const completed = tasks.filter(({ status }) => {
     return status === "completed";
   }).length;
   // Codex supplies text and status only. Repeated steps need distinct keys.
-  const occurrences = new Map<string, number>();
   const labels = {
     completed: t(($) => {
       return $.activity.statuses.completed;
     }),
     inProgress: t(($) => {
       return $.agentContext.plan.inProgress;
+    }),
+    failed: t(($) => {
+      return $.agentContext.subagents.failed;
     }),
     pending: t(($) => {
       return $.agentContext.plan.pending;
@@ -187,25 +202,20 @@ function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
           })}
         </h3>
         <span className="text-xs text-muted-foreground">
-          {plan.truncated
-            ? t(($) => {
-                return $.agentContext.plan.partial;
-              })
-            : `${format.format(completed)} / ${format.format(plan.steps.length)}`}
+          {format.format(completed)} / {format.format(tasks.length)}
         </span>
       </div>
       <ol className="space-y-1.5">
-        {plan.steps.map(({ step, status }) => {
-          const occurrence = (occurrences.get(step) ?? 0) + 1;
-          occurrences.set(step, occurrence);
+        {tasks.map(({ id, label, status }) => {
           const Icon = {
             completed: CircleCheck,
             inProgress: CircleDot,
+            failed: CircleAlert,
             pending: Circle,
           }[status];
           return (
             <li
-              key={`${occurrence}:${step}`}
+              key={id}
               className={cn(
                 "flex items-start gap-2",
                 status === "inProgress"
@@ -222,7 +232,7 @@ function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
               />
               <span className="min-w-0 wrap-anywhere">
                 <span className="sr-only">{labels[status]} </span>
-                <bdi>{step}</bdi>
+                <bdi>{label}</bdi>
               </span>
             </li>
           );
@@ -322,32 +332,29 @@ function LiveUsage({
 }) {
   const { t } = useTranslation();
   const frame = useLastLoadable(diagnostics.frame$);
-  if (frame.state === "hasData" && frame.data === undefined) {
-    return null;
-  }
-  if (
-    frame.state === "hasError" ||
-    (frame.state === "hasData" && frame.data === null)
-  ) {
-    return (
-      <span className="text-muted-foreground">
-        {t(($) => {
-          return $.billing.common.unavailable;
-        })}
-      </span>
-    );
-  }
-  // The stream can send cached usage before the first live speed sample.
-  if (frame.state === "loading" || !frame.data) {
-    return <UsageSkeleton />;
-  }
-  const { plan, subagents, liveRates, context, usage } = frame.data;
-  if (!liveRates && !plan?.steps.length && !subagents?.length) {
+  const stored = useLastLoadable(diagnostics.savedActivity$);
+  const tasks =
+    stored.state === "hasData" ? stored.data?.panel.tasks : undefined;
+  const snapshot = frame.state === "hasData" ? frame.data : undefined;
+  const { subagents, liveRates, context, usage } = snapshot ?? {};
+  if (!liveRates && !tasks?.length && !subagents?.length) {
+    if (frame.state === "hasError" || snapshot === null) {
+      return (
+        <span className="text-muted-foreground">
+          {t(($) => {
+            return $.billing.common.unavailable;
+          })}
+        </span>
+      );
+    }
+    if (frame.state === "hasData" && !snapshot) {
+      return null;
+    }
     return <UsageSkeleton />;
   }
   return (
     <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
-      {plan?.steps.length ? <Plan plan={plan} /> : null}
+      {tasks?.length ? <Plan tasks={tasks} /> : null}
       {subagents?.length ? <Subagents agents={subagents} /> : null}
       {liveRates ? (
         <UsageRows usage={usage} rates={liveRates} context={context} />

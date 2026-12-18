@@ -1,8 +1,10 @@
+import { threadActivityChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/client/chat-thread-activity-summary";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import type { RunActivity } from "@okouai/api-contracts/validators/run-diagnostics";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
@@ -22,23 +24,38 @@ import { computers$ } from "../computer-signals.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
 export function createRunActivitySync(
-  chatEvents: Pick<ChatEventSignals, "liveRunId$" | "activeRunId$">,
+  chatEvents: Pick<
+    ChatEventSignals,
+    "liveRunId$" | "activeRunId$" | "threadId" | "chatEvents$"
+  >,
 ) {
-  const diagnostics = createLiveDiagnostics(chatEvents.liveRunId$);
   // null outside the lifetime of a thread with the feature enabled. The pane
   // width only decides in CSS whether the panel is shown.
   const visible$ = state<boolean | null>(null);
   const activityRunId$ = computed((get) => {
     return get(visible$) ? get(chatEvents.activeRunId$) : null;
   });
+  const saved = createSavedActivity(chatEvents, visible$);
+  const currentActivity$ = computed(async (get) => {
+    const activeId = get(activityRunId$);
+    if (!activeId) {
+      return;
+    }
+    const row = await get(saved.activity$);
+    return row?.runId === activeId ? (row.activity ?? undefined) : undefined;
+  });
+  const diagnostics = createLiveDiagnostics(
+    chatEvents.liveRunId$,
+    currentActivity$,
+  );
   const syncRun$ = command(({ get, set }, includesTail: boolean) => {
     set(diagnostics.syncRows$, get(activityRunId$), includesTail);
   });
-  return { diagnostics, visible$, syncRun$ };
+  return { diagnostics, visible$, syncRun$, saved };
 }
 
 function createActivityConnectors(
-  panel$: Computed<Promise<LiveRunDiagnostics["panel"]>>,
+  panel$: Computed<Promise<RunActivity["panel"] | undefined>>,
 ) {
   // Keep one lookup per observed slug for the lifetime of this Run.
   const builtins = new Map<
@@ -79,7 +96,14 @@ function createActivityConnectors(
 
 function createSavedActivity(
   events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
+  visible$: State<boolean | null>,
 ) {
+  const version$ = state(0);
+  const refresh$ = command(({ set }) => {
+    set(version$, (version) => {
+      return version + 1;
+    });
+  });
   // Ably catch-up updates the transcript. Reload once per terminal event,
   // including after reconnect, without fetching on every streaming message.
   const terminalId$ = computed((get) => {
@@ -95,7 +119,11 @@ function createSavedActivity(
     }
     return undefined;
   });
-  return computed(async (get) => {
+  const activity$ = computed(async (get) => {
+    if (!get(visible$)) {
+      return null;
+    }
+    get(version$);
     get(terminalId$);
     const response = await accept(
       get(apiClient$)(chatThreadActivitySummaryContract).readActivity({
@@ -107,19 +135,14 @@ function createSavedActivity(
     );
     return response.body;
   });
+  return { activity$, refresh$ };
 }
 
-export function createRunActivity(
-  events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
-  {
-    diagnostics,
-    visible$,
-    syncVisibleRows$,
-  }: {
-    diagnostics: ReturnType<typeof createLiveDiagnostics>;
-    visible$: State<boolean | null>;
-    syncVisibleRows$: Command<void, []>;
-  },
+function createActivitySetup(
+  threadId: string,
+  visible$: State<boolean | null>,
+  syncVisibleRows$: Command<void, []>,
+  refresh$: Command<void, []>,
 ) {
   const syncVisibility$ = command(({ get, set }) => {
     const visible = !document.hidden;
@@ -128,12 +151,20 @@ export function createRunActivity(
       set(syncVisibleRows$);
     }
   });
-  const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
+  return command(async ({ get, set }, signal: AbortSignal) => {
     const flags = await get(featureSwitches$);
     signal.throwIfAborted();
     if (!flags[FeatureSwitchKey.ChatRunActivity]) {
       return;
     }
+    set(
+      setAblyInvalidationLoop$,
+      {
+        topic: threadActivityChangedEvent(threadId),
+        invalidations: [refresh$],
+      },
+      signal,
+    );
     signal.addEventListener(
       "abort",
       () => {
@@ -150,16 +181,35 @@ export function createRunActivity(
     );
     set(syncVisibility$);
   });
-  const saved$ = createSavedActivity(events);
+}
+
+export function createRunActivity(
+  events: Pick<ChatEventSignals, "threadId" | "chatEvents$">,
+  {
+    diagnostics,
+    saved: store,
+    visible$,
+    syncVisibleRows$,
+  }: {
+    diagnostics: ReturnType<typeof createLiveDiagnostics>;
+    saved: ReturnType<typeof createSavedActivity>;
+    visible$: State<boolean | null>;
+    syncVisibleRows$: Command<void, []>;
+  },
+) {
+  const setup$ = createActivitySetup(
+    events.threadId,
+    visible$,
+    syncVisibleRows$,
+    store.refresh$,
+  );
   const hasLiveActivity$ = computed((get) => {
     const frame = get(diagnostics.frame$);
     if (!frame || frame instanceof Promise) {
       return false;
     }
     return Boolean(
-      frame.plan?.steps.length ||
       frame.subagents?.length ||
-      frame.panel?.tasks.length ||
       frame.panel?.connectors.length ||
       frame.panel?.connections.length,
     );
@@ -169,16 +219,37 @@ export function createRunActivity(
       return null;
     }
     const activeId = get(diagnostics.activityRunId$);
-    const saved = activeId && get(hasLiveActivity$) ? null : await get(saved$);
-    const runId = saved?.runId ?? activeId;
+    const row = await get(store.activity$);
+    // Keep the previous completed panel until the new run has visible content.
+    const historical =
+      row?.completedAt &&
+      (!activeId || (activeId !== row.runId && !get(hasLiveActivity$)))
+        ? row
+        : null;
+    const runId = historical?.runId ?? activeId;
     if (!runId) {
       return null;
     }
-    const frame$ = saved
-      ? computed(() => {
-          return saved.activity;
-        })
-      : diagnostics.frame$;
+    const saved = row?.runId === runId ? row.activity : null;
+    const frame$ = computed<Partial<RunActivity> | null>((get) => {
+      if (historical) {
+        return saved;
+      }
+      const frame = get(diagnostics.frame$);
+      if (!frame || frame instanceof Promise) {
+        return saved;
+      }
+      const panel = frame.panel
+        ? {
+            tasks: saved?.panel.tasks ?? [],
+            ...frame.panel,
+          }
+        : saved?.panel;
+      return {
+        panel,
+        subagents: frame.subagents ?? saved?.subagents,
+      };
+    });
     const panel$ = computed(async (get) => {
       return (await get(frame$))?.panel;
     });
@@ -199,7 +270,7 @@ export function createRunActivity(
     });
     return {
       runId,
-      historical: saved !== null,
+      historical: historical !== null,
       panel$,
       connectors$,
       devices$,

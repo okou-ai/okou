@@ -44,7 +44,6 @@
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "partial": "Planausschnitt",
       "pending": "Ausstehend",
       "title": "Plan"
     },

@@ -44,7 +44,6 @@
     "peak": "최고 {{rate}}",
     "plan": {
       "inProgress": "진행 중",
-      "partial": "계획 일부만 표시",
       "pending": "대기 중",
       "title": "실행 계획"
     },

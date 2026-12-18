@@ -44,7 +44,6 @@
     "peak": "Peak {{rate}}",
     "plan": {
       "inProgress": "In progress",
-      "partial": "Partial plan",
       "pending": "Pending",
       "title": "Plan"
     },

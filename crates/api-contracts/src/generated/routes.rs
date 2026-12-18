@@ -386,6 +386,16 @@ pub mod runs {
 pub mod webhooks {
     /// Generated route bindings under `webhooks::run`.
     pub mod run {
+        /// Generated route bindings under `webhooks::run::activity`.
+        pub mod activity {
+            /// Generate and save the calling run's plan from Guest activity.
+            /// Route contract: `POST /api/webhooks/run/activity`.
+            pub const SEND: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/webhooks/run/activity",
+            };
+        }
+
         /// Generated route bindings under `webhooks::run::complete`.
         pub mod complete {
             /// Handle agent run completion.

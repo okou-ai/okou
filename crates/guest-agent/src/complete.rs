@@ -63,6 +63,8 @@ struct CompletePayload<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     diagnostics: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    final_activity_follows: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     completion: Option<&'a complete::RequestCompletion>,
 }
 
@@ -290,6 +292,11 @@ fn payload_for_runtime<'a>(
         last_event_sequence,
         sandbox_id: as_optional(&config.sandbox_id),
         diagnostics: None,
+        final_activity_follows: config
+            .user_env
+            .get("OKOU_RUN_ACTIVITY")
+            .is_some_and(|flag| flag == "1")
+            .then_some(true),
         completion,
     }
 }
@@ -312,8 +319,59 @@ async fn report_payload(
 ) -> Result<(), AgentError> {
     payload.diagnostics = run_diagnostics(runtime).await;
     let url = runtime.http.complete_url()?;
-    runtime.http.post_json(url, &payload, max_attempts).await?;
+    let response = runtime.http.post_json(url, &payload, max_attempts).await?;
     log_info!(LOG_TAG, "Complete webhook acknowledged");
+    if payload.final_activity_follows == Some(true) {
+        // The terminal row now exists. Never wait for inference or extend Guest shutdown.
+        let http = runtime.http.clone();
+        let run_id = runtime.config.run_id.clone();
+        let path = runtime.paths.activity_snapshot_file().to_owned();
+        tokio::spawn(async move {
+            if send_final_activity(http, run_id, path, response)
+                .await
+                .is_err()
+            {
+                log_warn!(LOG_TAG, "Final activity submission failed");
+            }
+        });
+    }
+    Ok(())
+}
+
+async fn send_final_activity(
+    http: crate::http::HttpClient,
+    run_id: String,
+    path: String,
+    response: Option<serde_json::Value>,
+) -> Result<(), AgentError> {
+    use crate::activity_snapshot::{ACTIVITY_BYTE_LIMIT, ActivitySnapshot};
+    use guest_contracts::runtime_paths::read_private_bounded;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FinalActivity<'a> {
+        run_id: String,
+        entries: Vec<crate::activity_snapshot::ActivityEntry>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provisional_activity: Option<&'a serde_json::Value>,
+    }
+
+    // Allow room for the revision and JSON envelope. The completion write
+    // already cleared provisional tasks if no evidence can be read.
+    let entries = read_private_bounded(path, ACTIVITY_BYTE_LIMIT + 1024)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<ActivitySnapshot>(&bytes).ok())
+        .map(|snapshot| snapshot.entries)
+        .unwrap_or_default();
+    let body = FinalActivity {
+        run_id,
+        entries,
+        provisional_activity: response
+            .as_ref()
+            .and_then(|value| value.get("provisionalActivity")),
+    };
+    http.post_json(&http.activity_url()?, &body, 1).await?;
     Ok(())
 }
 
