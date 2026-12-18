@@ -16,6 +16,8 @@ import type { MailDraftBounces } from "../jsonb-contracts/mail-draft";
 import { chatThreads } from "./chat-thread";
 import { connectors } from "./connector";
 
+export type MailConnectorSlug = "gmail" | "google-gmail-mcp" | "outlook-mail";
+
 export const mailDrafts = pgTable(
   "mail_drafts",
   {
@@ -32,6 +34,9 @@ export const mailDrafts = pgTable(
       },
       { onDelete: "set null" },
     ),
+    // Unlike connectorId, the source survives disconnect and principal changes.
+    // Older links predate the standalone Gmail MCP connector.
+    connectorSlug: text("connector_slug").$type<MailConnectorSlug>(),
     provider: text("provider").$type<MailProvider>().default("gmail").notNull(),
     outlookMessageId: text("outlook_message_id"),
     outlookConversationId: text("outlook_conversation_id"),

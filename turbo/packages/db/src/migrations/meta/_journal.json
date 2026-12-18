@@ -5013,6 +5013,13 @@
       "when": 1797574070041,
       "tag": "1794_custom_oauth_public_clients",
       "breakpoints": true
+    },
+    {
+      "idx": 1795,
+      "version": "7",
+      "when": 1797580097316,
+      "tag": "1795_mail_draft_connector_slug",
+      "breakpoints": true
     }
   ]
 }

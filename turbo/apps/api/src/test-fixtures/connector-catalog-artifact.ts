@@ -1224,6 +1224,37 @@ const connectors = [
     ),
   }),
   connector({
+    connectorSlug: "google-gmail-mcp",
+    label: "Gmail MCP",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "google-gmail-mcp",
+        prefix: "GOOGLE_GMAIL_MCP",
+        tokenEnvironmentNames: ["GOOGLE_GMAIL_MCP_TOKEN"],
+        scopes: ["https://www.googleapis.com/auth/gmail.modify"],
+      }),
+    ],
+    firewall: {
+      servers: [
+        {
+          id: "primary",
+          transport: "streamable-http",
+          endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+          auth: {
+            headers: {
+              Authorization: `Bearer ${secretTemplate("GOOGLE_GMAIL_MCP_TOKEN")}`,
+            },
+          },
+          description: "Google Gmail MCP",
+          permissions: [
+            { name: "get_draft", defaultPolicy: "allow" },
+            { name: "create_draft", defaultPolicy: "deny" },
+          ],
+        },
+      ],
+    },
+  }),
+  connector({
     connectorSlug: "google-ads",
     label: "Google Ads",
     authMethods: [
