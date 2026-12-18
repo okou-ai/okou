@@ -21,6 +21,7 @@ NAME = "sea-mini-1"
 WORKER = "ios-simulator.yml"
 TEST_STEP = "Build app and run isolated simulator tests"
 DEVICE_STEP = "Reserve and boot the iOS simulator"
+DESTINATION_STEP = "Confirm Xcode lost the destination before testing"
 READ_ERRORS = (OSError, HTTPException, KeyError, TypeError, ValueError, AttributeError)
 SHA = r"[0-9a-f]{40}"
 
@@ -340,6 +341,32 @@ def disconnected(job, token):
     )
 
 
+def destination_failure(record):
+    """Require Xcode's structured pre-test result. Exit 70 alone is ambiguous."""
+    actions = record["actions"]["_values"]
+    if len(actions) != 1:
+        return False
+    action = actions[0]
+    result = action["actionResult"]
+    issues = result["issues"]
+    errors = issues["errorSummaries"]["_values"]
+    return (
+        action["buildResult"]["status"]["_value"] == "succeeded"
+        and result["status"]["_value"] == "failedToStart"
+        and "testsRef" not in result
+        and not issues.get("testFailureSummaries", {}).get("_values")
+        and all(
+            result["metrics"].get(key, {"_value": "0"})["_value"] == "0"
+            for key in ("testsCount", "testsFailedCount", "testsSkippedCount")
+        )
+        and len(errors) == 1
+        and errors[0]["message"]["_value"].startswith(
+            "Unable to find a device matching the provided destination specifier:\n"
+            "\t\t{ platform:iOS Simulator, OS:27.0, name:iPhone 18 Pro }\n"
+        )
+    )
+
+
 def outcome(job, token):
     """Retry only a positive pre-test infrastructure failure, never a test error."""
     steps = {step["name"]: step["conclusion"] for step in job["steps"]}
@@ -353,6 +380,17 @@ def outcome(job, token):
         and steps.get(TEST_STEP) == "skipped"
         and all(
             name == DEVICE_STEP or value in ("success", "skipped")
+            for name, value in steps.items()
+        )
+    ):
+        return "hosted"
+    if (
+        job["conclusion"] == "failure"
+        and steps.get(DEVICE_STEP) == "success"
+        and steps.get(TEST_STEP) == "failure"
+        and steps.get(DESTINATION_STEP) == "success"
+        and all(
+            name == TEST_STEP or value in ("success", "skipped")
             for name, value in steps.items()
         )
     ):
@@ -382,6 +420,11 @@ def finish(event, token):
 
 
 def main():
+    if sys.argv[1:] == ["--destination-failure"]:
+        if not destination_failure(json.load(sys.stdin)):
+            raise SystemExit("Could not confirm a missing simulator before test start")
+        print("Xcode failed to start tests on the configured simulator")
+        return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
     if sys.argv[1:] == ["--guard"]:
         if not eligible(event, None):
@@ -402,7 +445,9 @@ def main():
             child = None
         result = f"child={child}" if child else "route=hosted"
     else:
-        raise SystemExit("Usage: select-simulator-runner.py [--guard|--wait|--finish]")
+        raise SystemExit(
+            "Usage: select-simulator-runner.py [--guard|--wait|--finish|--destination-failure]"
+        )
     print(f"Simulator {result}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print(result, file=output)
