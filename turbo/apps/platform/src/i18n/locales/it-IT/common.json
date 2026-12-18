@@ -1813,8 +1813,7 @@
         "permissionsTitle": "Consenti l’accesso e resta online",
         "thisMac": "Questo Mac"
       },
-      "unsupportedIntelMac": "Richiede un Mac Apple Silicon",
-      "yourComputer": "Il tuo computer"
+      "unsupportedIntelMac": "Richiede un Mac Apple Silicon"
     },
     "connectorAccountApproval": {
       "accountFallback": "Account del connettore",

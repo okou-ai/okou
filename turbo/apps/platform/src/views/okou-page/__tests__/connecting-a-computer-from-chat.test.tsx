@@ -46,6 +46,9 @@ test.each([
   await within(guide).findByText(
     "Open Connectors in the chat message box, then allow access to your computer under Remote devices.",
   );
+  const illustration = within(guide).getByRole("img");
+  expect(illustration).toHaveTextContent("Remote devices");
+  expect(illustration).toHaveTextContent("Ask every time");
   click(await findFastControl("button", "Done", guide));
   await waitFor(() => {
     expect(trigger).toHaveFocus();

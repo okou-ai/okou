@@ -1796,8 +1796,7 @@
         "permissionsTitle": "Zugriff erlauben und online bleiben",
         "thisMac": "Dieser Mac"
       },
-      "unsupportedIntelMac": "Erfordert einen Apple Silicon Mac",
-      "yourComputer": "Ihr Computer"
+      "unsupportedIntelMac": "Erfordert einen Apple Silicon Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "Connector-Konto",

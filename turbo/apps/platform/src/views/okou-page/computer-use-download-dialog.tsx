@@ -40,7 +40,7 @@ import {
 
 function ChatSetupVisual() {
   return (
-    <figure className="flex h-44 items-center justify-center rounded-xl bg-gray-50 p-3">
+    <figure className="flex justify-center rounded-xl bg-gray-50 p-3">
       <ComputerUseChatIllustration />
     </figure>
   );

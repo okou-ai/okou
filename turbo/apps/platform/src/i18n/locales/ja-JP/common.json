@@ -1790,8 +1790,7 @@
         "permissionsTitle": "権限を許可してオンラインにする",
         "thisMac": "この Mac"
       },
-      "unsupportedIntelMac": "AppleシリコンMacが必要です",
-      "yourComputer": "あなたのコンピュータ"
+      "unsupportedIntelMac": "AppleシリコンMacが必要です"
     },
     "connectorAccountApproval": {
       "accountFallback": "コネクターアカウント",

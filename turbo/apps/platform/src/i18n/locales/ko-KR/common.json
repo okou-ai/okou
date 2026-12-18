@@ -1790,8 +1790,7 @@
         "permissionsTitle": "권한을 허용하고 온라인 유지",
         "thisMac": "이 Mac"
       },
-      "unsupportedIntelMac": "Apple 실리콘 Mac 필요",
-      "yourComputer": "내 컴퓨터"
+      "unsupportedIntelMac": "Apple 실리콘 Mac 필요"
     },
     "connectorAccountApproval": {
       "accountFallback": "커넥터 계정",

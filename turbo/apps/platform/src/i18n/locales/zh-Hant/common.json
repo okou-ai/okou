@@ -1790,8 +1790,7 @@
         "permissionsTitle": "開啟權限並保持上線",
         "thisMac": "這台 Mac"
       },
-      "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac",
-      "yourComputer": "你的電腦"
+      "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "連接器帳戶",

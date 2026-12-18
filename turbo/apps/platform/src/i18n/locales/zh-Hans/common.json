@@ -1790,8 +1790,7 @@
         "permissionsTitle": "开启权限并保持在线",
         "thisMac": "这台 Mac"
       },
-      "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac",
-      "yourComputer": "你的电脑"
+      "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac"
     },
     "connectorAccountApproval": {
       "accountFallback": "连接器账户",

@@ -1813,8 +1813,7 @@
         "permissionsTitle": "Permita o acesso e fique online",
         "thisMac": "Este Mac"
       },
-      "unsupportedIntelMac": "O {{assistantName}} Computer Use não é compatível com Macs com processador Intel.",
-      "yourComputer": "Seu computador"
+      "unsupportedIntelMac": "O {{assistantName}} Computer Use não é compatível com Macs com processador Intel."
     },
     "connectorAccountApproval": {
       "accountFallback": "Conta do conector",

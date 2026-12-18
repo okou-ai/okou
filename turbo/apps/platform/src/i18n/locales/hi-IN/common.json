@@ -1796,8 +1796,7 @@
         "permissionsTitle": "अनुमतियाँ दें और ऑनलाइन रहें",
         "thisMac": "यह Mac"
       },
-      "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है",
-      "yourComputer": "आपका कंप्यूटर"
+      "unsupportedIntelMac": "Apple सिलिकॉन Mac की आवश्यकता है"
     },
     "connectorAccountApproval": {
       "accountFallback": "कनेक्टर खाता",

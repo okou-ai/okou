@@ -1790,8 +1790,7 @@
         "permissionsTitle": "Izinkan akses dan tetap online",
         "thisMac": "Mac ini"
       },
-      "unsupportedIntelMac": "Memerlukan Mac Apple silicon",
-      "yourComputer": "Komputer Anda"
+      "unsupportedIntelMac": "Memerlukan Mac Apple silicon"
     },
     "connectorAccountApproval": {
       "accountFallback": "Akun konektor",
