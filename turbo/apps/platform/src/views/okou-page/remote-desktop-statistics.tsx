@@ -115,7 +115,10 @@ export function DesktopStatistics({
         <PopoverContent
           portalContainer={host}
           positionerClassName="z-10"
-          className="grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
+          className={cn(
+            "grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm",
+            stats?.transport === "iroh" && "w-[26rem]",
+          )}
         >
           <PopoverHeader className="flex-row items-center justify-between">
             <PopoverTitle>{name}</PopoverTitle>

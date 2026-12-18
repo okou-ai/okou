@@ -1,4 +1,5 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
+import { Globe, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -85,6 +86,8 @@ export function NetworkRoute({
   // A selected QUIC path can outlive a change of home relay. Keep it
   // separate from the endpoints instead of inventing another hop.
   const hasHome = homeRelay || computerRelay;
+  const twoRelays =
+    !direct && homeRelay && computerRelay && homeRelay !== computerRelay;
   const separatePath =
     !direct &&
     hasHome &&
@@ -115,9 +118,12 @@ export function NetworkRoute({
     );
   }
   return (
-    <div className="col-span-full grid min-w-0 gap-1">
-      <div className="flex items-center gap-1.5 text-xs @sm:gap-2 @sm:text-[13px]">
-        <span>
+    <div className="@container col-span-full grid min-w-0 gap-1">
+      <div className="flex items-center gap-1 text-xs @[19rem]:gap-1.5 @sm:gap-2 @sm:text-[13px]">
+        {twoRelays && (
+          <Globe size={16} aria-hidden className="shrink-0 @[19rem]:hidden" />
+        )}
+        <span className={twoRelays ? "@max-[19rem]:sr-only" : undefined}>
           {t(($) => {
             return $.remoteDevices.usage.browser;
           })}
@@ -125,7 +131,10 @@ export function NetworkRoute({
         <Segment />
         {relays()}
         <Segment />
-        <span>
+        {twoRelays && (
+          <Monitor size={16} aria-hidden className="shrink-0 @[19rem]:hidden" />
+        )}
+        <span className={twoRelays ? "@max-[19rem]:sr-only" : undefined}>
           {t(($) => {
             return $.remoteDevices.usage.computer;
           })}
